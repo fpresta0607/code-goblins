@@ -103,9 +103,10 @@ type Mover struct {
 // which the user's NM_HOME names in the Dev Drive folder, already there. A
 // move with a single try that finds a gate run in flight gives up as a busy
 // gate before it copies anything. It copies the home while the gate still
-// serves and proves every copied file holds the same bytes. It then waits until no gate run is in flight, copies
-// again what changed meanwhile, and asks the daemon to stop by its own
-// consent, never a forced stop, and holds it off. Only the switch runs while
+// serves and proves every copied file holds the same bytes. It then waits
+// until no gate run is in flight, copies again what changed meanwhile, and
+// asks the daemon to stop by its own consent, never a forced stop, and holds
+// it off. Only the switch runs while
 // the gate is down (#2933): the final copy of what changed since, the copy's
 // own records pointed at its new place, the user's NM_HOME named at the copy,
 // each gated checkout's no-mistakes remote at its moved repository, and the

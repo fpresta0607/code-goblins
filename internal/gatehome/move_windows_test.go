@@ -488,8 +488,12 @@ func TestAMoveThatCouldNotAskTheGateFailsAtOnceAndIsNoBusyGate(t *testing.T) {
 		wantDaemon string
 		wantCalls  []string
 		wantWaits  int
+		// isSingleTry makes the move one try, as goblins install does, which
+		// fails before it copies a file.
+		isSingleTry bool
 	}{
 		{name: "the runs in flight could not be read", arrange: func(d *fakeDaemon, err error) { d.inFlightErr = err }, wantDaemon: "the daemon was never stopped"},
+		{name: "the runs in flight could not be read on a single try", arrange: func(d *fakeDaemon, err error) { d.inFlightErr = err }, wantDaemon: "the daemon was never stopped", isSingleTry: true},
 		{name: "the stop could not be asked", arrange: func(d *fakeDaemon, err error) { d.stopErr = err }, wantDaemon: "the daemon was never stopped", wantCalls: []string{"stop"}},
 		{name: "the stop could not be asked after a wait", arrange: func(d *fakeDaemon, err error) { d.inFlight, d.stopErr = 1, err }, wantDaemon: "the daemon was never stopped", wantCalls: []string{"stop"}, wantWaits: 1},
 		{name: "the hold failed", arrange: func(d *fakeDaemon, err error) { d.holdErr = err }, wantDaemon: "the daemon was stopped and runs again on ", wantCalls: []string{"stop", "hold", "start"}},
@@ -499,10 +503,18 @@ func TestAMoveThatCouldNotAskTheGateFailsAtOnceAndIsNoBusyGate(t *testing.T) {
 			s := newScratch(t)
 			failure := errors.New("the gate could not be asked")
 			test.arrange(s.daemon, failure)
-			var waits int
+			var waits, copies int
+			t.Cleanup(func() { copyOne = copyFile })
+			copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+				copies++
+				return copyFile(ctx, source, destination, report)
+			}
+			mover := s.mover()
+			if test.isSingleTry {
+				mover.Tries = 1
+			}
 
 			// Act
-			mover := s.mover()
 			mover.Waiting = func(error) { waits++ }
 			_, isCarried, err := mover.Move(context.Background(), s.old, s.devDrive)
 
@@ -522,6 +534,9 @@ func TestAMoveThatCouldNotAskTheGateFailsAtOnceAndIsNoBusyGate(t *testing.T) {
 			}
 			if waits != test.wantWaits {
 				t.Errorf("waited %d times, want %d", waits, test.wantWaits)
+			}
+			if test.isSingleTry && copies != 0 {
+				t.Errorf("copied %d files, want none before a single try fails", copies)
 			}
 			assertUntouched(t, s)
 		})
