@@ -12,6 +12,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/devdrive"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 )
 
@@ -29,23 +30,58 @@ var volumeFolders = []string{"System Volume Information", "$RECYCLE.BIN"}
 // its startup task removed and its folder too when that is empty. One that
 // holds files of the person's, and one the person already had, keep
 // everything but the home's own folder on it.
-func (m Machine) devDrive(ctx context.Context) ([]Item, error) {
+//
+// The gate's home can be in that folder, where NM_HOME names it. It goes
+// first, its daemon stopped with that NM_HOME, when no-mistakes goes with the
+// tools. Otherwise no-mistakes stays and its home with it: the rest of the
+// folder goes, and a drive Code Goblins made stays, with its startup task,
+// since it holds that home.
+func (m Machine) devDrive(ctx context.Context, choices Choices) ([]Item, error) {
 	config, err := home.ReadDevDriveConfig(m.Home.Root)
 	if err != nil {
 		return nil, err
 	}
-	var items []Item
 	folder := config.Root
+	if folder == "" {
+		return nil, nil
+	}
 	letter := filepath.VolumeName(folder)
-	if config.VHD == "" || letter == "" {
-		if folder == "" {
-			return nil, nil
+	gate, gateRoot, err := m.gateHomeOn(folder)
+	if err != nil {
+		return nil, err
+	}
+	isGateGoing, err := m.removesNoMistakes(choices)
+	if err != nil {
+		return nil, err
+	}
+	isGateKept := gate != "" && !isGateGoing
+	var items []Item
+	switch {
+	case isGateKept:
+		items = append(items, Item{Action: Leave, Group: GroupDevDrive, What: "no-mistakes's home " + gate + ", since no-mistakes stays", Where: gate})
+	case gate != "":
+		if isThere, _ := there(gate); isThere {
+			items = append(items, Item{Action: Remove, Group: GroupDevDrive, What: "no-mistakes's home on the Dev Drive " + letter, Where: gate, Bytes: sizeOf(gate), do: func(ctx context.Context) error {
+				m.stopGate(ctx, filepath.Join(m.LocalAppData, "no-mistakes", "no-mistakes.exe"), gateRoot)
+				return fsx.RemoveAll(gate)
+			}})
+		}
+	}
+	// folderItems remove the Code Goblins folder, or all of it but the gate's
+	// home when that stays.
+	folderItems := func(what string) ([]Item, error) {
+		if isGateKept {
+			rest, err := restOf(folder, gate, what+", all but no-mistakes's home")
+			return append(items, rest...), err
 		}
 		isThere, err := there(folder)
 		if err != nil || !isThere {
-			return nil, err
+			return items, err
 		}
-		return []Item{removal(GroupDevDrive, "the Code Goblins folder on your Dev Drive "+letter, folder)}, nil
+		return append(items, removal(GroupDevDrive, what, folder)), nil
+	}
+	if config.VHD == "" || letter == "" {
+		return folderItems("the Code Goblins folder on your Dev Drive " + letter)
 	}
 	attached, err := m.attached(ctx, config.VHD)
 	if err != nil {
@@ -58,11 +94,15 @@ func (m Machine) devDrive(ctx context.Context) ([]Item, error) {
 		}
 		if len(others) > 0 {
 			items = append(items, Item{Action: Leave, Group: GroupDevDrive, What: fmt.Sprintf("the Dev Drive %s, since it holds files that are not Code Goblins', such as %s", letter, strings.Join(others[:min(3, len(others))], ", ")), Where: config.VHD})
-			if isThere, _ := there(folder); isThere {
-				items = append(items, removal(GroupDevDrive, "the Code Goblins folder on the Dev Drive "+letter, folder))
-			}
+			return folderItems("the Code Goblins folder on the Dev Drive " + letter)
+		}
+	}
+	if isGateKept {
+		items = append(items, Item{Action: Leave, Group: GroupDevDrive, What: fmt.Sprintf("the Dev Drive %s, since it holds no-mistakes's home", letter), Where: config.VHD})
+		if !attached {
 			return items, nil
 		}
+		return folderItems("the Code Goblins folder on the Dev Drive " + letter)
 	}
 	// An ordinary user cannot see the file, its folder or the task, which
 	// only administrators may read, so each is in the plan while the home
@@ -137,6 +177,39 @@ func othersOn(letter, folder string) ([]string, error) {
 		others = append(others, name)
 	}
 	return others, nil
+}
+
+// restOf is the item that removes everything in folder but the entry that
+// is keep or holds it, or nothing when that entry is all there is.
+func restOf(folder, keep, what string) ([]Item, error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("uninstall: read what %s holds: %w", folder, err)
+	}
+	var rest []string
+	var bytes int64
+	for _, entry := range entries {
+		path := filepath.Join(folder, entry.Name())
+		if within(keep, path) {
+			continue
+		}
+		rest = append(rest, path)
+		bytes += sizeOf(path)
+	}
+	if len(rest) == 0 {
+		return nil, nil
+	}
+	return []Item{{Action: Remove, Group: GroupDevDrive, What: what, Where: folder, Bytes: bytes, do: func(context.Context) error {
+		for _, path := range rest {
+			if err := fsx.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}}}, nil
 }
 
 // quote is s as a single-quoted PowerShell string.

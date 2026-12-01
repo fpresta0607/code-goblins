@@ -15,6 +15,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/gatehome"
 )
 
 // FetchedFile is the home's record of what the install fetched, which
@@ -88,12 +89,18 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 		action = Remove
 	}
 	var items []Item
+	gateRoot, isGateNamed := "", false
+	if slices.ContainsFunc(fetched.Tools, isNoMistakes) {
+		if gateRoot, isGateNamed, err = m.gateHome(); err != nil {
+			return nil, err
+		}
+	}
 	npmRoot := ""
 	for _, tool := range fetched.Tools {
 		if (tool.Kind == "npm" || tool.Kind == "npm-file") && npmRoot == "" {
 			npmRoot = m.npmRoot(ctx)
 		}
-		where, others, isThere, remove, err := m.toolPlace(tool, npmRoot)
+		where, others, isThere, remove, err := m.toolPlace(tool, npmRoot, gateRoot)
 		if err != nil {
 			return nil, err
 		}
@@ -118,6 +125,16 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 				}})
 			}
 		}
+	}
+	// NM_HOME names no-mistakes' home, which goes with no-mistakes, so the
+	// variable goes too.
+	if isGateNamed {
+		items = append(items, Item{Action: action, Group: GroupTools, What: "its NM_HOME, which names no-mistakes's home " + gateRoot, Where: `HKCU\Environment\` + gatehome.Variable, do: func(context.Context) error {
+			if err := m.Install.Env.Unset(gatehome.Variable); err != nil {
+				return err
+			}
+			return m.Install.Env.Broadcast()
+		}})
 	}
 	for _, skill := range fetched.Skills {
 		if isThere, _ := there(skill); isThere {
@@ -147,8 +164,8 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 // toolPlace is where a fetched tool is, the other paths of its own that are
 // there, such as the commands npm made for it, whether it is still there,
 // and how it is removed: by the installer that put it there where there is
-// one.
-func (m Machine) toolPlace(tool FetchedTool, npmRoot string) (string, []string, bool, func(context.Context) error, error) {
+// one. gateRoot is no-mistakes' home, which its daemon serves.
+func (m Machine) toolPlace(tool FetchedTool, npmRoot, gateRoot string) (string, []string, bool, func(context.Context) error, error) {
 	run := func(name string, args ...string) func(context.Context) error {
 		return func(ctx context.Context) error {
 			result, err := m.Commands.Run(ctx, execx.Request{Name: name, Args: args})
@@ -216,11 +233,8 @@ func (m Machine) toolPlace(tool FetchedTool, npmRoot string) (string, []string, 
 		program := filepath.Join(folder, tool.Name+".exe")
 		isThere, _ := there(program)
 		return folder, nil, isThere, func(ctx context.Context) error {
-			// Its daemon holds the program, so it stops first, with no update
-			// check: no-mistakes runs a stale one as a program of its own in
-			// the background, which would hold the program and write
-			// ~\.no-mistakes again once both had gone.
-			_, _ = m.Commands.Run(ctx, execx.Request{Name: program, Args: []string{"daemon", "stop"}, Env: append(os.Environ(), "NO_MISTAKES_NO_UPDATE_CHECK=1")})
+			// Its daemon holds the program, so it stops first.
+			m.stopGate(ctx, program, gateRoot)
 			return fsx.RemoveAll(folder)
 		}, nil
 	}

@@ -30,7 +30,8 @@ type fetchedRecord struct {
 
 // The install records each tool it installed with the package its own
 // installer removes it by, and each of the tools' places that was not there
-// before, never one that was: the uninstall never guesses. A second install
+// before, never one that was: the uninstall never guesses. A gate home the
+// user's NM_HOME names on the Dev Drive is such a place. A second install
 // adds to the record and names no tool twice.
 func TestTheInstallRecordsWhatItFetchedAndNothingThatWasThere(t *testing.T) {
 	// Arrange
@@ -39,8 +40,13 @@ func TestTheInstallRecordsWhatItFetchedAndNothingThatWasThere(t *testing.T) {
 	stubs := map[string]string{
 		"git": "@exit /b 0\r\n",
 		"gh":  "@exit /b 0\r\n",
-		// Codex's install makes its own folder, as the real one does.
-		"npm": "@if \"%3\"==\"@openai/codex@0.160.1\" mkdir \"%USERPROFILE%\\.codex\" 2>nul\r\n@exit /b 0\r\n",
+		// Codex's install makes its own folder, as the real one does. While
+		// the install runs, a gate home is placed on the Dev Drive and named
+		// by the user's NM_HOME, as goblins install places it, which the
+		// stand-in goblins does not.
+		"npm": "@if \"%3\"==\"@openai/codex@0.160.1\" mkdir \"%USERPROFILE%\\.codex\" 2>nul\r\n" +
+			"@if \"%3\"==\"@openai/codex@0.160.1\" powershell -NoProfile -NonInteractive -Command \"$f = $env:GOBLINS_USER_ENV_FILE; $v = @{}; if (Test-Path -LiteralPath $f) { (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $v[$_.Name] = $_.Value } }; $v['NM_HOME'] = Join-Path $env:LOCALAPPDATA 'DevDrive\\CodeGoblins\\no-mistakes'; New-Item -ItemType Directory -Force -Path $v['NM_HOME'] | Out-Null; [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject $v))\"\r\n" +
+			"@exit /b 0\r\n",
 	}
 	internet := "function Invoke-WebRequest {\n" +
 		"  [CmdletBinding()] param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing)\n" +
@@ -74,6 +80,9 @@ func TestTheInstallRecordsWhatItFetchedAndNothingThatWasThere(t *testing.T) {
 	}
 	if !slices.ContainsFunc(record.Places, func(place string) bool { return strings.EqualFold(place, filepath.Join(profile, ".codex")) }) {
 		t.Errorf("the record's places are %v, want ~\\.codex, which the install made", record.Places)
+	}
+	if gateHome := filepath.Join(local, "DevDrive", "CodeGoblins", "no-mistakes"); !slices.ContainsFunc(record.Places, func(place string) bool { return strings.EqualFold(place, gateHome) }) {
+		t.Errorf("the record's places are %v, want the gate home %s, which NM_HOME names on the Dev Drive", record.Places, gateHome)
 	}
 	if slices.ContainsFunc(record.Places, func(place string) bool { return strings.EqualFold(place, filepath.Join(profile, ".pi")) }) {
 		t.Errorf("the record's places are %v, want no ~\\.pi, which was there before", record.Places)

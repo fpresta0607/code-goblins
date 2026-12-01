@@ -159,11 +159,27 @@
         return
     }
 
+    # Get-UserEnvironment returns the user-scope variable $Name. Where
+    # GOBLINS_USER_ENV_FILE is set it reads that file, which stands in for the
+    # user-scope environment as it does for Add-UserPath and goblins install, so a
+    # test's install never reads the machine's own user environment.
+    function Get-UserEnvironment([string]$Name) {
+        if (-not $env:GOBLINS_USER_ENV_FILE) {
+            return [Environment]::GetEnvironmentVariable($Name, "User")
+        }
+        if (-not (Test-Path -LiteralPath $env:GOBLINS_USER_ENV_FILE)) {
+            return $null
+        }
+        return (Get-Content -Raw -LiteralPath $env:GOBLINS_USER_ENV_FILE | ConvertFrom-Json).$Name
+    }
+
     # The uninstall leaves the tools this install fetches, unless the person
     # chooses to remove them, and removes them only by this install's record
     # of what it fetched, never by a guess. So the places the tools keep
     # their own files are read before anything is installed, and a place
     # that was not there before the first install is the install's.
+    # no-mistakes keeps its home where the user's NM_HOME names it, such as
+    # the home's Dev Drive, where goblins install places it.
     $toolPlaces = @(
         (Join-Path $env:USERPROFILE ".claude"), (Join-Path $env:USERPROFILE ".claude.json"),
         (Join-Path $env:USERPROFILE ".codex"), (Join-Path $env:USERPROFILE ".pi"),
@@ -174,7 +190,11 @@
     if ($env:APPDATA) {
         $toolPlaces += Join-Path $env:APPDATA "npm"
     }
-    $placesBefore = @($toolPlaces | Where-Object { Test-Path -LiteralPath $_ })
+    $gateHomeBefore = Get-UserEnvironment "NM_HOME"
+    if ($gateHomeBefore) {
+        $toolPlaces += $gateHomeBefore
+    }
+    $placesBefore =@($toolPlaces | Where-Object { Test-Path -LiteralPath $_ })
     $fetchedTools = New-Object System.Collections.Generic.List[object]
     $addedPath = New-Object System.Collections.Generic.List[string]
     $addedSkills = New-Object System.Collections.Generic.List[string]
@@ -319,20 +339,6 @@
         }
         Move-Item -LiteralPath $Download -Destination (Join-Path (Split-Path -Parent $Download) $Name) -Force
         Write-Detail "Verified $Name against the release's SHA256SUMS ($actual)$signed."
-    }
-
-    # Get-UserEnvironment returns the user-scope variable $Name. Where
-    # GOBLINS_USER_ENV_FILE is set it reads that file, which stands in for the
-    # user-scope environment as it does for Add-UserPath and goblins install, so a
-    # test's install never reads the machine's own user environment.
-    function Get-UserEnvironment([string]$Name) {
-        if (-not $env:GOBLINS_USER_ENV_FILE) {
-            return [Environment]::GetEnvironmentVariable($Name, "User")
-        }
-        if (-not (Test-Path -LiteralPath $env:GOBLINS_USER_ENV_FILE)) {
-            return $null
-        }
-        return (Get-Content -Raw -LiteralPath $env:GOBLINS_USER_ENV_FILE | ConvertFrom-Json).$Name
     }
 
     # Install-Home runs goblins install from $Program, which picks the home itself:
@@ -1212,7 +1218,12 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     }
     $record.skills = @(@($record.skills) + @($addedSkills) | Select-Object -Unique)
     $record.path = @(@($record.path) + @($addedPath) | Select-Object -Unique)
-    $madePlaces = @($toolPlaces | Where-Object { (Test-Path -LiteralPath $_) -and -not ($placesBefore -contains $_) })
+    # goblins install names a gate home it placed on the Dev Drive only now.
+    $gateHomeAfter = Get-UserEnvironment "NM_HOME"
+    if ($gateHomeAfter -and -not ($toolPlaces -contains $gateHomeAfter)) {
+        $toolPlaces += $gateHomeAfter
+    }
+    $madePlaces =@($toolPlaces | Where-Object { (Test-Path -LiteralPath $_) -and -not ($placesBefore -contains $_) })
     $record.places = @(@($record.places) + $madePlaces | Select-Object -Unique)
     try {
         [IO.File]::WriteAllText($fetchedFile, (ConvertTo-Json -InputObject $record -Depth 4))
