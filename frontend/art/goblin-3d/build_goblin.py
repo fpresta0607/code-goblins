@@ -437,24 +437,40 @@ def build_body(collection: bpy.types.Collection, materials: Materials) -> None:
         tip.rotation_euler = (math.radians(-12), 0, 0)
 
 
+def build_arm(name: str, collection: bpy.types.Collection, materials: Materials, points: Sequence[Vector], radius: float) -> None:
+    """A sleeve along points that ends in a rolled cuff with a green hand coming out of it.
+
+    The hand starts inside the sleeve and passes through the cuff, whose hole
+    is narrower than the wrist, so cloth meets skin with no gap from any side.
+    """
+    tube("sleeve_" + name, collection, materials["hoodie"], points, radius)
+    wrist = points[-1]
+    reach = (points[-1] - points[-2]).normalized()
+    turn = aim(reach, Vector((0, -1, 0)))
+    across, up = turn.col[0].xyz, turn.col[1].xyz
+    cuff_centre = wrist - reach * 0.03
+    cuff = [cuff_centre + (across * math.cos(angle) + up * math.sin(angle)) * radius * 0.72 for angle in (2 * math.pi * step / 24 for step in range(24))]
+    tube("cuff_" + name, collection, materials["hoodie"], cuff, radius * 0.34, is_closed=True)
+    hand = ellipsoid("hand_" + name, collection, materials["skin"], (0, 0, 0), (1, 1, 1))
+    hand.matrix_world = Matrix.Translation(wrist + reach * 0.15) @ turn @ Matrix.Diagonal((0.18, 0.15, 0.25, 1))
+
+
 def build_crossed_arms(collection: bpy.types.Collection, materials: Materials) -> None:
-    tube("sleeve_left", collection, materials["hoodie"], [
-        Vector((-0.9, -0.05, -1.5)), Vector((-0.94, -0.5, -1.92)), Vector((-0.2, -0.85, -1.92)), Vector((0.36, -0.82, -1.86)),
+    # The left forearm crosses on top and its hand rests by the right elbow.
+    # The right forearm crosses below and its hand comes out under the left elbow.
+    build_arm("left", collection, materials, [
+        Vector((-0.9, -0.05, -1.5)), Vector((-0.95, -0.5, -1.95)), Vector((-0.25, -0.92, -1.9)), Vector((0.46, -0.9, -1.84)),
     ], 0.235)
-    tube("sleeve_right", collection, materials["hoodie"], [
-        Vector((0.9, -0.05, -1.5)), Vector((0.92, -0.48, -2.04)), Vector((0.2, -0.72, -2.12)), Vector((-0.36, -0.7, -2.06)),
+    build_arm("right", collection, materials, [
+        Vector((0.9, -0.05, -1.5)), Vector((0.94, -0.48, -2.1)), Vector((0.25, -0.84, -2.2)), Vector((-0.46, -0.86, -2.12)),
     ], 0.23)
-    # Each hand rests on the other arm near its elbow, so both show from the front.
-    ellipsoid("hand_left", collection, materials["skin"], (0.64, -0.96, -1.84), (0.24, 0.18, 0.17), (0, math.radians(-18), math.radians(-10)))
-    ellipsoid("hand_right", collection, materials["skin"], (-0.66, -0.98, -1.76), (0.24, 0.18, 0.17), (0, math.radians(18), math.radians(10)))
 
 
 def build_holding_arms(collection: bpy.types.Collection, materials: Materials) -> None:
     for side, name in ((-1, "left"), (1, "right")):
-        tube("hold_sleeve_" + name, collection, materials["hoodie"], [
+        build_arm("hold_" + name, collection, materials, [
             Vector((side * 1.2, 0.08, -1.5)), Vector((side * 1.08, -0.55, -2.05)), Vector((side * 0.58, -1.15, -1.95)),
         ], 0.28)
-        ellipsoid("hold_hand_" + name, collection, materials["skin"], (side * 0.42, -1.36, -1.86), (0.22, 0.2, 0.18))
 
 
 def build_crown(collection: bpy.types.Collection, materials: Materials) -> bpy.types.Object:
