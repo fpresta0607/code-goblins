@@ -85,7 +85,7 @@ for (const width of [1440, 390]) {
     await expect(tree(main).getByRole("button", { name: "Needs a look, 4" })).toBeVisible();
     await expect(tree(main).locator(".connector-leaf")).toHaveText(["Command-line tools3", "Harness sign-ins1", "User environment credentials1", "Built in to every goblin1"]);
     await expect(tree(main).locator(".connector-tag")).toHaveText(["Global", "Local", "Goblin", "Goblin", "Yours only"]);
-    await expect(tree(main).locator(".connector-tree-list > li > .connector-node")).toHaveText(["acme2 private · 1 in repo", "globex1 private"]);
+    await expect(tree(main).locator(".connector-tree-list > li > .connector-node")).toHaveText(["acme2 private · 1 in project", "globex1 private"]);
     await expect(tree(main).getByRole("button", { name: "globex, 1 private, needs a look" })).toBeVisible();
     await expect(tree(main).getByRole("button", { name: ZEKE + ", carries 1, needs a look" })).toBeVisible();
     await expect(tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" })).toBeVisible();
@@ -163,7 +163,7 @@ for (const width of [1440, 390]) {
     await expect(kept.locator(".connector-tag").last()).toHaveText("Local");
     await expect(group(main, "From this PC")).toContainText("3 tools, 1 harness sign-in, 1 credential and 1 built-in, the same for every project.");
     await expect(group(main, "Goblins").locator(".connector-open")).toHaveText(ZEKE);
-    if (isWide) await expect(tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" })).toHaveAttribute("aria-current", "location");
+    if (isWide) await expect(tree(main).getByRole("button", { name: "acme, 2 private · 1 in project" })).toHaveAttribute("aria-current", "location");
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-project-${width}.png`) });
 
@@ -244,7 +244,7 @@ for (const width of [1440, 390]) {
 
     // Act: across to another project from the tree, where the page is wide, then home by the breadcrumb.
     if (width === 1440) {
-      await tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" }).click();
+      await tree(main).getByRole("button", { name: "acme, 2 private · 1 in project" }).click();
       await expect(main.getByRole("region", { name: "acme view" })).toBeFocused();
       await tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" }).click();
     }
@@ -270,7 +270,7 @@ for (const width of [1440, 390]) {
     const projects = group(main, "Project");
     await expect(projects.locator(".connector-sub")).toHaveText(["acme · Supabase project …k3tv", "acme · Supabase project …k3tv", "globex · Supabase project …q7wk"]);
     await expect(projects.getByRole("button", { name: "Supabase, globex" })).toBeVisible();
-    await expect(main.getByText("6 matches, searched in the saved snapshot: nothing was checked to answer it.")).toBeVisible();
+    await expect(main.getByText("6 matches, searched in the saved copy: nothing was checked to answer it.")).toBeVisible();
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-search-${width}.png`) });
 
@@ -383,7 +383,7 @@ test("with no goblin running the page still shows this PC and every project from
   // Act
   await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
   const main = page.getByRole("main", { name: "Connectors" });
-  await tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" }).click();
+  await tree(main).getByRole("button", { name: "acme, 2 private · 1 in project" }).click();
 
   // Assert
   await expect(main.getByText("No goblin is running in this project.", { exact: true })).toBeVisible();

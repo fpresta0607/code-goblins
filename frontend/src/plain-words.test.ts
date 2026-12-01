@@ -12,7 +12,7 @@ test("the word table lists each inside word with its plain word and keeps the fl
   // Assert
   assert.ok(WORDS.length >= 5, "the table has its rows");
   for (const { inside, plain } of WORDS) assert.ok(inside && plain, `a row names both words: ${inside} | ${plain}`);
-  for (const name of ["goblin", "CEO", "Command Center", "Scrawl", "Supreme Overlord"]) {
+  for (const name of ["goblin", "CEO", "Command Center", "Scrawl", "Supreme Overlord", "harness"]) {
     assert.ok(!WORDS.some(({ inside }) => inside.toLowerCase() === name.toLowerCase()), `${name} stays`);
   }
 });
@@ -27,7 +27,7 @@ test("no string the board shows holds a listed word", () => {
 
 for (const { name, code, word } of [
   { name: "text between tags", code: "export const Row = () => <p>Open the worktree</p>;", word: "worktree" },
-  { name: "a label", code: "export const Row = () => <button aria-label=\"Harness\" />;", word: "Harness" },
+  { name: "a label", code: "export const Row = () => <button aria-label=\"Worktree\" />;", word: "Worktree" },
   { name: "a sentence in a string", code: "export const WHY = \"The kernel's pools hold it\";", word: "kernel" },
   { name: "a plural in a template", code: "export const why = (n: number) => `${n} snapshots kept`;", word: "snapshots" },
 ]) {

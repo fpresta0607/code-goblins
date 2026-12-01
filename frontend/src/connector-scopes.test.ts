@@ -50,7 +50,7 @@ test("This PC counts what every goblin gets, the harness sign-ins with it, and l
   // Assert
   assert.equal(pc.total, 6);
   assert.equal(pc.words, "2 tools, 2 harness sign-ins, 1 credential and 1 built-in");
-  assert.deepEqual(pc.groups.map((group) => [group.title, group.count]), [["Command-line tools", 2], ["AI app sign-ins", 2], ["User environment credentials", 1], ["Built in to every goblin", 1]]);
+  assert.deepEqual(pc.groups.map((group) => [group.title, group.count]), [["Command-line tools", 2], ["Harness sign-ins", 2], ["User environment credentials", 1], ["Built in to every goblin", 1]]);
   assert.equal(yoursCount(view), 2);
 });
 

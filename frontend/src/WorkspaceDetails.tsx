@@ -56,7 +56,7 @@ export function WorkspaceDetails({ task, node, snapshot, connected, onConnectors
     {isCeo && !snapshot.example && <Disclosure kind="remote-access" title="Remote access"><RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} /><WorkerMachines /><AppBadgeSetting instance={snapshot.instance} /></Disclosure>}
     <Disclosure kind="harness" title="Harness">
       {task && !child ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <>
-        {!(isCeo && isCeoRestartOffered(snapshot)) && <ul className="connection-list" aria-label="AI app and model">
+        {!(isCeo && isCeoRestartOffered(snapshot)) && <ul className="connection-list" aria-label="Harness and model">
           {harness && <li><ConnectorMark mark={harnessMark(child ? node.harness : details?.harness || "")} label={harness} /><span className="connection-name">{harness}</span></li>}
           {model && <li><ConnectorMark mark={provider.mark} label={provider.provider} /><span className="connection-name">{model}<span className="chip">Model</span></span></li>}
         </ul>}

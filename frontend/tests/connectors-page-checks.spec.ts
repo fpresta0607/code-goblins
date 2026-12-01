@@ -49,7 +49,7 @@ test("opening the page reads the saved snapshot once and posts nothing, and sear
 
   // Act: search every level, then move through the levels, and let a long time pass.
   await page.getByRole("searchbox", { name: "Search connectors" }).fill("supabase");
-  await expect(page.getByText("6 matches, searched in the saved snapshot", { exact: false })).toBeVisible();
+  await expect(page.getByText("6 matches, searched in the saved copy", { exact: false })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search connectors" }).fill("");
   await thisPc(page).click();
   await crumbs(page).getByRole("button", { name: "Connectors", exact: true }).click();
@@ -360,7 +360,7 @@ test("a check that never ends is read 30 more times and then left, and the page 
 
   // Assert
   await expect.poll(() => supervisor.reads).toBe(32);
-  await expect(page.getByRole("status").first()).toHaveText(/^Saved snapshot, oldest check/);
+  await expect(page.getByRole("status").first()).toHaveText(/^Saved copy, oldest check/);
 });
 
 test("when the board's goblins change the snapshot is read again, and a snapshot that cannot be read is named to the CEO once and says so without an alert", async ({ page }) => {

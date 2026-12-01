@@ -110,7 +110,7 @@ export function EnginePane({ setting, harness, model, effort, mode, control, onP
       {catalogError ? <button type="button" className="labelled-button engine-pane-retry" onClick={reload}><Icon name="refresh" />Retry</button>
         : !catalog ? <p className="engine-pane-note" role="status">Reading the session's models…</p>
         : offered?.reason ? <p className="engine-pane-note" role="status">{linkedText(offered.reason)}</p>
-        : !listed.length ? <p className="engine-pane-note" role="status">This AI app lists no models.</p>
+        : !listed.length ? <p className="engine-pane-note" role="status">This harness lists no models.</p>
         : listed.map((each) => {
           const hasEfforts = each.efforts.length > 0;
           return <button key={each.id} data-model={each.id} type="button" role="menuitemradio" aria-checked={each === running}
