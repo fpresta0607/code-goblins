@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -28,6 +29,7 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	harnessName := flags.String("harness", "", "claude, codex, or pi")
 	model := flags.String("model", "", "model for the new harness")
 	effort := flags.String("effort", "", "reasoning effort for the new harness")
+	account := flags.String("account", "", "Claude account, one the home's config/fleet.json names, for a Claude goblin to go on from a handoff")
 	generation := flags.String("generation", "", "switch only the selected task session")
 	forceDirty := flags.Bool("force-dirty", false, "switch even though the worktree has uncommitted changes")
 	restart := flags.Bool("restart", false, "start the goblin's own harness, model and effort again on its conversation, onto any update of its harness")
@@ -41,8 +43,8 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		fmt.Fprintln(stderr, "goblins switch: --renamed goes with --restart, not --terminal")
 		return 2
 	}
-	if *inTerminal && (*restart || *harnessName != "" || *model != "" || *effort != "") {
-		fmt.Fprintln(stderr, "goblins switch: --terminal keeps the goblin's own harness, model and effort; leave out --restart, --harness, --model and --effort")
+	if *inTerminal && (*restart || *harnessName != "" || *model != "" || *effort != "" || *account != "") {
+		fmt.Fprintln(stderr, "goblins switch: --terminal keeps the goblin's own harness, model and effort; leave out --restart, --harness, --model, --effort and --account")
 		return 2
 	}
 	if *isAfterAPIError && (!*restart || *renamed) {
@@ -54,12 +56,12 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		fmt.Fprintln(stderr, "goblins switch: --renamed goes with --restart")
 		return 2
 	}
-	if *restart && (*harnessName != "" || *model != "" || *effort != "") {
-		fmt.Fprintln(stderr, "goblins switch: --restart keeps the goblin's own harness, model and effort; leave out --harness, --model and --effort")
+	if *restart && (*harnessName != "" || *model != "" || *effort != "" || *account != "") {
+		fmt.Fprintln(stderr, "goblins switch: --restart keeps the goblin's own harness, model and effort; leave out --harness, --model, --effort and --account")
 		return 2
 	}
-	if !*restart && *harnessName == "" && *model == "" && *effort == "" {
-		fmt.Fprintln(stderr, "goblins switch: one of --harness, --model, --effort, --restart or --terminal is required")
+	if !*restart && *harnessName == "" && *model == "" && *effort == "" && *account == "" {
+		fmt.Fprintln(stderr, "goblins switch: one of --harness, --model, --effort, --account, --restart or --terminal is required")
 		return 2
 	}
 	if *harnessName != "" && !validSpawnHarness(*harnessName) {
@@ -76,6 +78,10 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if *account != "" && cmp.Or(*harnessName, meta.Harness) != string(harness.Claude) {
+		fmt.Fprintln(stderr, "goblins switch: --account names a Claude account, and the goblin would not run on Claude")
+		return 2
 	}
 	// A handed-off goblin's branch is the cloud session's to build on, and a
 	// switch relaunches a paused goblin outside its lifecycle.
@@ -99,6 +105,7 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		Harness:    harness.Kind(*harnessName),
 		Model:      *model,
 		Effort:     *effort,
+		Account:    *account,
 		Generation: pinned,
 		ForceDirty: *forceDirty,
 		Restart:    *restart,
@@ -117,7 +124,10 @@ func runSwitch(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	if *isAfterAPIError {
 		request.ResumeNote = apiErrorRestartNote
 	}
-	if request.Harness == "" || string(request.Harness) == meta.Harness {
+	// A conversation is resumed only on its own harness and account: Claude
+	// keeps a session for each account's folder, so a goblin moved to another
+	// account goes on from a handoff.
+	if (request.Harness == "" || string(request.Harness) == meta.Harness) && (request.Account == "" || request.Account == meta.Account) {
 		if request.ResumeSession, err = taskSession(h.State, meta); err != nil {
 			fmt.Fprintf(stderr, "switch: %v\n", err)
 			return 1

@@ -18,7 +18,7 @@ import { credentialAsk, credentialFinish, onThisMachine } from "./credentials";
 import { BrowserSignInCard } from "./browser-signin-card";
 import { signInHeading, signInOutcome } from "./browser-signins";
 import { questionAnswer, questionChoices, questionSelection } from "./questionChoices";
-import { linkedText, plainMessage } from "./messageText";
+import { linkedText, plainMessage, questionTitle } from "./messageText";
 import { personaFor, WAITING_ON_YOU } from "./workflow";
 import { EMPTY_DRAFT, QuestionCard, type Draft } from "./QuestionCard";
 import { ReviewCard, reviewImages } from "./ReviewCard";
@@ -410,6 +410,9 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
     return release(candidate) ? "Code Goblins" : taskOf(candidate) ? goblin ? goblinName(goblin) : taskOf(candidate) : "The CEO";
   };
   const textOf = (candidate: Item) => candidate.kind === "browser-signin" ? signInHeading(candidate.signin) : candidate.kind === "question" ? plainMessage(candidate.question.text) : candidate.kind === "review" ? reviewLine(candidate.review) : candidate.kind === "credential" ? credentialAsk(candidate.request) : candidate.run.update ? "Update to " + candidate.run.update.to + " from " + candidate.run.update.from : candidate.run.title;
+  // A waiting question's row reads its title whole, and History its whole text.
+  const titleOf = (candidate: Item) => candidate.kind === "question" ? questionTitle(candidate.question.text) : "";
+  const rowTextOf = (candidate: Item) => titleOf(candidate) || textOf(candidate);
   const created = (candidate: Item) => candidate.kind === "browser-signin" ? candidate.signin.created_at : candidate.kind === "question" ? candidate.question.created_at : candidate.kind === "review" ? candidate.review.created_at : candidate.kind === "credential" ? candidate.request.created_at : candidate.run.created_at;
   const iconOf = (candidate: Item) => candidate.kind === "browser-signin" ? "lock" : candidate.kind === "question" ? candidate.question.image_count ? "images" : "question" : candidate.kind === "review" ? candidate.review.document ? "file" : candidate.review.image_count ? "images" : "comment" : candidate.kind === "credential" ? "key" : candidate.run.update ? "download" : candidate.run.ceo_unwoken ? "refresh" : "play";
   const pageFor = (candidate: Question) => questionPage(presentations, candidate);
@@ -457,9 +460,9 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               row. A page opens only from the item's card. */}
           {needing ? <ul className="inbox-list waiting">{waiting.map((candidate) => <li key={candidate.key} className={"opens-item" + (release(candidate) ? " release-row" : "")} onClick={() => { setInbox(false); setOpen(true); show(candidate.key); }}>
             <Avatar persona={release(candidate) ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
-            <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className="inbox-summary">{textOf(candidate)}</span></span>
+            <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className={"inbox-summary" + (titleOf(candidate) ? " whole" : "")}>{rowTextOf(candidate)}</span></span>
             <time>{rowAge(created(candidate), now)}</time>
-            <button type="button" className="icon-button raised" aria-label={"Answer " + askerOf(candidate) + ": " + textOf(candidate)}><Icon name={iconOf(candidate)} /></button>
+            <button type="button" className="icon-button raised" aria-label={"Answer " + askerOf(candidate) + ": " + rowTextOf(candidate)}><Icon name={iconOf(candidate)} /></button>
           </li>)}{watching.map((event) => <li key={"watch:" + event.id}>
             <Avatar persona={event.ceo_identity ? "ceo" : personaFor(snapshot.tasks.find((task) => task.id === event.task_id))} small />
             <span className="inbox-text"><strong>{presenter(event)}</strong><span className="inbox-summary">{event.watch}</span></span>

@@ -259,7 +259,7 @@ func build(found findings, asked Level) Plan {
 		if len(plan.Unknown) > 1 {
 			subject = fmt.Sprintf("%s and %d more files are", plan.Unknown[0], len(plan.Unknown)-1)
 		}
-		plan.Required, plan.Why = Full, subject+" in no package, under no contract and not listed as outside the Go checks"
+		plan.Required, plan.Why = Full, subject+" in no package and not listed as outside the Go checks"
 	}
 	if plan.Everything {
 		plan.Required, plan.Why = Full, "go.mod or go.sum changed"
