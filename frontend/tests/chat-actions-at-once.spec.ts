@@ -276,18 +276,19 @@ test.describe("in Modern Chat", () => {
     await openOn(page, "claude", [held()]);
     const posts = await supervisor(page, () => ({ after: ANSWER_MS.claude.now }));
     const answer = page.waitForResponse("**/api/actions");
+    const pressed = Date.now();
     await row(page).getByRole("button", { name: "Send now", exact: true }).click();
     await answer;
     await page.waitForTimeout(100);
-    const answered = Date.now();
 
     // Act
     await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), snapshot({ revision: 2, actions: [unsent()] }, { harness: "claude" }));
 
-    // Assert: well before the press's own while runs out.
+    // Assert: well before the press's own while, which starts at the answer,
+    // runs out.
     const shown = page.locator(".messages-view:not([hidden]) .queued-message.pane[data-queued='q1']");
     await expect(shown.locator(".queued-state")).toHaveText("Not sent");
-    expect(Date.now() - answered, "the snapshot settles the press, not its while").toBeLessThan(SEND_NOW_SETTLE_MS);
+    expect(Date.now() - pressed, "the snapshot settles the press, not its while").toBeLessThan(SEND_NOW_SETTLE_MS);
     await expect(shown.getByRole("button", { name: "Send now", exact: true })).toBeEnabled();
     expect(posts).toEqual([{ kind: "message_now", target: "q1" }]);
   });
@@ -459,6 +460,61 @@ test.describe("while the supervisor is busy", () => {
       expect(posts).toEqual([{ kind: press === "Cancel" ? "message_withdraw" : "message_now", target: "q1" }]);
     });
   }
+
+  // A Send now the supervisor took reads Sending for its while, then, with
+  // the board's copy changed as its harness's key did not have it taken,
+  // Queued with Send now again (queued-presses.ts). A Cancel of it refused
+  // puts the message back as that Send now would have left it by then.
+  for (const { when, isLate, look } of [
+    { when: "inside", isLate: false, look: /^row: Sending, solid, Send now off, Edit, Cancel \|/ },
+    { when: "after", isLate: true, look: /^row: Queued, dim, Send now, Edit, Cancel \|/ },
+  ]) {
+    test(`a Cancel refused ${when} the while of a Send now the supervisor took puts the message back as that Send now left it`, async ({ page }) => {
+      // Arrange
+      const refusal = "It was already typed into " + GOBLIN.id + "'s turn.";
+      await openOn(page, "claude", [held()]);
+      const cancel = busy();
+      const posts = await supervisor(page, (body) => body.kind === "message_now" ? { after: ANSWER_MS.claude.now } : { after: cancel.answered, refusal });
+      await watch(page);
+      const answer = page.waitForResponse("**/api/actions");
+      await row(page).getByRole("button", { name: "Send now", exact: true }).click();
+      await answer;
+
+      // Act
+      await row(page).getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(row(page)).toHaveCount(0);
+      if (isLate) {
+        await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })),
+          snapshot({ revision: 2, actions: [held({ message: "Typed while it was working and sent now.", updated_at: "2026-10-22T09:01:05Z" })] }));
+        await page.waitForTimeout(SEND_NOW_SETTLE_MS + 300);
+      }
+      cancel.go();
+
+      // Assert
+      await expect(box(page).locator(".composer-banner")).toHaveText(refusal);
+      await expect.poll(async () => (await looks(page)).at(-1)?.look).toMatch(look);
+      expect(posts).toEqual([{ kind: "message_now", target: "q1" }, { kind: "message_withdraw", target: "q1" }]);
+    });
+  }
+
+  test("his Cancel of the only message in an empty conversation shows the conversation empty, before the supervisor answers", async ({ page }) => {
+    // Arrange
+    await open(page, snapshot({ actions: [held()] }), undefined, { ...PAGE, messages: [] });
+    await openGoblin(page);
+    const cancel = busy();
+    const posts = await supervisor(page, () => ({ after: cancel.answered, publish: snapshot({ revision: 2, actions: [] }) }));
+    const empty = page.locator(".messages-view:not([hidden]) .messages-empty");
+    await expect(row(page)).toBeVisible();
+    await expect(empty).toHaveCount(0);
+
+    // Act
+    await row(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.poll(() => posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
+
+    // Assert
+    await expect(empty).toHaveText("No messages yet");
+    cancel.go();
+  });
 
   test("a harness that does not stop its turn gives Stop back once its while to stop is up, and a second Stop presses Escape again", async ({ page }) => {
     // Arrange
