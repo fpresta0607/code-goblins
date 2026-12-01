@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -151,7 +152,12 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			problems = errors.Join(problems, err)
 			continue
 		}
-		if allowanceBlocked(watched, harness, model, now) {
+		// A goblin resumes on its own Claude account while it stays on Claude.
+		account := ""
+		if harness == meta.Harness {
+			account = meta.Account
+		}
+		if allowanceBlocked(watched, quota.Allowance(harness, account), model, now) {
 			continue
 		}
 		harnesses[meta.ID] = room.startHarness(harness)

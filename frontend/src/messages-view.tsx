@@ -892,7 +892,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, []);
-  const readings = usageReadings(harness, composing.usage, subscriptions, spend);
+  const readings = usageReadings(harness, composing.usage, subscriptions, spend, task?.account);
   const ends = turnEnds(conversation, held.isWorking);
   const reachesEnd = spans[spans.length - 1].end === conversation.length;
   const waiting = [...held.pending, ...held.sending.filter((send) => send.task === (held.task?.id ?? "") && !held.pending.some((action) => action.id === send.id)).map((send) =>

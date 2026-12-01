@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -318,7 +317,7 @@ func installService(root string) (install.Service, error) {
 		Skills:       skills,
 		Binary:       binary,
 		Harnesses:    harnessmap.Find(os.Getenv, userHome),
-		Link:         junction(commands),
+		Link:         harnessmap.Junction(commands),
 		// The Start at login entry, which an install sets unless it was
 		// turned off and an uninstall removes, and the entry in Installed
 		// apps. A machine whose user environment is a file, as a test's is,
@@ -366,19 +365,4 @@ func installTarget() (installbase.Target, error) {
 		return installbase.Target{}, fmt.Errorf("goblins install: resolve the per-user home: %w", err)
 	}
 	return installbase.FindTarget(homesetting.Settings{EnvStore: installbase.NewEnvStore(execx.OSRunner{})}, standard)
-}
-
-// junction links a directory through cmd's mklink /J, which needs no
-// privilege where a symbolic link would.
-func junction(commands execx.Runner) harnessmap.Linker {
-	return func(link, target string) error {
-		result, err := commands.Run(context.Background(), execx.Request{Name: "cmd", Args: []string{"/c", "mklink", "/J", link, target}})
-		if err != nil {
-			return err
-		}
-		if result.ExitCode != 0 {
-			return fmt.Errorf("mklink /J exited with code %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stdout)+string(result.Stderr)))
-		}
-		return nil
-	}
 }

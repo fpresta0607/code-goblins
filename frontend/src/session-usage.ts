@@ -55,15 +55,16 @@ export function formatAge(at: string, now: number): string {
 
 // usageReadings is every reading the session backs: the context its last
 // request carried against its model's window, the week its Claude or Codex
-// subscription has used, and, for any other harness, the spend of the
-// OpenRouter key it runs on against that key's limit.
-export function usageReadings(harness: string, usage?: SessionUsage, subscriptions: SubscriptionUsage[] = [], spend: KeySpend[] = []): UsageReading[] {
+// subscription has used, its own Claude account's where it runs on one, and,
+// for any other harness, the spend of the OpenRouter key it runs on against
+// that key's limit.
+export function usageReadings(harness: string, usage?: SessionUsage, subscriptions: SubscriptionUsage[] = [], spend: KeySpend[] = [], account = ""): UsageReading[] {
   const readings: UsageReading[] = [];
   if (usage && usage.context_window > 0 && usage.context_tokens > 0) {
     readings.push({ key: "context", label: "Context", percent: share(usage.context_tokens, usage.context_window), detail: formatCount(usage.context_tokens) + " of " + formatCount(usage.context_window) + " tokens" });
   }
   if (harness === "claude" || harness === "codex") {
-    const subscription = subscriptions.find((each) => each.provider === harness);
+    const subscription = subscriptions.find((each) => each.provider === harness && (each.account ?? "") === account);
     if (subscription?.status === "available" && subscription.percent_remaining != null) {
       readings.push({ key: "week", label: "Week", percent: share(100 - subscription.percent_remaining, 100), detail: subscription.resets_at ? "Resets " + resetText(subscription.resets_at) : Math.round(subscription.percent_remaining) + "% left" });
     }

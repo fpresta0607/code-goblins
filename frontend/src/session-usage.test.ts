@@ -47,6 +47,17 @@ for (const harness of ["claude", "codex"] as const) {
   });
 }
 
+test("a Claude session on an account reads that account's week", () => {
+  // Arrange
+  const subscriptions = [week("claude", 12), { ...week("claude", 40), account: "two" }];
+
+  // Act
+  const readings = usageReadings("claude", undefined, subscriptions, [], "two");
+
+  // Assert
+  assert.deepEqual(readings.map((reading) => reading.detail), ["40% left"]);
+});
+
 for (const [name, subscription] of [["unread", week("claude", null)], ["stale", week("claude", 40, "stale")], ["signed out", week("claude", 40, "auth_required")]] as const) {
   test(`a subscription that is ${name} draws no week reading`, () => {
     assert.deepEqual(usageReadings("claude", usage, [subscription]).map((reading) => reading.key), ["context"]);

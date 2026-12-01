@@ -11,6 +11,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/axi"
@@ -151,6 +152,32 @@ type Reader struct {
 	// Now is the clock the snapshot's age is judged against; nil means the
 	// wall clock.
 	Now func() time.Time
+	// Accounts are the Claude accounts read apart from the sign-in the
+	// environment names, each into its own Allowance; nil reads none.
+	Accounts func() ([]Account, error)
+}
+
+// Account is a Claude account read apart from the sign-in the environment
+// names: its name, the Claude Code folder it is signed in to, and the folder
+// quota-axi keeps its cache of it in, which no other reading shares, since
+// quota-axi keeps one cache for each provider and would mix two accounts'.
+// IsDefault says its folder is the one the environment names, so its reading
+// is that sign-in's and no second read is made.
+type Account struct {
+	Name      string
+	Folder    string
+	Cache     string
+	IsDefault bool
+}
+
+// Allowance is the name the allowance a goblin on harness and account draws
+// from goes by in a Report's Providers: the harness's own, or the harness, a
+// colon and the account for one on a Claude account the home names (#3032).
+func Allowance(harness, account string) string {
+	if account == "" {
+		return harness
+	}
+	return harness + ":" + account
 }
 
 // Read returns the report, or the one-line reason the check was skipped. A
@@ -169,7 +196,44 @@ func (r Reader) Read(ctx context.Context) (Report, string) {
 	if err != nil {
 		return report, strings.Join(strings.Fields(err.Error()), " ")
 	}
+	if r.Accounts != nil {
+		accounts, err := r.Accounts()
+		if err != nil {
+			return report, "the Claude accounts could not be read: " + strings.Join(strings.Fields(err.Error()), " ")
+		}
+		r.readAccounts(ctx, report, accounts, now())
+	}
 	return report, ""
+}
+
+// readAccounts adds each account's Claude reading to report under its
+// Allowance, all read at once. One whose read fails or is stale is left out,
+// which is no evidence, as for any provider.
+func (r Reader) readAccounts(ctx context.Context, report Report, accounts []Account, now time.Time) {
+	readings := make([]Provider, len(accounts))
+	isRead := make([]bool, len(accounts))
+	var reads sync.WaitGroup
+	for i, account := range accounts {
+		if account.IsDefault {
+			readings[i], isRead[i] = report.Providers["claude"]
+			continue
+		}
+		reads.Go(func() {
+			payload, err := axi.Quota{Commands: r.Commands}.ClaudeAccount(ctx, account.Folder, account.Cache)
+			if err != nil {
+				return
+			}
+			if reading, err := Parse(payload, now); err == nil {
+				readings[i], isRead[i] = reading.Providers["claude"]
+			}
+		})
+	}
+	reads.Wait()
+	for i, account := range accounts {
+		if isRead[i] {
+			report.Providers[Allowance("claude", account.Name)] = readings[i]
+		}
+	}
 }
 
 // payload is the part of quota-axi's JSON (schemaVersion 3) a spawn reads.
@@ -293,7 +357,8 @@ type WeeklyReading struct {
 
 func (r Report) Weekly(provider string, now time.Time) WeeklyReading {
 	reading := WeeklyReading{Status: "unavailable"}
-	windowID := map[string]string{"claude": "seven_day", "codex": "weekly"}[provider]
+	harness, _, _ := strings.Cut(provider, ":")
+	windowID := map[string]string{"claude": "seven_day", "codex": "weekly"}[harness]
 	p, exists := r.Providers[provider]
 	if !exists || windowID == "" {
 		return reading

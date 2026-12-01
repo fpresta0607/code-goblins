@@ -8,7 +8,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,5 +356,94 @@ func TestReadKeepsEachWindowsUseAndACreditBalance(t *testing.T) {
 	}
 	if len(codex.Windows) != 3 || codex.Windows[0].PercentUsed != 40 {
 		t.Errorf("codex windows = %+v, want three with the week at 40%% used", codex.Windows)
+	}
+}
+
+// accountRunner answers quota-axi as each Claude account's folder would:
+// the plain read with plain, and a read of an account's folder with what
+// accounts holds for it, or a failure for a folder it holds nothing for.
+type accountRunner struct {
+	plain    []byte
+	accounts map[string][]byte
+	requests []execx.Request
+	mu       sync.Mutex
+}
+
+func (r *accountRunner) Run(_ context.Context, request execx.Request) (execx.Result, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requests = append(r.requests, request)
+	if request.Env == nil {
+		return execx.Result{Stdout: r.plain}, nil
+	}
+	for _, entry := range slices.Backward(request.Env) {
+		if folder, isFolder := strings.CutPrefix(entry, "CLAUDE_CONFIG_DIR="); isFolder {
+			if payload, found := r.accounts[folder]; found {
+				return execx.Result{Stdout: payload}, nil
+			}
+			break
+		}
+	}
+	return execx.Result{ExitCode: 1, Stderr: []byte("credentials_missing")}, nil
+}
+
+func TestReadReadsEachClaudeAccountFromItsOwnFolderAndCache(t *testing.T) {
+	// Arrange: account one is the environment's own sign-in, two reads 60
+	// percent of its week used, and three's read fails.
+	two := strings.ReplaceAll(string(fixture(t, "projected")), `"percentUsed": 1,`, `"percentUsed": 60,`)
+	runner := &accountRunner{plain: fixture(t, "projected"), accounts: map[string][]byte{"folder-two": []byte(two)}}
+	accounts := []Account{
+		{Name: "one", Folder: "folder-one", Cache: "cache-one", IsDefault: true},
+		{Name: "two", Folder: "folder-two", Cache: "cache-two"},
+		{Name: "three", Folder: "folder-three", Cache: "cache-three"},
+	}
+	reader := Reader{Commands: runner, Now: func() time.Time { return snapshotTime }, Accounts: func() ([]Account, error) { return accounts, nil }}
+
+	// Act
+	report, skipped := reader.Read(context.Background())
+
+	// Assert
+	if skipped != "" {
+		t.Fatalf("skipped = %q", skipped)
+	}
+	if one := report.Weekly(Allowance("claude", "one"), snapshotTime); one.PercentRemaining == nil || *one.PercentRemaining != 99 {
+		t.Fatalf("account one's week = %+v, want the environment's sign-in's 99 percent", one)
+	}
+	if two := report.Weekly(Allowance("claude", "two"), snapshotTime); two.PercentRemaining == nil || *two.PercentRemaining != 40 {
+		t.Fatalf("account two's week = %+v, want 40 percent", two)
+	}
+	if _, isRead := report.Providers[Allowance("claude", "three")]; isRead {
+		t.Fatal("account three's failed read gave a reading")
+	}
+	if len(runner.requests) != 3 {
+		t.Fatalf("requests = %+v, want the plain read and one for each account not signed in to the environment's folder", runner.requests)
+	}
+	for _, request := range runner.requests[1:] {
+		folder, cache := "", ""
+		for _, entry := range request.Env {
+			if value, found := strings.CutPrefix(entry, "CLAUDE_CONFIG_DIR="); found {
+				folder = value
+			}
+			if value, found := strings.CutPrefix(entry, "XDG_CACHE_HOME="); found {
+				cache = value
+			}
+		}
+		if strings.Join(request.Args, " ") != "--json --provider claude" || strings.TrimPrefix(folder, "folder-") != strings.TrimPrefix(cache, "cache-") || folder == "folder-one" {
+			t.Fatalf("account read %+v did not read one account's own folder with its own cache", request)
+		}
+	}
+}
+
+func TestReadSkipsTheCheckWhenTheClaudeAccountsCannotBeRead(t *testing.T) {
+	// Arrange
+	runner := &accountRunner{plain: fixture(t, "projected")}
+	reader := Reader{Commands: runner, Now: func() time.Time { return snapshotTime }, Accounts: func() ([]Account, error) { return nil, errors.New("config/fleet.json: bad") }}
+
+	// Act
+	_, skipped := reader.Read(context.Background())
+
+	// Assert
+	if !strings.Contains(skipped, "Claude accounts") {
+		t.Fatalf("skipped = %q, want the check skipped for the accounts", skipped)
 	}
 }
