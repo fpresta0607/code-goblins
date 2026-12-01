@@ -251,6 +251,10 @@ type Service struct {
 	// on rather than reading the harness again for itself.
 	sessionStreamsMu sync.Mutex
 	sessionStreams   map[string]*heldStream
+	// repeatedCalls holds, by task, what the fleet wakes' reading counted of
+	// each live goblin's failing calls (repeated_calls.go). Only that reading
+	// touches it.
+	repeatedCalls map[string]*callWatch
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
