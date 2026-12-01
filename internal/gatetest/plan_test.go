@@ -83,6 +83,32 @@ func TestReadChoosesTheChangedPackageAndItsTestImporter(t *testing.T) {
 	}
 }
 
+// Read from a folder under the repository's top directory still places the
+// changed files, named from the top, in the packages go list finds there.
+func TestReadChoosesTheChangedPackageFromASubfolder(t *testing.T) {
+	// Arrange
+	dir := newModule(t)
+	write(t, filepath.Join(dir, "a", "a.go"), "package a\n\nfunc A() int { return 2 }\n")
+
+	// Act
+	plan, err := Read(context.Background(), execx.OSRunner{}, filepath.Join(dir, "a"), "")
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fsx.SamePath(plan.Root, dir) {
+		t.Errorf("plan.Root = %q; want the repository's top directory %q", plan.Root, dir)
+	}
+	var got []string
+	for _, choice := range plan.Choices {
+		got = append(got, choice.String())
+	}
+	if want := []string{"example.com/m/a (changed)"}; plan.Everything || len(plan.Unknown) > 0 || !slices.Equal(got, want) {
+		t.Errorf("Read from a = %q, everything %v, unknown %q; want %q", got, plan.Everything, plan.Unknown, want)
+	}
+}
+
 // A new package the branch never added to git is still chosen.
 func TestReadChoosesAnUntrackedPackage(t *testing.T) {
 	// Arrange
