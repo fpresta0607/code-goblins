@@ -538,7 +538,8 @@ A slow package, or one the change reaches through an import, runs its guard firs
 
 A change reaches the packages that own a changed file, the packages that import one of those directly or transitively from their code or tests, and the packages a contract of the policy names for a changed file.
 A package owns Go build inputs (`.go`, `.s`, `.c`, `.h` or `.syso`) directly in its directory, the files under its `testdata` folder and the files its embed patterns cover, even deleted files, so a doc the binary embeds selects the package that embeds it and a doc nothing embeds selects none.
-A changed Go build input in a directory with no package names a deleted or moved package, which is not tested, but every package that still imports it directly or transitively is.
+A changed Go build input gone from a directory with no package names a deleted or moved package, which is not tested, but every package that still imports it directly or transitively is.
+One still in the checkout there, such as a file every build on this system excludes, is one the policy does not account for unless `outside` lists it (#2644).
 
 A change requires `affected` before it merges, and `full` once `go.mod` or `go.sum` changed, the policy cannot be read, or a changed file is one the policy does not account for.
 CI tests the level a change requires on the pull request's own run, reading what the change reaches as `goblins gate test --plan` does, and every package in the merge train's run that lands it.
