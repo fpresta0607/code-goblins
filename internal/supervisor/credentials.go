@@ -695,7 +695,7 @@ func (h *HTTP) saveCredentials(w http.ResponseWriter, r *http.Request) {
 
 // saveCredentials stores one save's values, usually one row's, into its
 // request's project scope through the store goblins auth store writes, closes
-// the request once every name it asks for is in the scope, and then, after
+// the request once it saved every name it asks for, and then, after
 // answering, refreshes the project's running goblins and tells the CEO the
 // names.
 func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, error) {
@@ -846,10 +846,10 @@ func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, erro
 			r.Values[name] = input.Values[name]
 			r.Received = append(r.Received, name)
 		}
-		// It closes once every secret is in the scope, stored by its rows or
-		// held before this save, and every plain value has arrived.
-		if !slices.ContainsFunc(r.Names, func(name string) bool { return !slices.Contains(r.Saved, name) && !slices.Contains(existing, name) }) &&
-			!slices.ContainsFunc(r.Plain, func(name string) bool { return !slices.Contains(r.Received, name) }) {
+		// It closes only once it saved every secret and every plain value has
+		// arrived: a secret the scope held before is one the asker wants
+		// replaced, so it keeps the card open until its new value is saved.
+		if len(stillAsked(*r)) == 0 {
 			r.State, r.ClosedAt = "saved", &now
 		}
 	})
@@ -1059,8 +1059,8 @@ func (s *Service) credentialTerminal(input credentialTerminalInput) (Run, error)
 // credentialTerminalEnded checks the rows a request's terminal stored: each
 // name it ran for that the scope holds now and did not hold before, and,
 // when the terminal finished cleanly, every name it ran for that the scope
-// holds. The request closes when the terminal finished cleanly or once every
-// name is stored, and the CEO hears the names; goblins auth store refreshed the
+// holds. The request closes once every name is saved, a held one it skipped
+// included, and the CEO hears the names; goblins auth store refreshed the
 // project's goblins itself. The caller holds credentialSaves.
 func (s *Service) credentialTerminalEnded(r Run, code *int) {
 	request, found := s.Store.credential(r.CredentialRequest)
@@ -1121,7 +1121,7 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 		if grantReason != "" {
 			c.Reason = strings.TrimSpace(c.Reason + " " + grantReason)
 		}
-		if (finished || !slices.ContainsFunc(c.Names, func(name string) bool { return !slices.Contains(c.Saved, name) })) && !slices.ContainsFunc(c.Plain, func(name string) bool { return !slices.Contains(c.Received, name) }) {
+		if len(stillAsked(*c)) == 0 {
 			c.State, c.ClosedAt = "saved", &now
 		}
 	})

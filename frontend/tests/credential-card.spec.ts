@@ -481,12 +481,55 @@ for (const route of ["card", "terminal"] as const) {
     else await page.evaluate((id) => window.board?.runs([{ id: "credential-1", identity: "c".repeat(64), title: "Type STRIPE_SECRET_KEY", shell: "powershell", state: "running", created_at: "2026-10-01T03:10:00Z", credential_request: id, credential_names: ["STRIPE_SECRET_KEY"] }]), STRIPE);
     await page.evaluate(([id, typed]) => {
       window.board?.runs([]);
-      window.board?.request(id, { state: "saved", saved: ["STRIPE_SECRET_KEY"], typed: typed ? ["STRIPE_SECRET_KEY"] : [], closed_at: "2026-10-01T03:20:00Z" });
+      window.board?.request(id, { state: "saved", saved: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"], replaced: ["STRIPE_WEBHOOK_SECRET"], typed: typed ? ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] : [], closed_at: "2026-10-01T03:20:00Z" });
     }, [STRIPE, route === "terminal"] as const);
 
     // Assert
-    await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_SECRET_KEY for precisiondocs/));
+    await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for precisiondocs/));
     await expect(page.getByRole("dialog").locator('[data-credential-request="cred-fedcba9876543210"]')).toBeVisible();
+    await expect(card).toHaveCount(0);
+  });
+}
+
+// "we just has a an issue where enter and replace of as ecret with two keys
+// completed the card with one key still elft" (the Overlord, 2026-12-01,
+// #3029). Enter in one key's field saves that key alone, and the card stays
+// open, naming the key still needed, whether he saved the new key first or
+// replaced the stored one first, until the board says both are saved.
+for (const first of ["new", "replace"] as const) {
+  test("a two-key card stays open after Enter " + (first === "new" ? "on its new key" : "replaces its stored key") + ", names the key still needed, and finishes only once both are saved", async ({ page }) => {
+    // Arrange
+    const sent = await answer(page);
+    const card = await openCard(page);
+    await recordDoneCards(page);
+    const [name, other] = first === "new" ? ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] : ["STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"];
+    const replaced = first === "replace" ? ["STRIPE_WEBHOOK_SECRET"] : [];
+
+    // Act
+    await card.getByLabel("Value for " + name).click();
+    await page.keyboard.insertText(canary(TEST_KEY));
+    await card.getByLabel("Value for " + name).press("Enter");
+    if (first === "replace") await page.getByRole("dialog", { name: "Replace a stored credential?" }).getByRole("button", { name: "Replace and save" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.evaluate(([id, saved, replace]) => window.board?.request(id, { saved, replaced: replace }), [STRIPE, [name], replaced] as const);
+
+    // Assert
+    expect(Object.keys((sent[0].body as { values: Record<string, string> }).values)).toEqual([name]);
+    await expect(card.locator(`[data-credential-name="${name}"]`)).toHaveAttribute("data-state", "saved");
+    await expect(card.locator(`[data-credential-name="${other}"]`)).toHaveAttribute("data-state", other === "STRIPE_WEBHOOK_SECRET" ? "held" : "needed");
+    await expect(card.getByLabel("Value for " + other)).toBeEditable();
+    await expect(card.locator(".credential-still-needed")).toHaveText("Still needed: " + other);
+    expect(await doneCards(page)).toEqual([]);
+
+    // Act: the other key, then the board's word that both are saved.
+    await paste(page, card.getByLabel("Value for " + other), canary(other === "STRIPE_WEBHOOK_SECRET" ? "whsec" + "_" : TEST_KEY));
+    if (first === "new") await page.getByRole("dialog", { name: "Replace a stored credential?" }).getByRole("button", { name: "Replace and save" }).click();
+    await expect.poll(() => sent.length).toBe(2);
+    await expect(card).toBeVisible();
+    await page.evaluate((id) => window.board?.request(id, { state: "saved", saved: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"], replaced: ["STRIPE_WEBHOOK_SECRET"], closed_at: "2026-10-01T03:20:00Z" }), STRIPE);
+
+    // Assert
+    await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for precisiondocs/));
     await expect(card).toHaveCount(0);
   });
 }

@@ -78,6 +78,13 @@ func (s *Service) grantSavedCredentials(card CredentialRequest, saved []string) 
 	if err != nil {
 		return detail + " " + err.Error()
 	}
+	// The notice names each key this save stored and each the card still asks
+	// for, so the goblin never reads a value held from before as the new one.
+	notice := "credentials refreshed: re-source " + item.Path + " (" + strings.Join(saved, ", ") + " saved on card " + card.ID
+	if asked := slices.DeleteFunc(stillAsked(card), func(name string) bool { return slices.Contains(saved, name) }); len(asked) > 0 {
+		notice += "; the card still asks for " + strings.Join(asked, ", ")
+	}
+	notice += ")"
 	if s.Options.CEO != nil {
 		s.credentialWork.Add(1)
 		go func() {
@@ -86,7 +93,7 @@ func (s *Service) grantSavedCredentials(card CredentialRequest, saved []string) 
 			defer cancel()
 			// A goblin in a turn has its harness hold the notice for its next
 			// tool call, so the notice still arrives (#2015).
-			if _, err := s.Options.CEO.SendGoblin(ctx, meta.ID, goblinIdentity(meta), "credentials refreshed: re-source "+item.Path); err != nil && !errors.Is(err, fleet.ErrQueuedForToolCall) {
+			if _, err := s.Options.CEO.SendGoblin(ctx, meta.ID, goblinIdentity(meta), notice); err != nil && !errors.Is(err, fleet.ErrQueuedForToolCall) {
 				s.credentialNotice(card, "The service was granted, but "+meta.ID+" could not be told to re-source auth.ps1.")
 			}
 		}()

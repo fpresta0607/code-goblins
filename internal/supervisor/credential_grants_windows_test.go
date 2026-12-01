@@ -96,6 +96,52 @@ func TestTaskCredentialSaveGrantsOnlyItsRequestingTask(t *testing.T) {
 	}
 }
 
+// A save of one key on a two-key card tells the goblin the key it saved and
+// the one the card still asks for, so it never reads a value held from before
+// as the new one; the save of the last tells it that one and nothing still
+// asked (#3029).
+func TestTaskCredentialGrantNoticeNamesEachKeySavedAndEachStillAsked(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	previousSender := typeIntoGoblin
+	var notices []string
+	typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, line string, _, _, _ bool) error {
+		notices = append(notices, line)
+		return nil
+	}
+	t.Cleanup(func() { s.credentialWork.Wait(); typeIntoGoblin = previousSender })
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []int
+	var states []string
+
+	// Act
+	for _, name := range []string{"SAMPLE_TOKEN", "OTHER_TOKEN"} {
+		body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{name: newCanary(t)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _ := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+		s.credentialWork.Wait()
+		closed, _ := s.Store.credential(card.ID)
+		codes, states = append(codes, code), append(states, closed.State)
+	}
+
+	// Assert
+	if !slices.Equal(codes, []int{http.StatusOK, http.StatusOK}) || !slices.Equal(states, []string{"open", "saved"}) {
+		t.Fatalf("saves = %v, card states %v, want both taken and the card open until the second", codes, states)
+	}
+	if len(notices) != 2 || !strings.Contains(notices[0], "SAMPLE_TOKEN saved on card "+card.ID+"; the card still asks for OTHER_TOKEN") || !strings.Contains(notices[1], "OTHER_TOKEN saved on card "+card.ID) || strings.Contains(notices[1], "still asks") {
+		t.Fatalf("notices = %q, want each to name the key saved and the first the key still asked for", notices)
+	}
+}
+
 func TestTaskCredentialSaveRequiresTheOverlordsOwnBoard(t *testing.T) {
 	// Arrange
 	s, stateDir, _ := grantBoard(t)

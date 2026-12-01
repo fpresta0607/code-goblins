@@ -238,16 +238,20 @@ func TestCredentialSaveStoresOneRowAndKeepsTheRequestOpenForTheRest(t *testing.T
 	}
 }
 
-// A request closes as saved once every name it asks for is in the vault:
-// stored by its rows, or held by the scope before it was filed.
-func TestCredentialRequestClosesOnceEveryNameIsInTheVault(t *testing.T) {
+// A request closes as saved only once every name it asks for is saved by
+// it: a name the scope held before the card was filed is one the asker wants
+// replaced, so it keeps the card open until its new value is saved (#3029).
+// Each save is one row's, as Enter or a paste in its field sends, and a held
+// row's save confirms replacing it.
+func TestCredentialRequestClosesOnlyOnceEveryNameIsSaved(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		held  []string
 		saves []string
 	}{
 		{"each row saved in turn", nil, []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}},
-		{"the last name the scope did not hold", []string{"STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_SECRET_KEY"}},
+		{"Enter on the new key while the other is held from before", []string{"STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}},
+		{"a replace of one key while the other is held from before", []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -269,21 +273,32 @@ func TestCredentialRequestClosesOnceEveryNameIsInTheVault(t *testing.T) {
 				if name == "STRIPE_WEBHOOK_SECRET" {
 					value = newWebhookCanary(t)
 				}
-				response := b.post(b.handler, b.body(map[string]string{name: value}), nil)
+				var replace []string
+				if slices.Contains(test.held, name) {
+					replace = []string{name}
+				}
+				response := b.post(b.handler, b.body(map[string]string{name: value}, replace...), nil)
 				if response.Code != http.StatusOK {
 					t.Fatalf("save of %s = %d %s", name, response.Code, response.Body)
 				}
 				states = append(states, b.stored().State)
+				b.service.credentialWork.Wait()
 			}
-			b.service.credentialWork.Wait()
 
 			// Assert
 			want := slices.Repeat([]string{"open"}, len(test.saves)-1)
 			if !slices.Equal(states, append(want, "saved")) {
 				t.Fatalf("states after each save = %v, want open until the last and then saved", states)
 			}
-			if request := b.stored(); !slices.Equal(request.Saved, test.saves) || request.ClosedAt == nil || len(request.Replaced) != 0 {
-				t.Fatalf("request = %+v, want it closed with the saved names and nothing replaced", request)
+			if request := b.stored(); !slices.Equal(request.Saved, test.saves) || request.ClosedAt == nil || !slices.Equal(request.Replaced, slices.DeleteFunc(slices.Clone(test.saves), func(name string) bool { return !slices.Contains(test.held, name) })) {
+				t.Fatalf("request = %+v, want it closed with the saved names and the held ones replaced", request)
+			}
+			pending, err := wake.Pending(b.home.State)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != len(test.saves) || !strings.Contains(pending[0].Detail, "the card still asks for "+test.saves[1]) {
+				t.Fatalf("wakes = %+v, want the first save's to name the key still asked for", pending)
 			}
 		})
 	}
