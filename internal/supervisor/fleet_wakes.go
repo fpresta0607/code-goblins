@@ -117,6 +117,10 @@ type fleetWakes struct {
 	// IdleSince is when the scheduler first found work it could not start
 	// while memory was free, for the idle wake.
 	IdleSince time.Time `json:"idle_since,omitzero"`
+	// HeldResumes holds, by task and the pause operation it waits on, when a
+	// paused goblin whose condition had cleared was first found held back, and
+	// whether the CEO was told.
+	HeldResumes map[string]heldResumeSince `json:"held_resumes,omitempty"`
 	// LineStallSince is when the readings in a row began that found the heavy
 	// line standing still, a turn free with runs waiting and memory enough,
 	// and LineStallWoke says the CEO was told of them.

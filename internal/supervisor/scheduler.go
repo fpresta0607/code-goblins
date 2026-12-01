@@ -118,6 +118,9 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	}
 	problems := tellRetiredRows(s.Store.Home.State, finished.retired)
 	var ready []state.Lifecycle
+	// held is each paused goblin whose pause cleared and that this reading
+	// does not resume, with why.
+	var held []heldResume
 	memoryPending := ""
 	// unreadPauses holds each paused goblin whose condition could not be
 	// read at this reading. It is read again at the next, and is a problem
@@ -151,9 +154,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			problems = errors.Join(problems, err)
 			continue
 		}
-		if allowanceBlocked(watched, harness, model, now) {
-			continue
-		}
+		isBlockedByAllowance := allowanceBlocked(watched, harness, model, now)
 		harnesses[meta.ID] = room.startHarness(harness)
 		isRoomFree := room.Shortfall(memory, harnesses[meta.ID]) == ""
 		var isReady bool
@@ -169,6 +170,14 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		if err != nil {
 			unreadPauses[meta.ID] = true
 			problems = errors.Join(problems, watched.failing("pause:"+meta.ID, fmt.Errorf("pause condition for %s: %w", meta.ID, err)))
+			continue
+		}
+		// A goblin on an allowance at its floor never resumes, and is held
+		// once its pause condition has cleared.
+		if isBlockedByAllowance {
+			if isReady {
+				held = append(held, newHeldResume(record, "its "+harness+" allowance is at its floor"))
+			}
 			continue
 		}
 		isWithParent, err := s.resumesWithItsParent(meta, record)
@@ -204,6 +213,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// included, waits while its session would leave the machine's heavy line
 	// short of its next floor, so both test slots stay usable (#1926).
 	isHeldByLine := hold != "" && (len(queued) > 0 || memoryPending != "" || len(ready) > 0)
+	cleared := slices.Clone(ready)
 	if hold != "" {
 		defect, queued, memoryPending, ready = "", nil, "", nil
 	}
@@ -235,6 +245,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		roomShort = room.Shortfall(memory, harnesses[next])
 	}
 	var startErr error
+	isResumingReady := false
 	switch {
 	case starting != "":
 		record.Text = starting + " is starting"
@@ -261,6 +272,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		record.Text = "nothing starts: " + bounded(busy, 120)
 	case len(ready) > 0:
 		record.Text = "resuming " + ready[0].ID
+		isResumingReady = true
 		problems = errors.Join(problems, s.resumeAutomatically(ready[0]))
 	case len(queued) > 0 && memoryPending == "":
 		record.Text = "starting " + queued[0]
@@ -290,7 +302,15 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			startErr = nil
 		}
 	}
-	return record, errors.Join(problems, startErr)
+	// A cleared pause waits for one reading's resume at a time, so the ones
+	// behind the goblin that resumes are not held. Any other case leaves
+	// every cleared goblin paused.
+	if !isResumingReady {
+		for _, paused := range cleared {
+			held = append(held, newHeldResume(paused, record.Text))
+		}
+	}
+	return record, errors.Join(problems, startErr, s.wakeWhenResumeHeld(watched, held, now))
 }
 
 // changingVerbs says what a task in the middle of a change is doing.
