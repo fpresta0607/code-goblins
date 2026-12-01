@@ -17,11 +17,13 @@ import { copiedHtml, copySelected, picturesIn } from "./selection-copy";
 import { changeMessages, conversationHead, isWrittenReply, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
 import { attachZoomGesture } from "./terminal-zoom";
 import { object, parseAction, string, type Action, type KeySpend, type SubscriptionUsage, type Task, type TreeNode } from "./types";
+import { useStoppingTurn } from "./stopping-turns";
 import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
 import { harnessInk } from "./harness-ink";
 import { QueuedMessage } from "./queued-message";
+import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
@@ -97,6 +99,8 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // What he sent that the board has not shown yet, drawn at once on its way.
   const sending = usePendingSends();
   const link = useTerminalLink(terminal);
+  const isStopping = useStoppingTurn(terminal);
+  const presses = useQueuedPresses();
   const said = link?.screen?.isWorking && link.screen.doing || "";
   const list = useRef<HTMLDivElement>(null);
   const items = useRef<HTMLDivElement>(null);
@@ -944,7 +948,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               session's reading, the dither included (the Overlord,
               2026-10-28: "connecting screens don't need to display the dither
               or usage unavailable"). */}
-          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
+          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
           {/* His messages on their way, not yet in the session's record, at the
               conversation's end in its one scroll (the Overlord, 2026-10-29:
               "the double scrolls and having its own little scroll for queued
@@ -952,7 +956,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               comes before them and the list, following its end, keeps them
               right above the box. What the harness already holds was typed
               first, so it comes before what the board still holds. */}
-          {held.waiting.map((prompt) => {
+          {/* A prompt of a message he took off the board is gone with it, as
+              the session's record may still list it a moment. */}
+          {held.waiting.filter((prompt) => harnessActions.has(prompt.id) || presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
             const action = harnessActions.get(prompt.id);
             return action
               ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />
