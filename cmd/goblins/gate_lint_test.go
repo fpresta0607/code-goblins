@@ -38,38 +38,58 @@ func gateTestFirst(t *testing.T) (verify.Report, string) {
 	return lastReport(t)
 }
 
-// runLint runs goblins gate lint with runtime and returns its exit code, its
-// output and every command it ran.
-func runLint(t *testing.T, runtime commandRuntime) (int, string, [][]string) {
+// lintRun is what a run of goblins gate lint did: its exit code, what it
+// printed on each stream, every command it ran and how many times it read
+// the source.
+type lintRun struct {
+	exit           int
+	stdout, stderr string
+	commands       [][]string
+	reads          int
+}
+
+// runLint runs goblins gate lint with runtime.
+func runLint(t *testing.T, runtime commandRuntime) lintRun {
 	t.Helper()
-	var commands [][]string
+	var run lintRun
 	runtime.gateRun = func(command []string, _ string, _ []string, _, _ io.Writer) (int, error) {
-		commands = append(commands, command)
+		run.commands = append(run.commands, command)
 		return 0, nil
 	}
+	readSource := runtime.gateReadSource
+	runtime.gateReadSource = func(ctx context.Context, dir string) (verify.Source, error) {
+		run.reads++
+		return readSource(ctx, dir)
+	}
 	var stdout, stderr bytes.Buffer
-	exit := runWithRuntime([]string{"gate", "lint"}, &stdout, &stderr, runtime)
-	return exit, stdout.String() + stderr.String(), commands
+	run.exit = runWithRuntime([]string{"gate", "lint"}, &stdout, &stderr, runtime)
+	run.stdout, run.stderr = stdout.String(), stderr.String()
+	return run
 }
 
 // Lint takes the test step's passing go vet of the same packages on the
 // same source instead of vetting again in a turn of its own, says which
-// report it took, and leaves the store as it was (#3061).
+// report it took, reads the source once to compare it, and leaves the store
+// as it was (#3061).
 func TestGateLintTakesTheTestStepsVetPassOfTheSameSource(t *testing.T) {
 	// Arrange
 	lintModule(t)
 	_, reportPath := gateTestFirst(t)
+	runtime := standIn()
+	// A machine whose memory cannot be read gives no run a turn, so a lint
+	// that passes on it took none.
+	runtime.availableMemory = nil
 
 	// Act
-	exit, output, commands := runLint(t, standIn())
+	run := runLint(t, runtime)
 
 	// Assert
-	if exit != 0 || len(commands) != 0 {
-		t.Fatalf("exit = %d, ran %v; want 0 and nothing run; output=%s", exit, commands, output)
+	if run.exit != 0 || len(run.commands) != 0 || run.reads != 1 {
+		t.Fatalf("exit = %d, ran %v, read the source %d time(s); want 0, nothing run and one read; stdout=%s stderr=%s", run.exit, run.commands, run.reads, run.stdout, run.stderr)
 	}
 	for _, want := range []string{"go vet example.com/m/a example.com/m/b passed on this same source", reportPath, "goblins gate lint: passed at level lint"} {
-		if !strings.Contains(output, want) {
-			t.Errorf("output %q lacks %q", output, want)
+		if !strings.Contains(run.stdout, want) {
+			t.Errorf("stdout %q lacks %q", run.stdout, want)
 		}
 	}
 	if reports, err := filepath.Glob(filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "reports", "*", "*.json")); err != nil || len(reports) != 1 {
@@ -79,10 +99,13 @@ func TestGateLintTakesTheTestStepsVetPassOfTheSameSource(t *testing.T) {
 
 // Lint vets again whenever the test step's pass does not show that the same
 // vet passed on the same source with the same toolchain in the same worktree.
+// It reads the source for itself only when a report ran that vet and passed,
+// and its own vet reads it as it starts and as it ends.
 func TestGateLintVetsAgainWhenTheTestStepsPassDoesNotMatch(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		spoil func(t *testing.T, dir string, report *verify.Report)
+		reads int
 	}{
 		{"the source changed since", func(t *testing.T, dir string, _ *verify.Report) {
 			if err := os.WriteFile(filepath.Join(dir, "a", "a.go"), []byte("package a\n\nfunc A() int { return 3 }\n"), 0o644); err != nil {
@@ -91,14 +114,14 @@ func TestGateLintVetsAgainWhenTheTestStepsPassDoesNotMatch(t *testing.T) {
 			if out, err := exec.Command("git", "-C", dir, "commit", "-qam", "repair").CombinedOutput(); err != nil {
 				t.Fatalf("git commit: %v\n%s", err, out)
 			}
-		}},
-		{"its vet failed", func(_ *testing.T, _ string, report *verify.Report) { report.Checks[0].Status = "failed" }},
+		}, 3},
+		{"its vet failed", func(_ *testing.T, _ string, report *verify.Report) { report.Checks[0].Status = "failed" }, 2},
 		{"it vetted other packages", func(_ *testing.T, _ string, report *verify.Report) {
 			report.Checks[0].Command = []string{"go", "vet", "example.com/m/a"}
-		}},
-		{"its source was not read", func(_ *testing.T, _ string, report *verify.Report) { report.Checks[0].Source = verify.SourceReads{} }},
-		{"another toolchain ran it", func(_ *testing.T, _ string, report *verify.Report) { report.Toolchain = "go1.0 windows/amd64" }},
-		{"it ran in another worktree", func(t *testing.T, _ string, report *verify.Report) { report.Root = t.TempDir() }},
+		}, 2},
+		{"its source was not read", func(_ *testing.T, _ string, report *verify.Report) { report.Checks[0].Source = verify.SourceReads{} }, 2},
+		{"another toolchain ran it", func(_ *testing.T, _ string, report *verify.Report) { report.Toolchain = "go1.0 windows/amd64" }, 2},
+		{"it ran in another worktree", func(t *testing.T, _ string, report *verify.Report) { report.Root = t.TempDir() }, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -113,12 +136,15 @@ func TestGateLintVetsAgainWhenTheTestStepsPassDoesNotMatch(t *testing.T) {
 			}
 
 			// Act
-			exit, output, commands := runLint(t, standIn())
+			run := runLint(t, standIn())
 
 			// Assert
 			want := []string{"go", "vet", "example.com/m/a", "example.com/m/b"}
-			if exit != 0 || len(commands) != 1 || !slices.Equal(commands[0], want) || strings.Contains(output, "on this same source") {
-				t.Fatalf("exit = %d, ran %v; want 0 after running %v itself; output=%s", exit, commands, want, output)
+			if run.exit != 0 || len(run.commands) != 1 || !slices.Equal(run.commands[0], want) || strings.Contains(run.stdout, "on this same source") {
+				t.Fatalf("exit = %d, ran %v; want 0 after running %v itself; stdout=%s stderr=%s", run.exit, run.commands, want, run.stdout, run.stderr)
+			}
+			if run.reads != test.reads {
+				t.Errorf("lint read the source %d time(s), want %d", run.reads, test.reads)
 			}
 		})
 	}
@@ -141,10 +167,59 @@ func TestGateLintVetsAndSaysWhyWhenItCannotReadTheSource(t *testing.T) {
 	}
 
 	// Act
-	exit, output, commands := runLint(t, runtime)
+	run := runLint(t, runtime)
 
 	// Assert
-	if exit != 0 || len(commands) != 1 || !strings.Contains(output, "no test run's vet can be taken, so vet runs: the index is locked") {
-		t.Fatalf("exit = %d, ran %v; want 0 after one vet and the reason it ran; output=%s", exit, commands, output)
+	if run.exit != 0 || len(run.commands) != 1 || !strings.Contains(run.stderr, "no test run's vet can be taken, so vet runs: the index is locked") {
+		t.Fatalf("exit = %d, ran %v; want 0 after one vet and the reason it ran on stderr; stdout=%s stderr=%s", run.exit, run.commands, run.stdout, run.stderr)
+	}
+}
+
+// A report store lint cannot read shows no pass to take, even beside a report
+// whose vet would match, so lint says why on stderr and vets as before.
+func TestGateLintVetsAndSaysWhyWhenItCannotReadTheReportStore(t *testing.T) {
+	// Arrange
+	lintModule(t)
+	_, reportPath := gateTestFirst(t)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(reportPath), "broken.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	run := runLint(t, standIn())
+
+	// Assert
+	if run.exit != 0 || len(run.commands) != 1 || !strings.Contains(run.stderr, "goblins gate lint: no test run's vet can be taken, so vet runs: ") || !strings.Contains(run.stderr, "broken.json") {
+		t.Fatalf("exit = %d, ran %v; want 0 after one vet and the unreadable report named on stderr; stdout=%s stderr=%s", run.exit, run.commands, run.stdout, run.stderr)
+	}
+}
+
+// Only lint takes a test run's vet: a goblins gate test whose plan is a vet
+// alone, as one at the changed level is for a change that edits no test,
+// vets again and leaves a report of its own (#3061).
+func TestGateTestVetsAgainAndLeavesItsReportWhenItsPlanIsAVetAlone(t *testing.T) {
+	// Arrange
+	lintModule(t)
+	runtime := standIn()
+	var commands [][]string
+	runtime.gateRun = func(command []string, _ string, _ []string, _, _ io.Writer) (int, error) {
+		commands = append(commands, command)
+		return 0, nil
+	}
+	var stdout, stderr bytes.Buffer
+	if exit := gateTestWith(runtime, &stdout, &stderr, "--level", "changed"); exit != 0 {
+		t.Fatalf("the first goblins gate test exit = %d; stdout=%s stderr=%s", exit, &stdout, &stderr)
+	}
+
+	// Act
+	exit := gateTestWith(runtime, &stdout, &stderr, "--level", "changed")
+
+	// Assert
+	vet := []string{"go", "vet", "example.com/m/a", "example.com/m/b"}
+	if exit != 0 || len(commands) != 2 || !slices.Equal(commands[0], vet) || !slices.Equal(commands[1], vet) {
+		t.Fatalf("exit = %d, the two runs ran %v; want 0 and %v run by each; stdout=%s stderr=%s", exit, commands, vet, &stdout, &stderr)
+	}
+	if reports, err := filepath.Glob(filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "reports", "*", "*.json")); err != nil || len(reports) != 2 {
+		t.Errorf("the store holds %v (%v); want a report from each run", reports, err)
 	}
 }
