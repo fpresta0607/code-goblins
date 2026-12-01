@@ -25,7 +25,10 @@ func TestRunSwitchNeedsAHarnessModelOrEffort(t *testing.T) {
 		refusal string
 	}{
 		"a model":                          {[]string{"--model", "gpt-5"}, 0, ""},
-		"no options":                       {nil, 2, "one of --harness, --model, --effort, --restart or --terminal is required"},
+		"no options":                       {nil, 2, "one of --harness, --model, --effort, --account, --restart or --terminal is required"},
+		"an account for a codex goblin":    {[]string{"--account", "two"}, 2, "--account names a Claude account, and the goblin would not run on Claude"},
+		"terminal with an account":         {[]string{"--terminal", "--account", "two"}, 2, "--terminal keeps the goblin's own harness, model and effort"},
+		"a restart with an account":        {[]string{"--restart", "--account", "two"}, 2, "--restart keeps the goblin's own harness, model and effort"},
 		"--native":                         {[]string{"--native"}, 2, "-native"},
 		"a restart with values":            {[]string{"--restart", "--model", "gpt-5"}, 2, "--restart keeps the goblin's own harness, model and effort"},
 		"renamed alone":                    {[]string{"--renamed"}, 2, "--renamed goes with --restart"},
@@ -74,6 +77,8 @@ func TestRunSwitchSelectsOnlyTheTasksOwnGenerationSession(t *testing.T) {
 		link                string
 		harness             string
 		targetHarness       string
+		account             string
+		targetAccount       string
 		isMissingGeneration bool
 		wantSession         string
 	}{
@@ -86,13 +91,16 @@ func TestRunSwitchSelectsOnlyTheTasksOwnGenerationSession(t *testing.T) {
 		{name: "CEO session", link: "ceo", harness: "codex"},
 		{name: "missing generation", link: "owned", harness: "codex", isMissingGeneration: true},
 		{name: "different target harness", link: "owned", harness: "codex", targetHarness: "claude"},
+		{name: "claude moved to another account goes on from a handoff", link: "owned", harness: "claude", account: "one", targetAccount: "two"},
+		{name: "claude kept on its own account", link: "owned", harness: "claude", account: "one", targetAccount: "one", wantSession: "owned-session"},
+		{name: "claude on its own account by default", link: "owned", harness: "claude", account: "one", wantSession: "owned-session"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			h := testHome(t)
 			if err := os.MkdirAll(h.State, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			meta := state.TaskMeta{ID: "task-7", Harness: testCase.harness, Backend: "native", SpawnGen: "s1"}
+			meta := state.TaskMeta{ID: "task-7", Harness: testCase.harness, Backend: "native", SpawnGen: "s1", Account: testCase.account}
 			if testCase.isMissingGeneration {
 				meta.SpawnGen = ""
 			}
@@ -133,9 +141,12 @@ func TestRunSwitchSelectsOnlyTheTasksOwnGenerationSession(t *testing.T) {
 			if testCase.targetHarness != "" {
 				args = append(args, "--harness", testCase.targetHarness)
 			}
+			if testCase.targetAccount != "" {
+				args = append(args, "--account", testCase.targetAccount)
+			}
 			exit := runWithRuntime(args, &stdout, &stderr, deps)
 
-			if exit != 0 || received.ID != meta.ID || received.Generation != meta.SpawnGen || received.ResumeSession != testCase.wantSession || received.IsResume {
+			if exit != 0 || received.ID != meta.ID || received.Generation != meta.SpawnGen || received.ResumeSession != testCase.wantSession || received.IsResume || received.Account != testCase.targetAccount {
 				t.Fatalf("exit=%d request=%+v stderr=%s, want only owned session %q of generation %s", exit, received, stderr.String(), testCase.wantSession, meta.SpawnGen)
 			}
 		})

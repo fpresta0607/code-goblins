@@ -41,6 +41,8 @@ type removedService struct {
 // beside the manifest, so a failure between the two writes loses nothing. It
 // refuses a manifest that does not load and a service it does not declare.
 func (e Environment) RemoveService(project, name string, now time.Time) error {
+	manifestEdits.Lock()
+	defer manifestEdits.Unlock()
 	manifest, err := auth.LoadManifest(e.DataDir, project)
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New(project + " has no auth.json, so it declares no service to remove. Refresh connections.")

@@ -8,7 +8,7 @@ const MAX_AGE = 60 * 60 * 1000;
 const NEAR_RESERVE = 5;
 
 export function subscriptionState(usage: SubscriptionUsage, now: number) {
-  const provider = usage.provider === "claude" ? "Claude" : "OpenAI";
+  const provider = (usage.provider === "claude" ? "Claude" : "OpenAI") + (usage.account ? " " + usage.account : "");
   const readAt = Date.parse(usage.read_at), resetsAt = Date.parse(usage.resets_at);
   let status = usage.status;
   if (status === "available") {

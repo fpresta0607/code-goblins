@@ -595,7 +595,9 @@ A policy that has `contracts` or `outside` says what every file is.
 Under it a changed file that is in no package, under no contract and not listed as outside is one nobody has said anything about, so the change requires `full` and the plan names the file.
 `TestTheRepositoryPolicyAccountsForEveryTrackedFile` in `internal/gatetest` fails when a tracked file is in that state, so a new kind of file gets its line in the policy in the change that adds it; that change is itself planned by the default branch's policy, which does not know the file yet, and so requires `full` once.
 `TestTheRepositoryPolicySelectsEveryPackageWhoseTestsReadAChangedFile` fails when a test names a tracked file, as a path from its package's directory, that does not select that package when it changes, so a file a test reads is never put outside the Go checks.
-A policy with neither field keeps the earlier rule: a file no package owns selects nothing and nothing is listed.
+A policy with neither field keeps the earlier rule for every other file: a file no package owns selects nothing and nothing is listed.
+A changed build input (a `.go`, `.s`, `.c`, `.h` or `.syso` file) still in the checkout that no package owns and whose folder holds no package `go list` reported is one nobody has said anything about too, under any policy and whatever contract names it, unless `outside` lists it, as it lists `internal/pty`, which builds only on Linux and macOS, and the packages that build only on Windows, such as `internal/conpty`: on 2026-11-17 such a file passed a gate's Test step with nothing tested (#2644).
+A changed build input gone from a folder with no package is a deleted package, whose importers are tested.
 
 The policy that applies is the default branch's, read from the commit where the branch left it and never from the branch's own copy, so a branch, or a fix commit under a gate, cannot loosen the policy it is checked by.
 A change to the file therefore takes effect once it is on the default branch.
@@ -770,7 +772,7 @@ Everything before `--` is `goblins`'s, and everything after it is the command's,
 `--wait <duration>` bounds the wait for the turn, as `--wait 30s`: a run that takes no turn within it runs nothing and exits 125 with a last line that says so, and once it has its turn the wait no longer counts.
 `--execution-limit <duration>`, as `--execution-limit 5m`, starts one deadline after admission, before startup, and keeps that deadline through the payload, descendants left by an exited parent, and finalization.
 It works with or without `--detach`, independently of `--wait`; both accept only positive durations, and an invalid, zero, negative or missing value starts nothing.
-Without an execution limit, the existing unlimited execution and ten-second descendant linger remain unchanged.
+A run without one has the line's cap instead, as **A turn's hold** below says.
 A timeout exits 124 even if the command itself exited zero, names the execution record on standard error, and records `verify.ErrLimit` as a failure.
 A timeout before the command launches records `not_started`, with no invented command exit code, and so does a launch that fails with no process started, such as a missing program.
 Cleanup still uses the existing measured job owner and spares machine services, with five seconds for the job cleanup proof, five seconds for the command wait, bounded custody release, and a final retry bounded to ten seconds.
@@ -790,6 +792,19 @@ When the run ends in a Codex or pi goblin's own terminal and worktree while the 
 A goblin in a turn is not told, since one that waited on the run there has read how it ended.
 If the line cannot be typed, the run says so in one line on standard error, and its exit code stays the command's.
 A gate the goblin started inherits its terminal's environment, but runs its steps in the gate's own worktree, so a gate's run types nothing.
+
+**A turn's hold.**
+A heavy run holds its turn only while it works, which the processor time of everything its command started shows (#2409).
+A run that uses under 7 seconds of it in 20 minutes, at any age, is ended with everything it started and exits 124.
+Time the machine was asleep or paused is no time the run held or was quiet, since the pause stopped the run too.
+A run without its own `--execution-limit` has a cap of 90 minutes: one still working when it reaches its cap keeps the turn and runs on, so a suite about to finish keeps its result, until it goes 2 minutes without that much work or 30 minutes more have passed, and then it is ended and exits 124.
+It says once on standard error that it passed its cap still working.
+A run whose work runs in Docker's or WSL's virtual machine, whose processor time is not its own, is never taken for idle, but has the cap all the same.
+A light run has its bound instead.
+The run's last line, and the line typed into its goblin, say that the line ended it, why, and what to do next.
+The numbers come from the line's own records of 2026-11-12 to 2026-12-01: of 222 runs the longest took 61 minutes and worked all through it, and the longest gate Test step took 22.
+Real runs also go quiet: two `goblins gate test` runs spent 10 to 15 minutes before their first check at 0.5 to 1.6 seconds of processor time a minute, within the 15 minutes the gate gives its plan read, while a `goblins` process that only waits uses 0.1 to 0.3, so idle is under 7 seconds in 20 minutes, 0.35 a minute, between the two.
+On 2026-11-12 one run sat at `goblins auth request --wait` inside its turn and held the line for 31 minutes, the last 17 idle, while eight runs waited, so `goblins auth request --wait` and `--wait-on` refuse to wait inside a turn.
 
 **Not a gate's wait.**
 A command that waits on a no-mistakes gate takes no turn.
