@@ -41,6 +41,8 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "a stale work age of 0 days", settings: `{"stale_work_days":0}`},
 		{name: "a stale work age under 0 days", settings: `{"stale_work_days":-3}`},
 		{name: "a stale work age that is no whole number", settings: `{"stale_work_days":1.5}`},
+		{name: "a conversation retention of 0 days", settings: `{"conversation_days":0}`},
+		{name: "a conversation retention under 0 days", settings: `{"conversation_days":-1}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -356,6 +358,34 @@ func TestStaleWorkDaysIsSevenUnlessTheFileSetsIt(t *testing.T) {
 			// Assert
 			if err != nil || settings.StaleWorkDays != testCase.want {
 				t.Fatalf("stale work days %v, err %v, want %v", settings.StaleWorkDays, err, testCase.want)
+			}
+		})
+	}
+}
+
+func TestConversationDaysIsSevenUnlessTheFileSetsIt(t *testing.T) {
+	for _, testCase := range []struct {
+		name, settings string
+		want           int
+	}{
+		{name: "no file", want: 7},
+		{name: "a file without the setting", settings: `{"disk_floor_gb":20}`, want: 7},
+		{name: "a file that sets it", settings: `{"conversation_days":30}`, want: 30},
+		{name: "a file that sets the least", settings: `{"conversation_days":1}`, want: 1},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || settings.ConversationDays != testCase.want {
+				t.Fatalf("conversation days %v, err %v, want %v", settings.ConversationDays, err, testCase.want)
 			}
 		})
 	}
