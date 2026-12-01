@@ -62,6 +62,15 @@ type connectorRemoveRequest struct {
 	Connection string `json:"connection"`
 }
 
+// connectorAddRequest asks for a connector to be added to a project: the
+// project, the connection (service:<name> or mcp:<name>) and where it comes
+// from, "" for the catalog or the name of the listed project to copy it from.
+type connectorAddRequest struct {
+	Project    string `json:"project"`
+	Connection string `json:"connection"`
+	From       string `json:"from"`
+}
+
 // connectorsFolder keeps the Connectors page's snapshots under the state
 // folder.
 const connectorsFolder = "connectors"
@@ -157,11 +166,12 @@ func (h *HTTP) connectorsResponse(w http.ResponseWriter) {
 		projects = append(projects, connectorProject{project, logins})
 	}
 	respond(w, 200, struct {
-		Instance string               `json:"instance"`
-		Machine  connections.Level    `json:"machine"`
-		Projects []connectorProject   `json:"projects"`
-		Goblins  []connections.Goblin `json:"goblins"`
-	}{h.Service.Instance, view.Machine, projects, view.Goblins})
+		Instance string                     `json:"instance"`
+		Machine  connections.Level          `json:"machine"`
+		Projects []connectorProject         `json:"projects"`
+		Goblins  []connections.Goblin       `json:"goblins"`
+		Catalog  []connections.CatalogEntry `json:"catalog"`
+	}{h.Service.Instance, view.Machine, projects, view.Goblins, connections.Catalog()})
 }
 
 func (h *HTTP) readConnectors(w http.ResponseWriter, _ *http.Request) { h.connectorsResponse(w) }
@@ -344,6 +354,97 @@ func (h *HTTP) removeConnector(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		apiError(w, 409, "Code Goblins does not declare this item, so Remove cannot take it away: change it where it lives.")
+		return
+	}
+	if _, err := wake.Append(s.Store.Home.State, "notify", "connectors", told); err != nil {
+		s.publish(err)
+	} else if _, err := wake.PublishEpisode(s.Store.Home.State); err != nil {
+		s.publish(err)
+	}
+	h.connectorsResponse(w)
+}
+
+// addingBoard asks for a connector's Add, which changes what a project declares,
+// so it is the Overlord's from a board of his own, as Remove is.
+var addingBoard = boardAsker("Adding a connector is the Supreme Overlord's", ": he presses Add on a board of his own", "Add it in the Code Goblins window, or ask the CEO.", reopenTheWindow+"add it there.")
+
+// addConnector adds one connector Discover offers to a listed project: a
+// service is declared in the project's auth.json, from the catalog or copied
+// word for word from another listed project's, and the project is checked
+// again. An MCP server is written nowhere, since the project's .mcp.json is a
+// file of its repository: the CEO is told to add it through a pull request,
+// with the catalog's URL or the project to copy its entry from, never the entry
+// itself, which may hold a value. A refusal changes nothing. The answer is the
+// page's snapshots.
+func (h *HTTP) addConnector(w http.ResponseWriter, r *http.Request) {
+	asked := time.Now()
+	var input connectorAddRequest
+	if err := decodeConnectorRequest(r, &input); err != nil {
+		apiError(w, 400, "Choose a connector to add.")
+		return
+	}
+	s := h.Service
+	board, err := s.overlordsBoard(r, h.Host, asked, addingBoard)
+	if err != nil {
+		h.refuse(w, http.StatusForbidden, "connections", "A press of a connector's Add on a board was refused", "", err)
+		return
+	}
+	snapshots := s.connectors()
+	projects := snapshots.Read().Projects
+	target := slices.IndexFunc(projects, func(project connections.Project) bool { return project.Name == input.Project })
+	source := slices.IndexFunc(projects, func(project connections.Project) bool { return project.Name == input.From })
+	if target < 0 || input.From != "" && source < 0 {
+		apiError(w, 409, "This project is not listed. Refresh connections.")
+		return
+	}
+	kind, name, _ := strings.Cut(input.Connection, ":")
+	entry, isOffered := connections.CatalogEntryByID(input.Connection)
+	var told string
+	switch {
+	case kind == "service" && name != "":
+		if input.From == "" && (!isOffered || entry.Kind != "service") {
+			apiError(w, 409, "Discover does not offer "+name+" as a service.")
+			return
+		}
+		var origin string
+		if input.From == "" {
+			err = snapshots.Env.AddCatalogService(input.Project, entry)
+			origin = "the catalog"
+		} else {
+			err = snapshots.Env.CopyService(input.From, input.Project, name)
+			origin = input.From + "'s auth.json"
+		}
+		if err != nil {
+			apiError(w, 409, err.Error())
+			return
+		}
+		if err := snapshots.Refresh(connections.RefreshProject, input.Project); err != nil {
+			s.publish(err)
+		}
+		told = "connections: the Overlord added the service " + name + " to " + input.Project + "'s auth.json from " + origin + ", from " + board
+	case kind == "mcp" && name != "":
+		isListed := func(project connections.Project) bool {
+			return slices.ContainsFunc(project.Items, func(item connections.Item) bool { return item.ID == input.Connection })
+		}
+		switch {
+		case input.From == "" && (!isOffered || entry.Kind != "mcp"):
+			apiError(w, 409, "Discover does not offer "+name+" as an MCP server.")
+			return
+		case input.From != "" && !isListed(projects[source]):
+			apiError(w, 409, input.From+"'s .mcp.json no longer lists "+name+". Refresh connections.")
+			return
+		case isListed(projects[target]):
+			apiError(w, 409, name+" is already declared in "+input.Project+"'s .mcp.json.")
+			return
+		}
+		told = "connections: the Overlord asked to add the MCP server " + name + " to " + input.Project + "'s .mcp.json, a file of its repository: add it through a pull request. "
+		if input.From == "" {
+			told += "Its URL is " + entry.URL + "."
+		} else {
+			told += "Copy its entry from " + input.From + "'s .mcp.json."
+		}
+	default:
+		apiError(w, 409, "Discover adds only a service or an MCP server.")
 		return
 	}
 	if _, err := wake.Append(s.Store.Home.State, "notify", "connectors", told); err != nil {
