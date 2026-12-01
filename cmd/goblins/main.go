@@ -230,6 +230,9 @@ type commandRuntime struct {
 	// a detached supervisor and a browser tab.
 	startServe func(home.Home) (<-chan struct{}, error)
 	openURL    func(string) error
+	// startSupervisor starts the supervisor goblins serve runs, with the
+	// options serve hands it.
+	startSupervisor func(context.Context, home.Home, supervisor.Options) (*supervisor.Service, error)
 	// openWindow shows the board in the desktop window, and returns
 	// errNoWindow when none sits beside this binary.
 	openWindow func(board, stateDir string, background bool) error
@@ -596,6 +599,7 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		startSupervisor:    supervisor.Start,
 		startNativeCEO:     startNativeCEO,
 		attachNative:       attachNative,
 		nativeTerminalRuns: supervisor.NativeTerminalRuns,

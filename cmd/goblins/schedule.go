@@ -26,13 +26,6 @@ func scheduleZone(isExample bool) *time.Location {
 	return time.Local
 }
 
-// scheduledOptions are serve's supervisor options with the zone its scheduled
-// asks run in, none in an example home.
-func scheduledOptions(isExample bool, options supervisor.Options) supervisor.Options {
-	options.Zone = scheduleZone(isExample)
-	return options
-}
-
 // runSchedule keeps the home's scheduled asks to the CEO: it adds a rule
 // paused, lists the rules with each one's next and last run as the supervisor
 // kept them, and pauses, resumes or removes one. The supervisor asks the CEO
