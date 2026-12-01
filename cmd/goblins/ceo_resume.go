@@ -191,14 +191,20 @@ func ceoResume(h home.Home, agent string) (args []string, why string) {
 			return nil, fmt.Sprintf("Its last conversation holds %dK tokens of context, past the %dK a CEO resumes", tokens/1000, ceoContextLimit/1000)
 		}
 		return []string{"--resume", conversation.Session}, ""
-	case "codex":
-		return []string{"resume", conversation.Session}, ""
-	case "pi":
-		// As a pi goblin's switch does: pi 0.85.1 writes a session's file when
-		// its first reply ends, and exits on a --session it finds no file for.
+	case "codex", "pi":
+		// As a goblin's relaunch does, it resumes only a conversation whose
+		// transcript is on disk: pi 0.85.1 writes a session's file when its
+		// first reply ends and exits on a --session it finds no file for, and
+		// a disk cleanup can remove either harness's transcripts (#3024).
 		userHome, _ := os.UserHomeDir()
-		if fleettree.SessionTranscript(userHome, "pi", conversation.Session) == "" {
-			return nil, fmt.Sprintf("pi has written no file for its conversation %s, which it writes when its first reply ends", conversation.Session)
+		if fleettree.HeldTranscript(userHome, agent, h.Root, conversation.Session) == "" {
+			if agent == "pi" {
+				return nil, fmt.Sprintf("pi has written no file for its conversation %s, which it writes when its first reply ends", conversation.Session)
+			}
+			return nil, fmt.Sprintf("Codex keeps no transcript on disk for its conversation %s", conversation.Session)
+		}
+		if agent == "codex" {
+			return []string{"resume", conversation.Session}, ""
 		}
 		return []string{"--session", conversation.Session}, ""
 	}

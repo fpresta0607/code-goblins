@@ -303,6 +303,7 @@ func TestANativeGoblinWhoseTerminalEndedResumesInPlace(t *testing.T) {
 		t.Fatalf("Spawn: %v", err)
 	}
 	closeCurrentTerminal(t, f)
+	keepTranscripts(t, harness.Codex, "owned-task-7-session")
 	first, err := host.ReadRecord(f.stateDir, "task-7")
 	if err != nil {
 		t.Fatal(err)
@@ -373,6 +374,7 @@ func TestARestartBringsBackAGoblinOnlyOnceItsHostHasEnded(t *testing.T) {
 			// Arrange
 			f := newSwitchFixture(t, harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}})
 			pid, recorded := test.host(t)
+			keepTranscripts(t, harness.Codex, "owned-session-7")
 			record, err := json.Marshal(host.Record{ID: "task-7", Pipe: `\\.\pipe\spawn-test-nobody-serves-this`, Token: "t0ken", Version: host.Version, HostPID: pid, Started: recorded})
 			if err != nil {
 				t.Fatal(err)
@@ -444,6 +446,7 @@ func TestBusyResumeRecovery(t *testing.T) {
 				f.userEnv = append(f.userEnv, fakeCodexMode+"=hooks-before-submit-busy")
 			}
 			profile := t.TempDir()
+			t.Setenv("USERPROFILE", profile)
 			const ownedSession = "11111111-aaaa-4bbb-8ccc-000000000001"
 			const foreignSession = "22222222-aaaa-4bbb-8ccc-000000000002"
 			for session, filed := range map[string]time.Time{ownedSession: time.Now().Add(-7 * 24 * time.Hour), foreignSession: time.Now()} {
@@ -579,6 +582,7 @@ func TestTwoEndedNativeCodexTasksDoNotResumeTheForeignLatestSession(t *testing.T
 			// task-8's fixture put the fake its own home holds first on PATH,
 			// and task-7's home starts only the one it holds.
 			putFirstOnPath(t, filepath.Join(owned.service.HomeRoot, "bin", "codex.exe"))
+			keepTranscripts(t, harness.Codex, "owned-task-7-session")
 
 			result, err := owned.service.Switch(t.Context(), SwitchRequest{ID: before.ID, Effort: "xhigh", Generation: before.SpawnGen, ResumeSession: testCase.session})
 
@@ -621,6 +625,7 @@ func TestAnEndedNativeGoblinResumesOverItsUncommittedWork(t *testing.T) {
 		t.Fatalf("Spawn: %v", err)
 	}
 	closeCurrentTerminal(t, f)
+	keepTranscripts(t, harness.Codex, "owned-task-7-session")
 	first, err := host.ReadRecord(f.stateDir, "task-7")
 	if err != nil {
 		t.Fatal(err)
@@ -720,6 +725,7 @@ func TestAResumeSubmitsOnceMoreOnlyWhenItsFirstEnterWasLost(t *testing.T) {
 			t.Cleanup(func() { nativeAccepted = previous })
 			f := newSwitchFixtureOf(t, harness.Claude, harness.Control{})
 			f.userEnv = append(f.userEnv, fakeCodexMode+"="+test.mode)
+			keepTranscripts(t, harness.Claude, "owned-session")
 			paused := state.Lifecycle{ID: f.meta.ID, Generation: f.meta.SpawnGen, RequestGeneration: f.meta.SpawnGen, Operation: "pause-1", Action: "pause", Phase: "paused", Session: "owned-session", Started: time.Now().UTC()}
 			if err := state.WriteLifecycle(f.stateDir, paused); err != nil {
 				t.Fatal(err)
@@ -790,6 +796,7 @@ func TestAResumeSubmitsOnceMoreALaunchInstructionItsCodexLeftUnsent(t *testing.T
 			t.Cleanup(func() { nativeAccepted = previous })
 			f := newSwitchFixtureOf(t, harness.Codex, harness.Control{})
 			f.userEnv = append(f.userEnv, fakeCodexMode+"="+test.mode)
+			keepTranscripts(t, harness.Codex, "owned-session")
 			paused := state.Lifecycle{ID: f.meta.ID, Generation: f.meta.SpawnGen, RequestGeneration: f.meta.SpawnGen, Operation: "pause-1", Action: "pause", Phase: "paused", Session: "owned-session", Started: time.Now().UTC()}
 			if err := state.WriteLifecycle(f.stateDir, paused); err != nil {
 				t.Fatal(err)
