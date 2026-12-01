@@ -53,9 +53,10 @@ func comebackHome(t *testing.T, goblins map[string][2]string, lifecycles map[str
 		}
 	}
 	database := supervisor.Database{
-		TaskSessions: map[string]string{"claude-owned": "owned", "steered-back": "steered"},
+		TaskSessions: map[string]string{"claude-owned": "owned", "claude-gone": "gone", "steered-back": "steered"},
 		Sessions: map[string]supervisor.Session{
 			"owned":   {NativeID: "owned-conversation", TaskID: "claude-owned", Generation: "s1", Harness: "claude", Role: "goblin"},
+			"gone":    {NativeID: "gone-conversation", TaskID: "claude-gone", Generation: "s1", Harness: "claude", Role: "goblin"},
 			"steered": {NativeID: "steered-conversation", TaskID: "steered-back", Generation: "s1", Harness: "claude", Role: "goblin", PromptAt: time.Now().UTC().Add(time.Minute)},
 		},
 	}
@@ -174,16 +175,17 @@ func TestGoblinsResumeDoesNotRepeatPreparedResumeAdmission(t *testing.T) {
 
 // After a reboot goblins resume brings back, in place, every goblin whose
 // terminal ended: on its own conversation where the board's record proves it
-// is the task's, and from a handoff where it does not. It leaves a goblin
-// that still runs, was paused or stopped on purpose, or reported its pull
-// request done and took no prompt since, as it is, brings back one the CEO
-// steered back to work after its done report, finishes a resume the reboot
-// cut short, and says what needs a hand: a goblin that ran in Herdr and a
-// switch that failed.
+// is the task's, and from a handoff where it does not or that conversation
+// is no longer on disk. It leaves a goblin that still runs, was paused or
+// stopped on purpose, or reported its pull request done and took no prompt
+// since, as it is, brings back one the CEO steered back to work after its
+// done report, finishes a resume the reboot cut short, and says what needs a
+// hand: a goblin that ran in Herdr and a switch that failed.
 func TestGoblinsResumeBringsBackTheGoblinsARebootEnded(t *testing.T) {
 	// Arrange
 	h := comebackHome(t, map[string][2]string{
 		"claude-owned": {"claude", "native"},
+		"claude-gone":  {"claude", "native"},
 		"pi-handoff":   {"pi", "native"},
 		"still-runs":   {"codex", "native"},
 		"paused":       {"codex", "native"},
@@ -204,6 +206,9 @@ func TestGoblinsResumeBringsBackTheGoblinsARebootEnded(t *testing.T) {
 	runtime := comebackRuntime([]string{"still-runs"}, nil, func(request spawn.SwitchRequest) (spawn.SwitchResult, error) {
 		if request.ID == "fails" {
 			return spawn.SwitchResult{}, errors.New("switch: validate harness codex: codex is not on PATH")
+		}
+		if request.ID == "claude-gone" {
+			return spawn.SwitchResult{Gone: request.ResumeSession}, nil
 		}
 		return spawn.SwitchResult{Resumed: request.ResumeSession != ""}, nil
 	}, &requests)
@@ -226,6 +231,7 @@ func TestGoblinsResumeBringsBackTheGoblinsARebootEnded(t *testing.T) {
 	}
 	want := map[string]string{
 		"claude-owned": "back on its conversation",
+		"claude-gone":  "back from a handoff, since its conversation gone-conversation was not on disk",
 		"pi-handoff":   "back from a handoff",
 		"old-pause":    "back from a handoff",
 		"cut-short":    "the resume the restart cut short finished",
@@ -251,8 +257,8 @@ func TestGoblinsResumeBringsBackTheGoblinsARebootEnded(t *testing.T) {
 	for _, request := range requests {
 		switched[request.ID] = request
 	}
-	if len(switched) != 5 || switched["claude-owned"].ResumeSession != "owned-conversation" || switched["steered-back"].ResumeSession != "steered-conversation" || switched["pi-handoff"].ResumeSession != "" {
-		t.Errorf("switches %+v; want claude-owned and steered-back on their own conversations, and pi-handoff, old-pause and fails without one", requests)
+	if len(switched) != 6 || switched["claude-owned"].ResumeSession != "owned-conversation" || switched["claude-gone"].ResumeSession != "gone-conversation" || switched["steered-back"].ResumeSession != "steered-conversation" || switched["pi-handoff"].ResumeSession != "" {
+		t.Errorf("switches %+v; want claude-owned, claude-gone and steered-back on their own conversations, and pi-handoff, old-pause and fails without one", requests)
 	}
 	if len(resumes) != 1 || resumes[0].ID != "cut-short" || resumes[0].Action != "resume" || resumes[0].Generation != "s1" {
 		t.Errorf("resumes %+v; want the resume cut-short's record left unfinished", resumes)
