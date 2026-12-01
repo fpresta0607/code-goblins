@@ -21,7 +21,7 @@ It is laid out the same way on every machine:
 | `caches\` | The package caches every goblin shares, one folder per tool, kept under `caches_cap_gb`. With a Dev Drive, `worktrees\`, `scratch\` and `caches\` are in `CodeGoblins\` at its root for every goblin started since the move, and a goblin started before keeps its folders here until it ends. |
 
 The target for a home is small: the binaries, records under 200 MB, capped caches, and about 0.2 GB for each running goblin, which leaves when its work merges.
-`goblins runtime` shows what each bucket holds, and the session digest's `STORAGE:` line says it in one line.
+`goblins runtime` shows what each bucket holds, beside the gate's home by folder as the janitor last measured it, and what its last sweep freed by kind; the session digest's `STORAGE:` line says it in one line.
 `data/` is your data, laid out the same way in every home:
 
 | Path | What it holds |
@@ -75,7 +75,8 @@ Every check that decides a removal refuses when it cannot read what it checks, a
   A worktree in the home also waits an hour from when it was made, since a spawn makes it a moment before its record, while one in a checkout is dated by its last change alone.
   A worktree an older build put in a checkout's `.worktrees` is only reported, however clean, and only when this home's records name it, as `goblins reap` finds it: it is found through a checkout every home on the machine shares, and `goblins cleanup` or `goblins reap` retires it.
 - Build cleanup follows the README's build update guidance.
-- A folder that `temp_patterns` names, in the machine's temporary folder or in `scratch\.tmp`, and a finished task's scratch folder, go once nothing in them was written for a day, no running process names them and no running Git Bash has them as `/tmp`.
+- A folder that `temp_patterns` names, in the machine's temporary folder, in `scratch\.tmp` or in the gate's `tmp`, which every gate run's agents and checks have as their own and nothing of the gate's sweeps, and a finished task's scratch folder, go once nothing in them was written for a day, no running process names them and no running Git Bash has them as `/tmp`.
+  A folder holding a git repository, or a checkout linked to one, is kept and reported, while a checkout whose `.git` file names a gitdir under that very file, which cannot exist, is linked to none and goes like any other: fallow audit leaves its base checkouts so, hundreds of them in the gate's `tmp`.
   Under the clean mark a finished task's scratch folder goes once nothing in it was written for an hour, since a spawn makes the folder a moment before its record.
   A finished task's scratch folder is kept, however old and however tight the disk, while an open backlog row, `overlord.md`, a memory file, the brief of a live or undispatched task, an open Command Center card or question, a pending wake or the status log of a task the home still records names a path in it, written as Windows or as Git Bash writes it, and none goes when what names them cannot all be read.
   `scratch\.tmp` itself, the folder every goblin's `TMP` names, is never removed, whatever is in it.
@@ -85,6 +86,9 @@ Every check that decides a removal refuses when it cannot read what it checks, a
   A document handed to the Overlord with `goblins deliver` is kept in `state\reviews` either way.
   A folder holding a git repository is never trimmed and is reported.
 - `state\backups` keeps the newest two backups of each kind.
+- What an earlier move of the gate's home onto the Dev Drive left there and no gate home uses goes: the copy a move ended outright or undone left in the gate's folder on the Dev Drive, which the move's marker names, less every folder a link of the gate's home leads to, and each `no-mistakes.left-*` folder a move set aside beside it.
+  Nothing goes while a move holds its lock, while the gate's home is on the Dev Drive or is a junction to it, or when no marker says the copy is a move's: a copy a move by hand made stays.
+  A move that fails removes such a copy rather than putting it back.
 - A local services stack `goblins services` started that no live task holds is stopped, keeping its named volumes, and so is the Docker engine goblins started for it once nothing it did not start runs on it.
 - A browser session's folder under `.chrome-devtools-axi\sessions` in the user's profile goes once the bridge its pid file names no longer runs and nothing wrote to it for a day.
   One that holds anything but the tool's own three files is never touched.
@@ -116,7 +120,7 @@ Every check that decides a removal refuses when it cannot read what it checks, a
 - A bucket holding an entry the sweep cannot read, as a folder another account owns, is named under `goblins runtime`'s table of buckets, since its size, and the home's, is then only what could be counted.
   The sweep notes when the caches could not all be read, as their size against `caches_cap_gb` is then a lower bound.
 - It measures the gate's home, where the gate keeps the repositories it gates and a checkout for each run: the folder the gate runs from, and the gate's folder on the Dev Drive when that is another, as a home moved there by hand reaches it through junctions.
-  The gate's own daemon trims that home, never the janitor; `goblins runtime` and the `disk_low` wake show what it holds beside the home's buckets.
+  The gate's own daemon trims that home, and the janitor removes only the fleet's temporary leaks in its `tmp` and what earlier moves of it left on the Dev Drive, as the bullets above say; `goblins runtime` and the `disk_low` wake show what it holds beside the home's buckets, by folder.
   It counts, in the folder the gate runs from, the checkouts of runs the gate's database records as completed whose `worktree.retention`, 24 hours unless its `config.yaml` says otherwise, counted from when each was last written, ended before a gate run last finished, apart under a repository folder that is a junction, which the gate's reaper skips, and under one of its own; a failed or cancelled run's checkout the gate may keep on purpose, for work it could still continue, and is not counted.
   The gate's reaper runs at its daemon's start and as each run finishes, never on a timer, so a checkout whose retention ended after the last run finished, as after a quiet night, is one the reaper has not had a turn at yet and is not counted.
   A `worktree.retention` of `unlimited` or 0 keeps every checkout, and then none is counted.

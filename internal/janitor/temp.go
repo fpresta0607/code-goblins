@@ -108,8 +108,8 @@ func names(line, target string) bool {
 }
 
 // removeTempLeaks removes the temporary folders the fleet left behind: in the
-// machine's temporary folder and in the folder every goblin's TMP names,
-// those its settings name; in the home's scratch folder and the older builds'
+// machine's temporary folder, the gate's and the folder every goblin's TMP
+// names, those its settings name; in the home's scratch folder and the older builds'
 // Go temporary folder, a task's whose record is gone. Each goes only once
 // nothing in it was written for a day, or for an hour for a finished task's
 // scratch folder while free disk is under the clean mark, no running process
@@ -127,12 +127,15 @@ func (cfg Config) removeTempLeaks(processes []commandLine, record *Record) {
 			candidates = append(candidates, tempCandidate{path: path, age: tempAge})
 		}
 	}
-	if cfg.TempDir != "" {
-		entries, err := os.ReadDir(cfg.TempDir)
-		if err != nil {
-			record.Notes = append(record.Notes, "the temporary folder could not be read: "+err.Error())
+	for _, dir := range []string{cfg.TempDir, cfg.GateTemp} {
+		if dir == "" {
+			continue
 		}
-		temps(cfg.TempDir, entries)
+		entries, err := os.ReadDir(dir)
+		if err != nil && !(dir == cfg.GateTemp && errors.Is(err, fs.ErrNotExist)) {
+			record.Notes = append(record.Notes, "the temporary folder "+dir+" could not be read: "+err.Error())
+		}
+		temps(dir, entries)
 	}
 	// What asks Windows for the temporary folder in a goblin's terminal, as a
 	// Go program's os.TempDir does, is given the folder every goblin shares,

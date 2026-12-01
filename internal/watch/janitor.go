@@ -147,11 +147,16 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 	// Drive, where a home moved there by hand keeps its repositories behind
 	// junctions the measure does not follow.
 	var gateHomes []string
-	gateRoot := ""
+	gateRoot, gateTemp := "", ""
 	if gate, err := gatehome.Root(); err == nil {
 		gateHomes = append(gateHomes, gate)
 		if _, err := os.Stat(gate); err == nil {
 			gateRoot = gate
+		}
+		// A home moved by hand reaches its tmp through a junction, and a
+		// process names the folder it leads to.
+		if temp, err := filepath.EvalSymlinks(filepath.Join(gate, "tmp")); err == nil {
+			gateTemp = temp
 		}
 	}
 	if cfg.Home.DevDrive != "" {
@@ -178,6 +183,7 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 		Settings:     settings,
 		Inventory:    inv,
 		TempDir:      os.TempDir(),
+		GateTemp:     gateTemp,
 		LegacyGoTmp:  legacy,
 		ProjectsRoot: projects,
 		SelfPID:      os.Getpid(),

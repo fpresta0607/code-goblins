@@ -161,7 +161,8 @@ func (cfg Config) keepTextRecord(folder, what string, processes []commandLine, r
 }
 
 // findRepository is the first git repository, a .git folder or file, at or
-// under path. Links are not followed.
+// under path, leaving out a checkout linked to no repository
+// (isUnregisteredCheckout). Links are not followed.
 func findRepository(path string) (string, error) {
 	found := ""
 	err := filepath.WalkDir(path, func(current string, entry fs.DirEntry, err error) error {
@@ -171,12 +172,44 @@ func findRepository(path string) (string, error) {
 		// The fold first spares the case rule's question for every other
 		// entry of a large tree.
 		if strings.EqualFold(entry.Name(), ".git") && fsx.EqualPath(current, filepath.Join(filepath.Dir(current), ".git")) {
+			if !entry.IsDir() && isUnregisteredCheckout(current) {
+				return nil
+			}
 			found = current
 			return filepath.SkipAll
 		}
 		return nil
 	})
 	return found, err
+}
+
+// isUnregisteredCheckout reports whether the .git file at path links its
+// checkout to no repository: its gitdir is a place under the checkout's own
+// .git, which is this file, so it cannot exist. fallow audit marks the base
+// checkouts it caches in a temporary folder so, hundreds of them in the gate's
+// own (#3025). Such a checkout has no history, index or branch, so git keeps
+// nothing of it that could be lost. The gitdir may name the checkout through a
+// junction, so it is matched by the checkout's own name.
+func isUnregisteredCheckout(path string) bool {
+	data, err := fsx.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	gitdir, isLink := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir:")
+	gitdir = filepath.Clean(strings.TrimSpace(gitdir))
+	if !isLink || !filepath.IsAbs(gitdir) {
+		return false
+	}
+	if _, err := os.Lstat(gitdir); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	checkout := filepath.Dir(path)
+	for parent := gitdir; filepath.Dir(parent) != parent; parent = filepath.Dir(parent) {
+		if strings.EqualFold(filepath.Base(parent), ".git") {
+			return fsx.EqualPath(filepath.Base(filepath.Dir(parent)), filepath.Base(checkout))
+		}
+	}
+	return false
 }
 
 // keepRecentBackups keeps the newest two backups of each kind in
