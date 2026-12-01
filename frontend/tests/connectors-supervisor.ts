@@ -156,7 +156,7 @@ export function fleet(): Supervisor {
     machine: level([
       item("pc", "cli", "cli", "gh", "verified", { detail: "Signed in", source: "gh auth status" }),
       item("pc", "cli", "cli", "vercel", "set", { detail: "Installed" }),
-      item("pc", "cli", "cli", "gcloud", "not_checked", { detail: "Its status command did not answer in 20 s." }),
+      item("pc", "cli", "cli", "gcloud", "not_checked", { detail: "Its status command did not answer in 20 s.", source: "gcloud auth list" }),
       item("pc", "environment", "credential", "ACME_API_KEY", "everywhere", { detail: "Every terminal and goblin carries it, with no grant. No project declares it." }),
       item("pc", "built_in", "connector", "claude-in-chrome", "set", { detail: "Built in to Claude: every Claude goblin loads it" }),
       item("account", "harness", "harness", "claude", "verified", { detail: "Signed in" }),

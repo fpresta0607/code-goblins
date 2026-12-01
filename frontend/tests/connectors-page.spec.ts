@@ -493,6 +493,16 @@ for (const width of [1440, 390]) {
     await question.getByRole("button", { name: "Close" }).click();
     await expect(question).toHaveCount(0);
     await expect(main.getByRole("button", { name: "Add GitHub, Service · In acme", exact: true })).toBeFocused();
+
+    // Act: the same Add, accepted, which leaves no project lacking GitHub.
+    supervisor.refuses = "";
+    await main.getByRole("button", { name: "Add GitHub, Service · In acme", exact: true }).click();
+    await question.getByRole("button", { name: "Add", exact: true }).click();
+
+    // Assert: its plus button is gone, so focus goes to the view, not the page's body.
+    await expect(main.getByRole("status").filter({ hasText: "Added GitHub to globex." })).toBeVisible();
+    await expect(offered()).toHaveText(["Sentry", "Stripe", "Supabase"]);
+    await expect(main.getByRole("region", { name: "Discover view" })).toBeFocused();
   });
 
   test(`the harness switch narrows the page to one harness or account, OpenRouter keys among them, at ${width}px`, async ({ page }) => {

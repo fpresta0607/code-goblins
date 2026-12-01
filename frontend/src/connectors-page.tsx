@@ -143,7 +143,7 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
             }} />
             : place.kind === "goblin" ? <ConnectorGoblinView {...props} task={place.task} />
             : place.kind === "look" ? <ConnectorLookView {...props} />
-            : isDiscover ? <ConnectorDiscoverView {...props} rows={every} search={search} />
+            : isDiscover ? <ConnectorDiscoverView {...props} rows={every} search={search} fallbackFocus={VIEW_ID} />
             : <ConnectorAllView {...props} account={shownAccount && accountName(shownAccount)} />}
         </section>
       </div>

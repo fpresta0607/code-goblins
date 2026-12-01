@@ -7,9 +7,10 @@ import { Icon } from "./Icon";
 // those that lack it, and what Add will do there. Cancel, the default,
 // changes nothing. While Add runs both choices wait; a refusal is said here,
 // in full, and the dialog stays for him to read it. Focus returns to what
-// opened it.
-export function AddConnectorDialog({ entry, projects, error, isAdding, onAdd, onCancel }: {
-  entry: DiscoverEntry; projects: string[]; error: string; isAdding: boolean; onAdd: (project: string) => void; onCancel: () => void;
+// opened it, or to the element fallbackFocus names once an addition took that
+// away.
+export function AddConnectorDialog({ entry, projects, error, isAdding, fallbackFocus, onAdd, onCancel }: {
+  entry: DiscoverEntry; projects: string[]; error: string; isAdding: boolean; fallbackFocus: string; onAdd: (project: string) => void; onCancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId(), description = useId(), picker = useId();
@@ -23,8 +24,9 @@ export function AddConnectorDialog({ entry, projects, error, isAdding, onAdd, on
     return () => {
       element?.close();
       if (source instanceof HTMLElement && source.isConnected) source.focus();
+      else document.getElementById(fallbackFocus)?.focus();
     };
-  }, []);
+  }, [fallbackFocus]);
   return createPortal(<dialog ref={dialog} className="forget-login remove-connector" aria-labelledby={title} aria-describedby={description}
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onCancel={(event) => { event.preventDefault(); if (!isAdding) onCancel(); }}>
     <h2 id={title}>Add {entry.name}?</h2>

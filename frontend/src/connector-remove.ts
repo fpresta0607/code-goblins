@@ -5,7 +5,7 @@ import type { ConnectorRow } from "./connector-rows.ts";
 // Goblins does not declare the item, where it lives and that Remove leaves it.
 export interface RemovePlan { words: string; canRemove: boolean }
 
-export function removePlan(row: Pick<ConnectorRow, "level" | "group" | "name" | "logoName" | "project" | "origin" | "about">): RemovePlan {
+export function removePlan(row: Pick<ConnectorRow, "level" | "group" | "name" | "logoName" | "project" | "origin" | "source">): RemovePlan {
   if (row.level === "pc" && row.group === "environment") {
     return {
       canRemove: true,
@@ -31,5 +31,5 @@ export function removePlan(row: Pick<ConnectorRow, "level" | "group" | "name" | 
         + "Its worktree and every other connection stay. If every goblin of its project gets it from the project's .mcp.json, or it comes from your Claude settings, nothing changes.",
     };
   }
-  return { canRemove: false, words: "Code Goblins does not declare " + row.name + (row.about ? ", " + row.about : "") + ", so Remove leaves it: change it where it lives." };
+  return { canRemove: false, words: "Code Goblins does not declare " + row.name + (row.source ? ", read from " + row.source : "") + ", so Remove leaves it: change it where it lives." };
 }

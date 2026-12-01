@@ -12,7 +12,7 @@ const KINDS: [DiscoverKind, string][] = [["all", "All"], ["service", "Services"]
 // catalog and from his other projects, split into All, Services and MCP
 // servers and narrowed by the page's search. Each row's plus button asks
 // which project and what Add will do, and what Add did is said above the list.
-export function ConnectorDiscoverView({ snapshot, rows, actions, search }: ConnectorViewProps & { search: string }) {
+export function ConnectorDiscoverView({ snapshot, rows, actions, search, fallbackFocus }: ConnectorViewProps & { search: string; fallbackFocus: string }) {
   const [kind, setKind] = useState<DiscoverKind>("all");
   const [adding, setAdding] = useState<DiscoverEntry>();
   const [error, setError] = useState("");
@@ -44,6 +44,6 @@ export function ConnectorDiscoverView({ snapshot, rows, actions, search }: Conne
           <button type="button" className="connector-add-one" aria-label={"Add " + entry.name + ", " + discoverLine(entry)} disabled={actions.isBusy} onClick={() => { setDone(""); setAdding(entry); }}><Icon name="plus" /></button>
         </li>)}
       </ul>}
-    {adding && <AddConnectorDialog entry={adding} projects={projects} error={error} isAdding={isAdding} onCancel={close} onAdd={(project) => void add(adding, project)} />}
+    {adding && <AddConnectorDialog entry={adding} projects={projects} error={error} isAdding={isAdding} fallbackFocus={fallbackFocus} onCancel={close} onAdd={(project) => void add(adding, project)} />}
   </>;
 }

@@ -179,7 +179,7 @@ for (const width of [1440, 390]) {
     const confirm = page.getByRole("dialog", { name: "Remove Google Cloud CLI?" });
 
     // Assert
-    await expect(confirm).toContainText("Code Goblins does not declare Google Cloud CLI");
+    await expect(confirm).toContainText("Code Goblins does not declare Google Cloud CLI, read from gcloud auth list, so Remove leaves it: change it where it lives.");
     await expect(confirm.getByRole("button")).toHaveText(["Close"]);
     await confirm.getByRole("button", { name: "Close" }).click();
     await expect(names(main)).toHaveText(ALL);
