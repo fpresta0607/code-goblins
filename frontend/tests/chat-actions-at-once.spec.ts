@@ -361,6 +361,32 @@ test.describe("in Modern Chat", () => {
     expect(Date.now() - pressed, "back inside Stop's while").toBeLessThan(STOP_WAIT_MS);
     expect(typed(relay)).toBe("\x1b");
   });
+
+  test("a turn that ends while he is at another goblin gives Stop back when he comes back, so the next turn's Stop presses Escape inside Stop's while", async ({ page }) => {
+    // Arrange
+    const relay = await openOn(page, "claude", []);
+    await reportSession(page, { state: "running" });
+    const stop = box(page).getByRole("button", { name: "Stop", exact: true });
+    await stop.click();
+    const pressed = Date.now();
+    await expect.poll(() => typed(relay)).toBe("\x1b");
+
+    // Act: to Ivy, where Zeke's turn ends unseen, and back as the next one
+    // starts.
+    await card(page, IVY).click();
+    await expect(page.locator("#panel-title")).toHaveText(IVY);
+    await reportSession(page, { state: "ended" });
+    await card(page, NAME).click();
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(box(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await reportSession(page, { state: "running" });
+
+    // Assert
+    await expect(stop).toBeEnabled();
+    expect(Date.now() - pressed, "Stop came back before its own while ran out").toBeLessThan(STOP_WAIT_MS);
+    await stop.click();
+    await expect.poll(() => typed(relay)).toBe("\x1b\x1b");
+  });
 });
 
 // pressAndLook presses the button named name on queued row id from the page
