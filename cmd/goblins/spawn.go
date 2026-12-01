@@ -13,12 +13,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
+	"github.com/fpresta0607/code-goblins/internal/openrouter"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
 	"github.com/fpresta0607/code-goblins/internal/quota"
@@ -258,7 +260,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			}
 			inputs.Table.Lanes[name] = lane
 		}
-		usable := usableLane(report, skipped, settings, now, inputs.Table.StartFloorPercent)
+		usable := usableLane(report, skipped, settings, now, inputs.Table.StartFloorPercent, inputs.Table.LastResort.Lane, lastResortSpend(runtime, h.Data, *project))
 		choice, err := routing.Choose(assessment, inputs.Table, usable)
 		if err != nil {
 			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
@@ -276,6 +278,9 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		}
 		if choice.Wanted != choice.Name {
 			routeReason += " (fallback from " + choice.Wanted + ")"
+			if choice.Name == inputs.Table.LastResort.Lane {
+				routeReason = "OpenRouter, because no other lane could take " + string(assessment.Class) + " work"
+			}
 			routeNotice = "Started " + args[0] + " on " + choice.Harness + " " + choice.Model + " in lane " + choice.Name + " instead of " + choice.Wanted + ": " + strings.Join(choice.Notes, ", ")
 		}
 		route = routeLine(choice, assessment, inputs.Table.Source, skipped)
@@ -492,13 +497,23 @@ func quotaClock(runtime commandRuntime) time.Time {
 // whose provider or model scope is exhausted now, or at the weekly floor
 // settings keep for its provider, is unusable; no evidence is usable. A
 // Claude lane is usable while one of the Claude accounts the home names is.
-// A skipped check means no check at all.
-func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, startFloor float64) routing.Usable {
-	if skipped != "" {
+// The table's last resort lane, named lastResort, is usable only while
+// supervisor.LastResortOpen says so of the spend readSpend reads. A skipped
+// quota check checks nothing else.
+func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, startFloor float64, lastResort string, readSpend func() openrouter.Reading) routing.Usable {
+	if skipped != "" && lastResort == "" {
 		return nil
 	}
 	return func(lane routing.ExecutionLane) (bool, string) {
-		if lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0 {
+		if lastResort != "" && lane.Name == lastResort {
+			if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
+				return false, note
+			}
+		}
+		switch {
+		case skipped != "":
+			return true, ""
+		case lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0:
 			account, notes := claudeAccount(report, settings, now, func(allowance string) (bool, string) {
 				return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
 			})
@@ -506,6 +521,19 @@ func usableLane(report quota.Report, skipped string, settings fleetconfig.Settin
 		}
 		return usableAllowance(report, settings, lane.Harness, lane.Model, now, startFloor)
 	}
+}
+
+// lastResortSpend reads once, within a bound, the spend of the OpenRouter key
+// a goblin of project on the last resort lane would run on.
+func lastResortSpend(runtime commandRuntime, dataDir, project string) func() openrouter.Reading {
+	return sync.OnceValue(func() openrouter.Reading {
+		if runtime.keySpend == nil {
+			return openrouter.Reading{Status: "unavailable", Detail: "no reader of the key's spend"}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return runtime.keySpend(ctx, supervisor.LastResortSource(dataDir, project))
+	})
 }
 
 // usableAllowance is whether a goblin on model may start on allowance, a

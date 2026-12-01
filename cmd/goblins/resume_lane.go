@@ -35,14 +35,22 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	}
 	report, skipped := readQuota(runtime)
 	now := quotaClock(runtime)
+	inputs, inputsErr := supervisor.LoadRouteInputs(h.Data, meta.Project)
+	readSpend := lastResortSpend(runtime, h.Data, meta.Project)
 	// A lane is judged by the allowance its relaunch draws from: the task's
 	// own Claude account while it stays on its harness, which is not one it
 	// may relaunch on once Claude asks to sign in again, and the sign-in the
-	// environment names on another.
+	// environment names on another. The table's last resort lane is judged
+	// first by the OpenRouter cap.
 	usable := func(startFloor float64) routing.Usable {
 		return func(lane routing.ExecutionLane) (bool, string) {
 			if isOffered, note := offersModel(runtime, lane); !isOffered {
 				return false, note
+			}
+			if lastResort := inputs.Table.LastResort.Lane; lastResort != "" && lane.Name == lastResort {
+				if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
+					return false, note
+				}
 			}
 			if skipped != "" {
 				return true, ""
@@ -68,9 +76,8 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	if meta.RouteLane == "explicit" {
 		return recorded, "", fmt.Errorf("%s, and its harness was chosen by hand; give it another with goblins switch %s", cannot, meta.ID)
 	}
-	inputs, err := supervisor.LoadRouteInputs(h.Data, meta.Project)
-	if err != nil {
-		return recorded, "", fmt.Errorf("%s, and the lane table cannot be read: %w", cannot, err)
+	if inputsErr != nil {
+		return recorded, "", fmt.Errorf("%s, and the lane table cannot be read: %w", cannot, inputsErr)
 	}
 	if len(inputs.Table.Lanes) == 0 {
 		return recorded, "", fmt.Errorf("%s, and no lane table names another", cannot)

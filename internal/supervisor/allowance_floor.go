@@ -17,6 +17,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/host"
+	"github.com/fpresta0607/code-goblins/internal/openrouter"
 	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -121,17 +122,19 @@ func startBlocked(watched *fleetWakes, accounts []fleetconfig.ClaudeAccount, har
 // every Claude account's. One that leaves the harness to routing waits while
 // every lane goblins spawn may choose for its brief is at its floor, so it is
 // held rather than started into a spawn that refuses. A queued row without a
-// brief is routed by the brief Start will write for it. A lane table or brief
-// that cannot be read holds nothing: the start runs and goblins spawn reports
-// why it cannot route. A config/fleet.json that cannot be read, which the
-// fleet reading reports, names no Claude account.
-func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now time.Time) bool {
-	var accounts []fleetconfig.ClaudeAccount
-	if settings, err := fleetconfig.Read(h.Root); err == nil {
-		accounts = settings.ClaudeAccounts
+// brief is routed by the brief Start will write for it. The table's last
+// resort lane is one it may choose only while LastResortOpen says so of the
+// spend readSpend reads for the start's project. A lane table or brief that
+// cannot be read holds nothing: the start runs and goblins spawn reports why
+// it cannot route. A config/fleet.json that cannot be read, which the fleet
+// reading reports, names no Claude account and no OpenRouter cap.
+func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, readSpend func(project string) openrouter.Reading, now time.Time) bool {
+	var settings fleetconfig.Settings
+	if read, err := fleetconfig.Read(h.Root); err == nil {
+		settings = read
 	}
 	if plan.harness != "" {
-		return startBlocked(watched, accounts, plan.harness, plan.model, now)
+		return startBlocked(watched, settings.ClaudeAccounts, plan.harness, plan.model, now)
 	}
 	inputs, err := LoadRouteInputs(h.Data, plan.project)
 	if err != nil {
@@ -154,7 +157,12 @@ func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now 
 		return false
 	}
 	_, err = routing.Choose(assessment, inputs.Table, func(lane routing.ExecutionLane) (bool, string) {
-		return !startBlocked(watched, accounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
+		if inputs.Table.LastResort.Lane != "" && lane.Name == inputs.Table.LastResort.Lane {
+			if isOpen, note := LastResortOpen(settings.OpenRouterCap, func() openrouter.Reading { return readSpend(plan.project) }); !isOpen {
+				return false, note
+			}
+		}
+		return !startBlocked(watched, settings.ClaudeAccounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
 	})
 	return err != nil
 }
@@ -211,6 +219,9 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 		}
 	}
 	problems = errors.Join(problems, s.raiseAllowanceWakes(report, watched, now))
+	if isFloorKnown {
+		problems = errors.Join(problems, s.offerOpenRouter(settings, watched))
+	}
 	if !isFloorKnown || s.Options.Dispatch == nil || s.Options.Dispatch.Spawn == nil {
 		return problems
 	}

@@ -396,6 +396,10 @@ An escalation lane tries only its declared fallbacks, never an unrelated lighter
 Other lanes try their declared fallbacks, then the default and escalation.
 The shipped strong fallback is Claude Opus, and the small fallback is Haiku.
 No usable candidate means no dispatch.
+`last_resort` names a Pi lane over OpenRouter, `lane`, and the lanes it backs, `for`, and it is tried for those lanes only after every other candidate, so it takes their work once every Claude account is spent.
+It takes work only while [goblins openrouter-cap](../commands/openrouter-cap.md) sets a monthly cap and the key's spend this month can be read and is under it: past it a spawn is refused and a queued start waits.
+The shipped table names none, and a home adds one, such as `"last_resort": {"lane": "<its Pi lane>", "for": ["scout", "mechanical"]}`, listing a lane that holds build work only once the Overlord chose to send build work there.
+Its lane is a Pi lead that implements its own work, so it never names an implement role.
 
 `start_floor_percent` is the remaining allowance reserved from new starts, 10 in the shipped policy and disabled at 0.
 A fresh session, weekly or model window at that floor makes a candidate unavailable before it is exhausted.
