@@ -49,6 +49,13 @@ type Measurement struct {
 // ErrLimit is the failure of a command that ran past its limit.
 var ErrLimit = errors.New("verify: the command ran past its limit")
 
+// ErrIdle is the failure of a run that held its turn and did no work for its
+// hold's Idle, and ErrCap that of one that held it past its hold's Cap.
+var (
+	ErrIdle = errors.New("verify: the run did no work while it held its turn")
+	ErrCap  = errors.New("verify: the run held its turn past its cap")
+)
+
 // ErrNoTurn is the failure of a run that took no turn, or one interrupted
 // once it had taken it, so its command never started, and ErrNotStarted that
 // of one that took its turn and gave it back because its command could not
@@ -106,6 +113,30 @@ type Monitor struct {
 	Cancel func() error
 	// Observe persists a sample. Failure interrupts the run.
 	Observe func(Measurement) error
+	// Hold bounds how long the run holds its turn while its command runs.
+	Hold Hold
+}
+
+// Hold bounds how long a run holds its turn of the machine's heavy line by
+// the processor time its job uses, which a run stuck at a prompt or on a
+// wait with no end does not use: on 2026-11-12 one such run held the line
+// for 31 minutes, the last 17 of them idle, while eight runs waited (#2409).
+// The run is quiet for as long as its job has not used another Work of
+// processor time, so a Work of zero has it never quiet, as a run whose work
+// runs outside its job, in Docker's or WSL's virtual machine, must be. A
+// zero Idle, Cap or Busy bounds nothing of its own.
+type Hold struct {
+	Work time.Duration
+	// Idle ends a run once it has been quiet that long, at any age (ErrIdle).
+	Idle time.Duration
+	// Cap is how long a run holds its turn. Past it, a run is ended once it
+	// has been quiet for Busy, so a run that is still working when it
+	// reaches its cap runs on and keeps its result, and once it has held its
+	// turn for Overtime more whatever it does (ErrCap).
+	Cap, Busy, Overtime time.Duration
+	// PassedCap, when set, is told once that the run passed its cap still
+	// working.
+	PassedCap func()
 }
 
 func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement, error) {
@@ -131,6 +162,9 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 		monitor.Sustain = 10 * time.Second
 	}
 	var exitedAt, pressedSince time.Time
+	hold := monitor.Hold
+	heldFrom, workedAt, polledAt := start, start, start
+	worked, hasPassedCap := time.Duration(0), false
 	ticker := time.NewTicker(monitor.Poll)
 	defer ticker.Stop()
 	var failure error
@@ -138,6 +172,14 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 		if failure = ctx.Err(); failure != nil {
 			break
 		}
+		// A machine that paused, as a laptop that sleeps does, stopped the
+		// run with it, so the hold counts none of a poll that came more than
+		// awake.PauseAfter late, as an awake timeout does.
+		polled := time.Now()
+		if late := polled.Sub(polledAt) - monitor.Poll; late > awake.PauseAfter {
+			heldFrom, workedAt = heldFrom.Add(late), workedAt.Add(late)
+		}
+		polledAt = polled
 		if monitor.Headroom == nil {
 			failure = errors.New("verify: machine headroom cannot be read")
 			break
@@ -186,6 +228,31 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 		if isPressed && exitedAt.IsZero() {
 			failure = fmt.Errorf("%w for %s: %.1f GB of memory and %.1f GB of commit available, under the desktop reserve of %.1f GB and %.1f GB", ErrPressure, monitor.Sustain, Gigabytes(headroom.PhysicalAvailable), Gigabytes(headroom.CommitAvailable), Gigabytes(monitor.Reserve.PhysicalAvailable), Gigabytes(monitor.Reserve.CommitAvailable))
 			break
+		}
+		if usage.CPU-worked >= hold.Work {
+			worked, workedAt = usage.CPU, time.Now()
+		}
+		// What the command left once its own process exited is the linger's.
+		if exitedAt.IsZero() {
+			held, quiet := time.Since(heldFrom), time.Since(workedAt)
+			if hold.Idle > 0 && quiet >= hold.Idle {
+				failure = fmt.Errorf("%w: its processes used under %s of processor time in %s", ErrIdle, hold.Work, quiet.Round(time.Second))
+				break
+			}
+			if hold.Cap > 0 && held >= hold.Cap {
+				if held >= hold.Cap+hold.Overtime {
+					failure = fmt.Errorf("%w of %s and its %s of overtime", ErrCap, hold.Cap, hold.Overtime)
+					break
+				}
+				if hold.Busy > 0 && quiet >= hold.Busy {
+					failure = fmt.Errorf("%w of %s, and its processes used under %s of processor time in %s", ErrCap, hold.Cap, hold.Work, quiet.Round(time.Second))
+					break
+				}
+				if !hasPassedCap && hold.PassedCap != nil {
+					hold.PassedCap()
+				}
+				hasPassedCap = true
+			}
 		}
 		if failure = ctx.Err(); failure != nil {
 			break

@@ -133,6 +133,10 @@ type TaskMeta struct {
 	// as its spawn found it, which every host command of the task checks
 	// the link still says (sandbox.CheckGitLink).
 	SandboxGitLink string
+	// Account is the Claude account a Claude goblin runs on, one of those
+	// config/fleet.json names, and empty for one on the sign-in its
+	// environment names.
+	Account string
 }
 
 // CarriedServices names, for a table, the services whose credentials the
@@ -366,6 +370,7 @@ func ReadTaskMeta(stateDir, id string) (TaskMeta, error) {
 		Model:            kv["model"],
 		RouteLane:        kv["route_lane"],
 		RouteReason:      kv["route_reason"],
+		Account:          kv["account"],
 		ImplementLane:    kv["implement_lane"],
 		ImplementModel:   kv["implement_model"],
 		ImplementEffort:  kv["implement_effort"],
@@ -483,6 +488,7 @@ func WriteTaskMeta(stateDir string, meta TaskMeta) error {
 		"model":              meta.Model,
 		"route_lane":         meta.RouteLane,
 		"route_reason":       meta.RouteReason,
+		"account":            meta.Account,
 		"implement_lane":     meta.ImplementLane,
 		"implement_model":    meta.ImplementModel,
 		"implement_effort":   meta.ImplementEffort,
@@ -639,6 +645,7 @@ func validateTaskMetaValues(meta TaskMeta) error {
 		{"model", meta.Model},
 		{"route_lane", meta.RouteLane},
 		{"route_reason", meta.RouteReason},
+		{"account", meta.Account},
 		{"implement_lane", meta.ImplementLane},
 		{"implement_model", meta.ImplementModel},
 		{"implement_effort", meta.ImplementEffort},

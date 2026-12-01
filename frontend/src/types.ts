@@ -58,6 +58,9 @@ export interface Task extends Evaluation {
   backend: string;
   model: string;
   effort: string;
+  // account is the Claude account the goblin runs on, absent for the sign-in
+  // its environment names.
+  account?: string;
   mode: string;
   generation: string;
   session: string;
@@ -406,6 +409,9 @@ export interface SubscriptionUsage {
   read_at: string;
   resets_at: string;
   source: "oauth" | "api" | "";
+  // account is the Claude account the reading is of, absent for the sign-in
+  // the environment names.
+  account?: string;
   // The weekly floor the supervisor last paused by, from config/fleet.json,
   // or null while it could not be read.
   floor_percent: number | null;
@@ -1056,7 +1062,7 @@ export function parseSnapshot(value: unknown): Snapshot {
       const remaining = usage.percent_remaining;
       const isMeasured = status === "available" && usage.source === "oauth" && typeof remaining === "number" && Number.isFinite(remaining) && remaining >= 0 && remaining <= 100;
       const floor = usage.floor_percent;
-      return [{ provider: usage.provider, status: status === "available" && !isMeasured ? "unavailable" : status, percent_remaining: isMeasured ? remaining : null,
+      return [{ provider: usage.provider, ...(usage.account ? { account: string(usage.account) } : {}), status: status === "available" && !isMeasured ? "unavailable" : status, percent_remaining: isMeasured ? remaining : null,
         read_at: string(usage.read_at), resets_at: string(usage.resets_at), source: usage.source === "oauth" || usage.source === "api" ? usage.source : "",
         floor_percent: typeof floor === "number" && Number.isFinite(floor) && floor >= 0 && floor < 100 ? floor : null }];
     }),
@@ -1125,6 +1131,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         backend: string(t.backend),
         model: string(t.model),
         effort: string(t.effort),
+        ...(t.account ? { account: string(t.account) } : {}),
         mode: string(t.mode),
         generation: string(t.generation),
         session: string(t.session),
