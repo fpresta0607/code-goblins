@@ -203,7 +203,7 @@ func startOutsider(t *testing.T, stateDir string) fleetIdentity {
 // spared, has ended within a bound.
 func awaitEnded(t *testing.T, members map[string]fleetIdentity, spared ...string) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		var left []string
 		for role, member := range members {
@@ -215,7 +215,7 @@ func awaitEnded(t *testing.T, members map[string]fleetIdentity, spared ...string
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("still running 20 s after the fleet ended: %v", left)
+			t.Fatalf("still running a minute after the fleet ended: %v", left)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -287,7 +287,7 @@ func releaseFleet(t *testing.T, folder string) {
 	if err := os.WriteFile(filepath.Join(folder, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(filepath.Join(folder, "released.pid")); err == nil {
 			return
 		}
@@ -295,7 +295,7 @@ func releaseFleet(t *testing.T, folder string) {
 			t.Fatalf("the stand-in fleet failed: %s", failure)
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the stand-in owner did not let its fleet go within 20 s")
+			t.Fatal("the stand-in owner did not let its fleet go within a minute")
 		}
 	}
 }

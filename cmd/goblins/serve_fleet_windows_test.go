@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -184,25 +185,17 @@ func TestTheFleetEndsWithItsSupervisorOnlyWhenItIsEndedRatherThanStopped(t *test
 func TestTheSupervisorPutsEachRecordedHostAndWhatItStartedInItsFleet(t *testing.T) {
 	// Arrange
 	u, h := newFleetHome(t)
-	terminalHost := execx.Command("cmd", "/d", "/c", "ping -n 120 127.0.0.1")
-	if err := terminalHost.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = terminalHost.Process.Kill(); _ = terminalHost.Wait() })
-	hostStarted, isKnown := proc.StartTime(terminalHost.Process.Pid)
-	if !isKnown {
-		t.Fatal("the stand-in host's start could not be read")
-	}
-	background := backgroundOf(t, terminalHost.Process.Pid, hostStarted)
+	terminalHost := hiddenLastingProgram(t)
+	background := backgroundOf(t, terminalHost.pid)
 	reused := hiddenLastingProgram(t)
-	writeHostRecord(t, h.State, host.Record{ID: "adopted", HostPID: terminalHost.Process.Pid, Started: hostStarted.Add(time.Second)})
+	writeHostRecord(t, h.State, host.Record{ID: "adopted", HostPID: terminalHost.pid, Started: terminalHost.start.Add(time.Second)})
 	writeHostRecord(t, h.State, host.Record{ID: "reused", HostPID: reused.pid, Started: reused.start.Add(-time.Minute)})
 
 	// Act
 	serveWithFleet(u)
 
 	// Assert
-	for name, pid := range map[string]int{"the host": terminalHost.Process.Pid, "what its terminal ran": background.pid} {
+	for name, pid := range map[string]int{"the host": terminalHost.pid, "what its terminal ran": background.pid} {
 		if isMember, err := fleetjob.Contains(h.State, pid); err != nil || !isMember {
 			t.Errorf("%s (pid %d) is not in the fleet (in it: %t, %v)", name, pid, isMember, err)
 		}
@@ -212,29 +205,27 @@ func TestTheSupervisorPutsEachRecordedHostAndWhatItStartedInItsFleet(t *testing.
 	}
 }
 
-// backgroundOf waits for the program the stand-in host pid, started at
-// started, runs, and ends it by its pid when the test ends.
-func backgroundOf(t *testing.T, pid int, started time.Time) serveProcess {
+// backgroundOf starts a program with no window that runs for two minutes
+// under the stand-in host pid, as its terminal runs one in the background,
+// and ends it by its pid when the test ends.
+func backgroundOf(t *testing.T, pid int) serveProcess {
 	t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		processes, err := proc.Processes()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, process := range processes {
-			if process.ParentPID == pid && strings.EqualFold(process.ExeBase, "PING.EXE") && !process.Start.Before(started) {
-				t.Cleanup(func() {
-					if running, err := os.FindProcess(process.PID); err == nil && processIs(serveProcess{pid: process.PID, start: process.Start}) {
-						_ = running.Kill()
-						_ = running.Release()
-					}
-				})
-				return serveProcess{pid: process.PID, start: process.Start}
-			}
-		}
+	parent, err := windows.OpenProcess(windows.PROCESS_CREATE_PROCESS|windows.PROCESS_DUP_HANDLE, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("the stand-in host, pid %d, started nothing within 30 s", pid)
-	return serveProcess{}
+	defer windows.CloseHandle(parent)
+	program := execx.Command("ping", "-n", "120", "127.0.0.1")
+	program.SysProcAttr.ParentProcess = syscall.Handle(parent)
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = program.Process.Kill(); _ = program.Wait() })
+	started, isKnown := proc.StartTime(program.Process.Pid)
+	if !isKnown {
+		t.Fatalf("the start of pid %d could not be read", program.Process.Pid)
+	}
+	return serveProcess{pid: program.Process.Pid, start: started}
 }
 
 // writeHostRecord writes the record a goblin's host keeps of itself, as a

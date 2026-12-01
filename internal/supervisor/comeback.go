@@ -192,17 +192,25 @@ func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 		}
 		return prior, false, err
 	case errors.Is(err, os.ErrNotExist):
-		record := state.Comeback{SignedIn: since, Planned: now}
+		record := state.Comeback{SignedIn: since, SignInBegan: s.signedIn, Planned: now}
 		return record, true, state.WriteComeback(directory, record)
 	case err != nil:
 		return state.Comeback{}, false, fmt.Errorf("nothing comes back after a restart: %w", err)
 	}
-	record := state.Comeback{SignedIn: since, Planned: now}
+	record := state.Comeback{SignedIn: since, SignInBegan: s.signedIn, Planned: now}
 	// What ran in the sign-in before this one says so in two places that do
 	// not outlast each other: its host's record, which the host removes when
 	// its terminal's program ends first, as a restart can end it, and the
-	// registration of the CEO's program, which stays.
-	isSignInBefore := func(at time.Time) bool { return !at.Before(prior.SignedIn) && at.Before(since) }
+	// registration of the CEO's program, which stays. The sign-in before
+	// began when the prior record's sign-in did, not at an end of the fleet
+	// that record was planned for, since a CEO that outlived that end ran in
+	// that sign-in from before it. A record an earlier build wrote has no
+	// SignInBegan, and its SignedIn is when its sign-in began.
+	signInBeforeBegan := prior.SignInBegan
+	if signInBeforeBegan.IsZero() {
+		signInBeforeBegan = prior.SignedIn
+	}
+	isSignInBefore := func(at time.Time) bool { return !at.Before(signInBeforeBegan) && at.Before(since) }
 	if primary, _, err := readPrimary(directory); err == nil && !CEORuns(directory) {
 		terminal, recordErr := host.ReadRecord(directory, NativeCEOTerminal)
 		isEnded := prior.CEO != nil && prior.CEO.State == state.ComebackWaiting || recordErr == nil && isSignInBefore(terminal.Started) || primary.Host != "" && isSignInBefore(primary.Process.Start)
