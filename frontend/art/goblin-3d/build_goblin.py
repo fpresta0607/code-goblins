@@ -7,7 +7,10 @@ with its hood and drawstrings, and arms crossed with green hands. The CEO wears
 the crown. The builder, reviewer and tester carry their props: goggles and a
 laptop, a book, headphones and a laptop.
 
-Each persona is a collection. "Goblin" is shared by all of them.
+Each persona is a collection. "Goblin" is shared by all of them. Each of the
+CEO's six states (idle, thinking, working, waiting, done and failed) is a face
+collection of its own, and only the idle face shows unless a render picks
+another (render_states.py).
 
 Run with Blender 5.2 LTS:
     blender -b --factory-startup -P build_goblin.py -- <out.blend>
@@ -16,6 +19,7 @@ Run with Blender 5.2 LTS:
 import math
 import sys
 from collections.abc import Callable, Sequence
+from typing import NamedTuple
 
 import bmesh
 import bpy
@@ -25,6 +29,7 @@ Colour = tuple[float, float, float, float]
 Point = tuple[float, float, float] | Vector
 Builder = Callable[[bmesh.types.BMesh], None]
 Materials = dict[str, bpy.types.Material]
+Outline = list[tuple[float, float]]
 
 # The head is a superellipsoid: rounder than a box, flatter in front than a ball.
 HEAD_HALF_WIDTH = 1.25
@@ -51,6 +56,8 @@ COLOURS = {
     "inner_ear": "86d867",
     "visor": "07090b",
     "eye": "7af5d2",
+    "eye_waiting": "f3c578",
+    "eye_failed": "ef8e83",
     "hoodie": "131517",
     "drawstring": "5c4b40",
     "gold": "f2b632",
@@ -293,30 +300,88 @@ def place_on_face(obj: bpy.types.Object, x: float, z: float, lift: float) -> bpy
     return obj
 
 
-def build_eyes(collection: bpy.types.Collection, materials: Materials) -> None:
-    for side, name in ((-1, "left"), (1, "right")):
-        x = side * EYE_SPACING
-        z = VISOR_CENTRE_Z + 0.03
+def round_eye(side: int) -> Outline:
+    return [(EYE_RADIUS * math.cos(angle), EYE_RADIUS * math.sin(angle)) for angle in (2 * math.pi * step / 40 for step in range(40))]
 
-        def disc(shape: bmesh.types.BMesh) -> None:
-            bmesh.ops.create_circle(shape, cap_ends=True, segments=32, radius=EYE_RADIUS)
-        eye = new_object("eye_" + name, mesh_from("eye_" + name, disc), collection, materials["eye"], should_smooth=False)
-        eye.visible_shadow = False
-        place_on_face(eye, x, z, 0.022)
 
-        reach = EYE_RADIUS * 2.6
+def focused_eye(side: int) -> Outline:
+    """A round eye a little narrowed, as when reading."""
+    return [(x, y * 0.72) for x, y in round_eye(side)]
 
-        def plane(shape: bmesh.types.BMesh) -> None:
-            for corner in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                shape.verts.new((corner[0] * reach, corner[1] * reach, 0))
-            shape.faces.new(shape.verts)
-        glow = new_object("eye_glow_" + name, mesh_from("eye_glow_" + name, plane), collection, materials["eye_glow"], should_smooth=False)
-        glow.visible_shadow = False
-        uv_layer = glow.data.uv_layers.new(name="UVMap")
-        for loop in glow.data.loops:
-            corner = glow.data.vertices[loop.vertex_index].co
-            uv_layer.data[loop.index].uv = (corner.x / (2 * reach) + 0.5, corner.y / (2 * reach) + 0.5)
-        place_on_face(glow, x, z, 0.017)
+
+def smiling_eye(side: int) -> Outline:
+    """An arch with round ends, the eye of a smile."""
+    middle, half_thickness, drop = EYE_RADIUS * 0.95, EYE_RADIUS * 0.45, EYE_RADIUS * 0.45
+    arc = [math.pi * step / 24 for step in range(25)]
+    cap = [math.pi + math.pi * step / 12 for step in range(1, 12)]
+    outline = [((middle + half_thickness) * math.cos(angle), (middle + half_thickness) * math.sin(angle) - drop) for angle in arc]
+    outline += [(-middle + half_thickness * math.cos(angle), half_thickness * math.sin(angle) - drop) for angle in cap]
+    outline += [((middle - half_thickness) * math.cos(angle), (middle - half_thickness) * math.sin(angle) - drop) for angle in reversed(arc)]
+    outline += [(middle + half_thickness * math.cos(angle), half_thickness * math.sin(angle) - drop) for angle in cap]
+    return outline
+
+
+def tired_eye(side: int) -> Outline:
+    """A round eye half closed under a lid that droops to the outside, sorry rather than cross."""
+    def lid(x: float) -> float:
+        return -side * 0.38 * x
+    return [(x, min(y, lid(x))) for x, y in round_eye(side)]
+
+
+class Face(NamedTuple):
+    """How one state draws the eyes: their outline, their colour, how far they look from the middle and how far their light reaches.
+
+    A shaped eye keeps its light close, so its shape still reads at 96 px.
+    """
+
+    outline: Callable[[int], Outline]
+    colour: str
+    look_across: float
+    look_up: float
+    glow_reach: float = 2.6
+
+
+FACES = {
+    "idle": Face(round_eye, "eye", 0.0, 0.0),
+    "thinking": Face(round_eye, "eye", 0.06, 0.08),
+    "working": Face(focused_eye, "eye", 0.02, -0.05),
+    "waiting": Face(round_eye, "eye_waiting", 0.0, 0.0),
+    "done": Face(smiling_eye, "eye", 0.0, 0.0, glow_reach=1.8),
+    "failed": Face(tired_eye, "eye_failed", 0.0, -0.02, glow_reach=1.8),
+}
+
+
+def build_faces(materials: Materials) -> None:
+    """Each state's pair of glowing eyes, each with its soft light, in a face collection of its own."""
+    for state, face in FACES.items():
+        collection = bpy.data.collections.new("face_" + state)
+        bpy.context.scene.collection.children.link(collection)
+        for side, name in ((-1, "left"), (1, "right")):
+            x = side * EYE_SPACING + face.look_across
+            z = VISOR_CENTRE_Z + 0.03 + face.look_up
+            eye_name = "eye_%s_%s" % (state, name)
+
+            def flat(shape: bmesh.types.BMesh) -> None:
+                shape.faces.new([shape.verts.new((across, up, 0)) for across, up in face.outline(side)])
+            eye = new_object(eye_name, mesh_from(eye_name, flat), collection, materials[face.colour], should_smooth=False)
+            eye.visible_shadow = False
+            place_on_face(eye, x, z, 0.022)
+
+            reach = EYE_RADIUS * face.glow_reach
+
+            def plane(shape: bmesh.types.BMesh) -> None:
+                for corner in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    shape.verts.new((corner[0] * reach, corner[1] * reach, 0))
+                shape.faces.new(shape.verts)
+            glow_name = "eye_glow_%s_%s" % (state, name)
+            glow = new_object(glow_name, mesh_from(glow_name, plane), collection, materials[face.colour + "_glow"], should_smooth=False)
+            glow.visible_shadow = False
+            uv_layer = glow.data.uv_layers.new(name="UVMap")
+            for loop in glow.data.loops:
+                corner = glow.data.vertices[loop.vertex_index].co
+                uv_layer.data[loop.index].uv = (corner.x / (2 * reach) + 0.5, corner.y / (2 * reach) + 0.5)
+            place_on_face(glow, x, z, 0.017)
+        bpy.context.view_layer.layer_collection.children[collection.name].exclude = state != "idle"
 
 
 def build_prompt(collection: bpy.types.Collection, materials: Materials) -> None:
@@ -647,6 +712,10 @@ def main() -> None:
         "visor": principled("visor", COLOURS["visor"], roughness=0.12, coat=1.0),
         "eye": glowing("eye", COLOURS["eye"], 2.6),
         "eye_glow": halo("eye_glow", COLOURS["eye"], 1.4),
+        "eye_waiting": glowing("eye_waiting", COLOURS["eye_waiting"], 2.6),
+        "eye_waiting_glow": halo("eye_waiting_glow", COLOURS["eye_waiting"], 1.4),
+        "eye_failed": glowing("eye_failed", COLOURS["eye_failed"], 2.6),
+        "eye_failed_glow": halo("eye_failed_glow", COLOURS["eye_failed"], 1.4),
         "hoodie": principled("hoodie", COLOURS["hoodie"], roughness=0.85, sheen=0.3),
         "drawstring": principled("drawstring", COLOURS["drawstring"], roughness=0.8),
         "gold": principled("gold", COLOURS["gold"], roughness=0.28, metallic=1.0),
@@ -670,7 +739,7 @@ def main() -> None:
     build_head(goblin, materials)
     build_visor(goblin, materials)
     build_frame(goblin, materials)
-    build_eyes(goblin, materials)
+    build_faces(materials)
     build_prompt(goblin, materials)
     build_ears(goblin, materials)
     tuft = bpy.data.collections.new("tuft")
