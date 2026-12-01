@@ -309,11 +309,12 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
       onSent?.(key, null);
     }
   };
-  const send = (target: Item) => {
+  // A choice pressed on a question's card sends that choice at once.
+  const send = (target: Item, pressed?: string) => {
     const draft = drafts[target.key] || EMPTY_DRAFT;
     if (!isOpen(target)) return;
     if (target.kind === "question") {
-      const chosen = questionSelection(target.question, draft);
+      const chosen = pressed ? { selection: pressed, written: "" } : questionSelection(target.question, draft);
       const payload = questionAnswer(target.question, chosen.selection, chosen.written, draft.attached);
       if (payload) void post(target.key, payload);
     } else if (target.kind === "review" && draft.written.trim()) void post(target.key, { kind: "review_answer", review_id: target.review.id, generation: target.review.identity, text: draft.written });
@@ -576,7 +577,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
                 label={sending.cleared ? sending.heading !== "Cleared" ? "It moves to your history." : "" : mark?.label !== sending.heading ? mark?.label || "" : ""} pager={pager} />
               : item.kind === "question"
               ? <QuestionCard key={shownKey} question={item.question} snapshot={snapshot} connected={connected} now={now} draft={drafts[item.key] || EMPTY_DRAFT} review={pageFor(item.question)}
-                onDraft={(changes) => update(item.key, changes)} onSend={() => send(item)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
+                onDraft={(changes) => update(item.key, changes)} onSend={(pressed) => send(item, pressed)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
               : item.kind === "credential"
               ? <CredentialCard key={shownKey} request={item.request} snapshot={snapshot} connected={connected} now={now} pager={pager} />
               : item.kind === "browser-signin"
