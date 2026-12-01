@@ -61,6 +61,9 @@ export interface Task extends Evaluation {
   // account is the Claude account the goblin runs on, absent for the sign-in
   // its environment names.
   account?: string;
+  // route_reason is why the goblin got its model, as goblins spawn recorded
+  // it, absent where nothing recorded one.
+  route_reason?: string;
   mode: string;
   generation: string;
   session: string;
@@ -1132,6 +1135,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         model: string(t.model),
         effort: string(t.effort),
         ...(t.account ? { account: string(t.account) } : {}),
+        ...(t.route_reason ? { route_reason: string(t.route_reason) } : {}),
         mode: string(t.mode),
         generation: string(t.generation),
         session: string(t.session),

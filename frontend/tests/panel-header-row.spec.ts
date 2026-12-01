@@ -305,6 +305,23 @@ for (const width of [1440, 390]) {
   });
 }
 
+// A goblin's Task view says why it got its model on the line under it, and
+// its card stays free of it (#3044).
+test("a goblin started on a fallback lane says why under its model, and its card does not", async ({ page }) => {
+  // Arrange
+  const reason = "OpenRouter, because no other lane could take scout work";
+  await open(page, snapshot({}, { route_reason: reason }));
+  await openGoblin(page);
+
+  // Act
+  await header(page).getByRole("button", { name: "Task", exact: true }).click();
+
+  // Assert
+  const model = page.locator(".goblin-panel > .panel-task .panel-header-details > p", { hasText: "Claude Code · Opus 5.5 · xhigh" });
+  await expect(model.locator("xpath=following-sibling::p[1]")).toHaveText("Why this model: " + reason);
+  await expect(page.locator(".task-board")).not.toContainText(reason);
+});
+
 test("the divider beside the panel is drawn before the pointer reaches it", async ({ page }) => {
   // Arrange
   await open(page);
