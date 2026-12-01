@@ -1,5 +1,5 @@
 import { devices, expect, servePages, test } from "./site";
-import { flingsOverHeldReplies, delayedScroll, leaveEndWhileStreaming, phoneJumps, phoneReadsDown, phoneReadsUp, readUpWhileStreaming, startReplyAtEnd } from "./conversation-scroll-race";
+import { flingsOverHeldReplies, delayedScroll, leaveEndWhileStreaming, phoneJumps, phoneReadsDown, phoneReadsUp, readUpPastTheRoom, readUpWhileStreaming, startReplyAtEnd } from "./conversation-scroll-race";
 import { at, NAME } from "./session-board";
 
 const PRIVATE = "https://pc.example.ts.net:4311";
@@ -54,6 +54,12 @@ test("WebKit moves nothing in view while he flicks up through a streaming reply"
   test.slow();
   await servePages(page.context(), PRIVATE);
   await readUpWhileStreaming(page, "flick");
+});
+
+test("WebKit moves nothing in view while his finger reads up past what the room above can lend", async ({ page }) => {
+  test.slow();
+  await servePages(page.context(), PRIVATE);
+  await readUpPastTheRoom(page, "finger");
 });
 
 test("WebKit leaves the end a few pixels up before the next streamed line", async ({ page }) => {
