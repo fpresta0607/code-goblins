@@ -63,6 +63,7 @@ func TestAppLaunchReopensTheConfiguredCEOAndKeepsTheBoardReachable(t *testing.T)
 				if testCase.conversation != "" {
 					recordConversation(t, fixture.home.State, testCase.agent, testCase.conversation, supervisor.NativeCEOTerminal)
 					claudeTranscript(t, fixture.home.Root, testCase.conversation, 1<<10)
+					codexTranscript(t, testCase.conversation)
 				}
 				if testCase.isStartFailure {
 					fixture.runtime.startNativeCEO = func(home.Home, string, string, []string, string) error {
