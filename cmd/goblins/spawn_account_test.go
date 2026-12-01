@@ -64,9 +64,9 @@ func claudeWeeks(t *testing.T, now time.Time, weeks map[string]float64, exhauste
 	return report
 }
 
-// An explicit --harness claude wins over a window used up on the account it
-// starts on, as it does on the environment's sign-in, and names that
-// account's quota.
+// An explicit --harness claude that finds no account it may start on now
+// wins over a window used up, as it does on the environment's sign-in, and
+// names the quota of the account it starts on.
 func TestSpawnStartsAClaudeGoblinOnTheAccountWithTheMostWeekLeftAboveItsFloor(t *testing.T) {
 	both := []string{"one", "two"}
 	for _, test := range []struct {
@@ -76,15 +76,20 @@ func TestSpawnStartsAClaudeGoblinOnTheAccountWithTheMostWeekLeftAboveItsFloor(t 
 		exhausted          []string
 		want, wantExplicit string
 		wantNote           string
+		isExplicitOnly     bool
 	}{
 		{name: "account one at its floor and account two at 40 percent", accounts: both, weeks: map[string]float64{"claude:one": 4, "claude:two": 40}, want: "two", wantExplicit: "two"},
 		{name: "the most week left wins", accounts: both, weeks: map[string]float64{"claude:one": 60, "claude:two": 40}, want: "one", wantExplicit: "one"},
 		{name: "an account Claude asks to sign in again is passed over", accounts: both, weeks: map[string]float64{"claude:one": -1, "claude:two": 40}, want: "two", wantExplicit: "two"},
 		{name: "an account whose week is unread starts only once no read one can", accounts: both, weeks: map[string]float64{"claude:two": 40}, want: "two", wantExplicit: "two"},
-		{name: "a window used up passes an account over unless the harness is explicit", accounts: both, weeks: map[string]float64{"claude": 90, "claude:one": 60, "claude:two": 40}, exhausted: []string{"claude", "claude:one"}, want: "two", wantExplicit: "one", wantNote: " quota=claude:one all_models exhausted_now"},
+		{name: "a window used up passes an account over", accounts: both, weeks: map[string]float64{"claude": 90, "claude:one": 60, "claude:two": 40}, exhausted: []string{"claude", "claude:one"}, want: "two", wantExplicit: "two"},
+		{name: "every window used up starts an explicit harness on the most week left", accounts: both, weeks: map[string]float64{"claude": 90, "claude:one": 60, "claude:two": 40}, exhausted: []string{"claude", "claude:one", "claude:two"}, wantExplicit: "one", wantNote: " quota=claude:one all_models exhausted_now", isExplicitOnly: true},
 		{name: "with no account named a goblin starts on the environment's sign-in", weeks: map[string]float64{"claude": 40}},
 	} {
 		for _, isExplicit := range []bool{false, true} {
+			if test.isExplicitOnly && !isExplicit {
+				continue
+			}
 			t.Run(fmt.Sprintf("%s explicit %v", test.name, isExplicit), func(t *testing.T) {
 				// Arrange
 				h, deps := routedRuntime(t, claudeLaneTable)

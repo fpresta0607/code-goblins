@@ -38,6 +38,8 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 		}}}}
 	}
 	now := time.Now().UTC()
+	signedOut := claudeWeeks(t, now, map[string]float64{"claude": 90, "claude:two": 40})
+	signedOut.Providers["claude:one"] = quota.Provider{Status: "auth_required"}
 	for _, test := range []struct {
 		name         string
 		harness      string
@@ -70,6 +72,7 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 		{name: "a verifier whose parent's model cannot be read is refused", model: "claude-opus-5-5", routeLane: "build", parent: "missing", routingJSON: verifierRoutingJSON, task: "Verify the new field.", report: exhausted("claude"), wantRefusal: "claude claude-opus-5-5 can no longer run (claude all_models exhausted_now, reset time unknown), and verification requires its parent's recorded model", isUnswitched: true},
 		{name: "a goblin on a Claude account at its floor is rerouted though another account has week left", model: "claude-opus-5-5", routeLane: "build", account: "one", report: claudeWeeks(t, now, map[string]float64{"claude": 90, "claude:one": 4, "claude:two": 40}), wantHarness: harness.Codex, wantModel: "gpt-6-astra", wantStatus: "can no longer run (claude:one at its 5 percent weekly allowance floor"},
 		{name: "a goblin on a Claude account with week left resumes though the environment's sign-in is at its floor", model: "claude-opus-5-5", routeLane: "build", account: "one", report: claudeWeeks(t, now, map[string]float64{"claude": 4, "claude:one": 40}), wantSession: "session-1"},
+		{name: "a goblin on a Claude account that is signed out is rerouted", model: "claude-opus-5-5", routeLane: "build", account: "one", report: signedOut, wantHarness: harness.Codex, wantModel: "gpt-6-astra", wantStatus: "can no longer run (claude:one is not signed in)"},
 		{name: "unreadable catalog and quota never block", model: "claude-fable-5-2", routeLane: "build", skipped: "quota-axi failed", catalogErr: errors.New("catalog unreadable"), wantSession: "session-1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

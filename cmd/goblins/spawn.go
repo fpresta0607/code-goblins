@@ -313,22 +313,26 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		route = fmt.Sprintf("routed lane=explicit class=%s risk=%s source=--harness flag", assessment.Class, assessment.Risk)
 	}
 	// A Claude goblin starts on the Claude account with the most week left,
-	// once the home names its accounts. An explicit --harness wins over a
-	// window used up there, as it does on the environment's sign-in, and
-	// never over an account's weekly floor.
+	// once the home names its accounts. An explicit --harness that finds no
+	// account it may start on now wins over a window used up, as it does on
+	// the environment's sign-in, and never over an account's weekly floor.
 	account := ""
 	if *harnessName == string(harness.Claude) && len(settings.ClaudeAccounts) > 0 {
-		usable := func(allowance string) (bool, string) {
-			return usableAllowance(report, settings, allowance, *model, now, inputs.Table.StartFloorPercent)
-		}
-		if !routed {
-			usable = func(allowance string) (bool, string) {
-				isLow, note := atWeeklyFloor(report, settings, allowance, *model, now)
-				return !isLow, note
-			}
+		startFloor := 0.0
+		if routed {
+			startFloor = inputs.Table.StartFloorPercent
 		}
 		var notes string
-		if account, notes = claudeAccount(report, settings, now, usable); account == "" {
+		account, notes = claudeAccount(report, settings, now, func(allowance string) (bool, string) {
+			return usableAllowance(report, settings, allowance, *model, now, startFloor)
+		})
+		if account == "" && !routed {
+			account, notes = claudeAccount(report, settings, now, func(allowance string) (bool, string) {
+				isLow, note := atWeeklyFloor(report, settings, allowance, *model, now)
+				return !isLow, note
+			})
+		}
+		if account == "" {
 			fmt.Fprintf(stderr, "goblins spawn: no Claude account can start a goblin now: %s\n", notes)
 			return 1
 		}

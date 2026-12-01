@@ -36,7 +36,8 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	report, skipped := readQuota(runtime)
 	now := quotaClock(runtime)
 	// A lane is judged by the allowance its relaunch draws from: the task's
-	// own Claude account while it stays on its harness, and the sign-in the
+	// own Claude account while it stays on its harness, which is not one it
+	// may relaunch on once Claude asks to sign in again, and the sign-in the
 	// environment names on another.
 	usable := func(startFloor float64) routing.Usable {
 		return func(lane routing.ExecutionLane) (bool, string) {
@@ -50,7 +51,11 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 			if lane.Harness == meta.Harness {
 				account = meta.Account
 			}
-			return usableAllowance(report, settings, quota.Allowance(lane.Harness, account), lane.Model, now, startFloor)
+			allowance := quota.Allowance(lane.Harness, account)
+			if account != "" && report.Providers[allowance].Status == "auth_required" {
+				return false, allowance + " is not signed in"
+			}
+			return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
 		}
 	}
 	// The start floor keeps allowance back for new work, so it does not
