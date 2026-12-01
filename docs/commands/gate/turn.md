@@ -21,6 +21,9 @@ A run whose command starts Docker, which `--docker` declares for a script whose 
 `--as` names the run to whoever reads the line, as a gate names its repository, branch and run.
 `--wait` bounds the wait for the turn, as `--wait 30s`: a run that takes no turn within it runs nothing and exits 125, and once it has its turn the wait no longer counts.
 `--execution-limit <duration>`, as `--execution-limit 5m`, bounds the run from its admission through what its command leaves running, and a run it ends exits 124 even if its command exited zero, as [docs/pipeline.md](../../pipeline.md#any-command-in-the-line) says.
+A heavy run holds its turn only while it works: one whose processes use under 3 seconds of processor time in 20 minutes is ended and exits 124, and one without `--execution-limit` has a cap of 90 minutes, past which it keeps the turn only while it still works, for 30 minutes more at most, as **A turn's hold** in [docs/pipeline.md](../../pipeline.md#any-command-in-the-line) says.
+A run whose work runs in Docker or WSL is never taken for idle.
+Its last line, and the line typed into its goblin, say why the line ended it and what to do next.
 A run that a gate's agent started, which the gate's `NO_MISTAKES_GATE` in its environment says, waits three minutes at most whatever `--wait` says, since its gate counts the wait against the agent's invocation budget: with no turn by then it runs nothing and exits 125 with a line that tells the agent to commit its work without the run, which the gate's Test step checks in a turn of its own.
 The gate's own Test step, which `--gate-run` names, has no such limit.
 `--low-priority` has the run wait at the lowest priority: it takes its turn only while no ordinary run waits, and an ordinary run that joins the line after it still goes first, unless the low-priority run is already taking its turn or has waited the line's two hours, as the desktop's CI jobs wait, and `goblins gate turns` marks it.

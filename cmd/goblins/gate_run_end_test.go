@@ -144,7 +144,7 @@ func TestTellGoblinRunEndedTellsOnlyAnIdleGoblinOfItsOwnRun(t *testing.T) {
 			var stderr strings.Builder
 
 			// Act
-			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", dir, "npm test", c.isDetached, 3, 95*time.Second, &stderr)
+			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", dir, "npm test", c.isDetached, 3, 95*time.Second, "", &stderr)
 
 			// Assert
 			want := []string(nil)
@@ -173,10 +173,31 @@ func TestTellGoblinRunEndedNamesTheRunOnOneBoundedLine(t *testing.T) {
 	what := "cmd.exe /c\r\nnpm test " + strings.Repeat("x", 300)
 
 	// Act
-	tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", worktree, what, false, 0, time.Second, &strings.Builder{})
+	tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", worktree, what, false, 0, time.Second, "", &strings.Builder{})
 
 	// Assert
 	want := runEndGoblin + ": Your run cmd.exe /c npm test " + strings.Repeat("x", runEndWhatReach-len("cmd.exe /c npm test ")) + "... ended with exit 0 after 1s; read its output and carry on from it."
+	if got := sent.all(); len(got) != 1 || got[0] != want {
+		t.Errorf("typed %q; want %q", got, want)
+	}
+}
+
+// A run the line ended is told why and what to do next, in place of the ask
+// to read its output (#2409).
+func TestTellGoblinRunEndedSaysWhyTheLineEndedIt(t *testing.T) {
+	// Arrange
+	h, worktree, proof := goblinTerminal(t, "codex")
+	sent := &sentTexts{}
+	runtime := testCommandRuntimeForHome(h)
+	runtime.sendText, runtime.idle = sent.send, showing(codexIdle)
+	environment := map[string]string{host.IDVariable: runEndGoblin, host.ProofVariable: proof}
+	ended := "the line ended it, since its processes did no work for 20m0s while it held the turn. Find what it waited on and run it again once that cannot hang."
+
+	// Act
+	tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", worktree, "proof.ps1", true, 124, 31*time.Minute, ended, &strings.Builder{})
+
+	// Assert
+	want := runEndGoblin + ": Your run proof.ps1 ended with exit 124 after 31m0s: " + ended
 	if got := sent.all(); len(got) != 1 || got[0] != want {
 		t.Errorf("typed %q; want %q", got, want)
 	}
@@ -204,7 +225,7 @@ func TestTellGoblinRunEndedSaysOnlyADeliveryThatFailed(t *testing.T) {
 			var stderr strings.Builder
 
 			// Act
-			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate prepush", worktree, "goblins gate prepush", false, 0, time.Minute, &stderr)
+			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate prepush", worktree, "goblins gate prepush", false, 0, time.Minute, "", &stderr)
 
 			// Assert
 			if stderr.String() != c.want {

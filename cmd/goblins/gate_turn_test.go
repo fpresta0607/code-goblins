@@ -1579,3 +1579,46 @@ func TestGateTurnDetachKeepsItsDocker(t *testing.T) {
 		t.Fatalf("detachedArguments = %q, %v; want %q", got, err, want)
 	}
 }
+
+// A heavy turn is held only while its run works, and past its cap only while
+// it still works, unless the run states its own limit. A run whose work runs
+// in Docker's or WSL's virtual machine is never taken for idle (#2409).
+func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		run            []string
+		isDocker       bool
+		executionLimit time.Duration
+		wantWork       time.Duration
+		wantCap        time.Duration
+	}{
+		{name: "a test suite", run: []string{"go", "test", "./..."}, wantWork: turnWork, wantCap: turnCap},
+		{name: "a run that states its own limit", run: []string{"npm", "test"}, executionLimit: 2 * time.Hour, wantWork: turnWork},
+		{name: "a docker command", run: []string{"docker", "compose", "up"}, wantCap: turnCap},
+		{name: "a script declared to start docker", run: []string{"pwsh", "-File", "stack.ps1"}, isDocker: true, wantCap: turnCap},
+		{name: "a wsl command", run: []string{`C:\Windows\System32\wsl.exe`, "-d", "Ubuntu", "--", "make"}, wantCap: turnCap},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			var stderr strings.Builder
+
+			// Act
+			hold := heavyTurnHold(test.run, test.isDocker, test.executionLimit, &stderr)
+
+			// Assert
+			if hold.Work != test.wantWork || hold.Idle != turnIdle || hold.Cap != test.wantCap {
+				t.Fatalf("hold = %+v; want work %s, idle %s and cap %s", hold, test.wantWork, turnIdle, test.wantCap)
+			}
+			if test.wantCap == 0 {
+				return
+			}
+			if hold.Busy != turnBusy || hold.Overtime != turnOvertime || hold.PassedCap == nil {
+				t.Fatalf("hold = %+v; want busy %s, overtime %s and a word on passing the cap", hold, turnBusy, turnOvertime)
+			}
+			hold.PassedCap()
+			if !strings.Contains(stderr.String(), "passed its turn's cap of 1h30m0s still working") {
+				t.Fatalf("stderr = %q; want the cap's passing said", stderr.String())
+			}
+		})
+	}
+}
