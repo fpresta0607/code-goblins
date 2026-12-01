@@ -117,7 +117,7 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 	if task != "" {
 		who += ", task " + taskLabel(task, runtime)
 	}
-	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
+	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, false, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
 	if err != nil {
 		return 1
 	}
@@ -276,7 +276,7 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		return 0
 	}
 
-	task, taskErr := gateTask(plan.Root, runtime)
+	task, isGateRun, taskErr := gateRunTask(plan.Root, runtime)
 	report := verify.Report{
 		Version:       verify.ReportVersion,
 		Project:       path.Base(plan.Module),
@@ -348,7 +348,14 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 	priority := taskPriority(label, report.Task, stderr, runtime)
 	env := gatetest.Environment(os.Environ())
 	remainingFailures := slices.Clone(plan.Failures)
-	lineLimit := gateLineLimit(runtime, os.Getenv, false)
+	// A gate's own check, as its step runs goblins gate lint or goblins gate
+	// test in its run's checkout, stands in line as that gate's Test step, as
+	// goblins gate turn --gate-run does, since a whole delivery waits on it: on
+	// 2026-12-01 such a Lint step waited over 14 minutes behind goblins' own
+	// turns (#2573). A gate's agent that runs the same command there keeps a
+	// goblin's place.
+	isTestStep := isGateRun && os.Getenv(gateAgentVariable) == ""
+	lineLimit := gateLineLimit(runtime, os.Getenv, isTestStep)
 	// A source read cut off by its time limit, as one on a loaded machine is,
 	// judges nothing: its check is unfinished rather than failed, no check
 	// after it runs, and the run gives no result (issue 1960).
@@ -362,7 +369,7 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		if report.Status == "passed" {
 			budget := runtime.gateBudget(plan.Level)
 			lineWaited := time.Duration(report.QueueSeconds * float64(time.Second))
-			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, budget, runtime.gateWaitLimit, lineLimit, lineWaited)
+			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, isTestStep, budget, runtime.gateWaitLimit, lineLimit, lineWaited)
 			report.QueueSeconds += turn.Waited.Seconds()
 			if admissionErr != nil {
 				report.Status, report.QueueNote = "failed", admissionErr.Error()
@@ -561,8 +568,9 @@ func agentLeftLine(limit time.Duration) string {
 // limit, and a run with none of it left takes a turn that is free and waits
 // for none. Budget expiry never displaces custody. Its card names task, the
 // one its caller resolved, since a gate's step runs in the gate daemon's
-// environment, which can name another goblin's (#2808).
-func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, budget, limit, lineLimit, lineWaited time.Duration) (verify.Turn, error) {
+// environment, which can name another goblin's (#2808). isTestStep stands the
+// run in line as a gate's Test step.
+func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, isTestStep bool, budget, limit, lineLimit, lineWaited time.Duration) (verify.Turn, error) {
 	store, err := verify.AdmissionDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: this run takes no turn: %v\n", label, err)
@@ -585,16 +593,17 @@ func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, ava
 		lineLeft = max(lineLimit-lineWaited, time.Nanosecond)
 	}
 	turn, err := verify.Admission{
-		Dir:       store,
-		Floor:     floor,
-		Available: pairedAvailable,
-		Who:       who,
-		Priority:  priority,
-		Task:      task,
-		Budget:    budget,
-		Limit:     limit,
-		LineLimit: lineLeft,
-		Poll:      time.Second,
+		Dir:        store,
+		Floor:      floor,
+		Available:  pairedAvailable,
+		Who:        who,
+		Priority:   priority,
+		Task:       task,
+		IsTestStep: isTestStep,
+		Budget:     budget,
+		Limit:      limit,
+		LineLimit:  lineLeft,
+		Poll:       time.Second,
 		Waiting: func(waited time.Duration, why string) {
 			fmt.Fprintf(says, "%s: waiting for its turn (%s so far): %s\n", label, waited.Round(time.Second), why)
 		},

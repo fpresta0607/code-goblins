@@ -660,7 +660,7 @@ From the front:
 
 1. A run that has waited two hours, whatever it is, in the order those runs asked.
 2. A goblin's own turn that has waited 20 minutes, by its task's priority as below.
-3. A gate's Test step, which its wrapper's `--gate-run` names, since a whole delivery waits on it.
+3. A gate's Test step, which its wrapper's `--gate-run` names, since a whole delivery waits on it, and a gate's own check, `goblins gate test` or `goblins gate lint` that a gate's step, not its agent, runs in its run's checkout, which the gate's record of its runs names: on 2026-12-01 a code-goblins gate's Lint step waited over 14 minutes behind goblins' own turns (#2573).
 4. A run of a task with `(priority: production-defect)` on its backlog row.
 5. A run of priority 0, of a row that names no priority or one the line does not know, or of no task, which is the place every run had when the line kept only the order they asked in.
 6. Runs of priority 1, then 2, then 3, then `ops-root`, the last of the backlog's rows.
@@ -837,7 +837,7 @@ goblins gate turn: this run takes no turn: no turn came within 3m0s, which is as
 ```
 
 The agent loses nothing by it, since the gate's Test step runs the project's checks in a turn of its own, which no agent's budget counts.
-The gate's own Test step, which its wrapper's `--gate-run` names, has no such limit whatever its environment says, and neither has a goblin's own run or any other.
+The gate's own Test step, which its wrapper's `--gate-run` names, has no such limit whatever its environment says, and neither has a gate's own check, a goblin's own run or any other.
 On 2026-11-02 two review fixers each spent their whole hour in line behind six heavy steps on a machine short of memory, and were ended with their repairs written and not committed, which failed both runs in Review (issue 1932).
 
 **What it prints.**
