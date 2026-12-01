@@ -367,3 +367,23 @@ func TestBuildRequiresFullForAChangedGoFileInNoListedPackage(t *testing.T) {
 		})
 	}
 }
+
+// A changed Go file under a listed package's testdata is in a folder go list
+// does not report, and its package owns it, so under the built-in defaults
+// the change tests that package at the affected level and names no file as
+// in no package.
+func TestBuildTestsThePackageOwningAChangedGoFileUnderItsTestdata(t *testing.T) {
+	// Arrange
+	found := branch("c/testdata/fixture.go")
+	found.root = t.TempDir()
+	found.packages = []Package{{ImportPath: "example.com/repo/c", Dir: filepath.Join(found.root, "c")}}
+	write(t, filepath.Join(found.root, "c", "testdata", "fixture.go"), "package fixture\n")
+
+	// Act
+	plan := build(found, "")
+
+	// Assert
+	if plan.Level != Affected || len(plan.Unknown) != 0 || !slices.Equal(plan.Tests, []string{"example.com/repo/c"}) {
+		t.Errorf("build = level %s (%s), unknown %q, tests %q; want affected, nothing unknown and example.com/repo/c tested", plan.Level, plan.Why, plan.Unknown, plan.Tests)
+	}
+}
