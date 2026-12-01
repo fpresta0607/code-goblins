@@ -320,6 +320,7 @@ func TestAResumeOfATaskAnOlderBuildSpawnedCarriesTheDefaultServices(t *testing.T
 			f := newSwitchFixture(t, harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}})
 			giveStandInCredentials(t, f.fixture)
 			briefAsking(t, f.fixture, tc.brief)
+			keepTranscripts(t, harness.Codex, "saved-session-42")
 			if tc.brief == "gone" {
 				if err := os.Remove(f.brief); err != nil {
 					t.Fatal(err)

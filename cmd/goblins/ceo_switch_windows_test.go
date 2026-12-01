@@ -73,6 +73,8 @@ func TestRestartCodexCEOUsesSelectedModelAndEffortOnItsConversation(t *testing.T
 		t.Fatal(err)
 	}
 	registerRestartCEO(t, h, before, "codex", "codex-session")
+	t.Setenv("USERPROFILE", t.TempDir())
+	codexTranscript(t, "codex-session")
 	selection := `{"harness":"codex","model":"selected-model","effort":"xhigh"}`
 	if err := os.WriteFile(filepath.Join(h.State, "ceo-engine.json"), []byte(selection), 0o600); err != nil {
 		t.Fatal(err)
