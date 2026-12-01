@@ -2436,7 +2436,7 @@ A local path in either is a link to the whole path, as one in the question's wor
 `--message-file <file>`, on `goblins question` or a goblin's `--blocked` question with choices, gives the question a message he sends himself, such as an email, which the question holds as `mail` and its card shows under its text as a [step card](#step-cards) does.
 The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
 A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
-`goblins question` and `goblins notify --blocked` hold the title to 80 characters and the words before `Details:` to three `- ` lines and 60 words, as the [decisions procedure](contract/decisions.md#user-decisions-on-the-board) says.
+The [decisions procedure](contract/decisions.md#user-decisions-on-the-board) sets how long a title and the words before `Details:` may be, and which questions are refused for going over.
 No choice is preselected and written text is sent only when Other is selected.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
 The publisher walks up to 32 process ancestors and verifies the registered CEO PID, creation time and live native identity; a worker cannot escalate on the CEO's behalf.
