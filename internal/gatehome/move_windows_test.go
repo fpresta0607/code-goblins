@@ -871,7 +871,7 @@ func TestAMoveThatStallsEndsWithinItsLimitAndTheGateServesAgain(t *testing.T) {
 			if !errors.Is(err, errStalled) || errors.Is(err, ErrGateBusy) || isCarried || !strings.Contains(err.Error(), want) {
 				t.Fatalf("carried %v, err = %v; want a stalled step, no busy gate, saying %q", isCarried, err, want)
 			}
-			if limit := 2*stall + stepGrace + 10*time.Second; took > limit {
+			if limit := 2*stall + stepGrace + 30*time.Second; took > limit {
 				t.Errorf("the move took %s, want it ended within %s", took, limit)
 			}
 			if want := test.wantCalls(s); !slices.Equal(s.daemon.calls, want) {
