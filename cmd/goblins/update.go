@@ -981,9 +981,11 @@ func endSupervisor(h home.Home, running serveProcess) error {
 	if err := provedHomeSupervisor(h, running); err != nil {
 		return fmt.Errorf("pid %d is not proved this home's supervisor (%v), so it was left running", running.pid, err)
 	}
+	var holdErr error
 	if fleetHeld == nil {
-		if held, err := fleetjob.Hold(h.State); err == nil {
-			fleetHeld = held
+		fleetHeld, holdErr = fleetjob.Hold(h.State)
+		if errors.Is(holdErr, fleetjob.ErrNoFleet) {
+			holdErr = nil
 		}
 	}
 	// The supervisor hands this process the watcher lock as it ends, where
@@ -993,6 +995,9 @@ func endSupervisor(h home.Home, running serveProcess) error {
 	}
 	if awaitExit(running, updateStopWait) {
 		return nil
+	}
+	if holdErr != nil {
+		return fmt.Errorf("the supervisor (pid %d) did not stop, and was left running, since ending it would end every goblin: its fleet could not be held: %w", running.pid, holdErr)
 	}
 	if fleetHeld != nil {
 		if err := fleetHeld.Release(); err != nil {

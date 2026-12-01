@@ -318,19 +318,22 @@ func isAfterEnd(t *testing.T, folder string) bool {
 // A relaunch after the fleet ended with its owner, as Task Manager's End
 // task ends it, finds that it ended, so the comeback brings back each
 // goblin it ended. A stop lets the fleet go first, so a relaunch after it
-// does not, and the goblins it left running run on. A supervisor an update
-// restarts takes the same fleet over, and the fleet runs on meanwhile: the
-// update holds the fleet's job open while the supervisor it stopped, which
-// let the fleet go, ends.
+// does not, and the goblins it left running run on. A forced stop lets the
+// fleet go for the supervisor before it ends it, with the same outcome. A
+// supervisor an update restarts takes the same fleet over, and the fleet
+// runs on meanwhile: the update holds the fleet's job open while the
+// supervisor it stopped, which let the fleet go, ends.
 func TestARelaunchFindsWhetherTheFleetBeforeEndedAndAnUpdateKeepsTheOneThatRuns(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		isReleased   bool
+		isForced     bool
 		isHeld       bool
 		wantAfterEnd bool
 	}{
 		{name: "a relaunch after the fleet ended with its owner", wantAfterEnd: true},
 		{name: "a relaunch after a stop let the fleet go", isReleased: true},
+		{name: "a relaunch after a forced stop", isForced: true},
 		{name: "an update's restart of the supervisor", isReleased: true, isHeld: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -350,10 +353,26 @@ func TestARelaunchFindsWhetherTheFleetBeforeEndedAndAnUpdateKeepsTheOneThatRuns(
 			if c.isReleased {
 				releaseFleet(t, folder)
 			}
+			var forcedStop *fleetjob.Held
+			if c.isForced {
+				held, err := fleetjob.Hold(stateDir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := held.Release(); err != nil {
+					held.Close()
+					t.Fatal(err)
+				}
+				forcedStop = held
+			}
+			isLeftRunning := c.isReleased || c.isForced
 
 			// Act
 			end(owner.Process.Pid)
-			if !c.isReleased {
+			if forcedStop != nil {
+				forcedStop.Close()
+			}
+			if !isLeftRunning {
 				awaitEnded(t, members)
 			}
 			_, relaunched, _ := startFleet(t, stateDir)
@@ -363,7 +382,7 @@ func TestARelaunchFindsWhetherTheFleetBeforeEndedAndAnUpdateKeepsTheOneThatRuns(
 				t.Errorf("the relaunched fleet found the one before ended: %t, want %t", got, c.wantAfterEnd)
 			}
 			for role, member := range members {
-				if role == "owner" || !c.isReleased {
+				if role == "owner" || !isLeftRunning {
 					continue
 				}
 				if !member.isRunning() {

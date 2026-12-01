@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -77,12 +78,16 @@ func runStop(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		// A forced stop leaves the fleet running, as a stop does: only the
 		// supervisor's own processes end.
 		held, err := fleetjob.Hold(h.State)
-		if err == nil {
+		switch {
+		case err == nil:
 			defer held.Close()
 			if err := held.Release(); err != nil {
 				fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) was left running, since its fleet could not be left running without it: %v\n", record.PID, err)
 				return 1
 			}
+		case !errors.Is(err, fleetjob.ErrNoFleet):
+			fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) was left running, since its fleet could not be held to leave it running without it: %v\n", record.PID, err)
+			return 1
 		}
 		if err := runtime.killTree(record.PID); err != nil {
 			fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) could not be ended: %v\n", record.PID, err)
