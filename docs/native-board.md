@@ -2313,8 +2313,7 @@ The board's **Quit**, on the line under the CEO's header row, and `goblins quit`
 Quit shows only on a board on this PC whose supervisor owns a fleet ([The fleet's job](#the-fleets-job)), and asks once, with Cancel focused.
 Only a board or a terminal of the Overlord's own quits, proven as AFK mode's switch is, so a goblin, a gate agent or his private board cannot.
 
-A quit runs in this order.
-The CEO is told first.
+A quit runs in this order, and first tells the CEO.
 A start or a change of a goblin under way ends, for up to 2 minutes.
 Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
 A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
@@ -2322,19 +2321,19 @@ The runs in the machine's heavy line end, and then the CEO's turn, for up to 3 m
 The gate daemon and every agent and run under it end, by the pid its home records and the processes under that pid, unless a move of the gate's home holds it.
 The daemon serves every home on the machine, so the runs another home has in it end too.
 Each WSL distribution that only the fleet's own `wsl.exe` ran in stops with `wsl --terminate`.
-One that a program outside Code Goblins runs in too is left running, Docker Desktop's own distributions are never stopped, and none is when the command line of a `wsl.exe` or the default distribution cannot be read.
+One that a program outside Code Goblins runs in too is left running, Docker Desktop's own distributions are never stopped, and none is when what a `wsl.exe` runs in or the default distribution cannot be read.
+A service a distribution runs by itself, with no `wsl.exe` on Windows, cannot be told apart, so it stops with a distribution only the fleet's `wsl.exe` ran in.
 Then every other process in the fleet's job ends, the CEO's terminal among them.
 Last, each goblin's host that runs outside the fleet's job, as one a stopped supervisor left running, ends with every process under it, by its host record.
-A goblin that does not pause does not hold the quit up: its terminal ends all the same, the quit names it, and the comeback brings it back on its own session and worktree.
-The quit ends each process by pid, as the fleet's job, the gate daemon's recorded tree or a host's record proves it the fleet's, and never by its name.
+A goblin that does not pause does not hold the quit up: its terminal ends all the same, the quit names it, and the comeback brings it back.
+Each process ends by pid, as the fleet's job, the gate daemon's recorded tree or a host's record proves it the fleet's, never by its name.
 
 The quit says how many processes ended, of which programs, what it left running and why, and the free memory before and after, such as "Ended 41 processes: 22 goblins.exe, 12 claude.exe and 7 node.exe. Free memory went from 3.1 GB to 19.7 GB, so 16.6 GB came back."
 The board's line shows it, `goblins quit` prints it, the home keeps it in `state\quit.json`, and the desktop window shows it in a message and then closes.
 A few seconds later the supervisor ends without letting go of the fleet's job.
 A stop or Ctrl-C while a quit runs lets the fleet go, as any stop does, so what the quit had not yet ended runs on.
 
-When Code Goblins opens again, every pause for the quit has cleared, since its supervisor started after the one that quit.
-The scheduler resumes each goblin the quit paused, one at a time as memory allows, through its handoff.
+When Code Goblins opens again, its supervisor started after the one that quit, so the scheduler resumes each goblin the quit paused, one at a time as memory allows, through its handoff.
 The quit ended the fleet without letting it go, so the comeback brings back the CEO, and any goblin the quit could not pause, as after a restart.
 
 <a id="the-fleets-job"></a>
@@ -2366,6 +2365,7 @@ Some processes stay outside the job:
 - The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends.
 - Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end in Task Manager leaves them running. A quit ends them by their host records.
 - A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it, a quit included (#3075).
+- A machine service a goblin started, as Docker Desktop, runs in the fleet's job and ends with it, a quit included, though it serves the whole machine.
 
 Only Windows keeps a fleet, so elsewhere the board's end leaves every goblin running, as before.
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/proc"
 )
 
 // The Overlord, 2026-12-01: "need an immediate easier way to quit goblins"
@@ -29,38 +30,27 @@ const quitLinger = 3 * time.Second
 // ends with the supervisor, whose end closes the fleet's job.
 const fleetEndWait = 2 * time.Minute
 
-// Fleet is the fleet this supervisor owns: every process it starts runs in
-// one job that ends when the supervisor ends, however it ends. Without it
-// the board cannot quit.
+// Fleet is the fleet this supervisor owns. Without it the board cannot quit.
 type Fleet struct {
-	// End ends every process of the fleet but the supervisor, and says each
+	// End ends every process of the fleet but the supervisor, and says what
 	// it ended and, in plain words, what it left running and why.
 	End func(ctx context.Context) (FleetEnd, error)
 }
 
 // FleetEnd is what the end of a fleet did.
 type FleetEnd struct {
-	Ended []EndedProcess
+	Ended []proc.Entry
 	Left  []string
 }
 
-// EndedProcess is one process a quit ended, by its program's name and pid.
-type EndedProcess struct {
-	Name string `json:"name"`
-	PID  int    `json:"pid"`
-}
-
-// Quit is the quit the board's Quit or goblins quit began, for the board,
-// goblins quit and the desktop window: State is quitting while the fleet
-// stops and ended once the fleet has, and Report says what the quit did in
-// plain words, with how much memory came back. The home keeps the latest in
-// state/quit.json, which outlives the supervisor that wrote it.
+// Quit is the quit the board's Quit or goblins quit began: quitting while the
+// fleet stops and ended once it has, with what it did in plain words. The
+// home keeps the latest in state/quit.json, which outlives the supervisor.
 type Quit struct {
-	State      string         `json:"state"`
-	At         time.Time      `json:"at"`
-	Ended      []EndedProcess `json:"ended,omitempty"`
-	FreedBytes int64          `json:"freed_bytes,omitempty"`
-	Report     string         `json:"report,omitempty"`
+	State      string    `json:"state"`
+	At         time.Time `json:"at"`
+	FreedBytes int64     `json:"freed_bytes,omitempty"`
+	Report     string    `json:"report,omitempty"`
 }
 
 func quitPath(stateDir string) string {
@@ -88,10 +78,8 @@ func writeQuit(stateDir string, quit Quit) error {
 	return fsx.AtomicWriteFile(quitPath(stateDir), data)
 }
 
-// RequestQuit asks the supervisor to quit Code Goblins for the process that
-// calls it, which the supervisor does only once it has proven that process
-// runs in a terminal of the Overlord's own. The quit runs on after it
-// answers: state/quit.json says how it went.
+// RequestQuit asks the supervisor to quit Code Goblins for a terminal of the
+// Overlord's own. The quit runs on after it answers (ReadQuit).
 func RequestQuit(h home.Home) error {
 	return sendPipeRequest(h.State, runPipeRequest{Kind: "quit"})
 }
@@ -193,11 +181,8 @@ func (s *Service) quitView() *Quit {
 	return &view
 }
 
-// quitFleet stops the fleet for the quit, in order: the CEO is told, a start
-// or change under way ends, every working goblin writes its handoff and
-// pauses until Code Goblins opens again, the runs in the machine's heavy
-// line end, the CEO's turn ends, and every other process of the fleet ends.
-// It keeps what it did, and then the supervisor ends.
+// quitFleet stops the fleet for the quit in the order docs/native-board.md
+// gives, keeps what it did, and then ends the supervisor.
 func (s *Service) quitFleet(ctx context.Context) {
 	stateDir := s.Store.Home.State
 	before, beforeErr := s.Options.Dispatch.Memory()
@@ -239,7 +224,7 @@ func (s *Service) quitFleet(ctx context.Context) {
 		said = append(said, "Not every process of the fleet ended: "+err.Error()+". The rest end with the supervisor.")
 	}
 	after, afterErr := s.Options.Dispatch.Memory()
-	quit := Quit{State: "ended", At: time.Now().UTC(), Ended: end.Ended}
+	quit := Quit{State: "ended", At: time.Now().UTC()}
 	if beforeErr != nil || afterErr != nil {
 		said = append(said, "How much memory came back could not be read: "+errors.Join(beforeErr, afterErr).Error()+".")
 	} else {
@@ -268,13 +253,13 @@ func (s *Service) quitFleet(ctx context.Context) {
 
 // endedSays names how many processes a quit ended, and of which programs,
 // the most first.
-func endedSays(ended []EndedProcess) string {
+func endedSays(ended []proc.Entry) string {
 	if len(ended) == 0 {
 		return "No other process of the fleet was left to end."
 	}
 	counts := map[string]int{}
 	for _, process := range ended {
-		counts[strings.ToLower(process.Name)]++
+		counts[strings.ToLower(process.ExeBase)]++
 	}
 	names := make([]string, 0, len(counts))
 	for name := range counts {

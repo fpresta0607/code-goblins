@@ -3,25 +3,56 @@ package proc
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
 
+// endTreePasses bounds how often EndTree reads the machine's processes again
+// for those a process of the tree started before it ended.
+const endTreePasses = 5
+
 // EndTree ends each process of tree, as ProcessTree reads it, while it is
 // still the process that started when its entry did, so a reused pid never
-// ends another program, and returns those it ended.
+// ends another program, and returns those it ended. A process one of them
+// started before it ended is ended too, so a tree that grows while it ends
+// leaves nothing running.
 func EndTree(tree []ServiceProcess) ([]Entry, error) {
+	next := make([]Entry, 0, len(tree))
+	for _, process := range tree {
+		next = append(next, Entry{PID: process.PID, ParentPID: process.ParentPID, ExeBase: process.ExeBase, Start: process.Start})
+	}
 	var ended []Entry
 	var failed []error
-	for _, process := range tree {
-		isEnded, err := endTreeMember(process)
+	lived := map[int]struct{ start, end time.Time }{}
+	for pass := 0; len(next) > 0; pass++ {
+		if pass == endTreePasses {
+			for _, process := range next {
+				failed = append(failed, fmt.Errorf("%s (pid %d) started as the tree ended, and runs on", process.ExeBase, process.PID))
+			}
+			break
+		}
+		for _, process := range next {
+			isEnded, err := endTreeMember(process)
+			if err != nil {
+				failed = append(failed, fmt.Errorf("%s (pid %d): %w", process.ExeBase, process.PID, err))
+			}
+			if isEnded {
+				ended = append(ended, process)
+				lived[process.PID] = struct{ start, end time.Time }{process.Start, time.Now()}
+			}
+		}
+		running, err := Processes()
 		if err != nil {
-			failed = append(failed, fmt.Errorf("%s (pid %d): %w", process.ExeBase, process.PID, err))
+			return ended, errors.Join(append(failed, err)...)
 		}
-		if isEnded {
-			ended = append(ended, Entry{PID: process.PID, ParentPID: process.ParentPID, ExeBase: process.ExeBase, Start: process.Start})
-		}
+		next = slices.DeleteFunc(running, func(process Entry) bool {
+			parent, isChild := lived[process.ParentPID]
+			_, isEnded := lived[process.PID]
+			return !isChild || isEnded || process.Start.Before(parent.start) || process.Start.After(parent.end)
+		})
 	}
 	return ended, errors.Join(failed...)
 }
@@ -30,7 +61,7 @@ func EndTree(tree []ServiceProcess) ([]Entry, error) {
 // already, or whose pid another program took, is left. One that is ending
 // already refuses to be ended, as one does whose console ended with the host
 // above it, and counts as ended once it exits within endingWait.
-func endTreeMember(process ServiceProcess) (bool, error) {
+func endTreeMember(process Entry) (bool, error) {
 	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, uint32(process.PID))
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		return false, nil

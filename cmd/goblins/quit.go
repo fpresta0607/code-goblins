@@ -58,6 +58,10 @@ func runQuit(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 			fmt.Fprintln(stdout, quit.Report)
 			return 0
 		}
+		if record, err := readBoardRecord(h.State); err != nil || boardAlive(context.Background(), record) != nil {
+			fmt.Fprintln(stderr, "goblins quit: the supervisor stopped before the quit ended, so what it had not ended yet runs on. Open Code Goblins, then quit it again.")
+			return 1
+		}
 	}
 	fmt.Fprintf(stderr, "goblins quit: the quit had not ended after %s. The board says how far it got.\n", quitWait)
 	return 1

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,16 +104,12 @@ func adoptHosts(h home.Home) {
 	}
 }
 
-// endFleet ends every process of h's fleet but this supervisor, for a quit:
-// the gate daemon and its agents where the daemon runs outside the fleet,
-// the WSL distributions only the fleet's own programs used, every process in
-// the fleet's job, and then each goblin's host that runs outside the job,
-// with what runs under it, by its record (host.EndOutsideFleet).
+// endFleet ends every process of h's fleet but this supervisor, for a quit,
+// in the order docs/native-board.md#quitting gives.
 func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervisor.FleetEnd, error) {
 	var end supervisor.FleetEnd
 	adoptHosts(h)
 	gateEnded, gateLeft := endGateDaemon(ctx, h)
-	end.Ended = append(end.Ended, gateEnded...)
 	if gateLeft != "" {
 		end.Left = append(end.Left, gateLeft)
 	}
@@ -121,18 +118,16 @@ func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervis
 	}
 	ended, err := owner.EndOthers(ctx)
 	outside, outsideErr := host.EndOutsideFleet(h.State)
-	for _, process := range slices.Concat(ended, outside) {
-		end.Ended = append(end.Ended, supervisor.EndedProcess{Name: process.ExeBase, PID: process.PID})
-	}
+	end.Ended = slices.Concat(gateEnded, ended, outside)
 	return end, errors.Join(err, outsideErr)
 }
 
-// endGateDaemon ends the gate daemon and every agent and run under it, by
-// the pid its home records and the processes under that pid, where it runs
-// outside the fleet, as the one no-mistakes starts at sign-in does. One in
-// the fleet's job ends with the rest. A move of the gate's home stops and
-// starts the daemon itself, so the quit leaves it running then.
-func endGateDaemon(ctx context.Context, h home.Home) ([]supervisor.EndedProcess, string) {
+// endGateDaemon ends the gate daemon outside the fleet, as the one no-mistakes
+// starts at sign-in, with every agent and run under it, by the pid its home
+// records. The pid is the daemon's only while its process started before the
+// pid file was written, since a program that took the pid later started
+// later. A move of the gate's home stops and starts the daemon itself.
+func endGateDaemon(ctx context.Context, h home.Home) ([]proc.Entry, string) {
 	if isMoving, err := gatehome.IsMoving(filepath.Join(h.State, gateHomeMoveLock)); err != nil || isMoving {
 		return nil, "The gate's home is moving, so the quit left the gate daemon running for the move."
 	}
@@ -150,28 +145,28 @@ func endGateDaemon(ctx context.Context, h home.Home) ([]supervisor.EndedProcess,
 	if isMember, err := fleetjob.Contains(h.State, daemon.PID); err == nil && isMember {
 		return nil, ""
 	}
+	written, err := os.Stat(filepath.Join(root, "daemon.pid"))
+	if err != nil {
+		return nil, "The gate daemon was left running, since its pid file could not be read: " + err.Error() + "."
+	}
 	tree, _, err := proc.ProcessTree(daemon.PID)
 	if err != nil {
-		return nil, ""
+		return nil, "The gate daemon was left running, since its processes could not be read: " + err.Error() + "."
 	}
-	processes, err := proc.EndTree(tree)
-	var ended []supervisor.EndedProcess
-	for _, process := range processes {
-		ended = append(ended, supervisor.EndedProcess{Name: process.ExeBase, PID: process.PID})
+	if tree[0].Start.After(written.ModTime()) {
+		return nil, fmt.Sprintf("The gate daemon was left alone, since the process with its recorded pid %d started after the pid was recorded, so it is another program.", daemon.PID)
 	}
+	ended, err := proc.EndTree(tree)
 	if err != nil {
 		return ended, "Not all of the gate daemon's processes ended: " + err.Error() + "."
 	}
 	return ended, ""
 }
 
-// endFleetWSL stops each WSL distribution a wsl.exe among the fleet's
-// members runs in, unless a wsl.exe outside the fleet runs in it too, since
-// ending the fleet's wsl.exe leaves the work it started inside the
-// distribution running. Docker Desktop's own distributions are never
-// stopped here, and none is when the command line of a wsl.exe or the
-// default distribution cannot be read, since then whose a distribution is
-// cannot be told. It says what it stopped and what it left running.
+// endFleetWSL stops each WSL distribution a wsl.exe of the fleet runs in, since
+// ending that wsl.exe leaves its work inside running, unless a wsl.exe outside
+// the fleet runs in it too or it is Docker Desktop's. It stops none when what
+// a wsl.exe runs in cannot be read, and says what it stopped and left.
 func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 	isMember := map[int]bool{}
 	for _, member := range members {
@@ -184,7 +179,7 @@ func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 	}
 	running, err := proc.Processes()
 	if err != nil {
-		return nil
+		return []string{"Every WSL distribution was left running, since the machine's processes could not be read: " + err.Error() + "."}
 	}
 	defaultDistribution := defaultWSLDistribution()
 	fleetUses, othersUse := map[string]string{}, map[string]bool{}
@@ -193,10 +188,13 @@ func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 			continue
 		}
 		arguments, err := proc.Arguments(process.PID)
-		if err != nil {
-			return []string{fmt.Sprintf("Every WSL distribution was left running, since the command line of wsl.exe (pid %d) could not be read: %v.", process.PID, err)}
+		named, isInDistribution := "", false
+		if err == nil {
+			named, isInDistribution, err = wslDistribution(arguments)
 		}
-		named, isInDistribution := wslDistribution(arguments)
+		if err != nil {
+			return []string{fmt.Sprintf("Every WSL distribution was left running, since what wsl.exe (pid %d) runs in could not be read: %v.", process.PID, err)}
+		}
 		if !isInDistribution {
 			continue
 		}
@@ -237,25 +235,29 @@ func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 
 // wslDistribution reads what a wsl.exe run with arguments, its program
 // first, runs a command or shell in: the distribution it names with -d or
-// --distribution, or "" for the default one. A wsl.exe that manages WSL, as
-// wsl --list or wsl --terminate does, runs in none.
-func wslDistribution(arguments []string) (named string, isInDistribution bool) {
+// --distribution, or "" for the default one. Any other option, as one that
+// manages WSL or names a distribution another way, is an error, since what
+// it runs in cannot then be told.
+func wslDistribution(arguments []string) (named string, isInDistribution bool, err error) {
 	for index := 1; index < len(arguments); index++ {
 		switch argument := arguments[index]; strings.ToLower(argument) {
 		case "-d", "--distribution":
 			if index+1 < len(arguments) {
-				return arguments[index+1], true
+				return arguments[index+1], true, nil
 			}
-			return "", false
+			return "", false, errors.New("wsl.exe names no distribution after " + argument)
 		case "-u", "--user", "--cd", "--shell-type":
 			index++
 		case "--", "-e", "--exec":
-			return "", true
+			return "", true, nil
 		default:
-			return "", !strings.HasPrefix(argument, "-")
+			if strings.HasPrefix(argument, "-") {
+				return "", false, errors.New("wsl.exe runs with the option " + argument)
+			}
+			return "", true, nil
 		}
 	}
-	return "", true
+	return "", true, nil
 }
 
 // defaultWSLDistribution is the distribution wsl.exe runs in when it names
@@ -275,9 +277,6 @@ func defaultWSLDistribution() string {
 		return ""
 	}
 	defer distribution.Close()
-	name, _, err := distribution.GetStringValue("DistributionName")
-	if errors.Is(err, registry.ErrNotExist) {
-		return ""
-	}
+	name, _, _ := distribution.GetStringValue("DistributionName")
 	return name
 }

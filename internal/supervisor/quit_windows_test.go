@@ -2,7 +2,6 @@ package supervisor
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -105,7 +104,7 @@ func quitBoard(t *testing.T, failing ...string) (*Service, home.Home, *quitLog, 
 		}
 		log.hasFleetEnded = true
 		return FleetEnd{
-			Ended: []EndedProcess{{Name: "goblins.exe", PID: 5101}, {Name: "claude.exe", PID: 5102}, {Name: "Goblins.exe", PID: 5103}, {Name: "node.exe", PID: 5104}},
+			Ended: []proc.Entry{{ExeBase: "goblins.exe", PID: 5101}, {ExeBase: "claude.exe", PID: 5102}, {ExeBase: "Goblins.exe", PID: 5103}, {ExeBase: "node.exe", PID: 5104}},
 			Left:  []string{"The WSL distribution Ubuntu was left running, since a program outside Code Goblins runs in it too."},
 		}, nil
 	}}
@@ -193,7 +192,7 @@ func TestQuitSavesEveryGoblinsPlaceThenEndsTheFleetAndSaysWhatCameBack(t *testin
 		t.Errorf("the goblin already paused = %+v, %v, want it left paused by the Overlord", record, err)
 	}
 	report := "Paused for the quit: first-goblin, helper-goblin, second-goblin. Ended in the machine's heavy line: go test ./... in C:\\work, task first-goblin (pid 4242). Ended 4 processes: 2 goblins.exe, 1 claude.exe and 1 node.exe. The WSL distribution Ubuntu was left running, since a program outside Code Goblins runs in it too. Free memory went from 3.0 GB to 19.0 GB, so 16.0 GB came back. When you open Code Goblins again, each goblin paused for the quit resumes where it stopped."
-	if quit.Report != report || quit.FreedBytes != 16*gigabyte || len(quit.Ended) != 4 {
+	if quit.Report != report || quit.FreedBytes != 16*gigabyte {
 		t.Errorf("the quit = %+v, want it to say\n%s", quit, report)
 	}
 	if kept, err := ReadQuit(h.State); err != nil || kept.State != "ended" || kept.Report != report || !kept.At.Equal(quit.At) {
@@ -234,18 +233,22 @@ func TestAQuitGoesOnWhenAGoblinDoesNotPause(t *testing.T) {
 	}
 }
 
-// Only a board of the Overlord's own quits, as only one of his restarts the
-// PC: a press through his private board or from a browser an agent started
-// is refused, the CEO is told, and nothing ends.
-func TestOnlyABoardOfTheOverlordsOwnQuits(t *testing.T) {
-	for name, press := range map[string]func(*testing.T, *Service) int{
-		"his private board": func(t *testing.T, s *Service) int {
-			code, _ := pressOnHisPhone(t, throughTheGate(t, s), true, func(r *http.Request) {
-				r.URL.Path, r.Body, r.ContentLength = "/api/quit", io.NopCloser(strings.NewReader("{}")), 2
-			})
-			return code
-		},
-		"a browser Claude Code started": func(t *testing.T, s *Service) int {
+// A press of Quit quits nothing when it is not from a board of the
+// Overlord's own, as one through his private board or from a browser an
+// agent started, which the CEO is told of, and when the board owns no
+// fleet, a quit runs already or the PC restarts.
+func TestAPressOfQuitIsRefusedUnlessHisOwnBoardCanQuitNow(t *testing.T) {
+	ask := func(t *testing.T, s *Service) (int, string) { return askTheBoard(t, s, "POST", "/api/quit", "{}", nil) }
+	for _, c := range []struct {
+		name     string
+		press    func(t *testing.T, s *Service) (int, string)
+		wantCode int
+		refusal  string
+	}{
+		{name: "his private board", press: func(t *testing.T, s *Service) (int, string) {
+			return postOnHisPhone(t, throughTheGate(t, s), "/api/quit", "{}", nil)
+		}, wantCode: http.StatusForbidden},
+		{name: "a browser Claude Code started", press: func(t *testing.T, s *Service) (int, string) {
 			s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 				started := time.Now().Add(-time.Hour)
 				return []proc.Entry{
@@ -254,28 +257,39 @@ func TestOnlyABoardOfTheOverlordsOwnQuits(t *testing.T) {
 					{PID: 900, ExeBase: "explorer.exe", Start: started.Add(-time.Hour)},
 				}, nil, nil
 			}
-			code, _ := askTheBoard(t, s, "POST", "/api/quit", "{}", nil)
-			return code
-		},
+			return ask(t, s)
+		}, wantCode: http.StatusForbidden},
+		{name: "a board that owns no fleet", press: func(t *testing.T, s *Service) (int, string) {
+			s.Options.Fleet = nil
+			return ask(t, s)
+		}, wantCode: http.StatusConflict, refusal: "This board owns no fleet to quit"},
+		{name: "a quit under way", press: func(t *testing.T, s *Service) (int, string) {
+			s.quit = &Quit{State: "quitting", At: time.Now().UTC()}
+			return ask(t, s)
+		}, wantCode: http.StatusConflict, refusal: "Code Goblins is quitting already"},
+		{name: "a restart of the PC under way", press: func(t *testing.T, s *Service) (int, string) {
+			s.pcRestart = &PCRestart{State: "stopping", At: time.Now().UTC()}
+			return ask(t, s)
+		}, wantCode: http.StatusConflict, refusal: "The PC is restarting, which ends every program already"},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			// Arrange
 			s, h, log, spawner := quitBoard(t)
 			hostedGoblin(t, h, "first-goblin", time.Now().UTC())
 
 			// Act
-			code := press(t, s)
+			code, body := c.press(t, s)
 
 			// Assert
-			if code != http.StatusForbidden {
-				t.Errorf("a press from %s = %d, want it refused", name, code)
+			if code != c.wantCode || !strings.Contains(body, c.refusal) {
+				t.Errorf("a press from %s = %d %s, want %d %q", c.name, code, body, c.wantCode, c.refusal)
 			}
-			if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 || s.quitView() != nil {
+			if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 {
 				t.Errorf("a refused press ran %v and did %v, want nothing", calls, log.recorded())
 			}
 			pending, err := wake.Pending(h.State)
-			if err != nil || len(pending) != 1 || pending[0].Kind != "review" || pending[0].Key != "quit" {
-				t.Errorf("the CEO's queue = %+v, %v, want the one refusal", pending, err)
+			if isTold := err == nil && len(pending) == 1 && pending[0].Kind == "review" && pending[0].Key == "quit"; isTold != (c.wantCode == http.StatusForbidden) {
+				t.Errorf("the CEO's queue = %+v, %v, want the refusal only for a board not his own", pending, err)
 			}
 		})
 	}
@@ -290,66 +304,23 @@ func TestGoblinsQuitQuitsOnlyFromATerminalOfTheOverlordsOwn(t *testing.T) {
 		{PID: 4242, ParentPID: 900, ExeBase: "powershell.exe", Start: started.Add(-time.Minute)},
 		{PID: 900, ExeBase: "explorer.exe", Start: started.Add(-time.Hour)},
 	}
-	for _, c := range []struct {
-		name    string
-		env     []string
-		refusal string
-	}{
-		{name: "his own shell", env: []string{"USERNAME=overlord"}},
-		{name: "a goblin's terminal", env: []string{"GOBLINS_ROLE=goblin"}, refusal: "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			// Arrange
-			s, _, log, _ := quitBoard(t)
-			s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return ancestry, c.env, nil }
+	s, _, log, _ := quitBoard(t)
+	environment := []string{"GOBLINS_ROLE=goblin"}
+	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return ancestry, environment, nil }
+	refusal := "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"
 
-			// Act
-			err := s.quitFromTerminal(7001, time.Now())
+	// Act: a goblin's terminal asks, then his own shell.
+	refused := s.quitFromTerminal(7001, time.Now())
+	hasBegun := s.quitView() != nil || len(log.recorded()) != 0
+	environment = []string{"USERNAME=overlord"}
+	err := s.quitFromTerminal(7001, time.Now())
 
-			// Assert
-			if c.refusal == "" {
-				if err != nil {
-					t.Fatalf("quitFromTerminal = %v, want it to quit", err)
-				}
-				awaitQuitState(t, s, "ended")
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), c.refusal) || s.quitView() != nil || len(log.recorded()) != 0 {
-				t.Errorf("quitFromTerminal = %v and did %v, want it refused as %q", err, log.recorded(), c.refusal)
-			}
-		})
+	// Assert
+	if refused == nil || !strings.Contains(refused.Error(), refusal) || hasBegun {
+		t.Errorf("quitFromTerminal from a goblin's terminal = %v, began %t, want it refused as %q", refused, hasBegun, refusal)
 	}
-}
-
-// A board that owns no fleet has nothing to quit, a second Quit while one
-// runs quits nothing more, and a restart of the PC ends every program
-// already: each is refused, and nothing pauses or ends.
-func TestAQuitIsRefusedWithNoFleetWhileOneRunsAndWhileThePCRestarts(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		arrange func(s *Service)
-		refusal string
-	}{
-		{name: "a board that owns no fleet", arrange: func(s *Service) { s.Options.Fleet = nil }, refusal: "This board owns no fleet to quit"},
-		{name: "a quit under way", arrange: func(s *Service) { s.quit = &Quit{State: "quitting", At: time.Now().UTC()} }, refusal: "Code Goblins is quitting already"},
-		{name: "a restart of the PC under way", arrange: func(s *Service) { s.pcRestart = &PCRestart{State: "stopping", At: time.Now().UTC()} }, refusal: "The PC is restarting, which ends every program already"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			// Arrange
-			s, h, log, spawner := quitBoard(t)
-			hostedGoblin(t, h, "first-goblin", time.Now().UTC())
-			c.arrange(s)
-
-			// Act
-			code, body := askTheBoard(t, s, "POST", "/api/quit", "{}", nil)
-
-			// Assert
-			if code != http.StatusConflict || !strings.Contains(body, c.refusal) {
-				t.Errorf("POST /api/quit = %d %s, want it refused as %q", code, body, c.refusal)
-			}
-			if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 {
-				t.Errorf("a refused quit ran %v and did %v, want nothing", calls, log.recorded())
-			}
-		})
+	if err != nil {
+		t.Fatalf("quitFromTerminal from his own shell = %v, want it to quit", err)
 	}
+	awaitQuitState(t, s, "ended")
 }

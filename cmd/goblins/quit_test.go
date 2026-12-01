@@ -94,54 +94,47 @@ func TestGoblinsQuitPrintsWhatEndedAndHowMuchMemoryCameBack(t *testing.T) {
 	}
 }
 
-// A quit the supervisor refuses, as one from a terminal an agent runs in,
-// says why and quits nothing.
-func TestGoblinsQuitSaysWhyTheSupervisorRefusedIt(t *testing.T) {
-	// Arrange
-	waitBriefly(t)
+// goblins quit says why it printed no report: the supervisor refused, the
+// quit it asked for, not an earlier one, did not end in time, or a stop
+// ended the supervisor while the quit ran. With no supervisor there is
+// nothing to quit and nothing is asked.
+func TestGoblinsQuitSaysWhyItPrintedNoReport(t *testing.T) {
 	refusal := "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a terminal a goblin started"
-	runtime, _, _ := quitRuntime(t, func(home.Home) error { return errors.New(refusal) })
+	none := func(home.Home) error { return nil }
+	for _, c := range []struct {
+		name     string
+		quit     func(h home.Home) error
+		arrange  func(t *testing.T, h home.Home)
+		wantExit int
+		wantAsks int
+		wantSaid string
+	}{
+		{name: "a refusal", quit: func(home.Home) error { return errors.New(refusal) }, wantExit: 1, wantAsks: 1, wantSaid: "goblins quit: " + refusal + "\n"},
+		{name: "an earlier quit", quit: none, arrange: func(t *testing.T, h home.Home) {
+			writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC().Add(-time.Hour), Report: "An earlier quit."})
+		}, wantExit: 1, wantAsks: 1, wantSaid: "the quit had not ended after 2s"},
+		{name: "a stop while it quits", quit: func(h home.Home) error { return os.Remove(boardRecordPath(h.State)) }, wantExit: 1, wantAsks: 1, wantSaid: "the supervisor stopped before the quit ended"},
+		{name: "no supervisor", quit: none, arrange: func(t *testing.T, h home.Home) {
+			if err := writeBoardRecord(h.State, boardRecord{PID: fakeBoardPID, URL: "http://127.0.0.1:1"}); err != nil {
+				t.Fatal(err)
+			}
+		}, wantSaid: "Code Goblins is not running, so there is nothing to quit."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			waitBriefly(t)
+			runtime, h, asks := quitRuntime(t, c.quit)
+			if c.arrange != nil {
+				c.arrange(t, h)
+			}
 
-	// Act
-	exit, stdout, stderr := quitCommand(runtime)
+			// Act
+			exit, stdout, stderr := quitCommand(runtime)
 
-	// Assert
-	if exit != 1 || stdout != "" || stderr != "goblins quit: "+refusal+"\n" {
-		t.Errorf("goblins quit = %d, stdout %q, stderr %q, want the refusal", exit, stdout, stderr)
-	}
-}
-
-// What an earlier quit did is not this one's: goblins quit waits for the
-// quit it asked for, and says so when that one does not end in time.
-func TestGoblinsQuitWaitsForItsOwnQuitNotAnEarlierOne(t *testing.T) {
-	// Arrange
-	waitBriefly(t)
-	runtime, h, _ := quitRuntime(t, func(home.Home) error { return nil })
-	writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC().Add(-time.Hour), Report: "An earlier quit."})
-
-	// Act
-	exit, stdout, stderr := quitCommand(runtime)
-
-	// Assert
-	if exit != 1 || strings.Contains(stdout, "An earlier quit.") || !strings.Contains(stderr, "the quit had not ended after 2s") {
-		t.Errorf("goblins quit = %d, stdout %q, stderr %q, want it to wait for its own quit and say it had not ended", exit, stdout, stderr)
-	}
-}
-
-// With no supervisor, as when its board's record names one nothing answers
-// at, there is nothing to quit and nothing is asked.
-func TestGoblinsQuitWithNoSupervisorAsksNothing(t *testing.T) {
-	// Arrange
-	runtime, h, asks := quitRuntime(t, func(home.Home) error { return nil })
-	if err := writeBoardRecord(h.State, boardRecord{PID: fakeBoardPID, URL: "http://127.0.0.1:1"}); err != nil {
-		t.Fatal(err)
-	}
-
-	// Act
-	exit, stdout, _ := quitCommand(runtime)
-
-	// Assert
-	if exit != 0 || *asks != 0 || !strings.HasPrefix(stdout, "Code Goblins is not running, so there is nothing to quit.") {
-		t.Errorf("goblins quit = %d, asked %d times, stdout %q, want nothing asked", exit, *asks, stdout)
+			// Assert
+			if exit != c.wantExit || *asks != c.wantAsks || !strings.Contains(stdout+stderr, c.wantSaid) || strings.Contains(stdout, "An earlier quit.") {
+				t.Errorf("goblins quit = %d, asked %d times, stdout %q, stderr %q, want %d, %d asks and %q", exit, *asks, stdout, stderr, c.wantExit, c.wantAsks, c.wantSaid)
+			}
+		})
 	}
 }

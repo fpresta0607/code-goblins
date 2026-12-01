@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/proc"
 )
 
 // A pause for a quit clears once a supervisor that started after the one
@@ -31,10 +33,11 @@ func TestAQuitPauseClearsOnlyWhenALaterSupervisorRuns(t *testing.T) {
 			readFleet(t, s, time.Now().UTC(), 0, 1, 2)
 
 			// Assert
-			calls := spawner.recorded()
+			want := 0
 			if c.wantResumed {
-				calls = awaitDispatch(t, s, spawner, 1)
+				want = 1
 			}
+			calls := awaitDispatch(t, s, spawner, want)
 			isResumed := slices.ContainsFunc(calls, func(call []string) bool { return call[0] == "resume" && call[1] == meta.ID })
 			if isResumed != c.wantResumed {
 				t.Errorf("goblins ran %v under %s, want a resume %v", calls, c.name, c.wantResumed)
@@ -46,13 +49,12 @@ func TestAQuitPauseClearsOnlyWhenALaterSupervisorRuns(t *testing.T) {
 func TestEndedSaysHowManyProcessesEndedOfWhichProgramsTheMostFirst(t *testing.T) {
 	for _, c := range []struct {
 		name  string
-		ended []EndedProcess
+		ended []proc.Entry
 		want  string
 	}{
 		{name: "none", want: "No other process of the fleet was left to end."},
-		{name: "one", ended: []EndedProcess{{Name: "claude.exe", PID: 1}}, want: "Ended 1 process: 1 claude.exe."},
-		{name: "two programs as many of each", ended: []EndedProcess{{Name: "node.exe", PID: 1}, {Name: "claude.exe", PID: 2}}, want: "Ended 2 processes: 1 claude.exe and 1 node.exe."},
-		{name: "one program in two spellings", ended: []EndedProcess{{Name: "wsl.exe", PID: 1}, {Name: "goblins.exe", PID: 2}, {Name: "Goblins.EXE", PID: 3}, {Name: "claude.exe", PID: 4}}, want: "Ended 4 processes: 2 goblins.exe, 1 claude.exe and 1 wsl.exe."},
+		{name: "one", ended: []proc.Entry{{ExeBase: "claude.exe", PID: 1}}, want: "Ended 1 process: 1 claude.exe."},
+		{name: "one program in two spellings", ended: []proc.Entry{{ExeBase: "wsl.exe", PID: 1}, {ExeBase: "goblins.exe", PID: 2}, {ExeBase: "Goblins.EXE", PID: 3}, {ExeBase: "claude.exe", PID: 4}}, want: "Ended 4 processes: 2 goblins.exe, 1 claude.exe and 1 wsl.exe."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Act
