@@ -95,7 +95,7 @@
 - **A goblin that repeats a failing call wakes you once.** Once a minute `goblins serve` reads the calls each live goblin finished since its last reading, through the conversation reader the board reads through, for Claude Code, Codex and pi alike.
   A call is its tool and its arguments as that reader shows them.
   When a goblin makes one call a third time in a row with the same error, any number in the error, such as the time a test run took, read as the same, you get one `check` wake keyed by the task, starting `repeated_call:`, naming the goblin, the call and its error.
-  The same call succeeding, or failing with another error, starts its count again, and other calls in between change nothing.
+  The same call succeeding, being denied or interrupted, or failing with another error, starts its count again, and other calls in between change nothing.
   The wake is the queue's notice of the goblin's generation and that third call, so a reading again never wakes you twice for it.
   A restarted supervisor reads the newest 50 messages of each conversation anew, so a streak longer than those may wake you a second time across a restart.
   Before this a goblin could rerun one failing command until the stall timer fired, spending its allowance meanwhile (#3045).
