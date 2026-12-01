@@ -570,9 +570,10 @@ func questionHome(t *testing.T) string {
 }
 
 // clemsQuestion is wake 1001093 of 2026-10-12: a goblin's question with its
-// details on lines after the choices.
-const clemsQuestion = "May I restart my capped poll of the PR 1564 deploy, so I merge PR 1565 right after it ends? options: Restart the capped poll (Recommended) | Message me when the deploy ends\n" +
-	"- PR 1565 is green in CI and mergeable.\n" +
+// details on lines after the choices, its title cut to the 80 characters a
+// card's title holds.
+const clemsQuestion = "May I restart my capped poll of the PR 1564 deploy? options: Restart the capped poll (Recommended) | Message me when the deploy ends\n" +
+	"- PR 1565 is green in CI and mergeable, and I merge it right after the deploy ends.\n" +
 	"- Deploy to Production run 38280093670 for PR 1564 is mid-rollout, and a merge now would cancel it.\n" +
 	"- **Claude Code stopped my background deploy poll because the machine ran low on memory**."
 
@@ -685,8 +686,8 @@ func TestNotifyRefusesAQuestionWhoseChoicesCannotBeTold(t *testing.T) {
 func TestNotifyAQuestionSentTwiceIsOneDecision(t *testing.T) {
 	// Arrange
 	stateDir := questionHome(t)
-	corrected := "May I restart my capped poll of the PR 1564 deploy, so I merge PR 1565 right after it ends?\n" +
-		"- PR 1565 is green in CI and mergeable.\n" +
+	corrected := "May I restart my capped poll of the PR 1564 deploy?\n" +
+		"- PR 1565 is green in CI and mergeable, and I merge it right after the deploy ends.\n" +
 		"- Deploy to Production run 38280093670 for PR 1564 is mid-rollout, and a merge now would cancel it.\n" +
 		"- **Claude Code stopped my background deploy poll because the machine ran low on memory**. options: Restart the capped poll (Recommended) | Message me when the deploy ends"
 	notify := func(question string) string {
@@ -1881,5 +1882,39 @@ func plantFile(t *testing.T, path string, data []byte) {
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A goblin's blocked question is held to the CEO's limits: one longer than
+// his card shows in the open is refused with the limit it broke, and nothing
+// is recorded or woken, as with a choice that is only a letter.
+func TestNotifyRefusesAQuestionLongerThanItsCardShowsInTheOpen(t *testing.T) {
+	for name, c := range fitsCardQuestions {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			stateDir := questionHome(t)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runNotify([]string{"g1", "--blocked", c.text + "\noptions: Merge it (Recommended) | Hold it"}, &stdout, &stderr, defaultCommandRuntime())
+
+			// Assert
+			records, err := wake.Pending(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.refusal == "" {
+				if exit != 0 || len(records) != 1 {
+					t.Fatalf("exit=%d stderr=%q records=%+v, want the question recorded", exit, stderr.String(), records)
+				}
+				return
+			}
+			if exit != 2 || !strings.Contains(stderr.String(), c.refusal) || !strings.Contains(stderr.String(), "under a line that reads only Details:") {
+				t.Fatalf("exit=%d stderr=%q, want it refused naming %q and where the rest goes", exit, stderr.String(), c.refusal)
+			}
+			if lines, _ := state.TailStatus(stateDir, "g1", 1); len(records) != 0 || len(lines) != 0 {
+				t.Fatalf("a refused question recorded %q and woke %+v", lines, records)
+			}
+		})
 	}
 }

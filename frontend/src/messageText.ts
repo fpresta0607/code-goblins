@@ -295,6 +295,15 @@ export function leadAndRest(text: string): { lead: string; rest: string } {
   return TABLE_ROW.test(lead) ? { lead: "", rest: lines.join("\n") } : { lead, rest: lines.slice(1).join("\n") };
 }
 
+// A question's title, its first line, which its card shows as its heading
+// and its row in the Command Center shows whole, and the rest of its
+// decision. A question that opens with a bullet, a fenced block or a table
+// row has no title: all of it is the rest, as written.
+export function titleAndRest(decision: string): { title: string; rest: string } {
+  const { lead, rest } = leadAndRest(decision);
+  return BULLET.test(lead) || /^(`{3,}|~{3,})/.test(lead) ? { title: "", rest: decision } : { title: lead, rest };
+}
+
 // A question's decision and the evidence its asker put after a line that
 // reads only "Details:", which a card folds away so he reads the decision
 // first. Trailing spaces or tabs on that line, which a PowerShell `n break
@@ -309,6 +318,10 @@ export function decisionAndDetails(text: string): { decision: string; details: s
   const details = marker ? lines.slice(marker.index + marker[0].length).trim() : "";
   return decision && details ? { decision, details } : { decision: text, details: "" };
 }
+
+// A question's title as its row in the Command Center reads it, marks
+// dropped, and empty for a question with no title.
+export const questionTitle = (text: string): string => plainMessage(titleAndRest(decisionAndDetails(text).decision).title);
 
 export const inlineElements = (text: string, code: CodeRenderer = plainCode, path?: PathRenderer, document?: DocumentRenderer): ReactNode => createElement(Fragment, null, ...inline(spans(text, document !== undefined), code, path, document));
 

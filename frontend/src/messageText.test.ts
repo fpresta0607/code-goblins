@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { decisionAndDetails, inlineElements, isLongText, leadAndRest, linkedSentence, linkedText, literalLinks, messageBlocks, messageElements, pathElements, plainMessage } from "./messageText.ts";
+import { decisionAndDetails, inlineElements, isLongText, leadAndRest, linkedSentence, linkedText, literalLinks, messageBlocks, messageElements, pathElements, plainMessage, questionTitle, titleAndRest } from "./messageText.ts";
 
 const html = (text: string) => renderToStaticMarkup(messageElements(text));
 
@@ -316,6 +316,29 @@ test("a message that opens with a table has no lead line, so the table stays who
   assert.deepEqual(messageBlocks(opensWithTable.rest).map((block) => block.kind), ["table", "paragraph"]);
   assert.deepEqual(opensWithWords, { lead: "Add these records", rest: table });
 });
+
+// #3035: a question leads with a short title, its first line, which its card
+// draws as its heading and its row in the Command Center shows whole. One
+// that opens with a bullet, a fence or a table has none, so all of it is the
+// rest.
+for (const { name, text, title, row } of [
+  { name: "a question with its lines and evidence", text: "Merge the **fix** now?\n- Merge it: the fix ships tonight.\nDetails:\n- run 01M6EASKNZ3NNDFC6PWCBFHY7R", title: "Merge the **fix** now?", row: "Merge the fix now?" },
+  { name: "a question of one line", text: "Pick a store layout on the page", title: "Pick a store layout on the page", row: "Pick a store layout on the page" },
+  { name: "a question that opens with a bullet", text: "- Merge it now\n- Hold it", title: "", row: "" },
+  { name: "a question that opens with a fence", text: "```powershell\ngoblins doctor\n```\nRun this?", title: "", row: "" },
+  { name: "a question that opens with a table", text: "| Type | Name |\n| --- | --- |\n| MX | `mail` |\nAdd this record?", title: "", row: "" },
+]) {
+  test(`${name} has the title its card and its row show`, () => {
+    // Act
+    const decision = decisionAndDetails(text).decision;
+    const split = titleAndRest(decision);
+
+    // Assert
+    assert.equal(split.title, title);
+    assert.equal(split.rest, title ? decision.split("\n").slice(1).join("\n") : decision);
+    assert.equal(questionTitle(text), row);
+  });
+}
 
 // The Overlord, 2026-10-17: "if there is a folder, there should be a link to
 // the open the file explorer folder on my PC". A path renders as a link the

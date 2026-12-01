@@ -280,8 +280,12 @@ func runNotify(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 			return 2
 		}
 	}
-	if _, options, asked := wake.Question(wake.Record{Kind: "notify", Detail: verb + ": " + detail}); asked {
+	if question, options, asked := wake.Question(wake.Record{Kind: "notify", Detail: verb + ": " + detail}); asked {
 		if err := choicesAreAnswers(options); err != nil {
+			fmt.Fprintln(stderr, "goblins notify: "+err.Error())
+			return 2
+		}
+		if err := questionFitsCard(question); err != nil {
 			fmt.Fprintln(stderr, "goblins notify: "+err.Error())
 			return 2
 		}
