@@ -168,7 +168,7 @@ export function fleet(): Supervisor {
       {
         task: "cg-touch", generation: "cg-touch-1", project: "acme", harness: "claude", is_confirmed: true, ...level([
           item("goblin", "failed", "mcp", "acme-docs", "failed", { id: "failed:acme-docs", detail: "Connection closed", source: "its session record" }),
-          item("goblin", "loaded", "mcp", "acme-search", "verified", { tools: ["search_pages", "read_page"], source: "its session record" }),
+          item("goblin", "loaded", "mcp", "acme-search", "verified", { id: "loaded:acme-search", tools: ["search_pages", "read_page"], source: "its session record" }),
           item("goblin", "carried", "service", "github", "set", { grant: "revoke" }),
           item("goblin", "not_given", "service", "supabase", "not_given", { grant: "grant", detail: "The CEO gives it with goblins auth grant cg-touch supabase." }),
           item("goblin", "not_given", "mcp", "supabase", "not_given", { grant: "grant", detail: "The CEO gives it with goblins auth grant cg-touch --mcp supabase." }),

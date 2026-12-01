@@ -41,9 +41,11 @@ export function discoverEntries(catalog: CatalogEntry[], rows: ConnectorRow[], p
   }]));
   for (const row of rows) {
     if (row.level !== "project" || (row.group !== "service" && row.group !== "mcp")) continue;
-    const entry = found.get(row.connection) ?? { key: row.connection, name: row.name, logoName: row.logoName, kind: row.group, url: row.target, credentials: [], from: row.project, projects: [] };
+    // Add copies the first project's entry word for word, so its credential names are that project's alone.
+    const entry = found.get(row.connection) ?? {
+      key: row.connection, name: row.name, logoName: row.logoName, kind: row.group, url: row.target, credentials: row.credentials.map((credential) => credential.name), from: row.project, projects: [],
+    };
     if (!entry.projects.includes(row.project)) entry.projects.push(row.project);
-    if (entry.from) entry.credentials = [...new Set([...entry.credentials, ...row.credentials.map((credential) => credential.name)])];
     found.set(row.connection, entry);
   }
   return [...found.values()]

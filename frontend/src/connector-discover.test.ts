@@ -85,3 +85,25 @@ test("a catalog entry of a kind Discover does not offer is refused rather than d
   // Act and Assert
   assert.throws(() => parseConnectorSnapshot(broken), /Invalid catalog entry/);
 });
+
+test("an entry two projects declare under different credential names says and finds only the names of the project Add copies from", () => {
+  // Arrange: acme and globex both declare GitHub, each by its own credential name, and initech lacks it.
+  const twice = parseConnectorSnapshot({
+    machine: { checked_at: AT, items: [] },
+    projects: [
+      { name: "acme", path: "C:/work/acme", checked_at: AT, items: [item("service", "github", { credentials: [{ name: "GITHUB_TOKEN", is_resolved: true }] })] },
+      { name: "globex", path: "C:/work/globex", checked_at: AT, items: [item("service", "github", { credentials: [{ name: "GH_PAT", is_resolved: true }] })] },
+      { name: "initech", path: "C:/work/initech", checked_at: AT, items: [] },
+    ],
+    goblins: [],
+  });
+  const offered = discoverEntries(twice.catalog, allRows(twice, (task) => task), ["acme", "globex", "initech"]);
+
+  // Act
+  const [github] = offered;
+
+  // Assert
+  assert.deepEqual([github.key, github.from, github.credentials], ["service:github", "acme", ["GITHUB_TOKEN"]]);
+  assert.equal(addWords(github, "initech"), "Add declares GitHub in initech's auth.json, copied from acme's auth.json. Then store GITHUB_TOKEN from its row.");
+  assert.deepEqual(filterEntries(offered, "all", "GH_PAT"), []);
+});

@@ -301,6 +301,10 @@ for (const width of [1440, 390]) {
     await expect(detail.getByLabel("Tools of Acme Search")).toHaveText(/Delete page, Move page$/);
     await expect(detail.getByRole("button", { name: "Show all 8" })).toHaveCount(0);
     await expect(back(main)).toHaveText(ZEKE);
+    // A server its session loaded is not one the supervisor removes, so neither its detail nor its row offers Remove.
+    await expect(detail.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+    await back(main).click();
+    await expect(main.getByRole("button", { name: "More for Acme Search" })).toHaveCount(0);
     expect(supervisor.posts).toEqual([]);
   });
 
