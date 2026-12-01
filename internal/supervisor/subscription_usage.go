@@ -3,6 +3,8 @@ package supervisor
 import (
 	"context"
 	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/quota"
@@ -10,6 +12,9 @@ import (
 
 type SubscriptionUsage struct {
 	Provider string `json:"provider"`
+	// Account is the Claude account the reading is of, empty for the
+	// sign-in the environment names.
+	Account string `json:"account,omitempty"`
 	quota.WeeklyReading
 	FloorPercent *float64 `json:"floor_percent"`
 }
@@ -58,7 +63,13 @@ func (s *Service) keepSubscriptionReadings(report quota.Report, skipped string) 
 	if s.subscriptionReadings == nil {
 		s.subscriptionReadings = map[string]quota.WeeklyReading{}
 	}
-	for _, provider := range []string{"claude", "codex"} {
+	allowances := []string{"claude", "codex"}
+	for allowance := range report.Providers {
+		if strings.HasPrefix(allowance, "claude:") {
+			allowances = append(allowances, allowance)
+		}
+	}
+	for _, provider := range allowances {
 		reading := report.Weekly(provider, now)
 		if skipped != "" && reading.Status == "available" {
 			reading.Status, reading.PercentRemaining = "unavailable", nil
@@ -72,27 +83,29 @@ func (s *Service) keepSubscriptionReadings(report quota.Report, skipped string) 
 	s.notify()
 }
 
-// subscriptionUsage is the dials' reading of each provider the CEO or a
-// goblin runs on now, with the weekly floor the last fleet reading read for
-// it, the one the supervisor paused by, or none while it could not be read.
+// subscriptionUsage is the dials' reading of each provider, and each Claude
+// account, the CEO or a goblin runs on now, with the weekly floor the last
+// fleet reading read for it, the one the supervisor paused by, or none while
+// it could not be read.
 func (s *Service) subscriptionUsage(ceo ceoState, snapshot Snapshot) []SubscriptionUsage {
 	active := activeHarnesses(ceo, snapshot)
 	s.mu.Lock()
 	readings, floors := maps.Clone(s.subscriptionReadings), maps.Clone(s.weeklyFloors)
 	s.mu.Unlock()
 	usage := []SubscriptionUsage{}
-	for _, provider := range []string{"claude", "codex"} {
-		if !active[provider] {
+	for _, allowance := range slices.Sorted(maps.Keys(active)) {
+		provider, account, _ := strings.Cut(allowance, ":")
+		if provider != "claude" && provider != "codex" {
 			continue
 		}
-		reading, exists := readings[provider]
+		reading, exists := readings[allowance]
 		if !exists {
 			reading.Status = "unavailable"
 		}
 		if reading.Status == "available" && (snapshot.At.Sub(reading.ReadAt) > quota.MaxAge || !reading.ResetsAt.IsZero() && !reading.ResetsAt.After(snapshot.At)) {
 			reading.Status, reading.PercentRemaining = "stale", nil
 		}
-		shown := SubscriptionUsage{Provider: provider, WeeklyReading: reading}
+		shown := SubscriptionUsage{Provider: provider, Account: account, WeeklyReading: reading}
 		if floor, isRead := floors[provider]; isRead {
 			shown.FloorPercent = &floor
 		}
@@ -101,15 +114,16 @@ func (s *Service) subscriptionUsage(ceo ceoState, snapshot Snapshot) []Subscript
 	return usage
 }
 
-// activeHarnesses is each harness the CEO or a goblin runs on now, by name:
-// the dials show a provider only while one of them runs on it.
+// activeHarnesses is each allowance the CEO or a goblin runs on now, by the
+// name quota.Allowance gives it: the dials show a provider, or a Claude
+// account, only while one of them runs on it.
 func activeHarnesses(ceo ceoState, snapshot Snapshot) map[string]bool {
 	active := map[string]bool{}
 	if ceo.registered && ceo.problem == "" && snapshot.Registration == "" {
 		active[ceo.harness] = true
 	}
 	for _, task := range snapshotLiveTasks(snapshot) {
-		active[task.Harness] = true
+		active[quota.Allowance(task.Harness, task.Account)] = true
 	}
 	return active
 }

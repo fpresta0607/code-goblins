@@ -490,3 +490,62 @@ func TestMonitorReadsTheCommandsExitBeforeItsPressure(t *testing.T) {
 		t.Fatalf("result = %+v, %v; want the command's own result, the helper named", result, err)
 	}
 }
+
+// workingTree is a job that uses work more processor time at each reading,
+// and whose processes have all ended once endsAt has passed, when it is set.
+type workingTree struct {
+	measuredTree
+	work   time.Duration
+	endsAt time.Time
+}
+
+func (tree *workingTree) Usage() (execx.TreeUsage, error) {
+	tree.usage.CPU += tree.work
+	if !tree.endsAt.IsZero() && time.Now().After(tree.endsAt) {
+		tree.usage.ActiveProcesses = 0
+	}
+	return tree.usage, nil
+}
+
+// A run that holds its turn and does no work is ended, and one still working
+// at its cap runs on and keeps its result until its overtime is spent (#2409).
+func TestMonitorHoldsATurnOnlyWhileItsRunWorks(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		hold          Hold
+		work          time.Duration
+		endsAfter     time.Duration
+		want          error
+		wantPassedCap bool
+	}{
+		{name: "an idle run is ended at its idle limit", hold: Hold{Work: time.Second, Idle: 100 * time.Millisecond}, want: ErrIdle},
+		{name: "a quiet run is ended at its cap", hold: Hold{Work: time.Second, Cap: 100 * time.Millisecond, Busy: 50 * time.Millisecond, Overtime: time.Minute}, want: ErrCap},
+		{name: "a run still working at its cap keeps its result", hold: Hold{Work: time.Second, Cap: 100 * time.Millisecond, Busy: 30 * time.Second, Overtime: time.Minute}, work: time.Second, endsAfter: 400 * time.Millisecond, wantPassedCap: true},
+		{name: "a working run is ended once its overtime is spent", hold: Hold{Work: time.Second, Cap: 100 * time.Millisecond, Busy: 30 * time.Second, Overtime: 200 * time.Millisecond}, work: time.Second, want: ErrCap, wantPassedCap: true},
+		{name: "a run whose work cannot be read is never idle", hold: Hold{Idle: 50 * time.Millisecond}, endsAfter: 400 * time.Millisecond},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			tree := &workingTree{measuredTree: measuredTree{usage: execx.TreeUsage{ActiveProcesses: 1, TotalProcesses: 1}}, work: test.work}
+			if test.endsAfter > 0 {
+				tree.endsAt = time.Now().Add(test.endsAfter) // stall-accepted: a stall only ends the job sooner in the monitor's time, and no case's verdict turns on how soon.
+			}
+			passedCap := 0
+			test.hold.PassedCap = func() { passedCap++ }
+			monitor := Monitor{Poll: time.Millisecond, Headroom: plentyOfMemory, Hold: test.hold}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+
+			// Act
+			result, err := monitor.Watch(ctx, tree)
+
+			// Assert
+			if test.want == nil && (err != nil || result.State != Completed) || test.want != nil && (!errors.Is(err, test.want) || result.State != Interrupted) {
+				t.Fatalf("result = %+v, %v; want %v", result, err, test.want)
+			}
+			if isPassed := passedCap == 1; isPassed != test.wantPassedCap || passedCap > 1 {
+				t.Fatalf("the run was told %d times that it passed its cap; want told once %v", passedCap, test.wantPassedCap)
+			}
+		})
+	}
+}

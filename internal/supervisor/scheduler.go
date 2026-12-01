@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -156,7 +157,13 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			problems = errors.Join(problems, err)
 			continue
 		}
-		isBlockedByAllowance := allowanceBlocked(watched, harness, model, now)
+		// A goblin resumes on its own Claude account while it stays on Claude.
+		account := ""
+		if harness == meta.Harness {
+			account = meta.Account
+		}
+		allowance := quota.Allowance(harness, account)
+		isBlockedByAllowance := allowanceBlocked(watched, allowance, model, now)
 		harnesses[meta.ID] = room.startHarness(harness)
 		isRoomFree := room.Shortfall(memory, harnesses[meta.ID]) == ""
 		var isReady bool
@@ -178,7 +185,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		// once its pause condition has cleared.
 		if isBlockedByAllowance {
 			if isReady {
-				held = append(held, heldResume{id: record.ID, operation: record.Operation, ready: pauseClearedText(record), why: "its " + harness + " allowance is at its floor"})
+				held = append(held, heldResume{id: record.ID, operation: record.Operation, ready: pauseClearedText(record), why: "its " + allowance + " allowance is at its floor"})
 			}
 			continue
 		}

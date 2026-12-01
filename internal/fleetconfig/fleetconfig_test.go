@@ -1,6 +1,7 @@
 package fleetconfig
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,9 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "a stale work age of 0 days", settings: `{"stale_work_days":0}`},
 		{name: "a stale work age under 0 days", settings: `{"stale_work_days":-3}`},
 		{name: "a stale work age that is no whole number", settings: `{"stale_work_days":1.5}`},
+		{name: "a Claude account name with capitals", settings: `{"claude_accounts":[{"name":"Two","folder":"relative"}]}`},
+		{name: "a Claude account with no name", settings: `{"claude_accounts":[{"name":"","folder":"relative"}]}`},
+		{name: "a Claude account folder that is no full path", settings: `{"claude_accounts":[{"name":"two","folder":"relative"}]}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -356,6 +360,65 @@ func TestStaleWorkDaysIsSevenUnlessTheFileSetsIt(t *testing.T) {
 			// Assert
 			if err != nil || settings.StaleWorkDays != testCase.want {
 				t.Fatalf("stale work days %v, err %v, want %v", settings.StaleWorkDays, err, testCase.want)
+			}
+		})
+	}
+}
+
+func TestAddClaudeAccountKeepsEverySettingAndAddsItLast(t *testing.T) {
+	// Arrange
+	one, two := t.TempDir(), t.TempDir()
+	before, err := json.Marshal(map[string]any{"disk_floor_gb": 20, "claude_accounts": []ClaudeAccount{{Name: "one", Folder: one}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := writeSettings(t, string(before))
+
+	// Act
+	err = AddClaudeAccount(root, ClaudeAccount{Name: "two", Folder: two})
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.DiskFloorGB != 20 || len(settings.ClaudeAccounts) != 2 || settings.ClaudeAccounts[0].Name != "one" || settings.ClaudeAccounts[1] != (ClaudeAccount{Name: "two", Folder: two}) {
+		t.Fatalf("after AddClaudeAccount Read gave %+v", settings)
+	}
+	if account, found := settings.ClaudeAccount("two"); !found || account.Folder != two {
+		t.Fatalf("ClaudeAccount(two) = %+v, %v", account, found)
+	}
+}
+
+func TestAddClaudeAccountRefusesASharedNameOrFolderAndWritesNothing(t *testing.T) {
+	one := t.TempDir()
+	for _, testCase := range []struct {
+		name    string
+		account ClaudeAccount
+	}{
+		{name: "the same name", account: ClaudeAccount{Name: "one", Folder: t.TempDir()}},
+		{name: "the same folder", account: ClaudeAccount{Name: "two", Folder: one}},
+		{name: "the same folder with a trailing separator", account: ClaudeAccount{Name: "two", Folder: one + string(filepath.Separator)}},
+		{name: "a folder that is no full path", account: ClaudeAccount{Name: "two", Folder: "two"}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			before, err := json.Marshal(map[string]any{"claude_accounts": []ClaudeAccount{{Name: "one", Folder: one}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := writeSettings(t, string(before))
+
+			// Act
+			err = AddClaudeAccount(root, testCase.account)
+
+			// Assert
+			data, readErr := os.ReadFile(filepath.Join(root, "config", "fleet.json"))
+			if err == nil || readErr != nil || string(data) != string(before) {
+				t.Fatalf("err=%v, file %s (%v); want a refusal and the file untouched", err, data, readErr)
 			}
 		})
 	}
