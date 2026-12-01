@@ -113,6 +113,10 @@ func (s *Service) beginPCRestart() error {
 		s.starts.Unlock()
 		return errors.New("The PC is restarting already")
 	}
+	if s.quit != nil {
+		s.starts.Unlock()
+		return errors.New("Code Goblins is quitting, which ends the fleet already")
+	}
 	s.pcRestart = &PCRestart{State: "stopping", At: time.Now().UTC()}
 	s.starts.Unlock()
 	s.notify()
@@ -120,10 +124,11 @@ func (s *Service) beginPCRestart() error {
 	return nil
 }
 
-// isRestartingPC says the fleet stops for the PC's restart, while which
-// nothing starts, resumes or comes back by itself. The caller holds s.starts.
-func (s *Service) isRestartingPC() bool {
-	return s.pcRestart != nil && s.pcRestart.State != "stopped"
+// isStoppingFleet says the fleet stops for the PC's restart or for a quit,
+// while which nothing starts, resumes or comes back by itself. The caller
+// holds s.starts.
+func (s *Service) isStoppingFleet() bool {
+	return s.pcRestart != nil && s.pcRestart.State != "stopped" || s.quit != nil
 }
 
 // pcRestartView is the restart of the PC for the board, or nil when none
@@ -190,7 +195,7 @@ func (s *Service) stopForRestart(ctx context.Context, memory Memory, signedIn ti
 	if err != nil {
 		return "", "the working goblins cannot all be read: " + err.Error()
 	}
-	paused, problem := s.pauseForRestart(goblins, signedIn)
+	paused, problem := s.pauseFor(goblins, "restart", signedIn)
 	if problem != "" {
 		return paused, problem
 	}
@@ -276,19 +281,20 @@ func (s *Service) workingGoblins() ([]state.TaskMeta, error) {
 	return working, problems
 }
 
-// pauseForRestart pauses goblins until a sign-in after signedIn, all at
-// once, each through goblins pause, which asks it for its handoff before it
-// stops its terminal, and reads back that each is paused. It says which
-// paused and which saved no handoff, and names each that did not pause.
-func (s *Service) pauseForRestart(goblins []state.TaskMeta, signedIn time.Time) (summary, problem string) {
+// pauseFor pauses goblins for reason, a restart until a sign-in after until
+// or a quit until a supervisor that started after until, all at once, each
+// through goblins pause, which asks it for its handoff before it stops its
+// terminal, and reads back that each is paused. It says which paused and which saved
+// no handoff, and names each that did not pause.
+func (s *Service) pauseFor(goblins []state.TaskMeta, reason string, until time.Time) (summary, problem string) {
 	isPausing := map[string]bool{}
 	for _, meta := range goblins {
 		isPausing[meta.ID] = true
 	}
 	// A helper's parent pauses it with the parent's own condition.
 	parents := slices.DeleteFunc(slices.Clone(goblins), func(meta state.TaskMeta) bool { return isPausing[meta.Parent] })
-	operation := fmt.Sprintf("restart-pause-%d", time.Now().UnixNano())
-	until := signedIn.UTC().Format(time.RFC3339Nano)
+	operation := fmt.Sprintf("%s-pause-%d", reason, time.Now().UnixNano())
+	untilText := until.UTC().Format(time.RFC3339Nano)
 	s.starts.Lock()
 	for _, meta := range parents {
 		s.markChanging(meta.ID, "pause")
@@ -300,7 +306,7 @@ func (s *Service) pauseForRestart(goblins []state.TaskMeta, signedIn time.Time) 
 	var pauses sync.WaitGroup
 	for index, meta := range parents {
 		pauses.Go(func() {
-			output, err := s.Options.Dispatch.Spawn(context.Background(), []string{"pause", meta.ID, "--generation", meta.SpawnGen, "--operation", operation, "--reason", "restart", "--until", until})
+			output, err := s.Options.Dispatch.Spawn(context.Background(), []string{"pause", meta.ID, "--generation", meta.SpawnGen, "--operation", operation, "--reason", reason, "--until", untilText})
 			if err != nil {
 				failures[index] = spawnFailure(output, err)
 			}
@@ -319,7 +325,7 @@ func (s *Service) pauseForRestart(goblins []state.TaskMeta, signedIn time.Time) 
 		switch {
 		case err != nil:
 			unpaused = append(unpaused, meta.ID+" ("+err.Error()+")")
-		case record.Generation != meta.SpawnGen || record.Phase != "paused" || record.Pause == nil || record.Pause.Reason != "restart":
+		case record.Generation != meta.SpawnGen || record.Phase != "paused" || record.Pause == nil || record.Pause.Reason != reason:
 			why := record.Phase
 			if at := slices.IndexFunc(parents, func(parent state.TaskMeta) bool { return parent.ID == meta.ID }); at >= 0 && failures[at] != "" {
 				why = failures[at]
@@ -332,9 +338,9 @@ func (s *Service) pauseForRestart(goblins []state.TaskMeta, signedIn time.Time) 
 			}
 		}
 	}
-	summary = "No goblin was working, so none paused for the restart."
+	summary = "No goblin was working, so none paused for the " + reason + "."
 	if len(paused) > 0 {
-		summary = "Paused for the restart: " + strings.Join(paused, ", ") + "."
+		summary = "Paused for the " + reason + ": " + strings.Join(paused, ", ") + "."
 	}
 	if len(withoutHandoff) > 0 {
 		summary += " Saved no handoff, so each resumes on its own session and worktree: " + strings.Join(withoutHandoff, ", ") + "."

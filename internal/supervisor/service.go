@@ -231,6 +231,9 @@ type Options struct {
 	// (pc_restart.go).
 	RestartWindows func() error
 	EndHeavyRuns   func() ([]string, error)
+	// Fleet is the fleet this supervisor owns, which the board's Quit and
+	// goblins quit end. Without it neither quits (quit.go).
+	Fleet *Fleet
 	// Clocks reads the machine's two clocks at once, which time a fleet
 	// reading: the wall clock, which runs on while the machine sleeps, and
 	// how long the machine has been awake, which its sleep does not move;
@@ -410,6 +413,9 @@ type Service struct {
 	// while it stops the fleet and after it stopped short; starts guards it
 	// (pc_restart.go).
 	pcRestart *PCRestart
+	// quit is the quit the Overlord's Quit or goblins quit began, guarded by
+	// starts (quit.go).
+	quit *Quit
 	// poolsKept is when the record of the kernel's pools last kept a
 	// sample, and poolGrowth the tags that grew most since the sign-in
 	// began as of that sample; mu guards both (kernel_pools.go).
@@ -1870,6 +1876,10 @@ type Snapshot struct {
 	// PCRestart is the restart of the PC the Overlord's Restart PC began,
 	// absent when none runs or stopped short.
 	PCRestart *PCRestart `json:"pc_restart,omitempty"`
+	// Quit is the quit the Overlord began, and Quittable says this board
+	// owns a fleet it can quit.
+	Quit      *Quit `json:"quit,omitempty"`
+	Quittable bool  `json:"quittable,omitempty"`
 	// Scheduling is what the scheduler started, resumed or found waiting at
 	// its last reading with memory free, for the meter's line; absent while
 	// memory is short or nothing schedules.
@@ -1966,6 +1976,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Comeback = s.comebackView()
 	out.Crossing = s.crossingView()
 	out.PCRestart = s.pcRestartView()
+	out.Quit = s.quitView()
+	out.Quittable = s.Options.Fleet != nil && !s.Options.Example
 	if view, issue := s.startAtLoginView(); issue != "" {
 		out.Issues = append(slices.Clone(out.Issues), issue)
 	} else {

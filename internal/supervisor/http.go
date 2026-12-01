@@ -277,6 +277,8 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.afkReportFile(w, r)
 	case r.URL.Path == "/api/pc/restart" && r.Method == "POST":
 		h.restartPCFromBoard(w, r)
+	case r.URL.Path == "/api/quit" && r.Method == "POST":
+		h.quitFromBoard(w, r)
 	case r.URL.Path == "/api/afk" && r.Method == "POST":
 		h.switchAFKFromBoard(w, r)
 	case r.URL.Path == "/api/tasks/start" && r.Method == "POST":

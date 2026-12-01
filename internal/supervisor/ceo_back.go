@@ -150,6 +150,13 @@ func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 	if comeback == nil || comeback.CEOEnded == nil || s.Options.Example {
 		return nil
 	}
+	// A quit and the PC's restart end the CEO's terminal on purpose.
+	s.starts.Lock()
+	isStopping := s.isStoppingFleet()
+	s.starts.Unlock()
+	if isStopping {
+		return nil
+	}
 	stateDir := s.Store.Home.State
 	ceo := readCEOState(stateDir)
 	if ceo.registered {

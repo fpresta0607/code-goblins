@@ -1,37 +1,53 @@
 package main
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
+	"golang.org/x/sys/windows/registry"
+
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
+	"github.com/fpresta0607/code-goblins/internal/gatehome"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/host"
+	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/proc"
+	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
 // adoptEvery is how often the supervisor puts in its fleet what a goblin's
 // terminal started outside it.
 const adoptEvery = time.Minute
 
+// wslTerminateWait bounds wsl --terminate of one distribution.
+const wslTerminateWait = 30 * time.Second
+
 // serveFleet makes this supervisor the owner of h's fleet (fleetjob.Own):
 // every process it starts from now on, and every goblin's host however it
 // starts, runs in the home's job, which ends them all when this process
 // ends without letting go of them first. A host an earlier build started
 // outside the job is put in it now and once a minute, with what its terminal
-// started that left the terminal's own job. It returns when the fleet before
-// this one had ended with every process in it, or zero where it had not
-// (fleetjob.Owner.IsAfterEnd), and leave, which a supervisor that stops
-// calls so the fleet runs on, as goblins stop and an update leave it. A
-// supervisor that cannot own the fleet says why and runs without one.
-func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (time.Time, func()) {
+// started that left the terminal's own job. It returns the fleet for the
+// supervisor's quit, when the fleet before this one had ended with every
+// process in it, or zero where it had not (fleetjob.Owner.IsAfterEnd), and
+// leave, which a supervisor that stops calls so the fleet runs on, as
+// goblins stop and an update leave it. A supervisor that cannot own the
+// fleet says why and runs without one, and then has no Quit.
+func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (*supervisor.Fleet, time.Time, func()) {
 	asked := time.Now()
 	owner, err := fleetjob.Own(h.State)
 	if err != nil {
-		fmt.Fprintf(stderr, "goblins serve: this board owns no fleet, so its end leaves every goblin running: %v\n", err)
-		return time.Time{}, func() {}
+		fmt.Fprintf(stderr, "goblins serve: this board owns no fleet, so it has no Quit and its end leaves every goblin running: %v\n", err)
+		return nil, time.Time{}, func() {}
 	}
 	var ended time.Time
 	if owner.IsAfterEnd() {
@@ -50,7 +66,10 @@ func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (time.Time, 
 			}
 		}
 	}()
-	return ended, func() {
+	fleet := &supervisor.Fleet{End: func(ctx context.Context) (supervisor.FleetEnd, error) {
+		return endFleet(ctx, h, owner)
+	}}
+	return fleet, ended, func() {
 		if err := owner.Release(); err != nil {
 			fmt.Fprintf(stderr, "goblins serve: the fleet may end with this supervisor, since its job could not be left running: %v\n", err)
 		}
@@ -82,4 +101,183 @@ func adoptHosts(h home.Home) {
 			_ = fleetjob.Join(h.State, process.PID, process.Start)
 		}
 	}
+}
+
+// endFleet ends every process of h's fleet but this supervisor, for a quit:
+// the gate daemon and its agents where the daemon runs outside the fleet,
+// the WSL distributions only the fleet's own programs used, every process in
+// the fleet's job, and then each goblin's host that runs outside the job,
+// with what runs under it, by its record (host.EndOutsideFleet).
+func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervisor.FleetEnd, error) {
+	var end supervisor.FleetEnd
+	adoptHosts(h)
+	gateEnded, gateLeft := endGateDaemon(ctx, h)
+	end.Ended = append(end.Ended, gateEnded...)
+	if gateLeft != "" {
+		end.Left = append(end.Left, gateLeft)
+	}
+	if members, err := owner.Members(); err == nil {
+		end.Left = append(end.Left, endFleetWSL(ctx, members)...)
+	}
+	ended, err := owner.EndOthers(ctx)
+	outside, outsideErr := host.EndOutsideFleet(h.State)
+	for _, process := range slices.Concat(ended, outside) {
+		end.Ended = append(end.Ended, supervisor.EndedProcess{Name: process.ExeBase, PID: process.PID})
+	}
+	return end, errors.Join(err, outsideErr)
+}
+
+// endGateDaemon ends the gate daemon and every agent and run under it, by
+// the pid its home records and the processes under that pid, where it runs
+// outside the fleet, as the one no-mistakes starts at sign-in does. One in
+// the fleet's job ends with the rest. A move of the gate's home stops and
+// starts the daemon itself, so the quit leaves it running then.
+func endGateDaemon(ctx context.Context, h home.Home) ([]supervisor.EndedProcess, string) {
+	if isMoving, err := gatehome.IsMoving(filepath.Join(h.State, gateHomeMoveLock)); err != nil || isMoving {
+		return nil, "The gate's home is moving, so the quit left the gate daemon running for the move."
+	}
+	root, err := pipeline.DefaultRoot()
+	if err != nil {
+		return nil, "The gate daemon was left running, since the gate's home could not be read: " + err.Error() + "."
+	}
+	daemon, err := gateDaemon{commands: execx.OSRunner{}}.reader(root).Daemon(ctx)
+	if daemon.State != pipeline.DaemonAlive {
+		if err != nil && daemon.State == pipeline.DaemonUnknown {
+			return nil, "The gate daemon was left running, since its pid file could not be read: " + err.Error() + "."
+		}
+		return nil, ""
+	}
+	if isMember, err := fleetjob.Contains(h.State, daemon.PID); err == nil && isMember {
+		return nil, ""
+	}
+	tree, _, err := proc.ProcessTree(daemon.PID)
+	if err != nil {
+		return nil, ""
+	}
+	processes, err := proc.EndTree(tree)
+	var ended []supervisor.EndedProcess
+	for _, process := range processes {
+		ended = append(ended, supervisor.EndedProcess{Name: process.ExeBase, PID: process.PID})
+	}
+	if err != nil {
+		return ended, "Not all of the gate daemon's processes ended: " + err.Error() + "."
+	}
+	return ended, ""
+}
+
+// endFleetWSL stops each WSL distribution a wsl.exe among the fleet's
+// members runs in, unless a wsl.exe outside the fleet runs in it too, since
+// ending the fleet's wsl.exe leaves the work it started inside the
+// distribution running. Docker Desktop's own distributions are never
+// stopped here, and none is when the command line of a wsl.exe or the
+// default distribution cannot be read, since then whose a distribution is
+// cannot be told. It says what it stopped and what it left running.
+func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
+	isMember := map[int]bool{}
+	for _, member := range members {
+		if strings.EqualFold(member.ExeBase, "wsl.exe") {
+			isMember[member.PID] = true
+		}
+	}
+	if len(isMember) == 0 {
+		return nil
+	}
+	running, err := proc.Processes()
+	if err != nil {
+		return nil
+	}
+	defaultDistribution := defaultWSLDistribution()
+	fleetUses, othersUse := map[string]string{}, map[string]bool{}
+	for _, process := range running {
+		if !strings.EqualFold(process.ExeBase, "wsl.exe") {
+			continue
+		}
+		arguments, err := proc.Arguments(process.PID)
+		if err != nil {
+			return []string{fmt.Sprintf("Every WSL distribution was left running, since the command line of wsl.exe (pid %d) could not be read: %v.", process.PID, err)}
+		}
+		named, isInDistribution := wslDistribution(arguments)
+		if !isInDistribution {
+			continue
+		}
+		distribution := cmp.Or(named, defaultDistribution)
+		if distribution == "" {
+			return []string{"Every WSL distribution was left running, since the default one could not be read."}
+		}
+		if key := strings.ToLower(distribution); isMember[process.PID] {
+			fleetUses[key] = distribution
+		} else {
+			othersUse[key] = true
+		}
+	}
+	var said []string
+	for _, key := range slices.Sorted(maps.Keys(fleetUses)) {
+		distribution := fleetUses[key]
+		switch {
+		case strings.HasPrefix(key, "docker-desktop"):
+			continue
+		case othersUse[key]:
+			said = append(said, "The WSL distribution "+distribution+" was left running, since a program outside Code Goblins runs in it too.")
+			continue
+		}
+		run, cancel := context.WithTimeout(ctx, wslTerminateWait)
+		result, err := execx.OSRunner{}.Run(run, execx.Request{Name: "wsl.exe", Args: []string{"--terminate", distribution}})
+		cancel()
+		if err == nil && result.ExitCode != 0 {
+			err = fmt.Errorf("wsl --terminate exited %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stderr)+string(result.Stdout)))
+		}
+		if err != nil {
+			said = append(said, "The WSL distribution "+distribution+" could not be stopped: "+err.Error()+".")
+			continue
+		}
+		said = append(said, "Stopped the WSL distribution "+distribution+", which only the fleet's programs used.")
+	}
+	return said
+}
+
+// wslDistribution reads what a wsl.exe run with arguments, its program
+// first, runs a command or shell in: the distribution it names with -d or
+// --distribution, or "" for the default one. A wsl.exe that manages WSL, as
+// wsl --list or wsl --terminate does, runs in none.
+func wslDistribution(arguments []string) (named string, isInDistribution bool) {
+	for index := 1; index < len(arguments); index++ {
+		switch argument := arguments[index]; strings.ToLower(argument) {
+		case "-d", "--distribution":
+			if index+1 < len(arguments) {
+				return arguments[index+1], true
+			}
+			return "", false
+		case "-u", "--user", "--cd", "--shell-type":
+			index++
+		case "--", "-e", "--exec":
+			return "", true
+		default:
+			return "", !strings.HasPrefix(argument, "-")
+		}
+	}
+	return "", true
+}
+
+// defaultWSLDistribution is the distribution wsl.exe runs in when it names
+// none, as this user's WSL settings name it, or "" when none can be read.
+func defaultWSLDistribution() string {
+	lxss, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer lxss.Close()
+	id, _, err := lxss.GetStringValue("DefaultDistribution")
+	if err != nil {
+		return ""
+	}
+	distribution, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss\`+id, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer distribution.Close()
+	name, _, err := distribution.GetStringValue("DistributionName")
+	if errors.Is(err, registry.ErrNotExist) {
+		return ""
+	}
+	return name
 }

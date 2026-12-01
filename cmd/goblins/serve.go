@@ -155,13 +155,21 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	defer cancel()
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
-	// which leaves the fleet running. An example board owns none.
+	// which leaves the fleet running. A quit that ended the fleet leaves it to
+	// end with this process, so the next supervisor finds it ended. An
+	// example board owns none.
+	var fleet *supervisor.Fleet
 	var fleetEnded time.Time
 	leaveFleet := func() {}
 	if !*example {
-		fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
+		fleet, fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
 	}
-	defer leaveFleet()
+	hasQuit := false
+	defer func() {
+		if !hasQuit {
+			leaveFleet()
+		}
+	}()
 	config := watch.ConfigFromEnv(h)
 	if config.Cleanup != nil {
 		config.Cleanup()
@@ -343,6 +351,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		KeyPages:       keyPages,
 		RestartWindows: restartWindows,
 		EndHeavyRuns:   supervisor.EndHeavyRuns,
+		Fleet:          fleet,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -377,7 +386,9 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		_ = server.Shutdown(shutdownCtx)
 	}()
 	fmt.Fprintf(stdout, "Goblins native board: http://%s\nSupervisor PID %d; browser-independent; Ctrl-C stops this process.\n", listener.Addr(), os.Getpid())
-	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = server.Serve(listener)
+	hasQuit = s.HasQuit()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

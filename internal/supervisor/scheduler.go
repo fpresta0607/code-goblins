@@ -331,6 +331,8 @@ func (s *Service) pauseCleared(ctx context.Context, condition state.PauseConditi
 		return strings.HasPrefix(completed.Signature, head+"|") && !completed.ReportedAt.IsZero() && isCurrent, nil
 	case "restart":
 		return s.restartedSince(condition.Until)
+	case "quit":
+		return s.reopenedSince(condition.Until)
 	case "overlord":
 		return false, nil
 	}
