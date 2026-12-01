@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -15,7 +16,20 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
-const twoClaudeAccounts = `{"claude_accounts":[{"name":"one","folder":"C:\\accounts\\one"},{"name":"two","folder":"C:\\accounts\\two"}]}`
+// writeClaudeAccounts names Claude accounts in the home's config/fleet.json,
+// each signed in to a folder of its own.
+func writeClaudeAccounts(t *testing.T, root string, names ...string) {
+	t.Helper()
+	accounts := []fleetconfig.ClaudeAccount{}
+	for _, name := range names {
+		accounts = append(accounts, fleetconfig.ClaudeAccount{Name: name, Folder: t.TempDir()})
+	}
+	data, err := json.Marshal(map[string]any{"claude_accounts": accounts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(root, "config", "fleet.json"), string(data))
+}
 
 // accountsReport is a quota reading in which each allowance has used the
 // percent of its week used gives it, every week resetting at reset.
@@ -45,7 +59,7 @@ func TestAGoblinPausesAtItsOwnClaudeAccountsFloor(t *testing.T) {
 	// Arrange
 	spawner := &spawnRecorder{}
 	handler, h := startBoard(t, 8*gigabyte, spawner)
-	writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), twoClaudeAccounts)
+	writeClaudeAccounts(t, h.Root, "one", "two")
 	now := time.Now().UTC().Truncate(time.Second)
 	if _, _, err := afk.TurnOn(h.State, "his own board (goblins-window.exe pid 4242)", nil, now); err != nil {
 		t.Fatal(err)
@@ -69,38 +83,48 @@ func TestAGoblinPausesAtItsOwnClaudeAccountsFloor(t *testing.T) {
 	if pauses := afk.Pauses(entries); len(pauses) != 1 || !strings.Contains(pauses[0].Evidence, "claude:one's weekly allowance is at its 5 percent floor") {
 		t.Fatalf("logged pauses = %+v, want account one's floor named", pauses)
 	}
+	if records := fleetWakeRecords(t, h, "allowance"); len(records) != 1 || records[0].Key != "claude:one" || !strings.Contains(records[0].Detail, "on-one") {
+		t.Fatalf("allowance wakes = %+v, want one for account one's week naming its goblin", records)
+	}
 }
 
+// A start naming claude waits only once every Claude account is at its
+// floor, and on the environment's sign-in where the home names none or its
+// config/fleet.json cannot be read.
 func TestANewClaudeGoblinWaitsOnlyOnceEveryClaudeAccountIsAtItsFloor(t *testing.T) {
-	accounts := []fleetconfig.ClaudeAccount{{Name: "one", Folder: `C:\accounts\one`}, {Name: "two", Folder: `C:\accounts\two`}}
 	for _, test := range []struct {
 		name          string
-		accounts      []fleetconfig.ClaudeAccount
+		accounts      []string
+		isUnreadable  bool
 		used          map[string]float64
 		isHeld        bool
-		isCodexHeld   bool
 		isAccountHeld bool
 	}{
-		{name: "one account at its floor", accounts: accounts, used: map[string]float64{"claude": 99, "claude:one": 96, "claude:two": 60}, isAccountHeld: true},
-		{name: "every account at its floor", accounts: accounts, used: map[string]float64{"claude": 10, "claude:one": 96, "claude:two": 97}, isHeld: true, isAccountHeld: true},
+		{name: "one account at its floor", accounts: []string{"one", "two"}, used: map[string]float64{"claude": 99, "claude:one": 96, "claude:two": 60}, isAccountHeld: true},
+		{name: "every account at its floor", accounts: []string{"one", "two"}, used: map[string]float64{"claude": 10, "claude:one": 96, "claude:two": 97}, isHeld: true, isAccountHeld: true},
 		{name: "no account named waits on the environment's sign-in", used: map[string]float64{"claude": 96, "claude:one": 10}, isHeld: true},
 		{name: "no account named starts on the environment's sign-in", used: map[string]float64{"claude": 10, "claude:one": 96}, isAccountHeld: true},
+		{name: "a config/fleet.json that cannot be read waits on the environment's sign-in", accounts: []string{"one", "two"}, isUnreadable: true, used: map[string]float64{"claude": 96, "claude:one": 10, "claude:two": 10}, isHeld: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			s, _ := fleetService(t)
+			s, h := fleetService(t)
+			writeClaudeAccounts(t, h.Root, test.accounts...)
 			now := time.Now().UTC().Truncate(time.Second)
 			watched := &fleetWakes{}
 			allowancePass(t, s, watched, accountsReport(test.used, now.Add(time.Hour)), now)
+			if test.isUnreadable {
+				writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), `{"claude_accounts":"one"}`)
+			}
 
 			// Act
-			isHeld := startBlocked(watched, test.accounts, "claude", "", now)
-			isCodexHeld := startBlocked(watched, test.accounts, "codex", "", now)
+			isHeld := startHeldByAllowance(h, startPlan{harness: "claude"}, watched, now)
+			isCodexHeld := startHeldByAllowance(h, startPlan{harness: "codex"}, watched, now)
 			isAccountHeld := allowanceBlocked(watched, quota.Allowance("claude", "one"), "", now)
 
 			// Assert
-			if isHeld != test.isHeld || isCodexHeld != test.isCodexHeld || isAccountHeld != test.isAccountHeld {
-				t.Fatalf("claude held %v, codex held %v, account one held %v; want %v, %v, %v", isHeld, isCodexHeld, isAccountHeld, test.isHeld, test.isCodexHeld, test.isAccountHeld)
+			if isHeld != test.isHeld || isCodexHeld || isAccountHeld != test.isAccountHeld {
+				t.Fatalf("claude held %v, codex held %v, account one held %v; want %v, false, %v", isHeld, isCodexHeld, isAccountHeld, test.isHeld, test.isAccountHeld)
 			}
 		})
 	}

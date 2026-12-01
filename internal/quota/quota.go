@@ -153,7 +153,8 @@ type Reader struct {
 	// wall clock.
 	Now func() time.Time
 	// Accounts are the Claude accounts read apart from the sign-in the
-	// environment names, each into its own Allowance; nil reads none.
+	// environment names, each into its own Allowance; nil, or accounts that
+	// cannot be read, reads none.
 	Accounts func() ([]Account, error)
 }
 
@@ -196,12 +197,12 @@ func (r Reader) Read(ctx context.Context) (Report, string) {
 	if err != nil {
 		return report, strings.Join(strings.Fields(err.Error()), " ")
 	}
+	// Accounts that cannot be read, which their own readers report, are none,
+	// and the plain reading stands.
 	if r.Accounts != nil {
-		accounts, err := r.Accounts()
-		if err != nil {
-			return report, "the Claude accounts could not be read: " + strings.Join(strings.Fields(err.Error()), " ")
+		if accounts, err := r.Accounts(); err == nil {
+			r.readAccounts(ctx, report, accounts, now())
 		}
-		r.readAccounts(ctx, report, accounts, now())
 	}
 	return report, ""
 }

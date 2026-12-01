@@ -86,19 +86,26 @@ func TestAccountsRefusesWhatItMayNotDoAndRaisesNoCard(t *testing.T) {
 		name, refusal string
 		args          []string
 		isGoblin      bool
+		isFolderTaken bool
 		publishError  error
+		isRecorded    bool
 	}{
 		{name: "a goblin adding an account", args: []string{"accounts", "add", "two"}, isGoblin: true, refusal: "never a goblin or a gate agent"},
 		{name: "a name that is no account name", args: []string{"accounts", "add", "Two"}, refusal: "Two"},
 		{name: "signing in an account the home does not name", args: []string{"accounts", "sign-in", "three"}, refusal: "names no Claude account three"},
-		{name: "a card the supervisor refuses", args: []string{"accounts", "add", "two"}, publishError: errors.New("no supervisor"), refusal: "claude auth login"},
-		{name: "a stray argument", args: []string{"accounts", "add", "two", "three"}, refusal: accountsUsage},
+		{name: "a folder holding conversations of its own", args: []string{"accounts", "add", "two"}, isFolderTaken: true, refusal: "not recorded"},
+		{name: "a card the supervisor refuses", args: []string{"accounts", "add", "two"}, publishError: errors.New("no supervisor"), refusal: "claude auth login", isRecorded: true},
+		{name: "a folder named on the command line", args: []string{"accounts", "add", "two", "--folder", `C:\elsewhere`}, refusal: accountsUsage},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			_, deps, _, commands := accountsRuntime(t)
+			h, deps, userHome, commands := accountsRuntime(t)
+			folder := filepath.Join(userHome, ".claude-"+test.args[2])
 			if test.isGoblin {
 				t.Setenv(harness.RoleVariable, harness.RoleGoblin)
+			}
+			if test.isFolderTaken {
+				writeTestFile(t, filepath.Join(folder, "projects", "own.jsonl"), "{}")
 			}
 			if test.publishError != nil {
 				deps.publishRun = func(home.Home, supervisor.RunRequest) error { return test.publishError }
@@ -111,6 +118,11 @@ func TestAccountsRefusesWhatItMayNotDoAndRaisesNoCard(t *testing.T) {
 			// Assert
 			if exit == 0 || !strings.Contains(stderr.String(), test.refusal) || len(*commands) != 0 {
 				t.Fatalf("exit %d, stderr %q, cards %q; want refused saying %q", exit, stderr.String(), *commands, test.refusal)
+			}
+			settings, err := fleetconfig.Read(h.Root)
+			_, folderErr := os.Stat(folder)
+			if err != nil || (len(settings.ClaudeAccounts) == 1) != test.isRecorded || (folderErr == nil) != (test.isRecorded || test.isFolderTaken) {
+				t.Fatalf("accounts %+v (%v), folder %s (%v); want recorded %v and a folder only where one was readied or taken", settings.ClaudeAccounts, err, folder, folderErr, test.isRecorded)
 			}
 		})
 	}

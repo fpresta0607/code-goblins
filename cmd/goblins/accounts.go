@@ -18,7 +18,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
-const accountsUsage = "usage: goblins accounts [add <name> [--folder <path>] | sign-in <name>]"
+const accountsUsage = "usage: goblins accounts [add <name> | sign-in <name>]"
 
 // runAccounts says each Claude account the home's config/fleet.json names
 // and whether its folder holds a sign-in, adds one, or asks the Overlord to
@@ -48,8 +48,8 @@ func runAccounts(args []string, stdout, stderr io.Writer, runtime commandRuntime
 		}
 		return 0
 	}
-	isAdd := args[0] == "add" && (len(args) == 2 || len(args) == 4 && args[2] == "--folder")
-	if !isAdd && !(args[0] == "sign-in" && len(args) == 2) {
+	isAdd := args[0] == "add"
+	if len(args) != 2 || !isAdd && args[0] != "sign-in" {
 		fmt.Fprintln(stderr, accountsUsage)
 		return 2
 	}
@@ -61,22 +61,23 @@ func runAccounts(args []string, stdout, stderr io.Writer, runtime commandRuntime
 	}
 	name := args[1]
 	if isAdd {
+		if !fleetconfig.AccountName.MatchString(name) {
+			fmt.Fprintf(stderr, "goblins accounts: %q is not an account name of lowercase letters, digits and dashes, at most 24\n", name)
+			return 2
+		}
 		userHome, err := os.UserHomeDir()
 		if err != nil {
 			fmt.Fprintf(stderr, "goblins accounts: %v\n", err)
 			return 1
 		}
 		account := fleetconfig.ClaudeAccount{Name: name, Folder: filepath.Join(userHome, ".claude-"+name)}
-		if len(args) == 4 {
-			account.Folder = args[3]
-		}
 		owner, _ := harnessmap.Find(os.Getenv, userHome).Harness(string(harness.Claude))
-		if err := fleetconfig.AddClaudeAccount(h.Root, account); err != nil {
-			fmt.Fprintf(stderr, "goblins accounts: %v\n", err)
+		if err := harnessmap.PrepareClaudeAccount(owner.Path, account.Folder, harnessmap.Junction(execx.OSRunner{})); err != nil {
+			fmt.Fprintf(stderr, "goblins accounts: %s's folder is not ready, so it is not recorded: %v\n", name, err)
 			return 1
 		}
-		if err := harnessmap.PrepareClaudeAccount(owner.Path, account.Folder, harnessmap.Junction(execx.OSRunner{})); err != nil {
-			fmt.Fprintf(stderr, "goblins accounts: %s is recorded, and its folder is not ready: %v\n", name, err)
+		if err := fleetconfig.AddClaudeAccount(h.Root, account); err != nil {
+			fmt.Fprintf(stderr, "goblins accounts: %v\n", err)
 			return 1
 		}
 		fmt.Fprintf(stdout, "%s: %s, recorded in %s\n", name, account.Folder, filepath.Join(h.Root, "config", "fleet.json"))

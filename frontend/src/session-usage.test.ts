@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { KeySpend, SubscriptionUsage } from "./types.ts";
+import { parseSnapshot, type KeySpend, type SubscriptionUsage } from "./types.ts";
 import { formatAge, formatCount, formatUSD, usageReadings } from "./session-usage.ts";
 
 const usage = {
@@ -47,12 +47,12 @@ for (const harness of ["claude", "codex"] as const) {
   });
 }
 
-test("a Claude session on an account reads that account's week", () => {
+test("a Claude session on an account reads that account's week from the snapshot", () => {
   // Arrange
-  const subscriptions = [week("claude", 12), { ...week("claude", 40), account: "two" }];
+  const snapshot = parseSnapshot({ healthy: true, tasks: [{ id: "on-two", harness: "claude", account: "two", verified: false }], subscriptions: [week("claude", 12), { ...week("claude", 40), account: "two" }] });
 
   // Act
-  const readings = usageReadings("claude", undefined, subscriptions, [], "two");
+  const readings = usageReadings("claude", undefined, snapshot.subscriptions, [], snapshot.tasks[0].account);
 
   // Assert
   assert.deepEqual(readings.map((reading) => reading.detail), ["40% left"]);

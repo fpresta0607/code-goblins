@@ -104,8 +104,8 @@ func (s Settings) ClaudeAccount(name string) (ClaudeAccount, bool) {
 	return ClaudeAccount{}, false
 }
 
-// accountName is a Claude account's name.
-var accountName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
+// AccountName is the form of a Claude account's name.
+var AccountName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 
 // CleanMark is the free disk, in bytes, under which the janitor frees what is
 // safe at once: disk_clean_gb, or the floor when that is higher, so cleaning
@@ -276,7 +276,7 @@ func parse(data []byte) (Settings, error) {
 		}
 	}
 	for i, account := range settings.ClaudeAccounts {
-		if !accountName.MatchString(account.Name) {
+		if !AccountName.MatchString(account.Name) {
 			return Settings{}, fmt.Errorf("claude_accounts: %q is not an account name of lowercase letters, digits and dashes, at most 24", account.Name)
 		}
 		if !filepath.IsAbs(account.Folder) {

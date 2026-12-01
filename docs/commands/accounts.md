@@ -1,9 +1,11 @@
 # goblins accounts
 
-`goblins accounts [add <name> [--folder <path>] | sign-in <name>]`
+`goblins accounts [add <name> | sign-in <name>]`
 
 Say each Claude account the home's `config/fleet.json` names in `claude_accounts`, with its Claude Code folder and whether that folder holds a sign-in, or add one, or ask the Overlord to sign one in again.
-`add` records the account, a name of lowercase letters, digits and dashes, and its folder, `~/.claude-<name>` unless `--folder` names one, and readies the folder.
+`add` readies the account's folder, `~/.claude-<name>`, for a name of lowercase letters, digits and dashes, and records the account only once the folder is ready.
+A folder that already holds Claude Code's own folders where the owner's belong is refused, and nothing is recorded.
+Any other folder can be named by hand in `config/fleet.json`.
 The folder shares the owner's conversations, skills, commands, agents, plugins, hooks and rules through junctions to his own Claude Code folder, and keeps a copy of his `settings.json` and `CLAUDE.md` that every launch on the account brings up to date.
 It never holds his sign-in: no sign-in is ever copied from one account's folder to another's.
 `add` then raises a run card on the Command Center that signs the account in, in its own folder, which is the Overlord's step, and `sign-in` raises that card again once Claude asks to sign in anew.

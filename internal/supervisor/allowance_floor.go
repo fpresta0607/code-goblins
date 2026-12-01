@@ -121,16 +121,17 @@ func startBlocked(watched *fleetWakes, accounts []fleetconfig.ClaudeAccount, har
 // every Claude account's. One that leaves the harness to routing waits while
 // every lane goblins spawn may choose for its brief is at its floor, so it is
 // held rather than started into a spawn that refuses. A queued row without a
-// brief is routed by the brief Start will write for it. A lane table, brief
-// or config/fleet.json that cannot be read holds nothing: the start runs and
-// goblins spawn reports why it cannot route.
+// brief is routed by the brief Start will write for it. A lane table or brief
+// that cannot be read holds nothing: the start runs and goblins spawn reports
+// why it cannot route. A config/fleet.json that cannot be read, which the
+// fleet reading reports, names no Claude account.
 func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now time.Time) bool {
-	settings, err := fleetconfig.Read(h.Root)
-	if err != nil {
-		return false
+	var accounts []fleetconfig.ClaudeAccount
+	if settings, err := fleetconfig.Read(h.Root); err == nil {
+		accounts = settings.ClaudeAccounts
 	}
 	if plan.harness != "" {
-		return startBlocked(watched, settings.ClaudeAccounts, plan.harness, plan.model, now)
+		return startBlocked(watched, accounts, plan.harness, plan.model, now)
 	}
 	inputs, err := LoadRouteInputs(h.Data, plan.project)
 	if err != nil {
@@ -153,7 +154,7 @@ func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now 
 		return false
 	}
 	_, err = routing.Choose(assessment, inputs.Table, func(lane routing.ExecutionLane) (bool, string) {
-		return !startBlocked(watched, settings.ClaudeAccounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
+		return !startBlocked(watched, accounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
 	})
 	return err != nil
 }

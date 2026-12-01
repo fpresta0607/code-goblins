@@ -311,21 +311,34 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			return 1
 		}
 		route = fmt.Sprintf("routed lane=explicit class=%s risk=%s source=--harness flag", assessment.Class, assessment.Risk)
-		if skipped == "" {
-			if headroom := report.Headroom(*harnessName, *model); headroom.Exhausted {
-				route += " quota=" + headroom.String() + "; explicit --harness wins"
-			}
-		}
 	}
 	// A Claude goblin starts on the Claude account with the most week left,
-	// once the home names its accounts.
+	// once the home names its accounts. An explicit --harness wins over a
+	// window used up there, as it does on the environment's sign-in, and
+	// never over an account's weekly floor.
 	account := ""
 	if *harnessName == string(harness.Claude) && len(settings.ClaudeAccounts) > 0 {
+		usable := func(allowance string) (bool, string) {
+			return usableAllowance(report, settings, allowance, *model, now, inputs.Table.StartFloorPercent)
+		}
+		if !routed {
+			usable = func(allowance string) (bool, string) {
+				isLow, note := atWeeklyFloor(report, settings, allowance, *model, now)
+				return !isLow, note
+			}
+		}
 		var notes string
-		if account, notes = claudeAccount(report, settings, *model, now, inputs.Table.StartFloorPercent); account == "" {
+		if account, notes = claudeAccount(report, settings, now, usable); account == "" {
 			fmt.Fprintf(stderr, "goblins spawn: no Claude account can start a goblin now: %s\n", notes)
 			return 1
 		}
+	}
+	if !routed && skipped == "" {
+		if headroom := report.Headroom(quota.Allowance(*harnessName, account), *model); headroom.Exhausted {
+			route += " quota=" + headroom.String() + "; explicit --harness wins"
+		}
+	}
+	if account != "" {
 		route += " account=" + account
 	}
 	if skipped == "" {
@@ -482,7 +495,9 @@ func usableLane(report quota.Report, skipped string, settings fleetconfig.Settin
 	}
 	return func(lane routing.ExecutionLane) (bool, string) {
 		if lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0 {
-			account, notes := claudeAccount(report, settings, lane.Model, now, startFloor)
+			account, notes := claudeAccount(report, settings, now, func(allowance string) (bool, string) {
+				return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
+			})
 			return account != "", notes
 		}
 		return usableAllowance(report, settings, lane.Harness, lane.Model, now, startFloor)
@@ -494,27 +509,38 @@ func usableLane(report quota.Report, skipped string, settings fleetconfig.Settin
 // what the quota check found: not while it is exhausted now, at the weekly
 // floor settings keep for its provider or at the table's start floor.
 func usableAllowance(report quota.Report, settings fleetconfig.Settings, allowance, model string, now time.Time, startFloor float64) (bool, string) {
-	headroom := report.Headroom(allowance, model)
-	floor := settings.WeeklyFloor(allowance)
-	if reset, isLow := supervisor.AllowanceReset(report, allowance, model, floor, now); isLow {
-		note := fmt.Sprintf("%s at its %v percent weekly allowance floor", allowance, floor)
-		if !reset.IsZero() {
-			note += ", resets " + reset.UTC().Format(time.RFC3339)
-		}
+	if isLow, note := atWeeklyFloor(report, settings, allowance, model, now); isLow {
 		return false, note
 	}
 	if isLow, note := report.StartFloor(allowance, model, startFloor, now); isLow {
 		return false, note
 	}
+	headroom := report.Headroom(allowance, model)
 	return !headroom.Exhausted, headroom.String()
 }
 
-// claudeAccount is the Claude account of settings a goblin on model starts
-// on, and what the quota check found of each: of the accounts it may start
-// on, the one with the most week left, and while none of them has its week
+// atWeeklyFloor is whether allowance, as quota.Allowance names it, is at the
+// weekly floor settings keep for its provider for a goblin on model, and the
+// note that says so.
+func atWeeklyFloor(report quota.Report, settings fleetconfig.Settings, allowance, model string, now time.Time) (bool, string) {
+	floor := settings.WeeklyFloor(allowance)
+	reset, isLow := supervisor.AllowanceReset(report, allowance, model, floor, now)
+	if !isLow {
+		return false, ""
+	}
+	note := fmt.Sprintf("%s at its %v percent weekly allowance floor", allowance, floor)
+	if !reset.IsZero() {
+		note += ", resets " + reset.UTC().Format(time.RFC3339)
+	}
+	return true, note
+}
+
+// claudeAccount is the Claude account of settings a goblin starts on, and
+// what usable found of each: of the accounts usable lets it start on, the
+// one with the most week left, and while none of them has its week
 // measured, the first listed. One Claude asks to sign in again is not one it
 // may start on. It is empty when none is.
-func claudeAccount(report quota.Report, settings fleetconfig.Settings, model string, now time.Time, startFloor float64) (string, string) {
+func claudeAccount(report quota.Report, settings fleetconfig.Settings, now time.Time, usable func(allowance string) (bool, string)) (string, string) {
 	best, bestLeft, isBestMeasured := "", 0.0, false
 	var notes []string
 	for _, account := range settings.ClaudeAccounts {
@@ -523,7 +549,7 @@ func claudeAccount(report quota.Report, settings fleetconfig.Settings, model str
 			notes = append(notes, allowance+" is not signed in")
 			continue
 		}
-		isUsable, note := usableAllowance(report, settings, allowance, model, now, startFloor)
+		isUsable, note := usable(allowance)
 		notes = append(notes, note)
 		if !isUsable {
 			continue

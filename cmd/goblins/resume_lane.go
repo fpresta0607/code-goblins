@@ -9,6 +9,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -34,16 +35,22 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	}
 	report, skipped := readQuota(runtime)
 	now := quotaClock(runtime)
+	// A lane is judged by the allowance its relaunch draws from: the task's
+	// own Claude account while it stays on its harness, and the sign-in the
+	// environment names on another.
 	usable := func(startFloor float64) routing.Usable {
-		allowance := usableLane(report, skipped, settings, now, startFloor)
 		return func(lane routing.ExecutionLane) (bool, string) {
 			if isOffered, note := offersModel(runtime, lane); !isOffered {
 				return false, note
 			}
-			if allowance == nil {
+			if skipped != "" {
 				return true, ""
 			}
-			return allowance(lane)
+			account := ""
+			if lane.Harness == meta.Harness {
+				account = meta.Account
+			}
+			return usableAllowance(report, settings, quota.Allowance(lane.Harness, account), lane.Model, now, startFloor)
 		}
 	}
 	// The start floor keeps allowance back for new work, so it does not

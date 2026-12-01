@@ -37,11 +37,13 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 			"all_models": {Name: "all_models", Known: true, PercentRemaining: 0, Runway: "exhausted_now"},
 		}}}}
 	}
+	now := time.Now().UTC()
 	for _, test := range []struct {
 		name         string
 		harness      string
 		model        string
 		parent       string
+		account      string
 		routingJSON  string
 		task         string
 		switchErr    error
@@ -66,6 +68,8 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 		{name: "a relaunch refused for room leaves no choice and no rerouted line", model: "claude-fable-5-2", routeLane: "build", skipped: "no reading", switchErr: errors.New("no room to resume"), wantHarness: harness.Codex, wantModel: "gpt-6-astra", wantRefusal: "no room to resume"},
 		{name: "a verifier is rerouted away from its parent's model", model: "claude-opus-5-5", routeLane: "build", parent: "parent", routingJSON: verifierRoutingJSON, task: "Verify the new field.", report: exhausted("claude"), wantHarness: harness.Codex, wantModel: "gpt-6-terra", wantStatus: "so it resumes on codex gpt-6-terra high in lane check"},
 		{name: "a verifier whose parent's model cannot be read is refused", model: "claude-opus-5-5", routeLane: "build", parent: "missing", routingJSON: verifierRoutingJSON, task: "Verify the new field.", report: exhausted("claude"), wantRefusal: "claude claude-opus-5-5 can no longer run (claude all_models exhausted_now, reset time unknown), and verification requires its parent's recorded model", isUnswitched: true},
+		{name: "a goblin on a Claude account at its floor is rerouted though another account has week left", model: "claude-opus-5-5", routeLane: "build", account: "one", report: claudeWeeks(t, now, map[string]float64{"claude": 90, "claude:one": 4, "claude:two": 40}), wantHarness: harness.Codex, wantModel: "gpt-6-astra", wantStatus: "can no longer run (claude:one at its 5 percent weekly allowance floor"},
+		{name: "a goblin on a Claude account with week left resumes though the environment's sign-in is at its floor", model: "claude-opus-5-5", routeLane: "build", account: "one", report: claudeWeeks(t, now, map[string]float64{"claude": 4, "claude:one": 40}), wantSession: "session-1"},
 		{name: "unreadable catalog and quota never block", model: "claude-fable-5-2", routeLane: "build", skipped: "quota-axi failed", catalogErr: errors.New("catalog unreadable"), wantSession: "session-1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -82,12 +86,15 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 				recordedHarness = test.harness
 			}
 			writeTestFile(t, filepath.Join(h.Data, "routing.json"), routingJSON)
+			if test.account != "" {
+				writeClaudeAccounts(t, h.Root, "one", "two")
+			}
 			if err := state.WriteTaskMeta(h.State, state.TaskMeta{ID: "parent", SpawnGen: "generation-0", Backend: "native", Harness: "codex", Model: "gpt-6-astra", Effort: "xhigh"}); err != nil {
 				t.Fatal(err)
 			}
 			brief := filepath.Join(t.TempDir(), "brief.md")
 			writeTestFile(t, brief, "# Brief task\n\n## Task\n\n"+task+"\n")
-			meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: recordedHarness, Model: test.model, Effort: "xhigh", RouteLane: test.routeLane, Brief: brief, Worktree: t.TempDir(), Parent: test.parent}
+			meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: recordedHarness, Model: test.model, Effort: "xhigh", RouteLane: test.routeLane, Brief: brief, Worktree: t.TempDir(), Parent: test.parent, Account: test.account}
 			prior := state.Lifecycle{Session: "session-1", Started: time.Now().Add(-time.Hour), Handoff: "saved handoff", HandoffSaved: true}
 			var request spawn.SwitchRequest
 			isSwitched := false

@@ -434,16 +434,16 @@ func TestReadReadsEachClaudeAccountFromItsOwnFolderAndCache(t *testing.T) {
 	}
 }
 
-func TestReadSkipsTheCheckWhenTheClaudeAccountsCannotBeRead(t *testing.T) {
+func TestReadKeepsThePlainReadingWhenTheClaudeAccountsCannotBeRead(t *testing.T) {
 	// Arrange
 	runner := &accountRunner{plain: fixture(t, "projected")}
 	reader := Reader{Commands: runner, Now: func() time.Time { return snapshotTime }, Accounts: func() ([]Account, error) { return nil, errors.New("config/fleet.json: bad") }}
 
 	// Act
-	_, skipped := reader.Read(context.Background())
+	report, skipped := reader.Read(context.Background())
 
 	// Assert
-	if !strings.Contains(skipped, "Claude accounts") {
-		t.Fatalf("skipped = %q, want the check skipped for the accounts", skipped)
+	if week := report.Weekly("claude", snapshotTime); skipped != "" || week.PercentRemaining == nil || *week.PercentRemaining != 99 || len(runner.requests) != 1 {
+		t.Fatalf("skipped %q, claude's week %+v, requests %+v; want the plain reading kept and no account read", skipped, week, runner.requests)
 	}
 }
