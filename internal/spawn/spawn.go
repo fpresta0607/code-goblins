@@ -235,6 +235,10 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err := validateBrief(admittedBrief); err != nil {
 		return Result{}, err
 	}
+	skills, err := fleet.BriefSkills(string(admittedBrief))
+	if err != nil {
+		return Result{}, fmt.Errorf("spawn: %w", err)
+	}
 	if req.BriefHash != ([sha256.Size]byte{}) && req.BriefHash != sha256.Sum256(admittedBrief) {
 		return Result{}, fmt.Errorf("%w: the brief changed after routing; retry with its final choices", fleet.ErrBriefNotReady)
 	}
@@ -614,6 +618,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		launch.Instruction += " The project's checkout holds " + strings.Join(provision.EnvHeld, ", ") + ", which your worktree was not given: a worktree gets an env file only when the project's worktree manifest names it. When your task needs one, say so in a blocked report that names the file and why, and never copy it yourself."
 	}
 	launch.Instruction += mcpInstruction(provision.MCPHeld)
+	launch.Instruction += skillsInstruction(skills)
 	if len(provision.Install) > 0 {
 		// The card says what the goblin does first until its own first
 		// report, which this line comes before.
@@ -1194,6 +1199,17 @@ func servicesInstruction(meta state.TaskMeta) string {
 	return " Your brief needs " + auth.ProjectName(meta.Project) + "'s local services for its full-stack check." +
 		" Before that check run " + exe + " services up " + meta.Project + " --task " + meta.ID + ", which starts them, or shares them with the tasks already holding them, and waits while memory is short, saying why." +
 		" Once the check is done run " + exe + " services down " + meta.Project + " --task " + meta.ID + ", and your cleanup releases them if you have not."
+}
+
+// skillsInstruction names the skills the brief gives its goblin to load
+// before it starts, so it loads those rather than every skill whose
+// description seems to fit, several of which repeat each other or the
+// repository's own rules (#3067), and nothing when the brief names none.
+func skillsInstruction(skills []string) string {
+	if len(skills) == 0 {
+		return ""
+	}
+	return " Your brief names the skills this task loads: " + strings.Join(skills, ", ") + ". Load each of them before you start, and no other skill that repeats one of them or the repository's own rules."
 }
 
 // notifyInstruction tells a goblin how to report its outcome through goblins
