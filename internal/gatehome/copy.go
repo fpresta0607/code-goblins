@@ -69,7 +69,7 @@ func planCopy(old, target, devDrive string, now time.Time) (*copyPlan, error) {
 		return nil, fmt.Errorf("gate home: %s is a junction to %s, and the move carries only a junction to %s; nothing moved", old, linked, target)
 	}
 	plan := &copyPlan{old: old, target: target, aside: filepath.Join(devDrive, DevDriveFolder+".left-"+now.UTC().Format("20060102T150405Z"))}
-	err := walkLinks(old, func(path, linked string) error {
+	err := walkLinks(context.Background(), old, func(string) {}, func(path, linked string) error {
 		if !isUnder(linked, target) {
 			return nil
 		}
@@ -272,6 +272,7 @@ func (p *copyPlan) prune(ctx context.Context, report func(path string)) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		report(path)
 		if slices.ContainsFunc(p.kept, func(kept string) bool { return isUnder(path, kept) }) {
 			if entry.IsDir() {
 				return fs.SkipDir
@@ -286,7 +287,6 @@ func (p *copyPlan) prune(ctx context.Context, report func(path string)) error {
 		_, sourceErr := os.Lstat(filepath.Join(p.old, relative))
 		switch {
 		case errors.Is(sourceErr, fs.ErrNotExist) || leftBehind[relative]:
-			report(path)
 			if err := removeTree(path); err != nil {
 				return err
 			}
@@ -440,7 +440,7 @@ func removeTree(path string) error {
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	if err := walkLinks(path, func(link, _ string) error { return removeLink(link) }); err != nil {
+	if err := walkLinks(context.Background(), path, func(string) {}, func(link, _ string) error { return removeLink(link) }); err != nil {
 		return err
 	}
 	return fsx.RemoveAll(path)
@@ -522,11 +522,19 @@ func hashOf(ctx context.Context, path string, report func(path string)) ([]byte,
 }
 
 // walkLinks calls visit for each link below root, a junction among them,
-// with the folder it leads to, and does not walk into it.
-func walkLinks(root string, visit func(path, linked string) error) error {
+// with the folder it leads to, and does not walk into it. report is told
+// each place it walks. It stops once ctx ends.
+func walkLinks(ctx context.Context, root string, report func(path string), visit func(path, linked string) error) error {
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || path == root || entry.Type().IsRegular() {
+		if err != nil || path == root {
 			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		report(path)
+		if entry.Type().IsRegular() {
+			return nil
 		}
 		linked, isLink := linkTarget(path)
 		if !isLink {

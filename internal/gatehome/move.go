@@ -271,13 +271,7 @@ func (m *moving) run(ctx context.Context, stopped time.Time) error {
 	}
 	for _, folder := range inPlace {
 		err := step("links", func(ctx context.Context, report func(path string)) error {
-			return walkLinks(folder, func(path, linked string) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				report(path)
-				return m.rebase(path, linked)
-			})
+			return walkLinks(ctx, folder, report, m.rebase)
 		})
 		if err != nil {
 			return fmt.Errorf("gate home: the links in %s that lead through %s could not be pointed at it, so nothing moved: %w", folder, m.old, err)
