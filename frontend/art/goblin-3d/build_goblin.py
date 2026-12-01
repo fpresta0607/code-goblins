@@ -180,7 +180,7 @@ def new_object(
     collection.objects.link(obj)
     if subdivide:
         modifier = obj.modifiers.new("Smooth", "SUBSURF")
-        modifier.levels = 1
+        modifier.levels = 0
         modifier.render_levels = subdivide
     return obj
 
@@ -195,7 +195,7 @@ def mesh_from(name: str, build: Builder) -> bpy.types.Mesh:
 
 
 def ellipsoid(
-    name: str, collection: bpy.types.Collection, material: bpy.types.Material, centre: Point, scale: Point, rotation: Point = (0, 0, 0), segments: tuple[int, int] = (48, 32),
+    name: str, collection: bpy.types.Collection, material: bpy.types.Material, centre: Point, scale: Point, rotation: Point = (0, 0, 0), segments: tuple[int, int] = (32, 20),
 ) -> bpy.types.Object:
     def build(shape: bmesh.types.BMesh) -> None:
         bmesh.ops.create_uvsphere(shape, u_segments=segments[0], v_segments=segments[1], radius=1)
@@ -220,8 +220,8 @@ def tube(
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions = "3D"
     curve.bevel_depth = radius
-    curve.bevel_resolution = 6
-    curve.resolution_u = 16
+    curve.bevel_resolution = 4
+    curve.resolution_u = max(2, 48 // len(points))
     curve.use_fill_caps = not is_closed
     spline = curve.splines.new("BEZIER")
     spline.bezier_points.add(len(points) - 1)
@@ -241,7 +241,7 @@ def tube(
 
 def build_head(collection: bpy.types.Collection, materials: Materials) -> bpy.types.Object:
     def build(shape: bmesh.types.BMesh) -> None:
-        bmesh.ops.create_uvsphere(shape, u_segments=72, v_segments=48, radius=1)
+        bmesh.ops.create_uvsphere(shape, u_segments=56, v_segments=36, radius=1)
         exponent = 2 / HEAD_ROUNDNESS
         for vertex in shape.verts:
             x, y, z = vertex.co
@@ -254,7 +254,7 @@ def build_head(collection: bpy.types.Collection, materials: Materials) -> bpy.ty
 
 
 def build_visor(collection: bpy.types.Collection, materials: Materials) -> bpy.types.Object:
-    rings, around = 18, 120
+    rings, around = 12, 96
 
     def build(shape: bmesh.types.BMesh) -> None:
         centre_point, _ = on_face(0, VISOR_CENTRE_Z, 0.012)
@@ -299,7 +299,7 @@ def build_eyes(collection: bpy.types.Collection, materials: Materials) -> None:
         z = VISOR_CENTRE_Z + 0.03
 
         def disc(shape: bmesh.types.BMesh) -> None:
-            bmesh.ops.create_circle(shape, cap_ends=True, segments=48, radius=EYE_RADIUS)
+            bmesh.ops.create_circle(shape, cap_ends=True, segments=32, radius=EYE_RADIUS)
         eye = new_object("eye_" + name, mesh_from("eye_" + name, disc), collection, materials["eye"], should_smooth=False)
         eye.visible_shadow = False
         place_on_face(eye, x, z, 0.022)
@@ -396,7 +396,7 @@ def build_tuft(collection: bpy.types.Collection, materials: Materials) -> bpy.ty
 def build_body(collection: bpy.types.Collection, materials: Materials) -> None:
     neck = bpy.data.meshes.new("neck")
     shape = bmesh.new()
-    bmesh.ops.create_cone(shape, cap_ends=False, segments=48, radius1=0.62, radius2=0.42, depth=0.7)
+    bmesh.ops.create_cone(shape, cap_ends=False, segments=32, radius1=0.62, radius2=0.42, depth=0.7)
     shape.to_mesh(neck)
     shape.free()
     neck_object = new_object("neck", neck, collection, materials["skin"])
@@ -407,7 +407,7 @@ def build_body(collection: bpy.types.Collection, materials: Materials) -> None:
     def hood_shape(shape: bmesh.types.BMesh) -> None:
         # A soft roll of cloth round the neck: thin and low in front, where the
         # drawstrings hang, thick and high at the back, where the hood lies.
-        around, across = 72, 20
+        around, across = 56, 14
         rows = []
         for step in range(around):
             angle = 2 * math.pi * step / around
@@ -433,7 +433,7 @@ def build_body(collection: bpy.types.Collection, materials: Materials) -> None:
         top = Vector((side * 0.19, -0.64, -1.34))
         points = [top, top + Vector((side * 0.02, -0.06, -0.2)), top + Vector((side * 0.04, -0.09, -0.4))]
         tube("drawstring_" + name, collection, materials["drawstring"], points, 0.026)
-        tip = ellipsoid("drawstring_tip_" + name, collection, materials["drawstring"], points[-1] + Vector((0, -0.01, -0.06)), (0.04, 0.04, 0.08))
+        tip = ellipsoid("drawstring_tip_" + name, collection, materials["drawstring"], points[-1] + Vector((0, -0.01, -0.06)), (0.04, 0.04, 0.08), segments=(12, 8))
         tip.rotation_euler = (math.radians(-12), 0, 0)
 
 
@@ -444,7 +444,9 @@ def build_crossed_arms(collection: bpy.types.Collection, materials: Materials) -
     tube("sleeve_right", collection, materials["hoodie"], [
         Vector((0.9, -0.05, -1.5)), Vector((0.92, -0.48, -2.04)), Vector((0.2, -0.72, -2.12)), Vector((-0.36, -0.7, -2.06)),
     ], 0.23)
-    ellipsoid("hand", collection, materials["skin"], (0.04, -1.0, -2.02), (0.26, 0.19, 0.18), (0, math.radians(8), 0))
+    # Each hand rests on the other arm near its elbow, so both show from the front.
+    ellipsoid("hand_left", collection, materials["skin"], (0.64, -0.96, -1.84), (0.24, 0.18, 0.17), (0, math.radians(-18), math.radians(-10)))
+    ellipsoid("hand_right", collection, materials["skin"], (-0.66, -0.98, -1.76), (0.24, 0.18, 0.17), (0, math.radians(18), math.radians(10)))
 
 
 def build_holding_arms(collection: bpy.types.Collection, materials: Materials) -> None:
@@ -457,7 +459,7 @@ def build_holding_arms(collection: bpy.types.Collection, materials: Materials) -
 
 def build_crown(collection: bpy.types.Collection, materials: Materials) -> bpy.types.Object:
     """A gold band whose top edge rises into five rounded points, each with a ball."""
-    points, around, rows = 5, 160, 6
+    points, around, rows = 5, 120, 4
 
     def band(shape: bmesh.types.BMesh) -> None:
         grid = []
@@ -481,7 +483,7 @@ def build_crown(collection: bpy.types.Collection, materials: Materials) -> bpy.t
     for index in range(points):
         angle = 2 * math.pi * (index + 0.5) / points
         radius = 0.6 + 0.12 * 0.5
-        ball = ellipsoid("crown_ball_%d" % index, collection, materials["gold"], (math.sin(angle) * radius, -math.cos(angle) * radius * 0.9, 0.53), (0.1, 0.1, 0.1), segments=(24, 16))
+        ball = ellipsoid("crown_ball_%d" % index, collection, materials["gold"], (math.sin(angle) * radius, -math.cos(angle) * radius * 0.9, 0.53), (0.1, 0.1, 0.1), segments=(16, 10))
         ball.parent = crown
     crown.location = (0, 0.04, 0.84)
     crown.rotation_euler = (math.radians(-5), 0, 0)
