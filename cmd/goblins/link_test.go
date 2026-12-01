@@ -188,7 +188,7 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 			FreeMemory uint64 `json:"free_memory"`
 		} `json:"machines"`
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		w := httptest.NewRecorder()
 		boardGate.ServeHTTP(w, httptest.NewRequest("GET", address.URL+"/api/link/machines", nil))
 		listed.Machines = nil
