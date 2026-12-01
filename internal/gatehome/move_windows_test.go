@@ -40,6 +40,8 @@ type fakeDaemon struct {
 	inFlightErr, stopErr, holdErr error
 	// onHold runs when the home is held.
 	onHold func()
+	// onRest runs when a look finds no gate run in flight.
+	onRest func()
 	// onStart runs when a daemon is asked to start, before it answers.
 	onStart func(root string)
 	// hangs is a call, such as "stop <home>", the daemon never answers
@@ -61,6 +63,9 @@ func (d *fakeDaemon) InFlight(context.Context, string) error {
 	if d.inFlight > 0 {
 		d.inFlight--
 		return Refusal{Err: errors.New("pipeline busy: it waits for 1 gate run in flight, 01RUN (project fix/a, running), and changed nothing")}
+	}
+	if d.onRest != nil {
+		d.onRest()
 	}
 	return d.inFlightErr
 }
@@ -680,6 +685,46 @@ func TestTheGateIsDownOnlyForTheFinalSwitch(t *testing.T) {
 	assertFile(t, filepath.Join(s.target, "logs", "r1", "test.log"), "written as the daemon stopped\n")
 	serving, down := stopped.Sub(began), started.Sub(stopped)
 	t.Logf("the gate served through the copy of %d files (%s) and was down for %s, copying %d file", len(copiedServing), serving.Round(time.Millisecond), down.Round(time.Millisecond), len(copiedDown))
+}
+
+// What a gate run wrote while the move waited for it to end is copied again
+// once no run is in flight, while the gate still serves, so the gate is not
+// down for it.
+func TestAMoveCopiesWhatARunWroteBeforeTheGateStops(t *testing.T) {
+	// Arrange
+	s := newScratch(t)
+	s.daemon.inFlight = 1
+	written := filepath.Join(s.old, "logs", "r1", "last.log")
+	s.daemon.onRest = func() {
+		if _, err := os.Stat(written); errors.Is(err, os.ErrNotExist) {
+			writeFile(t, written, "the run's last line\n")
+		}
+	}
+	var copiedServing, copiedDown []string
+	t.Cleanup(func() { copyOne = copyFile })
+	copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+		if slices.Contains(s.daemon.calls, "stop "+s.old) {
+			copiedDown = append(copiedDown, source)
+		} else {
+			copiedServing = append(copiedServing, source)
+		}
+		return copyFile(ctx, source, destination, report)
+	}
+
+	// Act
+	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
+
+	// Assert
+	if err != nil || !isCarried {
+		t.Fatalf("carried %v, %v", isCarried, err)
+	}
+	if !slices.Contains(copiedServing, written) {
+		t.Errorf("copied while the gate served: %q, want %s among them", copiedServing, written)
+	}
+	if len(copiedDown) != 0 {
+		t.Errorf("copied while the gate was down: %q, want nothing", copiedDown)
+	}
+	assertFile(t, filepath.Join(s.target, "logs", "r1", "last.log"), "the run's last line\n")
 }
 
 // A move that stops making progress, or runs past its limit, ends within it,
