@@ -532,7 +532,6 @@ for (const first of ["new", "replace"] as const) {
     // Assert
     await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for precisiondocs/));
     await expect(card).toHaveCount(0);
-    await expect(page.locator(".credential-still-needed")).toHaveCount(0);
   });
 }
 
@@ -665,10 +664,12 @@ test("a request whose values also go to an env file says so above its rows", asy
   await expect(where).toHaveText("Goes to the precisiondocs vault for its goblins, and into .env.docker.local");
 });
 
-test("an expired request says it is closed, with why beside it, and takes nothing", async ({ page }) => {
-  // Arrange
+test("an expired request says it is closed, with why beside it, takes nothing, and names no key still needed", async ({ page }) => {
+  // Arrange: one of its two keys saved, so the open card names the other.
   await answer(page);
   const card = await openCard(page);
+  await page.evaluate((id) => window.board?.request(id, { saved: ["STRIPE_SECRET_KEY"] }), STRIPE);
+  await expect(card.locator(".credential-still-needed")).toHaveText("Still needed: STRIPE_WEBHOOK_SECRET");
 
   // Act
   await page.evaluate((id) => window.board?.request(id, { state: "expired", reason: "Nobody saved it within 24 hours.", closed_at: "2026-10-02T03:00:00Z" }), STRIPE);
@@ -678,6 +679,7 @@ test("an expired request says it is closed, with why beside it, and takes nothin
   await expect(card.locator(".credential-outcome .muted")).toHaveText("Nobody saved it within 24 hours.");
   await expect(card.locator("input")).toHaveCount(0);
   await expect(card.getByRole("button", { name: "Run in a terminal on this PC" })).toHaveCount(0);
+  await expect(card.locator(".credential-still-needed")).toHaveCount(0);
 });
 
 // He had to scroll a five column table that was clipped at his window: the
