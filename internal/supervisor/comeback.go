@@ -42,7 +42,7 @@ type Comeback struct {
 	// message he sent it while none ran, and says why it did not come back.
 	CEOEnded func(ctx context.Context, why string) error
 	// Goblin brings one goblin back in place, in its own session, and tells
-	// it the machine restarted.
+	// it the machine restarted or Code Goblins ended.
 	Goblin func(ctx context.Context, id string) GoblinComeback
 	// GoblinForMessage brings one goblin back in place, in its own session,
 	// for a message he sent it while its terminal did not run, and tells it

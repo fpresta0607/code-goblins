@@ -2323,6 +2323,7 @@ A supervisor that stops lets go of the job before it lets go of the watcher lock
 A forced end that fails after the job was let go sets the job to end with the supervisor again while the supervisor still runs.
 One that ended the supervisor but not everything it ran leaves the fleet running.
 `goblins update` holds the job open while it restarts the supervisor, so the new supervisor takes the same fleet over and nothing ends.
+A forced stop, or an update whose supervisor does not stop when asked, that cannot hold the job or let it go leaves the supervisor running and says why, rather than end it with every goblin.
 Closing the console window of a `goblins serve` started in a terminal ends it as End task does, and so ends the fleet.
 
 The supervisor records in `state\fleet.json` whether it let the fleet go.
