@@ -1144,11 +1144,14 @@ func deliveredPR(lines []string, generation string) string {
 	return pr
 }
 
-// refreshHistory rebuilds the Completed column: finished tasks, the pull
-// requests merged into fleet repositories, and what GitHub says of the
-// finished tasks' other pull requests.
+// refreshHistory rebuilds the Completed column: finished tasks, those that
+// finished on the machines that work for this board, the pull requests
+// merged into fleet repositories, and what GitHub says of the finished
+// tasks' other pull requests.
 func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
 	history := finishedTasks(s.Store.Home, &s.historyReads, now)
+	elsewhere, elsewhereErr := s.finishedElsewhere(now)
+	history = append(history, elsewhere...)
 	for id, evaluation := range s.Store.Snapshot().Tasks {
 		reported := s.reportedDone(id)
 		if evaluation.Phase != "done" && evaluation.Phase != "merged" && reported == "" {
@@ -1169,11 +1172,11 @@ func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
 			history = append(history, Task{ID: id, Title: meta.Title, Project: filepath.Base(meta.Project), Evaluation: evaluation})
 		}
 	}
-	var err error
+	err := elsewhereErr
 	if s.Options.MergedPRs != nil {
-		var merged []MergedPR
-		merged, err = s.Options.MergedPRs(ctx, now.Add(-historyWindow))
+		merged, mergedErr := s.Options.MergedPRs(ctx, now.Add(-historyWindow))
 		history = withMergedPRs(history, merged)
+		err = errors.Join(err, mergedErr)
 	}
 	err = errors.Join(err, s.withPullRequestStates(ctx, history, now))
 	s.mu.Lock()

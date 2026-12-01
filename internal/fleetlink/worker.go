@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -87,7 +88,9 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 // when it cannot tell, which leaves the task's own start to say why, and
 // Spawn runs this home's own goblins with args, as its supervisor starts a
 // queued task, for a task placed on it, whose brief it keeps under DataDir
-// and whose record StateDir holds.
+// and whose record StateDir holds. Report, given tasks it started for the
+// board that the board follows, says how each stands here, by id, leaving
+// out one it cannot say yet.
 type Worker struct {
 	Dir      string
 	DataDir  string
@@ -95,6 +98,7 @@ type Worker struct {
 	Read     func() Reading
 	Admit    func() (string, error)
 	Spawn    func(ctx context.Context, args []string) (string, error)
+	Report   func(ids []string) (map[string]Report, error)
 	Now      func() time.Time
 	Caller   *http.Client
 	mu       sync.Mutex
@@ -144,7 +148,7 @@ func (w *Worker) Beat(ctx context.Context) error {
 	if err := json.Unmarshal(data, &paired); err != nil {
 		return fmt.Errorf("the board this machine works for cannot be read; run goblins join with a new link: %w", err)
 	}
-	call, err := w.beatCall()
+	call, reportErr, err := w.beatCall()
 	if err != nil {
 		return err
 	}
@@ -165,7 +169,7 @@ func (w *Worker) Beat(ctx context.Context) error {
 			return fmt.Errorf("the board's answer names the task %q of the project %q, which this machine cannot take", placement.ID, placement.Project)
 		}
 	}
-	for _, id := range answer.Waiting {
+	for _, id := range slices.Concat(answer.Waiting, answer.Following) {
 		if state.ValidTaskID(id) != nil {
 			return fmt.Errorf("the board's answer names %q, which is not a task's name", id)
 		}
@@ -173,23 +177,47 @@ func (w *Worker) Beat(ctx context.Context) error {
 	w.mu.Lock()
 	w.answer = answer
 	w.mu.Unlock()
-	return w.startTaken()
+	return errors.Join(w.startTaken(), reportErr)
 }
 
 // beatCall is how this home stands, the waiting task it takes when it
-// starts no other and its start check finds room, and how the starts of the
-// tasks the board last said it took went. A start check that finds no room
-// takes nothing, so the task waits on the board for room here rather than
-// fails.
-func (w *Worker) beatCall() (beatCall, error) {
-	call := beatCall{Reading: w.Read()}
+// starts no other and its start check finds room, how the starts of the
+// tasks the board last said it took went, and how the tasks it started that
+// the board follows stand. A start check that finds no room takes nothing,
+// so the task waits on the board for room here rather than fails. A report
+// that cannot be read leaves the beat to go without reports, and is said
+// as reportErr.
+func (w *Worker) beatCall() (call beatCall, reportErr error, err error) {
+	call = beatCall{Reading: w.Read()}
+	started, err := w.standing(&call)
+	if err != nil || w.Report == nil || len(started) == 0 {
+		return call, nil, err
+	}
+	reports, err := w.Report(slices.Sorted(maps.Keys(started)))
+	if err != nil {
+		return call, fmt.Errorf("how the tasks this machine started for the board stand cannot be read: %w", err), nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(started)) {
+		if report, isReported := reports[id]; isReported {
+			report.ID, report.PlacedAt = id, started[id]
+			call.Reports = append(call.Reports, report)
+		}
+	}
+	return call, nil, nil
+}
+
+// standing adds to call how the starts of the tasks the board last said
+// this home took went, and the waiting task it takes when it starts no
+// other and its start check finds room, and returns when each task it
+// started that the board follows was placed.
+func (w *Worker) standing(call *beatCall) (map[string]time.Time, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	isBusy := w.running != ""
 	for _, placement := range w.answer.Taken {
 		record, err := w.took(placement)
 		if err != nil {
-			return beatCall{}, err
+			return nil, err
 		}
 		switch {
 		case record == nil || !record.IsDone:
@@ -205,7 +233,17 @@ func (w *Worker) beatCall() (beatCall, error) {
 			call.Take = w.answer.Waiting[:1]
 		}
 	}
-	return call, nil
+	started := map[string]time.Time{}
+	for _, id := range w.answer.Following {
+		record, err := w.record(id)
+		if err != nil {
+			return nil, err
+		}
+		if record != nil && record.IsDone && record.Error == "" {
+			started[id] = record.PlacedAt
+		}
+	}
+	return started, nil
 }
 
 // tookDir holds, in a home that works for a board, one record for each task
@@ -221,7 +259,17 @@ type tookRecord struct {
 
 // took is this home's record of placement, or nil before it took it.
 func (w *Worker) took(placement Placement) (*tookRecord, error) {
-	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, placement.ID+".json"))
+	record, err := w.record(placement.ID)
+	if record == nil || !record.PlacedAt.Equal(placement.PlacedAt) {
+		return nil, err
+	}
+	return record, nil
+}
+
+// record is this home's record of the last placement of task id it took,
+// or nil.
+func (w *Worker) record(id string) (*tookRecord, error) {
+	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -231,9 +279,6 @@ func (w *Worker) took(placement Placement) (*tookRecord, error) {
 	var record tookRecord
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, err
-	}
-	if !record.PlacedAt.Equal(placement.PlacedAt) {
-		return nil, nil
 	}
 	return &record, nil
 }

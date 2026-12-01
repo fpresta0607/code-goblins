@@ -203,6 +203,12 @@ func (b *Board) beat(w http.ResponseWriter, r *http.Request, body []byte) {
 			return
 		}
 	}
+	for _, report := range call.Reports {
+		if err := b.report(machine.Name, report); err != nil {
+			http.Error(w, "The board could not keep how a task stands: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	placed, err := b.placedOn(machine.Name)
 	if err != nil {
 		http.Error(w, "The board cannot read the tasks placed on this machine: "+err.Error(), http.StatusInternalServerError)

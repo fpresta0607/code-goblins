@@ -602,3 +602,145 @@ func TestATaskOfARemovedMachineCanBeTakenBack(t *testing.T) {
 		t.Errorf("taking back a task never placed: %v; want it said", neverErr)
 	}
 }
+
+// started brings task to started on the desk, as its beats do.
+func (f *fleet) started(t *testing.T, desk *home, id string) {
+	t.Helper()
+	f.place(t, id, "desk")
+	for range 3 {
+		desk.beat(t)
+	}
+	if got := f.placed(t, id).State; got != Started {
+		t.Fatalf("%s is %s, want started", id, got)
+	}
+}
+
+// A machine tells the board, at each beat, how each task it started for
+// it stands, as the machine's own board reads it, until the task finished
+// there. The board then follows it no more.
+func TestAMachineReportsEachTaskItStartedUntilItFinishes(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	var asked [][]string
+	isFinished := false
+	desk.worker.Report = func(ids []string) (map[string]Report, error) {
+		asked = append(asked, ids)
+		return map[string]Report{"task": {Task: []byte(`{"phase":"working","activity":"writing tests"}`), IsFinished: isFinished}}, nil
+	}
+
+	// Act
+	desk.beat(t)
+	working, _ := f.board.Reported("task")
+	isFinished = true
+	desk.beat(t)
+	desk.beat(t)
+
+	// Assert
+	if string(working) != `{"phase":"working","activity":"writing tests"}` {
+		t.Errorf("the board keeps %s, want what the desk said", working)
+	}
+	if got := f.placed(t, "task"); got.State != Finished || got.FinishedAt.IsZero() {
+		t.Errorf("the task is %s at %v, want finished", got.State, got.FinishedAt)
+	}
+	if len(asked) != 2 || !slices.Equal(asked[0], []string{"task"}) {
+		t.Errorf("the desk was asked about %q, want the task twice, until it finished", asked)
+	}
+}
+
+// The board keeps only what a machine says of a task that machine started,
+// as it was placed this time, within the most a report may hold.
+func TestTheBoardKeepsOnlyAMachinesWordOnItsOwnStartedTasks(t *testing.T) {
+	row := []byte(`{"phase":"done"}`)
+	for name, c := range map[string]struct {
+		machine string
+		report  func(placedAt time.Time) Report
+	}{
+		"another machine's word": {machine: "laptop", report: func(at time.Time) Report { return Report{ID: "task", PlacedAt: at, Task: row, IsFinished: true} }},
+		"an earlier placement's word": {machine: "desk", report: func(at time.Time) Report {
+			return Report{ID: "task", PlacedAt: at.Add(-time.Hour), Task: row, IsFinished: true}
+		}},
+		"a row too large": {machine: "desk", report: func(at time.Time) Report {
+			return Report{ID: "task", PlacedAt: at, Task: []byte(`"` + strings.Repeat("x", maxReport) + `"`)}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			f := newFleet(t)
+			desk := f.pairedHome(t, deskHost, Reading{}, nil)
+			f.pairedHome(t, laptopHost, Reading{}, nil)
+			f.started(t, desk, "task")
+
+			// Act
+			err := f.board.report(c.machine, c.report(f.placed(t, "task").PlacedAt))
+
+			// Assert
+			if kept, _ := f.board.Reported("task"); err != nil || kept != nil || f.placed(t, "task").State != Started {
+				t.Errorf("report = %v, the board keeps %q and the task is %s; want nothing kept and the task started", err, kept, f.placed(t, "task").State)
+			}
+		})
+	}
+}
+
+// A machine whose board cannot read how its tasks stand still beats: the
+// board hears it, and its starts go on, and the failure is said.
+func TestAMachineBeatsWhileItsReportsCannotBeRead(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	desk.worker.Report = func([]string) (map[string]Report, error) { return nil, errors.New("the snapshot failed") }
+	f.place(t, "next", "desk")
+
+	// Act
+	var errs []error
+	for range 3 {
+		errs = append(errs, desk.worker.Beat(context.Background()))
+	}
+
+	// Assert
+	for _, err := range errs {
+		if err == nil || !strings.Contains(err.Error(), "the snapshot failed") {
+			t.Errorf("Beat = %v, want the failure said", err)
+		}
+	}
+	if got := f.placed(t, "next").State; got != Taken && got != Started {
+		t.Errorf("the next task is %s, want it taken while the reports fail", got)
+	}
+}
+
+// Tasks that finished on their machines a week ago are put away: the board
+// reads them no more, and they stay out of its queue.
+func TestTasksThatFinishedLongAgoArePutAway(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "old")
+	f.started(t, desk, "recent")
+	desk.worker.Report = func([]string) (map[string]Report, error) {
+		return map[string]Report{"old": {Task: []byte(`{}`), IsFinished: true}, "recent": {Task: []byte(`{}`), IsFinished: true}}, nil
+	}
+	desk.beat(t)
+	desk.beat(t)
+	old := f.placed(t, "old")
+	old.FinishedAt = old.FinishedAt.Add(-8 * 24 * time.Hour)
+	writeJSON(t, filepath.Join(f.board.Dir, placedDir, "old.json"), old)
+
+	// Act
+	err := f.board.Prune(f.board.now().Add(-7 * 24 * time.Hour))
+
+	// Assert
+	placements, _ := f.board.Placements()
+	ids := []string{}
+	for _, placement := range placements {
+		ids = append(ids, placement.ID)
+	}
+	_, finishedErr := os.Stat(filepath.Join(f.board.Dir, finishedDir, "old.json"))
+	if kept, _ := f.board.Reported("old"); err != nil || !slices.Equal(ids, []string{"recent"}) || kept != nil {
+		t.Errorf("Prune = %v, the board reads %q and keeps %q of old; want only recent", err, ids, kept)
+	}
+	if finishedErr != nil {
+		t.Errorf("old left no record to keep it out of the queue: %v", finishedErr)
+	}
+}
