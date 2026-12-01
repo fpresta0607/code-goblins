@@ -168,3 +168,30 @@ func TestScheduleRemoveDropsTheRule(t *testing.T) {
 		t.Fatalf("list after remove = %q", stdout)
 	}
 }
+
+// Serve's supervisor runs scheduled asks in the machine's zone, and an example
+// home runs none of the real home's rules.
+func TestServeRunsScheduledAsksInTheMachineZoneUnlessTheHomeIsAnExample(t *testing.T) {
+	cases := []struct {
+		name      string
+		isExample bool
+		want      *time.Location
+	}{
+		{"a real home", false, time.Local},
+		{"an example home", true, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			options := scheduledOptions(tc.isExample, supervisor.Options{HoldsWatchLock: true})
+
+			// Assert
+			if options.Zone != tc.want {
+				t.Fatalf("zone = %v, want %v", options.Zone, tc.want)
+			}
+			if !options.HoldsWatchLock {
+				t.Fatal("the zone dropped serve's other options")
+			}
+		})
+	}
+}

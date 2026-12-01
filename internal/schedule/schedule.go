@@ -114,25 +114,22 @@ func (r Rule) Next(after time.Time, zone *time.Location) time.Time {
 }
 
 // Due is the runs of the rule planned after after and at or before now, in
-// zone: how many, the first and the newest. A supervisor that was off for a
-// day has a day of runs due at once.
-func (r Rule) Due(after, now time.Time, zone *time.Location) (count int, first, newest time.Time) {
+// zone: how many, and the newest. A supervisor that was off for a day has a
+// day of runs due at once.
+func (r Rule) Due(after, now time.Time, zone *time.Location) (count int, newest time.Time) {
 	if r.Interval != 0 {
-		first = r.Next(after, zone)
+		first := r.Next(after, zone)
 		if first.After(now) {
-			return 0, time.Time{}, time.Time{}
+			return 0, time.Time{}
 		}
 		every := time.Duration(r.Interval) * time.Minute
 		count = int(now.Sub(first)/every) + 1
-		return count, first, first.Add(time.Duration(count-1) * every)
+		return count, first.Add(time.Duration(count-1) * every)
 	}
 	for planned := r.Next(after, zone); !planned.IsZero() && !planned.After(now); planned = r.Next(planned, zone) {
-		if count == 0 {
-			first = planned
-		}
 		count, newest = count+1, planned
 	}
-	return count, first, newest
+	return count, newest
 }
 
 // clock is the hour and minute of a checked time of day.

@@ -27,10 +27,11 @@ type ScheduledRun struct {
 
 // checkScheduledAsks wakes the CEO once for each rule that has runs due, with
 // how many, and keeps each rule's last run in the fleet wakes' record. A rule
-// that is paused asks nothing. The wake is the queue's notice of the rule
-// and its first run due, so a supervisor that stopped before it kept the run,
-// and on its return finds the same runs due and more, delivers nothing twice.
-// A wake the queue refused is asked again at the next reading.
+// that is paused asks nothing. The wake is the queue's once-only notice of
+// the rule and its newest run due, so no run is dropped and none is asked
+// twice as its own, even by a supervisor that stopped before it kept the run;
+// after a lost record, a wake's count of missed runs may include a run
+// already asked. A wake the queue refused is asked again at the next reading.
 func (s *Service) checkScheduledAsks(w *fleetWakes, now time.Time) error {
 	zone := s.Options.Zone
 	if zone == nil {
@@ -60,14 +61,13 @@ func (s *Service) checkScheduledAsks(w *fleetWakes, now time.Time) error {
 		if last.Planned.After(after) {
 			after = last.Planned
 		}
-		count, first, newest := rule.Due(after, now, zone)
+		count, newest := rule.Due(after, now, zone)
 		if count == 0 {
 			continue
 		}
-		identity := "scheduled-ask:" + rule.Name + "@" + first.UTC().Format(time.RFC3339)
+		identity := "scheduled-ask:" + rule.Name + "@" + newest.UTC().Format(time.RFC3339)
 		if err := wake.AppendFirstAndPublish(s.Store.Home.State, identity, "check", "schedule:"+rule.Name, scheduledAskDetail(rule, count, newest, zone)); err != nil {
-			last.Result = "could not ask the CEO: " + err.Error()
-			w.Scheduled[rule.Name] = last
+			w.Scheduled[rule.Name] = ScheduledRun{Planned: last.Planned, Count: count, At: now, Result: "could not ask the CEO: " + err.Error()}
 			problems = errors.Join(problems, fmt.Errorf("scheduled ask %s: %w", rule.Name, err))
 			continue
 		}

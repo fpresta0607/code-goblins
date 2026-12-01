@@ -16,7 +16,8 @@ A rule resumed asks nothing for the time it was paused, and `pause` and `remove`
 
 Once a minute the supervisor wakes the CEO once for each running rule that has a run due, as a `check` wake keyed `schedule:<name>`, starting `scheduled_ask:`, with the rule, its project and its ask.
 Runs missed while the PC was off or the supervisor was stopped come as one wake on return, which says how many were missed.
-The wake is the queue's notice of the rule and its first run due, so a supervisor that stops and starts again never delivers one run twice.
+The wake is the queue's once-only notice of the rule and its newest run due, so no run is dropped and none is asked twice as its own, even by a supervisor that stops and starts again.
+After the supervisor's record is lost, a wake's count of missed runs may include a run already asked.
 A scheduled ask carries no authority to merge or deliver, and its wake says so: anything it leads to that merges or delivers needs the same word it always does.
 
 `list` prints each rule, whether it is running or paused, its next run and its last run as the supervisor kept it: when it asked the CEO, how many runs that wake covered, or why it could not ask.

@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,76 @@ func TestScheduledAskIsNeverDeliveredTwiceAcrossASupervisorRestart(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+func TestScheduledAskAfterALostRecordStillAsksItsNextRun(t *testing.T) {
+	// Arrange: the rule asked its run on 30 November, the CEO read it, and
+	// the supervisor's record was lost before the next Monday.
+	s, h := scheduledFleet(t, mondayAsk(false))
+	readAt(t, s, time.Date(2026, 11, 30, 8, 0, 0, 0, ownerZone))
+	asked := scheduledWakes(t, h)
+	if len(asked) != 1 {
+		t.Fatalf("scheduled wakes on 30 November = %d, want 1", len(asked))
+	}
+	if err := wake.AckThrough(h.State, asked[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(fleetWakesPath(h.State)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	readAt(t, s, time.Date(2026, 12, 7, 8, 0, 0, 0, ownerZone), time.Date(2026, 12, 7, 8, 1, 0, 0, ownerZone))
+
+	// Assert
+	asked = scheduledWakes(t, h)
+	if len(asked) != 1 {
+		t.Fatalf("scheduled wakes on 7 December = %d, want exactly 1: %+v", len(asked), asked)
+	}
+	if !strings.Contains(asked[0].Detail, "Mon 7 Dec 08:00") {
+		t.Fatalf("wake %q does not ask the run of 7 December", asked[0].Detail)
+	}
+}
+
+func TestScheduledAskTheQueueRefusedShowsTheAttemptAndIsAskedAtTheNextReading(t *testing.T) {
+	// Arrange: the wake queue cannot be read while a directory stands in its
+	// place.
+	s, h := scheduledFleet(t, mondayAsk(false))
+	due := time.Date(2026, 11, 30, 8, 0, 0, 0, ownerZone)
+	queue := filepath.Join(h.State, ".wake-queue")
+	if err := os.Mkdir(queue, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	refusedErr := s.checkFleet(context.Background(), due)
+	if err := os.Remove(queue); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, snapshotErr := s.Snapshot()
+	kept, keptErr := ScheduledAsks(h, due, ownerZone)
+
+	// Assert
+	if refusedErr == nil {
+		t.Fatal("a refused scheduled ask gave the reading no error")
+	}
+	if snapshotErr != nil || keptErr != nil {
+		t.Fatal(snapshotErr, keptErr)
+	}
+	for _, asks := range [][]ScheduledAsk{snapshot.ScheduledAsks, kept} {
+		if len(asks) != 1 || asks[0].Last == nil {
+			t.Fatalf("asks = %+v, want pull-requests with its refused run", asks)
+		}
+		last := *asks[0].Last
+		if !last.At.Equal(due) || last.Count != 1 || !strings.HasPrefix(last.Result, "could not ask the CEO: ") || !last.Planned.IsZero() {
+			t.Fatalf("last run = %+v, want the refused attempt at %v of 1 run, with no run kept as asked", last, due)
+		}
+	}
+	readAt(t, s, due.Add(time.Minute))
+	asked := scheduledWakes(t, h)
+	if len(asked) != 1 || !strings.Contains(asked[0].Detail, "Mon 30 Nov 08:00") {
+		t.Fatalf("scheduled wakes after the queue came back = %+v, want the run of 30 November once", asked)
 	}
 }
 

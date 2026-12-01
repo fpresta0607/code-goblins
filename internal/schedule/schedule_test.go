@@ -49,26 +49,26 @@ func TestNextIsTheFirstPlannedRunAfter(t *testing.T) {
 
 func TestDueCountsEveryRunMissed(t *testing.T) {
 	cases := []struct {
-		name          string
-		rule          Rule
-		after, now    time.Time
-		want          int
-		first, newest time.Time
+		name       string
+		rule       Rule
+		after, now time.Time
+		want       int
+		newest     time.Time
 	}{
-		{"none due yet", rule(func(*Rule) {}), sunday, sunday.Add(time.Hour), 0, time.Time{}, time.Time{}},
-		{"one Monday", rule(func(*Rule) {}), sunday, time.Date(2026, 11, 30, 8, 0, 0, 0, zone), 1, time.Date(2026, 11, 30, 8, 0, 0, 0, zone), time.Date(2026, 11, 30, 8, 0, 0, 0, zone)},
-		{"three Mondays missed", rule(func(*Rule) {}), sunday, time.Date(2026, 12, 15, 9, 0, 0, 0, zone), 3, time.Date(2026, 11, 30, 8, 0, 0, 0, zone), time.Date(2026, 12, 14, 8, 0, 0, 0, zone)},
-		{"three intervals missed", rule(func(r *Rule) { r.Days, r.At, r.Interval = nil, "", 30 }), sunday, sunday.Add(100 * time.Minute), 3, sunday.Add(30 * time.Minute), sunday.Add(90 * time.Minute)},
-		{"nothing after the newest asked", rule(func(r *Rule) { r.Days, r.At, r.Interval = nil, "", 30 }), sunday.Add(90 * time.Minute), sunday.Add(100 * time.Minute), 0, time.Time{}, time.Time{}},
+		{"none due yet", rule(func(*Rule) {}), sunday, sunday.Add(time.Hour), 0, time.Time{}},
+		{"one Monday", rule(func(*Rule) {}), sunday, time.Date(2026, 11, 30, 8, 0, 0, 0, zone), 1, time.Date(2026, 11, 30, 8, 0, 0, 0, zone)},
+		{"three Mondays missed", rule(func(*Rule) {}), sunday, time.Date(2026, 12, 15, 9, 0, 0, 0, zone), 3, time.Date(2026, 12, 14, 8, 0, 0, 0, zone)},
+		{"three intervals missed", rule(func(r *Rule) { r.Days, r.At, r.Interval = nil, "", 30 }), sunday, sunday.Add(100 * time.Minute), 3, sunday.Add(90 * time.Minute)},
+		{"nothing after the newest asked", rule(func(r *Rule) { r.Days, r.At, r.Interval = nil, "", 30 }), sunday.Add(90 * time.Minute), sunday.Add(100 * time.Minute), 0, time.Time{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Act
-			count, first, newest := tc.rule.Due(tc.after, tc.now, zone)
+			count, newest := tc.rule.Due(tc.after, tc.now, zone)
 
 			// Assert
-			if count != tc.want || !first.Equal(tc.first) || !newest.Equal(tc.newest) {
-				t.Fatalf("Due = %d, %v, %v, want %d, %v, %v", count, first, newest, tc.want, tc.first, tc.newest)
+			if count != tc.want || !newest.Equal(tc.newest) {
+				t.Fatalf("Due = %d, %v, want %d, %v", count, newest, tc.want, tc.newest)
 			}
 		})
 	}
