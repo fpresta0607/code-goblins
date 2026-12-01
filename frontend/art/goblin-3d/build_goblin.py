@@ -223,7 +223,7 @@ def slab(width: float, depth: float, height: float) -> Builder:
 def tube(
     name: str, collection: bpy.types.Collection, material: bpy.types.Material, points: Sequence[Vector], radius: float, is_closed: bool = False,
 ) -> bpy.types.Object:
-    """A round tube along a smooth path, turned into a mesh so glTF can carry it."""
+    """A round tube along a smooth path, turned into a mesh so new_object can shade it smooth."""
     curve = bpy.data.curves.new(name, "CURVE")
     curve.dimensions = "3D"
     curve.bevel_depth = radius

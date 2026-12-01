@@ -20,4 +20,3 @@
 @keyframes ceo-state-settle { from { transform: scale(.96); } }
 @keyframes ceo-state-bounce { 30% { transform: scale(.96, 1.06); } 60% { transform: scale(1.02, .98); } }
 @keyframes ceo-state-shake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
-@media (prefers-reduced-motion: reduce) { .ceo-state.moved { animation: none; } }

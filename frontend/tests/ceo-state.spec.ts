@@ -17,12 +17,18 @@ const STATES = [
 const picture = (page: Page) => page.locator(".ceo-state");
 
 // Opens the picture in a state and returns the sheets the browser fetches
-// for it, as they come.
+// for it, as they come. The page notes each move by name as it starts, so a
+// move a loaded runner ends before the test looks is still seen.
 async function open(page: Page, state: string) {
   const sheets: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
     if (pathname.startsWith("/assets/goblin-ceo-states-")) sheets.push(pathname);
+  });
+  await page.addInitScript(() => {
+    const startedMoves: string[] = [];
+    Object.assign(window, { startedMoves });
+    addEventListener("animationstart", (event) => startedMoves.push(event.animationName));
   });
   await page.goto("/tests/fixtures/ceo-state.html?state=" + state);
   await expect(picture(page)).toBeVisible();
@@ -34,6 +40,11 @@ function moves(element: Locator) {
   return element.evaluate((node) => node.getAnimations().map((animation) => animation instanceof CSSAnimation ? animation.animationName : animation.id));
 }
 
+// The moves that have started on the page, by name, in the order they started.
+function startedMoves(page: Page) {
+  return page.evaluate(() => (window as unknown as { startedMoves: string[] }).startedMoves);
+}
+
 for (const { state, position } of STATES) {
   test(`shows the ${state} picture from the sheet, still`, async ({ page }) => {
     const sheets = await open(page, state);
@@ -42,7 +53,7 @@ for (const { state, position } of STATES) {
     await expect(picture(page)).toHaveCSS("background-position", position);
     await expect(picture(page)).toHaveCSS("width", "96px");
     await expect.poll(() => sheets).toEqual(["/assets/goblin-ceo-states-96.webp"]);
-    expect(await moves(picture(page))).toEqual([]);
+    await expect(picture(page)).toHaveCSS("animation-name", "none");
   });
 }
 
@@ -76,7 +87,7 @@ for (const { state, position, move } of STATES) {
     await page.getByRole("button", { name: state, exact: true }).click();
 
     await expect(picture(page)).toHaveCSS("background-position", position);
-    expect(await moves(picture(page))).toEqual([move]);
+    await expect.poll(() => startedMoves(page)).toEqual([move]);
     await expect.poll(() => moves(picture(page))).toEqual([]);
   });
 }
@@ -85,10 +96,11 @@ test("a second change with the same move plays it again", async ({ page }) => {
   await open(page, "idle");
 
   await page.getByRole("button", { name: "thinking", exact: true }).click();
+  await expect.poll(() => startedMoves(page)).toEqual(["ceo-state-settle"]);
   await expect.poll(() => moves(picture(page))).toEqual([]);
   await page.getByRole("button", { name: "working", exact: true }).click();
 
-  expect(await moves(picture(page))).toEqual(["ceo-state-settle"]);
+  await expect.poll(() => startedMoves(page)).toEqual(["ceo-state-settle", "ceo-state-settle"]);
 });
 
 test("on a screen set to reduce motion a change only swaps the picture", async ({ page }) => {
@@ -98,5 +110,5 @@ test("on a screen set to reduce motion a change only swaps the picture", async (
   await page.getByRole("button", { name: "failed", exact: true }).click();
 
   await expect(picture(page)).toHaveCSS("background-position", "100% 100%");
-  expect(await moves(picture(page))).toEqual([]);
+  await expect(picture(page)).toHaveCSS("animation-name", "none");
 });
