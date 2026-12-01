@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -532,6 +533,94 @@ func TestAPiGoblinResumesItsOwnSession(t *testing.T) {
 			isOnSession := strings.HasPrefix(launches[0].Text, "--session "+session+" ")
 			if result.Resumed != test.isSessionWritten || isOnSession != test.isSessionWritten || (result.Handoff == "") != test.isSessionWritten {
 				t.Fatalf("result = %+v, launch = %q; want pi started on its own session with no handoff only when pi wrote it (%v), else cold with the handoff", result, launches[0].Text, test.isSessionWritten)
+			}
+		})
+	}
+}
+
+// A Claude Code or Codex goblin resumes its recorded conversation only while
+// the harness still keeps its transcript. Claude Code ends with code 1 on a
+// --resume it finds no transcript for, so on 2026-12-01, after a disk cleanup
+// emptied .claude\projects, every relaunched goblin died within a second
+// (#3024). One whose transcript is gone starts fresh from a handoff instead,
+// and its status log and the command's output say so.
+func TestAGoblinWhoseConversationIsGoneStartsFromItsHandoff(t *testing.T) {
+	const session = "5b0c3a9e-1f2d-4c6b-9a7e-3d2f1c0b9a8e"
+	for _, test := range []struct {
+		name         string
+		kind         harness.Kind
+		model        string
+		resumePrefix string
+		isResume     bool
+		isWritten    bool
+	}{
+		{"claude switch with its transcript", harness.Claude, "claude-opus-5-5", "--resume " + session + " ", false, true},
+		{"claude resume with its transcript", harness.Claude, "claude-opus-5-5", "--resume " + session + " ", true, true},
+		{"claude switch with its transcript gone", harness.Claude, "claude-opus-5-5", "--resume " + session + " ", false, false},
+		{"claude resume with its transcript gone", harness.Claude, "claude-opus-5-5", "--resume " + session + " ", true, false},
+		{"codex switch with its transcript", harness.Codex, "gpt-9", "resume " + session + " ", false, true},
+		{"codex resume with its transcript", harness.Codex, "gpt-9", "resume " + session + " ", true, true},
+		{"codex switch with its transcript gone", harness.Codex, "gpt-9", "resume " + session + " ", false, false},
+		{"codex resume with its transcript gone", harness.Codex, "gpt-9", "resume " + session + " ", true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newSwitchFixtureOf(t, test.kind, harness.DefaultRegistry().Adapters[test.kind].Control())
+			if test.kind == harness.Claude {
+				f.userEnv = append(f.userEnv, fakeCodexMode+"=claude-ready")
+			}
+			profile := t.TempDir()
+			t.Setenv("USERPROFILE", profile)
+			if test.isWritten {
+				transcript := filepath.Join(profile, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T06-00-00-"+session+".jsonl")
+				if test.kind == harness.Claude {
+					transcript = filepath.Join(profile, ".claude", "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(f.worktree, "-"), session+".jsonl")
+				}
+				makeDir(t, filepath.Dir(transcript))
+				writeFile(t, transcript, `{"type":"user"}`+"\n")
+			}
+			request := SwitchRequest{ID: f.meta.ID, Model: test.model, Generation: f.meta.SpawnGen, ResumeSession: session}
+			if test.isResume {
+				request = SwitchRequest{ID: f.meta.ID, IsResume: true, ResumeSession: session}
+				if err := state.WriteLifecycle(f.stateDir, state.Lifecycle{ID: f.meta.ID, Generation: f.meta.SpawnGen, Operation: "resume-1", Action: "resume", Phase: "resuming"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			result, err := f.service.Switch(t.Context(), request)
+
+			// Assert
+			if err != nil {
+				t.Fatalf("Switch: %v", err)
+			}
+			launches := named(f.events(t), "env")
+			if len(launches) != 1 {
+				t.Fatalf("launches = %+v, want the harness started once", launches)
+			}
+			isOnSession := strings.HasPrefix(launches[0].Text, test.resumePrefix)
+			if result.Resumed != test.isWritten || isOnSession != test.isWritten || (result.Handoff == "") != test.isWritten {
+				t.Fatalf("result = %+v, launch = %q; want the harness on its own conversation with no handoff only when its transcript is on disk (%v), else fresh with the handoff", result, launches[0].Text, test.isWritten)
+			}
+			status, err := os.ReadFile(filepath.Join(f.stateDir, f.meta.ID+".status"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const gone = "was not on disk"
+			if test.isWritten {
+				if strings.Contains(result.Output, gone) || strings.Contains(string(status), gone) {
+					t.Errorf("output %q and status %q say the conversation was gone, but its transcript is on disk", result.Output, status)
+				}
+				return
+			}
+			instruction := delivered(t, submittedLines(t, f.nativeFixture, 1)[0])
+			if !strings.Contains(instruction, result.Handoff) {
+				t.Errorf("instruction %q does not point at the handoff %s", instruction, result.Handoff)
+			}
+			for name, text := range map[string]string{"output": result.Output, "status log": string(status)} {
+				if !strings.Contains(text, session+" "+gone) || !strings.Contains(text, result.Handoff) {
+					t.Errorf("the %s %q does not say conversation %s was not on disk and the goblin started from its handoff %s", name, text, session, result.Handoff)
+				}
 			}
 		})
 	}

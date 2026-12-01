@@ -69,6 +69,23 @@ func claudeTranscript(t *testing.T, root, session string, size int64) string {
 	return transcript
 }
 
+// codexTranscript writes the rollout Codex keeps of session under the user
+// home the test runs with.
+func codexTranscript(t *testing.T, session string) {
+	t.Helper()
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(userHome, ".codex", "sessions", "2026", "12", "01")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "rollout-2026-12-01T06-00-00-"+session+".jsonl"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClaudeTranscriptWritesOnlyToItsFixtureHome(t *testing.T) {
 	if root := os.Getenv("GOBLINS_TRANSCRIPT_FIXTURE_ROOT"); root != "" {
 		claudeTranscript(t, root, "fixture-session", 37)
@@ -408,6 +425,7 @@ func TestAFailedResumeAndFreshStartNameTheConversationThatWasLeft(t *testing.T) 
 	f.agent = "codex"
 	f.resumeEnds = true
 	recordConversation(t, f.home.State, "codex", "old-conversation", supervisor.NativeCEOTerminal)
+	codexTranscript(t, "old-conversation")
 	f.runtime.settleCEO = func(context.Context, string, string) []string {
 		f.ceoTerminalRuns = false
 		return []string{"Answered the directory trust prompt in the CEO's terminal: 1. Yes, continue."}
@@ -426,22 +444,29 @@ func TestAFailedResumeAndFreshStartNameTheConversationThatWasLeft(t *testing.T) 
 }
 
 // Each harness resumes with its own arguments. A CEO that ran as another
-// harness or in Herdr starts a new conversation in its native terminal.
+// harness or in Herdr starts a new conversation in its native terminal, as
+// does a Codex CEO whose transcript is no longer on disk, which a disk
+// cleanup can remove (#3024).
 func TestACEOResumesOnlyAConversationItsHarnessCanResume(t *testing.T) {
 	for _, c := range []struct {
 		name, harness, host, agent string
+		isWritten                  bool
 		args                       []string
 		said                       string
 	}{
-		{"Codex in its native terminal", "codex", supervisor.NativeCEOTerminal, "codex", []string{"resume a1b2c3d4-session"}, "CEO        back as Codex on its conversation a1b2c3d4-session"},
-		{"another harness than the one chosen", "codex", supervisor.NativeCEOTerminal, "claude", []string{""}, "CEO        started as Claude Code in "},
-		{"a CEO that ran in Herdr", "claude", "", "claude", []string{""}, "CEO        started as Claude Code in "},
+		{"Codex in its native terminal", "codex", supervisor.NativeCEOTerminal, "codex", true, []string{"resume a1b2c3d4-session"}, "CEO        back as Codex on its conversation a1b2c3d4-session"},
+		{"Codex whose transcript is gone", "codex", supervisor.NativeCEOTerminal, "codex", false, []string{""}, "Codex keeps no transcript on disk for its conversation a1b2c3d4-session, so the CEO starts a new one."},
+		{"another harness than the one chosen", "codex", supervisor.NativeCEOTerminal, "claude", true, []string{""}, "CEO        started as Claude Code in "},
+		{"a CEO that ran in Herdr", "claude", "", "claude", true, []string{""}, "CEO        started as Claude Code in "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
 			noResumeWait(t)
 			f := newSessionFixture(t)
 			f.agent = c.agent
+			if c.isWritten {
+				codexTranscript(t, "a1b2c3d4-session")
+			}
 			recordConversation(t, f.home.State, c.harness, "a1b2c3d4-session", c.host)
 
 			// Act
