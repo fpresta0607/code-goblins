@@ -134,22 +134,60 @@ type findings struct {
 	edited map[string][]string
 }
 
-func gather(ctx context.Context, runner execx.Runner, dir, base string) (findings, error) {
+// Changes are the files the branch checked out in a directory changed, as a
+// plan finds them, without the packages it lists: what a reader needs that
+// asks only which files a change touches, for a few git reads.
+type Changes struct {
+	// Root is the repository's top directory and Commit the commit checked
+	// out.
+	Root, Commit string
+	// Changed are the files that differ from where the branch left the
+	// default branch, as slash paths from Root, and Uncommitted how many
+	// differ from Commit.
+	Changed     []string
+	Uncommitted int
+}
+
+// ReadChanges finds the changed files Read plans from, from the same base,
+// with git alone. A cold go list ./... on a loaded machine outran the plan's
+// limit for a reader that needed only these (#2198).
+func ReadChanges(ctx context.Context, runner execx.Runner, dir string) (Changes, error) {
+	base, err := mergeBase(ctx, runner, dir)
+	if err != nil {
+		return Changes{}, err
+	}
+	return changesSince(ctx, runner, dir, base)
+}
+
+func changesSince(ctx context.Context, runner execx.Runner, dir, base string) (Changes, error) {
 	// The top directory can hold spaces, so it is read as a line of its own.
 	where, err := output(ctx, runner, dir, "git", "rev-parse", "--show-toplevel", "HEAD")
 	if err != nil {
-		return findings{}, err
+		return Changes{}, err
 	}
 	top, commit, _ := strings.Cut(strings.TrimSpace(where), "\n")
 	diff, err := output(ctx, runner, dir, "git", "diff", "--name-only", "-z", "--no-renames", base)
 	if err != nil {
-		return findings{}, err
+		return Changes{}, err
 	}
 	uncommitted, err := output(ctx, runner, dir, "git", "diff", "--name-only", "-z", "--no-renames", "HEAD")
 	if err != nil {
-		return findings{}, err
+		return Changes{}, err
 	}
 	untracked, err := output(ctx, runner, dir, "git", "ls-files", "--others", "--exclude-standard", "--full-name", "-z")
+	if err != nil {
+		return Changes{}, err
+	}
+	return Changes{
+		Root:        fsx.LongPath(filepath.FromSlash(strings.TrimSpace(top))),
+		Commit:      strings.TrimSpace(commit),
+		Changed:     slashed(names(diff + "\x00" + untracked)),
+		Uncommitted: len(names(uncommitted + "\x00" + untracked)),
+	}, nil
+}
+
+func gather(ctx context.Context, runner execx.Runner, dir, base string) (findings, error) {
+	changes, err := changesSince(ctx, runner, dir, base)
 	if err != nil {
 		return findings{}, err
 	}
@@ -175,10 +213,10 @@ func gather(ctx context.Context, runner execx.Runner, dir, base string) (finding
 	}
 	found := findings{
 		base:        base,
-		commit:      strings.TrimSpace(commit),
-		root:        fsx.LongPath(filepath.FromSlash(strings.TrimSpace(top))),
-		changed:     names(diff + "\x00" + untracked),
-		uncommitted: len(names(uncommitted + "\x00" + untracked)),
+		commit:      changes.Commit,
+		root:        changes.Root,
+		changed:     changes.Changed,
+		uncommitted: changes.Uncommitted,
 		packages:    packages,
 		module:      strings.TrimSpace(module),
 		policy:      policy,
