@@ -934,7 +934,7 @@ func newNativeFixture(t *testing.T, kind harness.Kind, mode string) *nativeFixtu
 	record := filepath.Join(t.TempDir(), "codex.jsonl")
 	t.Setenv(fakeCodexRecord, record)
 	t.Setenv(fakeCodexMode, mode)
-	userEnv := append(os.Environ(), "OPENAI_API_KEY=a user-scope billing key", "ANTHROPIC_API_KEY=a user-scope billing key", "CLAUDECODE=1", "HERDR_SOCKET_PATH=a user-scope herdr socket")
+	userEnv := append(standInUserEnvironment(), "OPENAI_API_KEY=a user-scope billing key", "ANTHROPIC_API_KEY=a user-scope billing key", "CLAUDECODE=1", "HERDR_SOCKET_PATH=a user-scope herdr socket")
 	t.Setenv("OPENAI_API_KEY", "a billing key of the CEO's")
 	t.Setenv("HERDR_PANE_ID", "w1:p9")
 	t.Setenv("CLAUDECODE", "1")
