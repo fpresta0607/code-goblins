@@ -16,6 +16,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/reap"
+	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -223,6 +224,39 @@ Priority note the CEO wrote above the rows.
 		if strings.Contains(fleet, unwanted) {
 			t.Errorf("FLEET STATE lists %q, which is not a queued row:\n%s", unwanted, fleet)
 		}
+	}
+}
+
+// Issue 2990: a queued row whose delivery cannot be read may already be
+// delivered, so FLEET STATE does not count or list it as queued work. It names
+// the row instead, with why.
+func TestComposeNamesAQueuedRowWhoseDeliveryCannotBeReadWithoutCountingIt(t *testing.T) {
+	// Arrange
+	h := newDigestHome(t)
+	if err := os.WriteFile(filepath.Join(h.Data, "backlog.md"), []byte("## Queued\n- [ ] broken - Broken delivery\n- [ ] healthy - Healthy row\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(state.AcceptedDeliveryPath(h.State, "broken")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state.AcceptedDeliveryPath(h.State, "broken"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	var buf bytes.Buffer
+	if err := Compose(h, os.Getpid(), "s1", &buf); err != nil {
+		t.Fatalf("Compose: %v", err)
+	}
+
+	// Assert
+	out := buf.String()
+	fleet := out[strings.Index(out, "== FLEET STATE =="):strings.Index(out, "== ORPHANS ==")]
+	if !strings.Contains(fleet, "Queued: 1; parked: 0.") || !strings.Contains(fleet, "- [ ] healthy - Healthy row") {
+		t.Errorf("FLEET STATE does not count and list only the healthy row:\n%s", fleet)
+	}
+	if !strings.Contains(fleet, "Not counted: The delivery of broken cannot be read: ") || strings.Contains(fleet, "- [ ] broken - Broken delivery") {
+		t.Errorf("FLEET STATE does not name the unreadable row apart from the queue:\n%s", fleet)
 	}
 }
 

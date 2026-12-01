@@ -3,6 +3,8 @@ package supervisor
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,5 +185,44 @@ func TestTheSupervisorClosesAnAcceptedDeliverysRowLeftUnderQueued(t *testing.T) 
 	}
 	if data, err := os.ReadFile(backlog); err != nil || !strings.Contains(string(data), "## Done\n- [x] package-delivery - Install the tool (done ") {
 		t.Fatalf("backlog=%s %v", data, err)
+	}
+}
+
+// Issue 2990: one queued task whose delivery record cannot be read failed the
+// board's whole snapshot, so no card showed. Its card shows and says why, the
+// healthy card is untouched, and the snapshot lists the issue.
+func TestTheSnapshotKeepsEveryQueuedCardWhenOneDeliveryRecordCannotBeRead(t *testing.T) {
+	// Arrange
+	handler, h := orderBoard(t)
+	writeFile(t, filepath.Join(h.Data, "backlog.md"), "## Queued\n- [ ] broken-task - Broken delivery (repo: code-goblins)\n- [ ] healthy-task - Healthy row (repo: code-goblins)\n")
+	writeFile(t, state.AcceptedDeliveryPath(h.State, "broken-task"), "{")
+
+	// Act
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest("GET", "http://board.local/api/snapshot", nil))
+
+	// Assert
+	if response.Code != http.StatusOK {
+		t.Fatalf("GET /api/snapshot = %d %s, want 200", response.Code, response.Body)
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(response.Body.Bytes(), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	cards := map[string]Task{}
+	for _, task := range snapshot.Tasks {
+		cards[task.ID] = task
+	}
+	if cards["broken-task"].ID == "" || cards["healthy-task"].ID == "" {
+		t.Fatalf("cards = %+v, want broken-task and healthy-task", snapshot.Tasks)
+	}
+	if !strings.HasPrefix(cards["broken-task"].StartError, "The queued task broken-task cannot be read: ") {
+		t.Errorf("broken card start error = %q, want it to say the task cannot be read", cards["broken-task"].StartError)
+	}
+	if cards["healthy-task"].StartError != "" {
+		t.Errorf("healthy card start error = %q, want none", cards["healthy-task"].StartError)
+	}
+	if len(snapshot.Issues) != 1 || snapshot.Issues[0] != cards["broken-task"].StartError {
+		t.Errorf("issues = %q, want the broken card's sentence", snapshot.Issues)
 	}
 }

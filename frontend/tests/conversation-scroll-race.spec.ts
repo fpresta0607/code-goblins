@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "./site";
 import { at, field, GOBLIN, NAME, open, openGoblin, pickStyle, snapshot } from "./session-board";
-import { delayedScroll, flingsOverHeldReplies, landsOverHeldRepliesAfterShortRows, leaveEndWhileStreaming, moved, readOlderPastLostRelease, readUpUnderHeldFinger, readUpWhileStreaming, rowGrowsAboveHim } from "./conversation-scroll-race";
+import { delayedScroll, flingsOverHeldReplies, landsOverHeldRepliesAfterShortRows, leaveEndWhileStreaming, moved, readOlderPastLostRelease, readUpPastTheRoom, readUpUnderHeldFinger, readUpWhileStreaming, rowGrowsAboveHeldFinger, rowGrowsAboveHim } from "./conversation-scroll-race";
 
 for (const width of [1440, 390]) {
   test(`switching long conversations at ${width} px paints the latest response without walking history`, async ({ page }, testInfo) => {
@@ -89,6 +89,25 @@ for (const [reading, width] of [["wheel", 1440], ["keyboard", 820], ["scrollbar"
     await readUpWhileStreaming(page, reading);
   });
 }
+
+// One unbroken wheel spin up through rows twice their estimate, on past all
+// the room above the rows drawn can lend them (#2031), and through rows a
+// fifth over it on until the first message is drawn while the rows are held.
+for (const isToFirst of [false, true]) {
+  test(`reading up by wheel past what the room above can lend${isToFirst ? " on to the first message" : ""} moves nothing in view`, async ({ page }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await readUpPastTheRoom(page, "wheel", isToFirst);
+  });
+}
+
+// A row above a finger held down near the end of a conversation drawn whole
+// grows by more than he is from the end (#2031).
+test("a row growing above a held finger past the way to the end moves nothing in view once it rests", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await rowGrowsAboveHeldFinger(page);
+});
 
 test("a few pixels up from the end leave it before the next streamed line", async ({ page }) => {
   test.slow();
