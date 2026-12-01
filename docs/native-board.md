@@ -1664,7 +1664,7 @@ A check the time limit ended keeps the items it showed before and says it did no
 A file that cannot be written is reported to the CEO as the board's errors are.
 The supervisor deletes the `state/connection-checks.json` an earlier build kept, once, when it starts.
 
-`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use.
+`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use, and `catalog`, the connectors Discover offers (`internal/connections/catalog.go`): well-known services with their credential names only, and MCP servers with their remote URL, each with an `id` of `service:<name>` or `mcp:<name>`.
 `POST /api/connectors/refresh` takes a `level` of `machine`, `project` or `goblin` and the project's name or the task's ID as `scope`, queues one background recheck of that level only, marks it Checking and answers at once with the snapshots.
 An unknown level is refused as 400, and a project or goblin that is not listed as 404.
 The page polls `GET /api/connectors` every two seconds only while a level says it is checking.
@@ -1683,6 +1683,12 @@ A stored token does not change an already running native process's environment, 
 `POST /api/connectors/remove` takes a `level`, a `project`, a `task`, its spawn `generation` and a `connection` and nothing else, and does what Remove does above.
 Past the token and origin checks it takes only a board proven to be the Overlord's own, as Connect does.
 A removal takes the item out of its level's snapshot at once, tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots; a refusal is 409 with its reason and changes nothing.
+`POST /api/connectors/add` takes a `project`, a `connection` of `service:<name>` or `mcp:<name>` and a `from`, empty for the catalog or a listed project to copy from, and nothing else; a request with any other field, or a malformed one, is refused as 400.
+Past the token and origin checks it takes only a board proven to be the Overlord's own, as Remove does, and answers any other as 403.
+A service is declared in the project's `data/projects/<project>/auth.json`, which is made when it is missing: from the catalog, by its credential names and its key page, or copied word for word from the source project's entry, and the project is then checked again.
+An MCP server writes nothing, since a project's `.mcp.json` is a file of its repository: the CEO is woken to add it through a pull request, given the catalog's URL or the project to copy its entry from, never the entry itself.
+Each addition tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots.
+A refusal is 409 with its reason and changes nothing: a project that is not listed, a connector Discover does not offer, one the project already declares, or a source that no longer declares it.
 Credential values, full process environments, dotenv, auth scripts, MCP commands, headers and the fields of the user's own configuration are never read into, kept in or returned by any of it.
 
 ### A session read as messages
