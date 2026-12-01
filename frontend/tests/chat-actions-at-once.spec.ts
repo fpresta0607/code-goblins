@@ -210,7 +210,7 @@ test.describe("in Modern Chat", () => {
       expect(posts).toEqual([{ kind: "message_now", target: "q1" }]);
     });
 
-    test(`Stop on ${harness}'s turn reads Stopping in the frame he presses, presses Escape once, and settles when the turn ends`, async ({ page }, testInfo) => {
+    test(`Stop on ${harness}'s turn reads Stopping in the frame he presses, presses Escape once for a double click, and settles when the turn ends`, async ({ page }, testInfo) => {
       // Arrange
       const relay = await openOn(page, harness, []);
       await reportSession(page, { state: "running" });
@@ -219,10 +219,9 @@ test.describe("in Modern Chat", () => {
       await expect(page.locator(".reply-working")).toBeVisible();
       await watch(page);
 
-      // Act: pressed, and pressed again while the harness stops.
-      await stop.click();
+      // Act: a double click while the harness stops.
+      await stop.dblclick();
       await expect.poll(() => typed(relay)).toBe("\x1b");
-      await box(page).getByRole("textbox").press("Escape");
       await page.waitForTimeout(HARNESS_MS);
       await interrupted(page, relay);
       await expect(page.locator(".message-interrupt")).toBeVisible();
@@ -237,7 +236,7 @@ test.describe("in Modern Chat", () => {
       expect(measured.looks[0]?.look).toMatch(/send: Stopping off \| working: Stopping/);
       noStepBack(measured);
       expect(measured.looks.at(-1)?.look).toMatch(/send: Send off \| working: none \| interrupted: true/);
-      expect(typed(relay), "one Escape, however often he pressed").toBe("\x1b");
+      expect(typed(relay), "one Escape for the double click").toBe("\x1b");
     });
   }
 

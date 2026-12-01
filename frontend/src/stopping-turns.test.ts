@@ -9,17 +9,15 @@ const escapes = (isLive = true) => {
   return { pressed, escape: () => { pressed.count += 1; return isLive; } };
 };
 
-test("Stop presses Escape once however often he presses it while the turn stops", () => {
+test("Stop presses Escape and reads the turn stopping", () => {
   // Arrange
   const { pressed, escape } = escapes();
 
   // Act
-  const first = stopTurn("once", escape);
-  const again = stopTurn("once", escape);
+  const isPressed = stopTurn("once", escape);
 
   // Assert
-  assert.equal(first, true);
-  assert.equal(again, false);
+  assert.equal(isPressed, true);
   assert.equal(pressed.count, 1);
   assert.equal(isStoppingTurn("once"), true);
 });
@@ -50,13 +48,12 @@ test("the turn's end gives Stop back at once", () => {
   assert.equal(pressed.count, 2);
 });
 
-test("a turn its harness does not stop gives Stop back after its while, and an earlier press's while ends no later one", (context) => {
+test("Esc while the turn stops presses Escape again, and a turn its harness does not stop gives Stop back after the last press's while", (context) => {
   // Arrange
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const { pressed, escape } = escapes();
   stopTurn("stuck", escape);
   context.mock.timers.tick(STOP_WAIT_MS / 2);
-  stoppedTurn("stuck");
   stopTurn("stuck", escape);
 
   // Act

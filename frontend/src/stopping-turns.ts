@@ -6,10 +6,12 @@ import { useSyncExternalStore } from "react";
 // the harness in milliseconds, yet the session's record says the turn ended
 // only once the harness has stopped it and the record is read again, so the
 // box's Stop reads Stopping, held, and the conversation's working row reads
-// Stopping, until it does. A second press then presses nothing, as a second
-// Escape could reach a harness that already stopped, where Claude Code takes
-// two as its rewind. A turn its harness does not stop within STOP_WAIT_MS
-// gives Stop back, to press again.
+// Stopping, until it does. A second click of the held Stop then presses
+// nothing, as a second Escape could reach a harness that already stopped,
+// where Claude Code takes two as its rewind; Esc in the box still presses
+// Escape each time, as the terminal's own Esc does. A turn its harness does
+// not stop within STOP_WAIT_MS of the last press gives Stop back, to press
+// again.
 export const STOP_WAIT_MS = 4000;
 
 // Each turn being stopped, by its terminal's key, to the count of the press
@@ -23,10 +25,10 @@ function publish(next: Map<string, number>): void {
   for (const listener of listeners) listener();
 }
 
-// stopTurn presses Escape, by escape, in the terminal of key unless a press
-// already stops its turn, and says whether it was pressed.
+// stopTurn presses Escape, by escape, in the terminal of key, and says
+// whether it was pressed; a pressed turn reads stopping.
 export function stopTurn(key: string, escape: () => boolean): boolean {
-  if (stopping.has(key) || !escape()) return false;
+  if (!escape()) return false;
   const press = ++presses;
   publish(new Map(stopping).set(key, press));
   setTimeout(() => { if (stopping.get(key) === press) stoppedTurn(key); }, STOP_WAIT_MS);
