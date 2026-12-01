@@ -102,7 +102,7 @@ export interface Task extends Evaluation {
   since: string;
   // brief says queued work has its brief, which Start needs; starting that
   // its Start runs goblins spawn now or waits its turn, start_error why its last
-  // Start failed, and finished why it never starts again by itself: what
+  // Start failed or why its record cannot be read, and finished why it never starts again by itself: what
   // says it already finished. asked says a Start or Resume the Overlord
   // clicked waits its turn behind another start or resume, or for memory or
   // disk. overlord_start says the start under way is the Overlord's own,
