@@ -1,11 +1,13 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,18 +21,21 @@ import (
 const (
 	repeatingGoblin  = "cg-repeats"
 	repeatingSession = "5b0c7e4e-2f1a-4c55-9d7e-3a1f00c0ffee"
+	respawnedSession = "6c1d8f5f-3a2b-4d66-8e8f-4b2a11d0beef"
 )
 
-// failedCall is a Bash call and its result, failed or not.
+// failedCall is a Bash call and its result, failed or not, or no result yet
+// while it runs.
 type failedCall struct {
-	command  string
-	result   string
-	isFailed bool
+	command   string
+	result    string
+	isFailed  bool
+	isRunning bool
 }
 
 // callTranscript is a stand-in Claude Code conversation in which the goblin
 // made calls, one reply each, after one prompt.
-func callTranscript(t *testing.T, worktree string, calls []failedCall) []byte {
+func callTranscript(t *testing.T, worktree, session string, calls []failedCall) []byte {
 	t.Helper()
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	var lines []string
@@ -38,7 +43,7 @@ func callTranscript(t *testing.T, worktree string, calls []failedCall) []byte {
 		at = at.Add(time.Second)
 		entry["timestamp"] = at.Format(time.RFC3339Nano)
 		entry["cwd"] = worktree
-		entry["sessionId"] = repeatingSession
+		entry["sessionId"] = session
 		line, err := json.Marshal(entry)
 		if err != nil {
 			t.Fatal(err)
@@ -52,11 +57,38 @@ func callTranscript(t *testing.T, worktree string, calls []failedCall) []byte {
 			"id": fmt.Sprintf("msg_%02d", index), "model": "claude-opus-5-5", "role": "assistant",
 			"content": []any{map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]any{"command": call.command}}},
 		}})
+		if call.isRunning {
+			continue
+		}
 		add(map[string]any{"type": "user", "uuid": fmt.Sprintf("result-%02d", index), "toolUseResult": call.result, "message": map[string]any{
 			"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id, "content": call.result, "is_error": call.isFailed}},
 		}})
 	}
 	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+// appendCalls appends to the transcript at path what the goblin wrote after
+// before, as Claude Code appends to its conversation.
+func appendCalls(t *testing.T, path string, before, after []byte) {
+	t.Helper()
+	added, isAppended := bytes.CutPrefix(after, before)
+	if !isAppended {
+		t.Fatal("the later transcript does not begin with the earlier one")
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := file.Write(added); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// conversationPath is where Claude Code keeps the session of the goblin
+// working in worktree, under the stand-in user folder of s's reader.
+func conversationPath(s *Service, worktree, session string) string {
+	return filepath.Join(s.Options.Tree.Home, ".claude", "projects", claudeFolder(worktree), session+".jsonl")
 }
 
 // claudeFolder is the folder Claude Code keeps the conversations held in dir
@@ -83,7 +115,7 @@ func repeatingFleet(t *testing.T, calls []failedCall) (*Service, home.Home, func
 		t.Fatal(err)
 	}
 	transcript := filepath.Join(userHome, ".claude", "projects", claudeFolder(worktree), repeatingSession+".jsonl")
-	writeFile(t, transcript, string(callTranscript(t, worktree, calls)))
+	writeFile(t, transcript, string(callTranscript(t, worktree, repeatingSession, calls)))
 	readThrough := func(s *Service) {
 		s.Options.Tree = &fleettree.Reader{Home: userHome, Recorded: func(state.TaskMeta) string { return repeatingSession }}
 	}
@@ -130,7 +162,7 @@ func TestRepeatedCallsWakeTheCEOOnceAtTheThirdIdenticalFailure(t *testing.T) {
 	}
 }
 
-func TestRepeatedCallsWakeIsNeverDeliveredTwiceAcrossASupervisorRestart(t *testing.T) {
+func TestRepeatedCallsStreakInsideTheNewestPageIsNotWokenTwiceAcrossARestart(t *testing.T) {
 	// Arrange
 	failing := failedCall{command: "npm run build", result: "error TS2322: Type 'string' is not assignable", isFailed: true}
 	s, h, readThrough := repeatingFleet(t, []failedCall{failing, failing, failing})
@@ -219,10 +251,11 @@ func TestRepeatedCallsCountCallsAddedSinceTheLastReading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcript := filepath.Join(s.Options.Tree.Home, ".claude", "projects", claudeFolder(meta.Worktree), repeatingSession+".jsonl")
 
 	// Act: the goblin fails the same way once more.
-	writeFile(t, transcript, string(callTranscript(t, meta.Worktree, []failedCall{failing, failing, failing})))
+	appendCalls(t, conversationPath(s, meta.Worktree, repeatingSession),
+		callTranscript(t, meta.Worktree, repeatingSession, []failedCall{failing, failing}),
+		callTranscript(t, meta.Worktree, repeatingSession, []failedCall{failing, failing, failing}))
 	now = now.Add(time.Minute)
 	if err := s.checkFleet(context.Background(), now); err != nil {
 		t.Fatal(err)
@@ -231,6 +264,126 @@ func TestRepeatedCallsCountCallsAddedSinceTheLastReading(t *testing.T) {
 	// Assert
 	if got := len(repeatedCallWakes(t, h)); got != 1 {
 		t.Fatalf("repeated call wakes after the third failure = %d, want 1", got)
+	}
+}
+
+func TestRepeatedCallsCountACallReadWhileRunningOnceItFails(t *testing.T) {
+	// Arrange: the third run of the failing test still runs at the first
+	// reading.
+	failing := failedCall{command: "go test ./internal/x", result: "--- FAIL: TestX (2.10s)", isFailed: true}
+	running := failing
+	running.isRunning = true
+	s, h, _ := repeatingFleet(t, []failedCall{failing, failing, running})
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err := s.checkFleet(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(repeatedCallWakes(t, h)); got != 0 {
+		t.Fatalf("repeated call wakes while the third call runs = %d, want 0", got)
+	}
+	meta, err := state.ReadTaskMeta(h.State, repeatingGoblin)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act: the third run fails the same way.
+	appendCalls(t, conversationPath(s, meta.Worktree, repeatingSession),
+		callTranscript(t, meta.Worktree, repeatingSession, []failedCall{failing, failing, running}),
+		callTranscript(t, meta.Worktree, repeatingSession, []failedCall{failing, failing, failing}))
+	now = now.Add(time.Minute)
+	if err := s.checkFleet(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	if got := len(repeatedCallWakes(t, h)); got != 1 {
+		t.Fatalf("repeated call wakes after the third call failed = %d, want 1", got)
+	}
+}
+
+func TestRepeatedCallsReadANewGenerationsConversation(t *testing.T) {
+	// Arrange: generation s1 failed twice, and its goblin is spawned again
+	// as s2 in a new conversation that fails three times.
+	failing := failedCall{command: "go vet ./...", result: "vet: x.go:3:1: unreachable code", isFailed: true}
+	s, h, _ := repeatingFleet(t, []failedCall{failing, failing})
+	sessions := map[string]string{"s1": repeatingSession, "s2": respawnedSession}
+	s.Options.Tree.Recorded = func(meta state.TaskMeta) string { return sessions[meta.SpawnGen] }
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	if err := s.checkFleet(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	meta, err := state.ReadTaskMeta(h.State, repeatingGoblin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.SpawnGen = "s2"
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, conversationPath(s, meta.Worktree, respawnedSession), string(callTranscript(t, meta.Worktree, respawnedSession, []failedCall{failing, failing, failing})))
+
+	// Act
+	now = now.Add(time.Minute)
+	if err := s.checkFleet(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	if got := len(repeatedCallWakes(t, h)); got != 1 {
+		t.Fatalf("repeated call wakes after the new generation's third failure = %d, want 1", got)
+	}
+}
+
+func TestRepeatedCallsAConversationUnreadForThreeReadingsIsAnError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a folder opens and reads as an empty file on Windows")
+	}
+	// Arrange: the goblin's conversation is a folder, which no reading reads.
+	failing := failedCall{command: "make", result: "make: *** [all] Error 2", isFailed: true}
+	s, h, _ := repeatingFleet(t, []failedCall{failing, failing, failing})
+	meta, err := state.ReadTaskMeta(h.State, repeatingGoblin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transcript := conversationPath(s, meta.Worktree, repeatingSession)
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(transcript, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	// Act
+	var errs []error
+	for range failingPasses {
+		errs = append(errs, s.checkFleet(context.Background(), now))
+		now = now.Add(time.Minute)
+	}
+
+	// Assert
+	for reading, err := range errs[:failingPasses-1] {
+		if err != nil {
+			t.Fatalf("reading %d failed before %d unread readings: %v", reading+1, failingPasses, err)
+		}
+	}
+	if last := errs[failingPasses-1]; last == nil || !strings.Contains(last.Error(), "read the calls of "+repeatingGoblin) {
+		t.Fatalf("reading %d = %v, want the unread conversation of %s", failingPasses, last, repeatingGoblin)
+	}
+
+	// Act: the conversation reads again.
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, transcript, string(callTranscript(t, meta.Worktree, repeatingSession, []failedCall{failing, failing, failing})))
+	err = s.checkFleet(context.Background(), now)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("reading the conversation again = %v, want no error", err)
+	}
+	if got := len(repeatedCallWakes(t, h)); got != 1 {
+		t.Fatalf("repeated call wakes once the conversation reads = %d, want 1", got)
 	}
 }
 

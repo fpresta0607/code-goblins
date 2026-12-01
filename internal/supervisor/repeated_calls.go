@@ -8,11 +8,9 @@ import (
 	"maps"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/host"
-	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -28,8 +26,6 @@ const (
 	repeatedCallsCounted = 1024
 	// repeatedCallWidth is how much of a call and of its error a wake quotes.
 	repeatedCallWidth = 300
-	// repeatedCallsPass bounds one reading of every goblin's calls.
-	repeatedCallsPass = 10 * time.Second
 )
 
 // callStreak is how many times in a row one call failed with one error, and
@@ -136,18 +132,17 @@ func oneSpaced(text string) string {
 // reading, through the conversation reader the board reads through, and
 // wakes the CEO once when a goblin made one call repeatedCallsWakeAt times in
 // a row with the same error. The wake is the queue's notice of the goblin's
-// generation and the last of those calls, so neither a reading again nor a
-// restarted supervisor, which counts the newest page of the conversation
-// anew, wakes the CEO twice for it. A paused goblin is not read, and a goblin
-// whose conversation could not be read failingPasses readings in a row is
-// an error.
+// generation and the third of those calls, so a reading again never wakes
+// the CEO twice for it. A restarted supervisor reads the newest page of each
+// conversation, its newest 50 messages, anew, so a streak longer than those
+// may wake the CEO a second time across a restart. A goblin whose
+// conversation could not be read failingPasses readings in a row is an
+// error.
 func (s *Service) checkRepeatedCalls(ctx context.Context, watched *fleetWakes) error {
 	tree := s.Options.Tree
 	if tree == nil {
 		return nil
 	}
-	pass, cancel := context.WithTimeout(ctx, repeatedCallsPass)
-	defer cancel()
 	stateDir := s.Store.Home.State
 	if s.repeatedCalls == nil {
 		s.repeatedCalls = map[string]*callWatch{}
@@ -156,20 +151,14 @@ func (s *Service) checkRepeatedCalls(ctx context.Context, watched *fleetWakes) e
 	live := map[string]bool{}
 	failed := map[string]bool{}
 	for _, meta := range liveTasks(stateDir) {
-		if pass.Err() != nil {
-			break
-		}
 		live[meta.ID] = true
-		if record, err := state.ReadLifecycle(stateDir, meta.ID); err == nil && record.Generation == meta.SpawnGen && record.SuppressesMonitoring(stateDir) {
-			continue
-		}
 		goblin := fleettree.Goblin{Meta: meta}
 		if meta.Backend == "native" {
 			if record, err := host.ReadRecord(stateDir, meta.ID); err == nil {
 				goblin.HarnessPID, goblin.HarnessStarted = record.ChildPID, record.ChildStart
 			}
 		}
-		path := tree.Conversation(pass, goblin)
+		path := tree.Conversation(ctx, goblin)
 		if path == "" {
 			continue
 		}

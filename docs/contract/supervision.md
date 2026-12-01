@@ -96,8 +96,8 @@
   A call is its tool and its arguments as that reader shows them.
   When a goblin makes one call a third time in a row with the same error, any number in the error, such as the time a test run took, read as the same, you get one `check` wake keyed by the task, starting `repeated_call:`, naming the goblin, the call and its error.
   The same call succeeding, or failing with another error, starts its count again, and other calls in between change nothing.
-  The wake is the queue's notice of the goblin's generation and that third call, so a reading again or a restarted supervisor, which counts the newest page of the conversation anew, never wakes you twice for it.
-  A paused goblin is not read.
+  The wake is the queue's notice of the goblin's generation and that third call, so a reading again never wakes you twice for it.
+  A restarted supervisor reads the newest 50 messages of each conversation anew, so a streak longer than those may wake you a second time across a restart.
   Before this a goblin could rerun one failing command until the stall timer fired, spending its allowance meanwhile (#3045).
 - **A goblin that waits on you wakes you until it moves on.** A live goblin waits on you when its latest report is `waiting on ceo: ...`, a `done` on a pull request no merge train takes because it is a draft, carries the `hold` label or [lands held](delivery.md#merge-trains) and never carried it, or a wait on a backlog row of kind `goblins`, and when it is paused until such a row is done, since only you end those waits.
   Once it has waited 10 minutes, the supervisor's minute sweep wakes you as a `check` wake keyed by the goblin, starting `ceo_wait:`, naming the goblin, what it waits for (its report cut short, or the row) and how long it has waited, with your next step, and again at most once every 30 minutes while the wait lasts.
