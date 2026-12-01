@@ -17,10 +17,10 @@ import (
 // landed them, and nothing said so (#2926).
 const heldResumeWakeAfter = 5 * time.Minute
 
-// heldResume is a paused goblin whose pause condition cleared at a reading
-// that did not resume it, and why it did not.
+// heldResume is a paused goblin ready to resume at a reading that did not
+// resume it: why it was ready, and why it did not resume.
 type heldResume struct {
-	id, operation, waited, why string
+	id, operation, ready, why string
 }
 
 // heldResumeSince is when a held resume was first found held, and whether the
@@ -30,12 +30,12 @@ type heldResumeSince struct {
 	IsTold bool      `json:"is_told,omitempty"`
 }
 
-func newHeldResume(paused state.Lifecycle, why string) heldResume {
-	waited := "its " + paused.Pause.Reason + " pause"
+// pauseClearedText says that a paused goblin's own pause condition cleared.
+func pauseClearedText(paused state.Lifecycle) string {
 	if paused.Pause.Until != "" {
-		waited = "its pause until " + paused.Pause.Until
+		return "its pause until " + paused.Pause.Until + " has cleared"
 	}
-	return heldResume{id: paused.ID, operation: paused.Operation, waited: waited, why: why}
+	return "its " + paused.Pause.Reason + " pause has cleared"
 }
 
 // wakeWhenResumeHeld remembers when each held resume was first found held,
@@ -54,8 +54,8 @@ func (s *Service) wakeWhenResumeHeld(w *fleetWakes, held []heldResume, now time.
 			since = heldResumeSince{Since: now}
 		}
 		if !since.IsTold && now.Sub(since.Since) >= heldResumeWakeAfter {
-			detail := fmt.Sprintf("%s is still paused though %s has cleared. The scheduler has held its resume back for %d minutes because %s. Next: if the hold should not apply, resume it with goblins resume %s. Otherwise it resumes by itself once the hold ends.",
-				resume.id, resume.waited, int(now.Sub(since.Since)/time.Minute), resume.why, resume.id)
+			detail := fmt.Sprintf("%s is still paused though %s. The scheduler has held its resume back for %d minutes because %s. Next: if the hold should not apply, resume it with goblins resume %s. Otherwise it resumes by itself once the hold ends.",
+				resume.id, resume.ready, int(now.Sub(since.Since)/time.Minute), resume.why, resume.id)
 			if err := wake.AppendFirstAndPublish(s.Store.Home.State, "resume-held/"+key, "idle", resume.id, detail); err != nil {
 				failure = errors.Join(failure, err)
 			} else {

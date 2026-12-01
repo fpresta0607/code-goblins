@@ -264,3 +264,120 @@ func TestAResumeHeldBackBrieflyRaisesNoWake(t *testing.T) {
 		t.Fatalf("wakes for a brief hold: %v", wakes)
 	}
 }
+
+// A reading that schedules nothing, such as one under the memory floor,
+// forgets every hold, so a brief hold after it is not taken for one that
+// lasted since before it.
+func TestAHoldIsTimedFromTheFirstReadingThatSchedulesAfterOneThatDoesNot(t *testing.T) {
+	// Arrange
+	spawner := &spawnRecorder{}
+	handler, h := startBoard(t, 8*gigabyte, spawner)
+	now := time.Now().UTC()
+	pausedGoblin(t, h, "rider-task", "dependency", "pr:"+heldResumePull, now.Add(-time.Hour))
+	handler.Service.Options.PullRequestState = func(context.Context, string) (PullRequestInfo, error) {
+		return PullRequestInfo{State: "MERGED"}, nil
+	}
+	handler.Service.Options.Dispatch.HeavyLine = func(Memory) (LineRoom, error) {
+		return LineRoom{Hold: "6.0 GB of memory and commit is free"}, nil
+	}
+	handler.Service.Options.Dispatch.Memory = (&memoryReadings{readings: [][2]float64{{8, 8}, {1, 1}, {8, 8}}}).read
+
+	// Act
+	for _, at := range []time.Time{now, now.Add(20 * time.Minute), now.Add(21 * time.Minute)} {
+		if err := handler.Service.checkFleet(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Assert
+	if wakes := heldResumeWakes(t, h.State); len(wakes) != 0 {
+		t.Fatalf("wakes for a hold one reading old: %v", wakes)
+	}
+	remembered, err := readFleetWakes(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if since := remembered.HeldResumes["rider-task/pause-rider-task"].Since; !since.Equal(now.Add(21 * time.Minute)) {
+		t.Fatalf("hold remembered since %v, want the last reading %v", since, now.Add(21*time.Minute))
+	}
+}
+
+// A goblin ready to resume though its own pause has not cleared, a helper
+// whose parent runs or a goblin moving off the harness whose allowance paused
+// it, is named with why it is ready, never as a pause that cleared.
+func TestAHeldResumeWhosePauseHasNotClearedSaysWhyItIsReady(t *testing.T) {
+	for _, test := range []struct {
+		name, id string
+		arrange  func(t *testing.T, handler *HTTP, h home.Home, at time.Time)
+		ready    string
+	}{
+		{
+			name: "helper whose parent runs",
+			id:   "fam-h1",
+			arrange: func(t *testing.T, handler *HTTP, h home.Home, at time.Time) {
+				parent := pausedGoblin(t, h, "fam", "overlord", "", at)
+				if err := state.WriteLifecycle(h.State, state.Lifecycle{ID: parent.ID, Generation: parent.SpawnGen, Operation: "resume-fam", Action: "resume", Phase: "running", Started: at, Updated: at}); err != nil {
+					t.Fatal(err)
+				}
+				helper := state.TaskMeta{ID: "fam-h1", Parent: parent.ID, SpawnGen: "generation-fam-h1", Backend: "native", Project: h.Root, Worktree: filepath.Join(h.Root, ".worktrees", "gb-fam-h1")}
+				if err := state.WriteTaskMeta(h.State, helper); err != nil {
+					t.Fatal(err)
+				}
+				condition, err := state.NewPauseCondition("dependency", "pr:"+heldResumePull, at)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := state.WriteLifecycle(h.State, state.Lifecycle{ID: helper.ID, Generation: helper.SpawnGen, Operation: state.HelperOperation("pause-fam", helper.ID), Action: "pause", Phase: "paused", Started: at, Updated: at, Pause: &condition, Reason: "dependency"}); err != nil {
+					t.Fatal(err)
+				}
+				handler.Service.Options.PullRequestState = func(context.Context, string) (PullRequestInfo, error) {
+					return PullRequestInfo{State: "OPEN"}, nil
+				}
+			},
+			ready: "it resumes with its parent fam",
+		},
+		{
+			name: "goblin moving off its allowance harness",
+			id:   "chosen-task",
+			arrange: func(t *testing.T, handler *HTTP, h home.Home, at time.Time) {
+				meta := pausedGoblin(t, h, "chosen-task", "allowance", "2999-01-01T00:00:00Z", at)
+				meta.Harness, meta.Model = "claude", "claude-model"
+				if err := state.WriteTaskMeta(h.State, meta); err != nil {
+					t.Fatal(err)
+				}
+				if err := state.WriteEngineChoice(h.State, state.EngineChoice{ID: meta.ID, Generation: meta.SpawnGen, Harness: "codex", Model: "codex-model", Effort: "high", When: "resume", Requested: at}); err != nil {
+					t.Fatal(err)
+				}
+				handler.Service.Options.Quota = func(context.Context) (quota.Report, string) { return quota.Report{}, "" }
+			},
+			ready: "it resumes on codex, away from the claude allowance it paused on",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			spawner := &spawnRecorder{}
+			handler, h := startBoard(t, 8*gigabyte, spawner)
+			now := time.Now().UTC().Truncate(time.Second)
+			test.arrange(t, handler, h, now.Add(-time.Hour))
+			handler.Service.Options.Dispatch.HeavyLine = func(Memory) (LineRoom, error) {
+				return LineRoom{Hold: "6.0 GB of memory and commit is free"}, nil
+			}
+
+			// Act
+			for _, at := range []time.Time{now, now.Add(heldResumeWakeAfter)} {
+				if err := handler.Service.checkFleet(t.Context(), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Assert
+			wakes := heldResumeWakes(t, h.State)
+			if len(wakes) != 1 || wakes[0].Key != test.id {
+				t.Fatalf("held resume wakes = %v, want one for %s", wakes, test.id)
+			}
+			if !strings.Contains(wakes[0].Detail, test.ready) || strings.Contains(wakes[0].Detail, "has cleared") {
+				t.Errorf("wake %q does not say %q, or says a pause cleared", wakes[0].Detail, test.ready)
+			}
+		})
+	}
+}

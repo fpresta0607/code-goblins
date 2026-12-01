@@ -415,6 +415,8 @@ func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
 // come back nothing else starts by itself and memory_ready waits.
 func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time) error {
 	w.MemoryLow = false
+	heldResumes := w.HeldResumes
+	w.HeldResumes = nil
 	dispatch := s.Options.Dispatch
 	if dispatch == nil || dispatch.Memory == nil {
 		return nil
@@ -504,6 +506,7 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 		}
 	}
 	planningErr = errors.Join(planningErr, lineErr, stallErr)
+	w.HeldResumes = heldResumes
 	scheduled, err = s.schedule(ctx, now, w, memory, room, hold)
 	if err != nil {
 		return errors.Join(planningErr, err)

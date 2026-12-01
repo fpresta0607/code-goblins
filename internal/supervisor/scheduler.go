@@ -121,6 +121,8 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// held is each paused goblin whose pause cleared and that this reading
 	// does not resume, with why.
 	var held []heldResume
+	// readyBecause says, by task, why each ready goblin is ready to resume.
+	readyBecause := map[string]string{}
 	memoryPending := ""
 	// unreadPauses holds each paused goblin whose condition could not be
 	// read at this reading. It is read again at the next, and is a problem
@@ -176,7 +178,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		// once its pause condition has cleared.
 		if isBlockedByAllowance {
 			if isReady {
-				held = append(held, newHeldResume(record, "its "+harness+" allowance is at its floor"))
+				held = append(held, heldResume{id: record.ID, operation: record.Operation, ready: pauseClearedText(record), why: "its " + harness + " allowance is at its floor"})
 			}
 			continue
 		}
@@ -190,8 +192,15 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		// resuming on another model of the same harness still waits, since
 		// without a reading the account's own floor may be what paused it.
 		isOtherAllowance := record.Pause.Reason == "allowance" && harness != meta.Harness
-		isReady = isReady || isWithParent || isOtherAllowance
-		if isReady {
+		switch {
+		case isReady:
+			readyBecause[record.ID] = pauseClearedText(record)
+		case isWithParent:
+			readyBecause[record.ID] = "it resumes with its parent " + meta.Parent
+		case isOtherAllowance:
+			readyBecause[record.ID] = "it resumes on " + harness + ", away from the " + meta.Harness + " allowance it paused on"
+		}
+		if isReady || isWithParent || isOtherAllowance {
 			ready = append(ready, record)
 		} else if record.Pause.Reason == "memory" && memoryPending == "" {
 			memoryPending = meta.ID
@@ -307,7 +316,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// every cleared goblin paused.
 	if !isResumingReady {
 		for _, paused := range cleared {
-			held = append(held, newHeldResume(paused, record.Text))
+			held = append(held, heldResume{id: paused.ID, operation: paused.Operation, ready: readyBecause[paused.ID], why: record.Text})
 		}
 	}
 	return record, errors.Join(problems, startErr, s.wakeWhenResumeHeld(watched, held, now))
