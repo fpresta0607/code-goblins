@@ -27,6 +27,11 @@ import (
 // value answers before the user scope is read, so pinning it to an empty
 // directory keeps every test in this package off this machine's registry, and
 // off whichever checkouts its operator happens to keep.
+//
+// The janitor's pass also sweeps the gate's home and each harness's data
+// folder, found from the user's profile and NM_HOME, so they are pinned to an
+// empty profile too: a pass a test runs never reads or removes this machine's
+// gate runs or conversations (#3025).
 func TestMain(m *testing.M) {
 	if playStandIn() {
 		return
@@ -35,12 +40,27 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if err := os.Setenv(install.ProjectsRootVariable, root); err != nil {
+	profile, err := os.MkdirTemp("", "goblins-watch-profile-")
+	if err != nil {
 		panic(err)
+	}
+	for variable, value := range map[string]string{
+		install.ProjectsRootVariable: root,
+		"USERPROFILE":                profile,
+		"HOME":                       profile,
+		"NM_HOME":                    filepath.Join(profile, ".no-mistakes"),
+		"CLAUDE_CONFIG_DIR":          "",
+		"CODEX_HOME":                 "",
+		"PI_CODING_AGENT_DIR":        "",
+	} {
+		if err := os.Setenv(variable, value); err != nil {
+			panic(err)
+		}
 	}
 	code := m.Run()
 	os.Unsetenv(install.ProjectsRootVariable)
 	os.RemoveAll(root)
+	os.RemoveAll(profile)
 	os.Exit(code)
 }
 
