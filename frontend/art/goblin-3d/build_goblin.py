@@ -7,7 +7,7 @@ with its hood and drawstrings, and arms crossed with green hands. The CEO wears
 the crown. The builder, reviewer and tester carry their props: goggles and a
 laptop, a book, headphones and a laptop.
 
-Each persona is a collection. "Goblin" is shared by all of them. Each of the
+Each persona is a collection. "goblin" is shared by all of them. Each of the
 CEO's six states (idle, thinking, working, waiting, done and failed) is a face
 collection of its own, and only the idle face shows unless a render picks
 another (render_states.py).
