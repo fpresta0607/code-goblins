@@ -1,6 +1,7 @@
 package gatetest
 
 import (
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -159,12 +160,12 @@ func TestBuildRequiresFullWhenAChangedFileIsUnknownToThePolicy(t *testing.T) {
 	}{
 		"one file": {
 			changed: []string{"a/a.go", "tools/sign.ps1", "README.md"},
-			why:     "tools/sign.ps1 is in no package, under no contract and not listed as outside the Go checks",
+			why:     "tools/sign.ps1 is in no package and not listed as outside the Go checks",
 			unknown: []string{"tools/sign.ps1"},
 		},
 		"several files": {
 			changed: []string{"tools/sign.ps1", "tools/pack.ps1", "Makefile"},
-			why:     "Makefile and 2 more files are in no package, under no contract and not listed as outside the Go checks",
+			why:     "Makefile and 2 more files are in no package and not listed as outside the Go checks",
 			unknown: []string{"Makefile", "tools/pack.ps1", "tools/sign.ps1"},
 		},
 	} {
@@ -305,6 +306,63 @@ func TestBuildRunsThePolicysAlonePackagesApart(t *testing.T) {
 			// Assert
 			if !slices.Equal(plan.Tests, test.tests) || !slices.Equal(plan.Alone, test.alone) {
 				t.Errorf("build = tests %q, alone %q; want %q and %q", plan.Tests, plan.Alone, test.tests, test.alone)
+			}
+		})
+	}
+}
+
+// A changed Go file still in the checkout whose folder holds no package go
+// list reported is tested by no package, so the change requires the full
+// level and the plan names the file, whatever contract names it and under the
+// built-in defaults too: on 2026-11-17 a gate's Test step passed such a change
+// in 2 seconds with nothing tested (#2644). One the policy lists as outside,
+// as a package that builds only on another platform, is outside.
+func TestBuildRequiresFullForAChangedGoFileInNoListedPackage(t *testing.T) {
+	changed := []string{"cmd/goblins/gate_task.go", "cmd/goblins/gate_task_test.go"}
+	for name, test := range map[string]struct {
+		policy  string
+		level   Level
+		unknown []string
+		outside []string
+	}{
+		"under a contract that names every Go file": {
+			policy:  `{"version": 1, "contracts": [{"paths": ["**/*.go"], "packages": ["c"], "why": "the guard scans every Go file"}]}`,
+			level:   Full,
+			unknown: changed,
+		},
+		"under the built-in defaults": {
+			level:   Full,
+			unknown: changed,
+		},
+		"listed as outside": {
+			policy:  `{"version": 1, "outside": [{"paths": ["cmd/goblins/**"], "why": "it builds only on Linux"}]}`,
+			level:   Affected,
+			outside: []string{"cmd/goblins/gate_task.go, cmd/goblins/gate_task_test.go (it builds only on Linux)"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange: go list reported c alone, not the folder of the change.
+			found := branch(changed...)
+			found.root = t.TempDir()
+			found.packages = []Package{{ImportPath: "example.com/repo/c", Dir: filepath.Join(found.root, "c")}}
+			for _, file := range changed {
+				write(t, filepath.Join(found.root, filepath.FromSlash(file)), "package goblins\n")
+			}
+			found.policy, found.hasPolicy = test.policy, test.policy != ""
+
+			// Act
+			plan := build(found, "")
+
+			// Assert
+			var outside []string
+			for _, set := range plan.Outside {
+				outside = append(outside, set.String())
+			}
+			if plan.Level != test.level || !slices.Equal(plan.Unknown, test.unknown) || !slices.Equal(outside, test.outside) {
+				t.Fatalf("build = level %s (%s), unknown %q, outside %q; want level %s, unknown %q, outside %q", plan.Level, plan.Why, plan.Unknown, outside, test.level, test.unknown, test.outside)
+			}
+			if test.level == Full && (!slices.Equal(plan.Tests, []string{"./..."}) || !strings.HasPrefix(plan.Why, "cmd/goblins/gate_task.go and 1 more files are in no package")) {
+				t.Errorf("build = tests %q because %q; want ./... because the plan names cmd/goblins/gate_task.go", plan.Tests, plan.Why)
 			}
 		})
 	}

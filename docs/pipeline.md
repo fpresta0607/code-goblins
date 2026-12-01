@@ -593,6 +593,8 @@ A file a package owns is that package's whatever a pattern says of it, and a con
 
 A policy that has `contracts` or `outside` says what every file is.
 Under it a changed file that is in no package, under no contract and not listed as outside is one nobody has said anything about, so the change requires `full` and the plan names the file.
+A changed Go file still in the checkout whose folder holds no package `go list` reported is the same, under any policy and whatever contract names it, unless `outside` lists it, as it lists `internal/pty`, which builds only on Linux and macOS: on 2026-11-17 such a file passed a gate's Test step with nothing tested (#2644).
+A changed Go file gone from a folder with no package is a deleted package, whose importers are tested.
 `TestTheRepositoryPolicyAccountsForEveryTrackedFile` in `internal/gatetest` fails when a tracked file is in that state, so a new kind of file gets its line in the policy in the change that adds it; that change is itself planned by the default branch's policy, which does not know the file yet, and so requires `full` once.
 `TestTheRepositoryPolicySelectsEveryPackageWhoseTestsReadAChangedFile` fails when a test names a tracked file, as a path from its package's directory, that does not select that package when it changes, so a file a test reads is never put outside the Go checks.
 A policy with neither field keeps the earlier rule: a file no package owns selects nothing and nothing is listed.

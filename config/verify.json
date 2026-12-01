@@ -172,6 +172,10 @@
     {
       "paths": ["tests/**"],
       "why": "acceptance scripts and their fixtures that no Go test reads"
+    },
+    {
+      "paths": ["internal/pty/**"],
+      "why": "the pseudo terminal package builds only on Linux and macOS, where its own package tests it, so a Windows run lists no package for it"
     }
   ]
 }
