@@ -26,6 +26,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubapi"
@@ -64,6 +65,9 @@ type Options struct {
 	// and lets it go as its own.
 	HoldsWatchLock bool
 	RemoteAccess   *remoteaccess.Manager
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists; nil lists none.
+	Link *fleetlink.Board
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client

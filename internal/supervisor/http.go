@@ -322,6 +322,8 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.remoteScrawlLink(w, r)
 	case r.URL.Path == "/api/remote/machines" && r.Method == "GET":
 		h.remoteMachines(w, r)
+	case r.URL.Path == "/api/link/machines" && r.Method == "GET":
+		h.linkedMachines(w, r)
 	case r.URL.Path == "/api/push" && (r.Method == "GET" || r.Method == "POST"):
 		h.push(w, r)
 	case r.URL.Path == "/api/remote" && (r.Method == "GET" || r.Method == "POST"):

@@ -310,6 +310,21 @@ func (m *Manager) identity(ctx context.Context) (tailnetSelf, error) {
 	return tailnetSelf{host: name, origin: "https://" + net.JoinHostPort(name, strconv.Itoa(Port)), login: login, hasHTTPS: len(status.CertDomains) > 0, peers: peers}, nil
 }
 
+// Self is this PC on its tailnet: its name there, the signed-in owner, and
+// the owner's other machines online in the same tailnet, untagged, by name.
+type Self struct {
+	Host  string
+	Login string
+	Peers []string
+}
+
+// Self reads this PC on its tailnet as remote access does, which needs only
+// Tailscale signed in, not remote access on.
+func (m *Manager) Self(ctx context.Context) (Self, error) {
+	me, err := m.identity(ctx)
+	return Self{Host: me.host, Login: me.login, Peers: me.peers}, err
+}
+
 // Detect reads, while remote access is off, what this PC's Tailscale is for
 // turning it on (Status.Tailscale), and the command that mends it where one
 // does (Status.Fix): Tailscale's install, or the first serve, which asks for

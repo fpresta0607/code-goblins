@@ -711,6 +711,10 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServe(args[1:], stdout, stderr, runtime)
 	case "remote":
 		return runRemote(args[1:], stdout, stderr, runtime)
+	case "link":
+		return runLink(args[1:], stdout, stderr, runtime)
+	case "join":
+		return runJoin(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":
