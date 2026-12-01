@@ -793,14 +793,15 @@ A gate the goblin started inherits its terminal's environment, but runs its step
 
 **A turn's hold.**
 A heavy run holds its turn only while it works, which the processor time of everything its command started shows (#2409).
-A run that uses under 3 seconds of it in 20 minutes, at any age, is ended with everything it started and exits 124.
+A run that uses under 7 seconds of it in 20 minutes, at any age, is ended with everything it started and exits 124.
+Time the machine was asleep or paused is no time the run held or was quiet, since the pause stopped the run too.
 A run without its own `--execution-limit` has a cap of 90 minutes: one still working when it reaches its cap keeps the turn and runs on, so a suite about to finish keeps its result, until it goes 2 minutes without that much work or 30 minutes more have passed, and then it is ended and exits 124.
 It says once on standard error that it passed its cap still working.
 A run whose work runs in Docker's or WSL's virtual machine, whose processor time is not its own, is never taken for idle, but has the cap all the same.
 A light run has its bound instead.
 The run's last line, and the line typed into its goblin, say that the line ended it, why, and what to do next.
 The numbers come from the line's own records of 2026-11-12 to 2026-12-01: of 222 runs the longest took 61 minutes and worked all through it, and the longest gate Test step took 22.
-Real runs also go quiet: two `goblins gate test` runs spent 10 to 15 minutes before their first check at 0.5 to 1.6 seconds of processor time a minute, within the 15 minutes the gate gives its plan read, while a `goblins` process that only waits uses 0.1 to 0.3.
+Real runs also go quiet: two `goblins gate test` runs spent 10 to 15 minutes before their first check at 0.5 to 1.6 seconds of processor time a minute, within the 15 minutes the gate gives its plan read, while a `goblins` process that only waits uses 0.1 to 0.3, so idle is under 7 seconds in 20 minutes, 0.35 a minute, between the two.
 On 2026-11-12 one run sat at `goblins auth request --wait` inside its turn and held the line for 31 minutes, the last 17 idle, while eight runs waited, so `goblins auth request --wait` and `--wait-on` refuse to wait inside a turn.
 
 **Not a gate's wait.**

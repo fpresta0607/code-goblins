@@ -1597,13 +1597,14 @@ func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
 		{name: "a docker command", run: []string{"docker", "compose", "up"}, wantCap: turnCap},
 		{name: "a script declared to start docker", run: []string{"pwsh", "-File", "stack.ps1"}, isDocker: true, wantCap: turnCap},
 		{name: "a wsl command", run: []string{`C:\Windows\System32\wsl.exe`, "-d", "Ubuntu", "--", "make"}, wantCap: turnCap},
+		{name: "a shell that runs wsl", run: []string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, wantCap: turnCap},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			var stderr strings.Builder
 
 			// Act
-			hold := heavyTurnHold(test.run, test.isDocker, test.executionLimit, &stderr)
+			hold := heavyTurnHold(test.run, test.isDocker, test.executionLimit, defaultCommandRuntime().turnHold, &stderr)
 
 			// Assert
 			if hold.Work != test.wantWork || hold.Idle != turnIdle || hold.Cap != test.wantCap {
@@ -1618,6 +1619,83 @@ func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
 			hold.PassedCap()
 			if !strings.Contains(stderr.String(), "passed its turn's cap of 1h30m0s still working") {
 				t.Fatalf("stderr = %q; want the cap's passing said", stderr.String())
+			}
+		})
+	}
+}
+
+// A run whose work runs in WSL's virtual machine is never taken for idle,
+// whether it runs wsl itself or a shell's command string does (#2409).
+func TestStartsWSLReadsTheCommandsWords(t *testing.T) {
+	for _, test := range []struct {
+		command []string
+		want    bool
+	}{
+		{[]string{"wsl", "-d", "Ubuntu", "--", "make"}, true},
+		{[]string{`C:\Windows\System32\wsl.exe`, "make"}, true},
+		{[]string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, true},
+		{[]string{"pwsh", "-Command", "wsl.exe", "--", "make"}, true},
+		{[]string{"bash", "-c", "cd src; wsl make"}, true},
+		{[]string{"go", "test", "./internal/wsl/..."}, false},
+		{[]string{"cmd", "/c", "cd wsl && npm test"}, false},
+		{[]string{"git", "commit", "-m", "wsl fix"}, false},
+		{[]string{"cmd", "/c", "echo", "wsl"}, false},
+	} {
+		t.Run(strings.Join(test.command, " "), func(t *testing.T) {
+			// Act
+			got := startsWSL(test.command)
+
+			// Assert
+			if got != test.want {
+				t.Fatalf("startsWSL(%q) = %v, want %v", test.command, got, test.want)
+			}
+		})
+	}
+}
+
+// goblins gate turn ends a heavy run that holds its turn and does no work,
+// with exit 124 and a last line that says why and what to do next, and frees
+// the line. A light run keeps its own bound, which the hold leaves be
+// (#2409).
+func TestGateTurnEndsAnIdleHeavyRunButNotALightOne(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		args     []string
+		wantLast string
+	}{
+		{name: "heavy", wantLast: "the line ended it, since its processes did no work for 1s while it held the turn"},
+		{name: "light", args: []string{"--light", "--memory", "100MiB", "--execution-limit", "4s"}, wantLast: "the light run outlived its bound of 4s"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			slots := turnLine(t)
+			programs := t.TempDir()
+			standin.RemoveAtCleanup(t, programs)
+			program := filepath.Join(programs, "idle.exe")
+			standin.Put(t, program)
+			for _, variable := range standin.Env("", standin.Rule{Any: true, Hold: true}) {
+				name, value, _ := strings.Cut(variable, "=")
+				t.Setenv(name, value)
+			}
+			runtime := turnRuntime()
+			runtime.turnHold = verify.Hold{Work: time.Second, Idle: time.Second, Cap: time.Hour, Busy: time.Minute, Overtime: time.Minute}
+			args := append(append([]string{}, test.args...), "--", program)
+			var stdout, stderr lockedBuffer
+
+			// Act
+			exit := gateTurn(runtime, &stdout, &stderr, args...)
+
+			// Assert
+			said := strings.TrimSpace(stderr.String())
+			last := said[strings.LastIndex(said, "\n")+1:]
+			if exit != 124 || !strings.Contains(last, test.wantLast) {
+				t.Fatalf("exit = %d, last line %q; want 124 and %q\n%s", exit, last, test.wantLast, said)
+			}
+			if test.name == "light" && strings.Contains(said, "the line ended it") {
+				t.Fatalf("stderr = %q; want a light run left to its own bound", said)
+			}
+			if holding, waiting, err := verify.Line(slots); err != nil || len(holding)+len(waiting) != 0 {
+				t.Fatalf("line = %+v, %+v, %v; want it free", holding, waiting, err)
 			}
 		})
 	}

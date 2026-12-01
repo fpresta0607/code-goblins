@@ -61,9 +61,10 @@ const (
 	// turnIdle is how long a run of any age may go without work, past the
 	// gate's plan read.
 	turnIdle = 20 * time.Minute
-	// turnWork is the processor time that counts as work: 0.15 seconds a
-	// minute over turnIdle, under the quietest real run's rate.
-	turnWork = 3 * time.Second
+	// turnWork is the processor time that counts as work: 0.35 seconds a
+	// minute over turnIdle, over the 0.1 to 0.3 a waiting goblins process
+	// uses and under the 0.5 of the quietest real run.
+	turnWork = 7 * time.Second
 )
 
 // statusControlCExit is the exit status of a console program Ctrl+C ended.
@@ -279,7 +280,7 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	}
 	// A light turn has its bound already.
 	if !executor.Admission.IsLight {
-		executor.Monitor.Hold = heavyTurnHold(run, executor.Admission.IsDocker, request.executionLimit, stderr)
+		executor.Monitor.Hold = heavyTurnHold(run, executor.Admission.IsDocker, request.executionLimit, runtime.turnHold, stderr)
 	}
 	environment := os.Environ()
 	for _, entry := range bound.environment {
@@ -365,12 +366,12 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	}
 	switch {
 	case errors.Is(runError, verify.ErrIdle):
-		ended = fmt.Sprintf("the line ended it, since its processes did no work for %s while it held the turn. Find what it waited on, such as a prompt, a sign-in or a wait with no limit, and run it again once that cannot hang.", turnIdle)
+		ended = fmt.Sprintf("the line ended it, since its processes did no work for %s while it held the turn. Find what it waited on, such as a prompt, a sign-in or a wait with no limit, and run it again once that cannot hang.", runtime.turnHold.Idle)
 		fmt.Fprintf(stderr, "goblins gate turn: %s Execution record: %s\n", ended, record)
 		tell(exitExecutionLimit)
 		return exitExecutionLimit
 	case errors.Is(runError, verify.ErrCap):
-		ended = fmt.Sprintf("the line ended it, since it held the turn past its cap of %s, and a run past its cap keeps the turn only while it works, for %s more at most. Split it into shorter runs, or give it its own --execution-limit when it truly needs longer.", turnCap, turnOvertime)
+		ended = fmt.Sprintf("the line ended it, since it held the turn past its cap of %s, and a run past its cap keeps the turn only while it works, for %s more at most. Split it into shorter runs, or give it its own --execution-limit when it truly needs longer.", runtime.turnHold.Cap, runtime.turnHold.Overtime)
 		fmt.Fprintf(stderr, "goblins gate turn: %s Execution record: %s\n", ended, record)
 		tell(exitExecutionLimit)
 		return exitExecutionLimit
@@ -417,21 +418,22 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	return exit
 }
 
-// heavyTurnHold is how long a heavy turn running run is held: only while the
-// run works, and past turnCap only while it still works, unless the run
-// states its own execution limit, which then is its cap (#2409). Work in
-// Docker's or WSL's virtual machine is no processor time of the run's job,
-// so a run that starts Docker (isDocker, or run itself) or WSL is never taken
-// for idle. Passing the cap is said on stderr.
-func heavyTurnHold(run []string, isDocker bool, executionLimit time.Duration, stderr io.Writer) verify.Hold {
-	hold := verify.Hold{Work: turnWork, Idle: turnIdle}
-	if program, _, _ := programName(run[0]); isDocker || startsDocker(run) || program == "wsl" {
+// heavyTurnHold is how long a heavy turn running run is held, by turn, which
+// is the turn* constants but in tests: only while the run works, and past
+// turn's cap only while it still works, unless the run states its own
+// execution limit, which then is its cap (#2409). Work in Docker's or WSL's
+// virtual machine is no processor time of the run's job, so a run that
+// starts Docker (isDocker, or run itself) or WSL is never taken for idle.
+// Passing the cap is said on stderr.
+func heavyTurnHold(run []string, isDocker bool, executionLimit time.Duration, turn verify.Hold, stderr io.Writer) verify.Hold {
+	hold := verify.Hold{Work: turn.Work, Idle: turn.Idle}
+	if isDocker || startsDocker(run) || startsWSL(run) {
 		hold.Work = 0
 	}
 	if executionLimit == 0 {
-		hold.Cap, hold.Busy, hold.Overtime = turnCap, turnBusy, turnOvertime
+		hold.Cap, hold.Busy, hold.Overtime = turn.Cap, turn.Busy, turn.Overtime
 		hold.PassedCap = func() {
-			fmt.Fprintf(stderr, "goblins gate turn: the run passed its turn's cap of %s still working, so it keeps the turn while it works, for %s more at most\n", turnCap, turnOvertime)
+			fmt.Fprintf(stderr, "goblins gate turn: the run passed its turn's cap of %s still working, so it keeps the turn while it works, for %s more at most\n", turn.Cap, turn.Overtime)
 		}
 	}
 	return hold
@@ -759,18 +761,33 @@ func detachedArguments(request gateTurnRequest) []string {
 // engine coming up (#2808).
 const dockerEngineRoom uint64 = 2 << 30
 
-// startsDocker says command starts Docker: the program it runs, or one the
+// startsDocker says command starts Docker: commandRuns the docker or
+// docker-compose program, bare or as its executable's path, or goblins
+// services up. A script the command runs is not read, which --docker
+// declares.
+func startsDocker(command []string) bool {
+	return commandRuns(command, runsDocker)
+}
+
+// startsWSL says command starts WSL: commandRuns the wsl program, bare or as a
+// path, with or without its .exe.
+func startsWSL(command []string) bool {
+	return commandRuns(command, func(program string, _ []string) bool {
+		name, _, _ := programName(program)
+		return name == "wsl"
+	})
+}
+
+// commandRuns says runs holds for the program command runs, or for one the
 // command string of a shell (cmd, sh, bash, pwsh or powershell) runs, its
 // arguments after its /c, -c or -Command, at the string's start or after &,
-// &&, |, ||, ; or (, is the docker or docker-compose program, bare or as its
-// executable's path, or is goblins services up. A word anywhere else, as a
-// folder, a test's name, a search's or a commit message's, starts nothing,
-// and a script the command runs is not read, which --docker declares.
-func startsDocker(command []string) bool {
+// &&, |, ||, ; or (, with the words after it. A word anywhere else, as a
+// folder, a test's name, a search's or a commit message's, runs nothing.
+func commandRuns(command []string, runs func(program string, arguments []string) bool) bool {
 	if len(command) == 0 {
 		return false
 	}
-	if runsDocker(command[0], command[1:]) {
+	if runs(command[0], command[1:]) {
 		return true
 	}
 	if shell, _, _ := programName(command[0]); !slices.Contains([]string{"cmd", "sh", "bash", "pwsh", "powershell"}, shell) {
@@ -784,7 +801,7 @@ func startsDocker(command []string) bool {
 	}
 	for _, statement := range strings.FieldsFunc(strings.Join(command[at+1:], " "), func(r rune) bool { return strings.ContainsRune("&|;(", r) }) {
 		words := strings.FieldsFunc(statement, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`"')<>`, r) })
-		if len(words) > 0 && runsDocker(words[0], words[1:]) {
+		if len(words) > 0 && runs(words[0], words[1:]) {
 			return true
 		}
 	}

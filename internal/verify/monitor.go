@@ -163,7 +163,8 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 	}
 	var exitedAt, pressedSince time.Time
 	hold := monitor.Hold
-	workedAt, worked, hasPassedCap := start, time.Duration(0), false
+	heldFrom, workedAt, polledAt := start, start, start
+	worked, hasPassedCap := time.Duration(0), false
 	ticker := time.NewTicker(monitor.Poll)
 	defer ticker.Stop()
 	var failure error
@@ -171,6 +172,14 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 		if failure = ctx.Err(); failure != nil {
 			break
 		}
+		// A machine that paused, as a laptop that sleeps does, stopped the
+		// run with it, so the hold counts none of a poll that came more than
+		// awake.PauseAfter late, as an awake timeout does.
+		polled := time.Now()
+		if late := polled.Sub(polledAt) - monitor.Poll; late > awake.PauseAfter {
+			heldFrom, workedAt = heldFrom.Add(late), workedAt.Add(late)
+		}
+		polledAt = polled
 		if monitor.Headroom == nil {
 			failure = errors.New("verify: machine headroom cannot be read")
 			break
@@ -225,7 +234,7 @@ func (monitor Monitor) Watch(ctx context.Context, tree MeasuredJob) (Measurement
 		}
 		// What the command left once its own process exited is the linger's.
 		if exitedAt.IsZero() {
-			held, quiet := time.Since(start), time.Since(workedAt)
+			held, quiet := time.Since(heldFrom), time.Since(workedAt)
 			if hold.Idle > 0 && quiet >= hold.Idle {
 				failure = fmt.Errorf("%w: its processes used under %s of processor time in %s", ErrIdle, hold.Work, quiet.Round(time.Second))
 				break
