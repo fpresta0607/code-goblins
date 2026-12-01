@@ -298,10 +298,11 @@ export function leadAndRest(text: string): { lead: string; rest: string } {
 // A question's title, its first line, which its card shows as its heading
 // and its row in the Command Center shows whole, and the rest of its
 // decision. A question that opens with a bullet, a fenced block or a table
-// row has no title: all of it is the rest, as written.
+// row, or whose first line is longer than the 80 characters a title holds,
+// has no title: all of it is the rest, as written.
 export function titleAndRest(decision: string): { title: string; rest: string } {
   const { lead, rest } = leadAndRest(decision);
-  return BULLET.test(lead) || /^(`{3,}|~{3,})/.test(lead) ? { title: "", rest: decision } : { title: lead, rest };
+  return BULLET.test(lead) || /^(`{3,}|~{3,})/.test(lead) || [...lead].length > 80 ? { title: "", rest: decision } : { title: lead, rest };
 }
 
 // A question's decision and the evidence its asker put after a line that

@@ -1918,3 +1918,40 @@ func TestNotifyRefusesAQuestionLongerThanItsCardShowsInTheOpen(t *testing.T) {
 		})
 	}
 }
+
+// Only a question that becomes his card is held to what it shows in the open:
+// a blocked report with no choices and no page stays the CEO's, and a
+// helper's question goes to its parent's terminal, so a long one of either is
+// still recorded.
+func TestNotifyRecordsALongBlockedReportThatBecomesNoCard(t *testing.T) {
+	long := "Cannot reach the staging database because the VPN credentials expired overnight and I need new ones"
+	cases := map[string]struct {
+		args   []string
+		wakes  int
+		status string
+	}{
+		"a report with no choices": {args: []string{"g1", "--blocked", long}, wakes: 1, status: "g1"},
+		"a helper's question":      {args: []string{"g1-h1", "--blocked", long + " options: Wait for new ones (Recommended) | Use the local database"}, wakes: 0, status: "g1-h1"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h, runtime, _ := helperHome(t, nil)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runNotify(c.args, &stdout, &stderr, runtime)
+
+			// Assert
+			if exit != 0 {
+				t.Fatalf("exit = %d, stderr = %s; want the long report recorded", exit, stderr.String())
+			}
+			if records, err := wake.Pending(h.State); err != nil || len(records) != c.wakes {
+				t.Errorf("wake records = %+v, %v; want %d", records, err, c.wakes)
+			}
+			if lines, _ := state.TailStatus(h.State, c.status, 1); len(lines) != 1 || !strings.Contains(lines[0], "VPN credentials expired") {
+				t.Errorf("status = %v, want the long report on %s's log", lines, c.status)
+			}
+		})
+	}
+}

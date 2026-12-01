@@ -21,7 +21,7 @@ Write it for a person who has not followed the work: those lines give the recomm
 Put that evidence, with every finding, identifier, receipt and doubt it rests on, after a line that reads only `Details:`: the card folds it under Technical details, and the CEO's wake and History keep the whole text.
 The first line is the card's title and the words of its row in the Command Center, so it holds at most 80 characters.
 Before `Details:` a question holds at most three `- ` lines and 60 words, title included.
-`goblins question` and `goblins notify --blocked` refuse a longer one before anything is recorded, naming the limit it broke and saying to move the rest under `Details:`.
+`goblins question`, and `goblins notify --blocked` for a goblin's own question with choices or a page, refuse a longer one before anything is recorded, naming the limit it broke and saying to move the rest under `Details:`.
 
 ```text
 Fix the three review findings in one managed round?

@@ -41,7 +41,8 @@ Its `- ` lines give the recommendation and what each choice does in plain words,
 `goblins drain` shows it as a decision with those choices listed.
 A detail on a line after the choices is recorded before them, so it never joins a choice.
 A question that writes `options:` more than once, has fewer than two choices after it on its line, or offers a choice that is only a letter or number is refused before anything is recorded, with how to ask.
-So is a question longer than its card shows in the open: a first line, which is the card's title, over 80 characters, or more than three `- ` lines or 60 words before `Details:`.
+So is a question that becomes his card, a goblin's own with choices or a page, when it is longer than that card shows in the open: a first line, which is the card's title, over 80 characters, or more than three `- ` lines or 60 words before `Details:`.
+A blocked report with neither, which stays the CEO's, and a helper's question, which goes to its parent's terminal, are not held to these limits.
 That refusal names the limit it broke and says to move the rest under `Details:`.
 The same question sent again while it still waits unanswered is the same decision: the goblin is told, and the CEO is not woken again.
 `--working` and `--waiting-on` are status for the board: they wake nobody and replace a stale blocked or failed reading, except that waiting on the Overlord wakes the CEO and puts an item in the Command Center, which a later `--blocked` question does not replace (the goblin waits on both, so it never files the wait again), and a wait on the CEO (`--waiting-on ceo`) or on a backlog row of kind `goblins` wakes the CEO once it has lasted 10 minutes ([Supervision](../contract/supervision.md#supervision)); a wait on another task clears itself when that task reports done, and the CEO releases any wait with `goblins notify <id> --working "<what>"`.

@@ -2435,7 +2435,7 @@ One whose fence names a shell, `powershell`, `pwsh`, `cmd`, `bash`, `sh` or `zsh
 A local path in either is a link to the whole path, as one in the question's words is, drawn in its line's own type with its underline and folder and wrapping after its separators as the block's words do.
 `--message-file <file>`, on `goblins question` or a goblin's `--blocked` question with choices, gives the question a message he sends himself, such as an email, which the question holds as `mail` and its card shows under its text as a [step card](#step-cards) does.
 The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
-A question that opens with a bullet, a fenced block or a table row has no title, so its card shows it whole as body text and its inbox row on at most two lines.
+A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
 `goblins question` and `goblins notify --blocked` hold the title to 80 characters and the words before `Details:` to three `- ` lines and 60 words, as the [decisions procedure](contract/decisions.md#user-decisions-on-the-board) says.
 No choice is preselected and written text is sent only when Other is selected.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
