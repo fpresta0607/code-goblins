@@ -1,0 +1,23 @@
+/* The CEO in his state: one picture of the sheet that
+   frontend/art/goblin-3d/render_states.py renders from his 3D model, three
+   pictures across and two down in the order below, at 96 px and at 192 px
+   for sharp screens. When his state changes the picture makes one short
+   move and then stays still, so at rest nothing is drawn. Each move keeps
+   his feet where they are: the picture's lower edge cuts through his body,
+   and lifting it would show the cut. */
+.ceo-state { display: block; width: 96px; height: 96px; flex: none; background-image: image-set(url('/assets/goblin-ceo-states-96.webp') 1x, url('/assets/goblin-ceo-states-192.webp') 2x); background-size: 300% 200%; background-repeat: no-repeat; transform-origin: 50% 100%; }
+.ceo-state.state-idle { background-position: 0 0; }
+.ceo-state.state-thinking { background-position: 50% 0; }
+.ceo-state.state-working { background-position: 100% 0; }
+.ceo-state.state-waiting { background-position: 0 100%; }
+.ceo-state.state-done { background-position: 50% 100%; }
+.ceo-state.state-failed { background-position: 100% 100%; }
+/* Done is a small bounce, failed a small shake, and every other change a
+   small settle. */
+.ceo-state.moved { animation: ceo-state-settle .4s cubic-bezier(.2, .8, .2, 1); }
+.ceo-state.moved.state-done { animation: ceo-state-bounce .5s cubic-bezier(.2, .8, .2, 1); }
+.ceo-state.moved.state-failed { animation: ceo-state-shake .45s ease-in-out; }
+@keyframes ceo-state-settle { from { transform: scale(.96); } }
+@keyframes ceo-state-bounce { 30% { transform: scale(.96, 1.06); } 60% { transform: scale(1.02, .98); } }
+@keyframes ceo-state-shake { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .ceo-state.moved { animation: none; } }
