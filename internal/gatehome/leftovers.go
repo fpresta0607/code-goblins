@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/installbase"
 )
 
 // MoveLock is the file in the fleet home's state that one move of the gate's
@@ -35,11 +37,25 @@ type Swept struct {
 // move by hand may have made. measure is told each place before it goes; a
 // link in it goes as a link alone, never what it leads to, and the marker
 // goes last, so a sweep cut short leaves a copy the next one still knows.
+//
+// old is the home a process found, which may be older than the move: a
+// process started while the user's NM_HOME named old still carries it after a
+// move set NM_HOME to the Dev Drive. So it also removes nothing while the
+// user's NM_HOME names the Dev Drive, and keeps a marked copy a gate daemon
+// has run in, which a move ended outright after starting the daemon there
+// leaves marked beside the live home.
 func SweepLeftovers(old, devDrive, lock string, measure func(path string) int64) (swept []Swept, isMoving bool, err error) {
 	if devDrive == "" || isUnder(old, devDrive) {
 		return nil, false, nil
 	}
 	if _, isLink := linkTarget(old); isLink {
+		return nil, false, nil
+	}
+	user, isSet, err := installbase.UserVariable(Variable)
+	if err != nil {
+		return nil, false, err
+	}
+	if isSet && user != "" && isUnder(user, devDrive) {
 		return nil, false, nil
 	}
 	unlock, isTaken, err := lockFile(lock)
@@ -71,6 +87,17 @@ func leftovers(old, devDrive string) ([]string, error) {
 	isMarked := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
+	}
+	if isMarked {
+		// A move carries none of a daemon's own files, so a copy that holds
+		// one is a home a daemon has run in.
+		for _, runtime := range []string{"socket", "daemon.pid", "daemon.lock"} {
+			if _, err := os.Lstat(filepath.Join(target, runtime)); err == nil {
+				isMarked = false
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				return nil, err
+			}
+		}
 	}
 	if isMarked {
 		plan, err := planCopy(old, target, devDrive, time.Time{})

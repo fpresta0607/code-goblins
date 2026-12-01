@@ -108,6 +108,51 @@ func TestSweepLeftoversKeepsACopyNoMoveMarked(t *testing.T) {
 	}
 }
 
+// A move ended outright after it set the user's NM_HOME to the Dev Drive and
+// started the daemon there leaves its marker beside the live home, while a
+// process started before the move still finds the old home (#3025).
+func TestSweepLeftoversKeepsAMarkedCopyThatMayBeTheLiveHome(t *testing.T) {
+	cases := []struct {
+		name string
+		live func(t *testing.T, s scratch)
+	}{
+		{name: "the user's NM_HOME names it", live: func(t *testing.T, s scratch) {
+			if err := s.env.Set(Variable, s.target); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "a daemon wrote its pid there", live: func(t *testing.T, s scratch) {
+			writeFile(t, filepath.Join(s.target, "daemon.pid"), "the new daemon's\n")
+		}},
+		{name: "a daemon holds its lock there", live: func(t *testing.T, s scratch) {
+			writeFile(t, filepath.Join(s.target, "daemon.lock"), "")
+		}},
+		{name: "a daemon listens there", live: func(t *testing.T, s scratch) {
+			writeFile(t, filepath.Join(s.target, "socket"), "")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s, _, copied, _ := earlierCopy(t)
+			tc.live(t, s)
+
+			// Act
+			_, _, err := SweepLeftovers(s.old, s.devDrive, s.lock, func(string) int64 { return 0 })
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, kept := range []string{copied, filepath.Join(s.target, "state.sqlite"), filepath.Join(s.target, moveMarker)} {
+				if _, err := os.Stat(kept); err != nil {
+					t.Errorf("%s of the home that may be live was removed: %v", kept, err)
+				}
+			}
+		})
+	}
+}
+
 func TestSweepLeftoversRemovesNothingWhileAMoveRuns(t *testing.T) {
 	// Arrange
 	s, _, copied, aside := earlierCopy(t)

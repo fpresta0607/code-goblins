@@ -52,8 +52,9 @@ type Settings struct {
 	// scratch folder past which its live goblin is told, once, to clear what
 	// it can rebuild.
 	GoblinDiskGB float64 `json:"goblin_disk_gb"`
-	// TempPatterns name the folders in the machine's temporary folder the
-	// fleet's tests and tools leave behind, as filepath.Match patterns.
+	// TempPatterns name the folders the fleet's tests and tools leave behind
+	// in the machine's temporary folder, scratch\.tmp and the gate's tmp, as
+	// filepath.Match patterns.
 	TempPatterns []string `json:"temp_patterns"`
 	// CheckForUpdates lets the board look for a newer release of Code
 	// Goblins when it starts and every few hours; false turns the look off.
