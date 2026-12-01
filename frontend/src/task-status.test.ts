@@ -366,3 +366,24 @@ for (const [name, cloud, text, details] of [
     assert.deepEqual(said.details, [details]);
   });
 }
+
+// A task placed on a machine that works for this board reads, on every
+// surface, as the board words it, sits in In progress, and is never taken
+// for a queued task or a goblin starting on this PC.
+for (const [phase, reason] of [
+  ["waiting", "Waits for desk, which is out of reach"],
+  ["waiting", "Starting on desk"],
+  ["working", "Runs on desk"],
+  ["failed", "Did not start on desk"],
+] as const) {
+  test(`a task placed on another machine reads ${reason}`, () => {
+    const snapshot = board({ phase, reason, machine: "desk", generation: "", since: new Date().toISOString() });
+    const task = zane(snapshot);
+
+    const status = taskStatus(task, snapshot);
+
+    assert.deepEqual(status, { text: reason, phase });
+    assert.equal(task.machine, "desk");
+    assert.equal(taskColumn(task), "In progress");
+  });
+}

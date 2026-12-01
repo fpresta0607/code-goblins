@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -68,6 +69,10 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	var queued, roots []string
 	var foldProblems error
 	defect := ""
+	// placing is the first queued task whose project runs on another
+	// machine, placingOn, which it goes to at once: this PC's room, cores
+	// and test slots are not its to wait for.
+	placing, placingOn := "", ""
 	// harnesses is the harness each start or resume would run on, which the
 	// room prices it by.
 	harnesses := map[string]string{}
@@ -102,6 +107,13 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		if plan.isRoot {
 			roots = append(roots, id)
 			continue
+		}
+		if placing == "" && s.Options.Link != nil {
+			// A task whose machine cannot be read starts no differently from
+			// any other, and its start says what could not be read.
+			if machine, err := s.Options.Link.Where(filepath.Base(filepath.Clean(plan.project)), memory.Available); err == nil && machine != "" {
+				placing, placingOn = id, machine
+			}
 		}
 		queued = append(queued, id)
 		if plan.isProductionDefect && defect == "" {
@@ -274,6 +286,9 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			record.Text = "resuming " + asked[0].task + ", which the Overlord resumed"
 		}
 		s.runAsked()
+	case placing != "":
+		record.Text = "sending " + placing + " to the machine its project runs on"
+		startErr = s.startQueued(placing, false, placingOn)
 	case isHeldByLine:
 		record.Text = "nothing starts, keeping the test slots open: " + hold
 	case roomShort != "":
@@ -282,7 +297,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		record.isWaitingForRoom = true
 	case defect != "":
 		record.Text = "starting " + defect + ", a reported production defect"
-		startErr = s.startQueued(defect, false)
+		startErr = s.startQueued(defect, false, "")
 	case busy != "":
 		record.Waiting = append(record.Waiting, WaitingWork{ID: waitsOnProcessors, Why: busy})
 		record.Text = "nothing starts: " + bounded(busy, 120)
@@ -292,7 +307,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		problems = errors.Join(problems, s.resumeAutomatically(ready[0]))
 	case len(queued) > 0 && memoryPending == "":
 		record.Text = "starting " + queued[0]
-		startErr = s.startQueued(queued[0], false)
+		startErr = s.startQueued(queued[0], false, "")
 	case memoryPending != "":
 		shortfall := room.Shortfall(memory, harnesses[memoryPending])
 		record.Text = memoryPending + " resumes first: " + bounded(shortfall, 120)

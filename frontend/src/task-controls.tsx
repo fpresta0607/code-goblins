@@ -62,8 +62,9 @@ export function TaskControls({ task, snapshot, start }: { task: Task; snapshot: 
     }
   };
   // A card in Completed has nothing running to pause or stop, whatever
-  // session its goblin left before cleanup retires it.
-  if (taskColumn(task) === "Completed") return null;
+  // session its goblin left before cleanup retires it, and a task placed on
+  // another machine is that machine's to change.
+  if (taskColumn(task) === "Completed" || task.machine) return null;
   const name = withoutHarness(task.title) || task.id;
   const end = isQueued ? "Remove" : "Stop";
   const face = (action: string, tone = "") => ({

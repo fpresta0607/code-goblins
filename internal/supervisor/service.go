@@ -27,6 +27,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubapi"
@@ -70,6 +71,10 @@ type Options struct {
 	// the lock after it owns the fleet alone; without it there is none.
 	LeaveFleet   func()
 	RemoteAccess *remoteaccess.Manager
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists and places tasks on;
+	// nil lists none and places nothing.
+	Link *fleetlink.Board
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -1698,6 +1703,10 @@ type Task struct {
 	Runtime RuntimeEvidence `json:"runtime"`
 	// Parent is the goblin a helper works for; empty for every other task.
 	Parent string `json:"parent,omitempty"`
+	// Machine is the machine that works for this board a task is placed
+	// on, which starts it with its own goblins spawn; empty for a task of
+	// this PC.
+	Machine string `json:"machine,omitempty"`
 	// GoblinName and GoblinTitle are the goblin's fun name and title, which
 	// the board shows in place of its id.
 	GoblinName  string `json:"goblin_name,omitempty"`
@@ -2246,6 +2255,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == brief.ID }) {
 			out.Tasks = append(out.Tasks, brief)
+		}
+	}
+	if placed, err := s.placedTasks(); err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
+	} else {
+		for _, task := range placed {
+			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+				out.Tasks = append(out.Tasks, task)
+			}
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {

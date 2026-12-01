@@ -146,3 +146,25 @@ test("a task with no terminal yet says its status where its terminal will be", a
   await card(page).locator(".task-card").click();
   await expect(page.locator(".deck-slot:not([hidden]) .terminal-empty")).toHaveText("Starting");
 });
+
+// A task the board placed on a machine that works for it is that machine's
+// to change: it reads where it stands there on its card and its panel, sits
+// in In progress, and its panel offers no control of this PC's.
+test("a task placed on another machine says where it stands there and offers no control", async ({ page }) => {
+  // Arrange
+  const posted: Posted[] = [];
+  await open(page, zane({ phase: "waiting", reason: "Waits for desk, which is out of reach", machine: "desk" }), posted);
+
+  // Act
+  const onCard = await read(card(page).locator(".plain-status"));
+  await card(page).locator(".task-card").click();
+  await expect(page.locator("#panel-title")).toHaveText(ZANE);
+  await openTaskList(page);
+
+  // Assert
+  expect(onCard.text).toBe("Waits for desk, which is out of reach");
+  await expect(details(page).locator(".panel-status")).toHaveText("Waits for desk, which is out of reach");
+  await expect(board(page).getByRole("region", { name: "In progress", exact: true }).locator(".card-title").getByText(ZANE, { exact: true })).toHaveCount(1);
+  await expect(page.locator(".goblin-panel").getByRole("group", { name: "Controls for Train history" })).toHaveCount(0);
+  expect(posted).toEqual([]);
+});

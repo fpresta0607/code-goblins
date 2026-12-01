@@ -1,0 +1,257 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
+	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/spawn"
+	"github.com/fpresta0607/code-goblins/internal/state"
+)
+
+const (
+	placeBoardHost = "home.tail.example.ts.net"
+	placeDeskHost  = "desk.tail.example.ts.net"
+)
+
+// isolatedHome is a home of its own for one side of a test: its own
+// GOBLINS_HOME while that side runs, with no state override and no projects
+// root from the PC, and the project demo with a check to run.
+func isolatedHome(t *testing.T) home.Home {
+	t.Helper()
+	h := testHome(t)
+	if err := os.MkdirAll(h.State, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDemoChecks(t, h, `[["git","status"]]`)
+	return h
+}
+
+// actAs makes h the home the commands that follow run in.
+func actAs(t *testing.T, h home.Home) {
+	t.Helper()
+	t.Setenv("GOBLINS_HOME", h.Root)
+	t.Setenv("GOBLINS_STATE_OVERRIDE", "")
+	t.Setenv("GOBLINS_PROJECTS_ROOT", "")
+}
+
+// The owner's word for #3031: a goblin started from this board runs on the
+// other machine. Two homes, each with its own GOBLINS_HOME and its own
+// checkout of demo, pair over the tailnet. The board's goblins spawn starts
+// nothing on this PC and sends the brief to the desk, whose own goblins
+// spawn starts the goblin in the desk's checkout, and the board hears it
+// started.
+func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	board, desk := isolatedHome(t), isolatedHome(t)
+	boardCheckout := filepath.Join(t.TempDir(), "demo")
+	deskRoot := t.TempDir()
+	deskCheckout := filepath.Join(deskRoot, "demo")
+	if err := os.MkdirAll(filepath.Join(deskCheckout, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	caller := pairDesk(t, board, desk)
+	actAs(t, board)
+	brief, _ := readyBrief(t, board, boardCheckout)
+	if exit := runWithRuntime([]string{"link", "runs-on", boardCheckout, "desk"}, &bytes.Buffer{}, &bytes.Buffer{}, testCommandRuntimeForHome(board)); exit != 0 {
+		t.Fatalf("runs-on exit %d", exit)
+	}
+
+	// Act
+	boardExit, boardSaid, boardStart := spawnTask(t, board, boardCheckout, brief)
+	actAs(t, desk)
+	var mu sync.Mutex
+	var deskStart *spawn.Request
+	deskSaid := &bytes.Buffer{}
+	worker := &fleetlink.Worker{Dir: linkDir(desk), DataDir: desk.Data, StateDir: desk.State, Read: func() fleetlink.Reading { return fleetlink.Reading{} }, Caller: caller,
+		Spawn: func(_ context.Context, args []string) (string, error) {
+			runtime := testCommandRuntimeForHome(desk)
+			runtime.projectsRoot = func() (string, error) { return deskRoot, nil }
+			request := captureSpawn(&runtime, "spawned task")
+			exit := runWithRuntime(args, deskSaid, deskSaid, runtime)
+			mu.Lock()
+			defer mu.Unlock()
+			if exit == 0 {
+				deskStart = request
+			}
+			return deskSaid.String(), nil
+		}}
+	// The desk beats, at most a hundred times, until the board hears its
+	// start ended: it hears the task waits, takes and starts it, then says
+	// how the start went.
+	link := &fleetlink.Board{Dir: linkDir(board)}
+	for range 100 {
+		if err := worker.Beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if placed, _, _ := link.Placed("task"); placed.State == fleetlink.Started || placed.State == fleetlink.Failed {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Assert
+	if boardExit != 0 || boardStart.ID != "" {
+		t.Fatalf("the board's spawn exit %d, started %+v here, said %s; want nothing started on this PC", boardExit, boardStart, boardSaid)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if deskStart == nil || deskStart.ID != "task" || deskStart.Project != deskCheckout || deskStart.BriefPath != filepath.Join(desk.Data, "task", "brief.md") || deskStart.Harness != "codex" {
+		t.Fatalf("the desk started %+v, said %s; want task in its own checkout from its own copy of the brief on codex", deskStart, deskSaid)
+	}
+	placed, isPlaced, err := link.Placed("task")
+	if err != nil || !isPlaced || placed.State != fleetlink.Started || placed.Machine != "desk" {
+		t.Errorf("the board says %+v (%v), want the task started on the desk", placed, err)
+	}
+	if _, err := os.Stat(state.TaskMetaPath(board.State, "task")); !os.IsNotExist(err) {
+		t.Errorf("the board's PC holds a record of the task: %v", err)
+	}
+}
+
+// pairDesk pairs the desk's home with the board's over the tailnet, as
+// goblins link and goblins join do, and returns the desk's caller.
+func pairDesk(t *testing.T, board, desk home.Home) *http.Client {
+	t.Helper()
+	link := &fleetlink.Board{Dir: linkDir(board), Self: func(context.Context) (remoteaccess.Self, error) {
+		return remoteaccess.Self{Host: placeBoardHost, Peers: []string{placeDeskHost}}, nil
+	}}
+	server := httptest.NewTLSServer(link)
+	t.Cleanup(server.Close)
+	transport := server.Client().Transport.(*http.Transport).Clone()
+	address := server.Listener.Addr().String()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, address)
+	}
+	transport.TLSClientConfig.ServerName = "example.com"
+	caller := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	printed, err := link.NewLink("https://" + placeBoardHost + ":4311")
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := remoteaccess.Self{Host: placeDeskHost, Peers: []string{placeBoardHost}}
+	if _, err := fleetlink.Join(context.Background(), linkDir(desk), printed, self, caller); err != nil {
+		t.Fatal(err)
+	}
+	return caller
+}
+
+// A task of a project that runs on a machine out of reach waits for it:
+// goblins spawn starts nothing on this PC, says so, and refuses to place
+// it twice. Taken back with goblins link cancel and set to run on this PC,
+// it starts here.
+func TestATaskWaitsForItsMachineAndNeverStartsOnThisPCInstead(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	board := isolatedHome(t)
+	actAs(t, board)
+	checkout := filepath.Join(t.TempDir(), "demo")
+	paired(t, board, "desk")
+	brief, _ := readyBrief(t, board, checkout)
+	runtime := testCommandRuntimeForHome(board)
+	if exit := runWithRuntime([]string{"link", "runs-on", checkout, "desk"}, &bytes.Buffer{}, &bytes.Buffer{}, runtime); exit != 0 {
+		t.Fatalf("runs-on exit %d", exit)
+	}
+
+	// Act
+	placeExit, placeSaid, placeStart := spawnTaskSaying(t, board, checkout, brief)
+	twiceExit, twiceSaid, twiceStart := spawnTaskSaying(t, board, checkout, brief)
+	cancelExit := runWithRuntime([]string{"link", "cancel", "task"}, &bytes.Buffer{}, &bytes.Buffer{}, runtime)
+	hereExit := runWithRuntime([]string{"link", "runs-on", checkout, "this-pc"}, &bytes.Buffer{}, &bytes.Buffer{}, runtime)
+	localExit, localSaid, localStart := spawnTaskSaying(t, board, checkout, brief)
+
+	// Assert
+	if placeExit != 0 || placeStart.ID != "" || !strings.Contains(placeSaid, "never starts on this PC instead") {
+		t.Errorf("spawn exit %d, started %+v, said %q; want the task sent to the desk and nothing started here", placeExit, placeStart, placeSaid)
+	}
+	if twiceExit != 1 || twiceStart.ID != "" || !strings.Contains(twiceSaid, "task waits for desk already") {
+		t.Errorf("a second spawn exit %d, started %+v, said %q; want it refused", twiceExit, twiceStart, twiceSaid)
+	}
+	if cancelExit != 0 || hereExit != 0 || localExit != 0 || localStart.ID != "task" {
+		t.Errorf("cancel exit %d, runs-on exit %d, spawn exit %d started %+v said %q; want it started on this PC", cancelExit, hereExit, localExit, localStart, localSaid)
+	}
+}
+
+// goblins spawn --machine sends a task to the machine it names, whatever
+// its project's setting, as the supervisor does once it chose where the
+// task goes. A machine never paired is refused, and so is a delivery
+// exception for a task that goes to another machine, which approves its
+// own.
+func TestSpawnSendsATaskToTheMachineItNames(t *testing.T) {
+	for name, c := range map[string]struct {
+		runsOn  string
+		flags   []string
+		exit    int
+		said    string
+		machine string
+	}{
+		"a paired machine, the project on this PC": {runsOn: "this-pc", flags: []string{"--machine", "desk"}, said: "task goes to desk", machine: "desk"},
+		"a machine never paired":                   {runsOn: "this-pc", flags: []string{"--machine", "laptop"}, exit: 1, said: `no machine named "laptop" is paired`},
+		"a delivery exception":                     {runsOn: "desk", flags: []string{"--delivery-exception", "the Overlord said so"}, exit: 1, said: "approves its own delivery exceptions"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			board := isolatedHome(t)
+			actAs(t, board)
+			checkout := filepath.Join(t.TempDir(), "demo")
+			paired(t, board, "desk")
+			brief, _ := readyBrief(t, board, checkout)
+			if exit := runWithRuntime([]string{"link", "runs-on", checkout, c.runsOn}, &bytes.Buffer{}, &bytes.Buffer{}, testCommandRuntimeForHome(board)); exit != 0 {
+				t.Fatalf("runs-on exit %d", exit)
+			}
+
+			// Act
+			exit, said, started := spawnTaskSaying(t, board, checkout, brief, c.flags...)
+
+			// Assert
+			placed, isPlaced, err := (&fleetlink.Board{Dir: linkDir(board)}).Placed("task")
+			if exit != c.exit || started.ID != "" || !strings.Contains(said, c.said) {
+				t.Errorf("spawn exit %d, started %+v, said %q; want exit %d, nothing started here, and %q said", exit, started, said, c.exit, c.said)
+			}
+			if err != nil || isPlaced != (c.machine != "") || placed.Machine != c.machine {
+				t.Errorf("placed %t on %q, %v; want on %q", isPlaced, placed.Machine, err, c.machine)
+			}
+		})
+	}
+}
+
+// paired records name as a machine paired with the board home, as goblins
+// join leaves it.
+func paired(t *testing.T, board home.Home, name string) {
+	t.Helper()
+	dir := filepath.Join(linkDir(board), "machines")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(fleetlink.Machine{Name: name, Key: make([]byte, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// spawnTaskSaying runs goblins spawn for task as spawnTask does, and
+// returns everything it printed.
+func spawnTaskSaying(t *testing.T, h home.Home, checkout, brief string, flags ...string) (int, string, *spawn.Request) {
+	t.Helper()
+	runtime := testCommandRuntimeForHome(h)
+	request := captureSpawn(&runtime, "spawned task")
+	var said bytes.Buffer
+	exit := runSpawn(append([]string{"task", "--project", checkout, "--brief", brief, "--harness", "codex"}, flags...), &said, &said, runtime)
+	return exit, said.String(), request
+}
