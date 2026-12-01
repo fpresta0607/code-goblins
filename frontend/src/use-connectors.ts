@@ -7,9 +7,9 @@ import { object, string, type Run, type Task } from "./types";
 
 // What a repair he started answered: its words, the Command Center card of
 // its run, and the sign-in page it opened.
-export interface Repair { notice: string; runId: string; signIn: string }
+export interface Repair { notice: string; runId: string; signIn: string; project: string }
 
-const NO_REPAIR: Repair = { notice: "", runId: "", signIn: "" };
+const NO_REPAIR: Repair = { notice: "", runId: "", signIn: "", project: "" };
 
 // How often the snapshot is read again while a level is being checked, and how
 // many times in a row: a check that never ends is read for a minute, then left
@@ -91,7 +91,7 @@ export function useConnectors(tasks: Task[], runs: Run[], instance: string, onRe
     const result = object(await post("/api/connectors/fix", { project, connection, action }));
     const runId = string(result.run_id), url = string(result.url);
     const signIn = url && new URL(url).protocol === "https:" ? url : "";
-    setRepair({ notice: string(result.message), runId, signIn });
+    setRepair({ notice: string(result.message), runId, signIn, project });
     if (runId) onRepair("run:" + runId);
     if (signIn) {
       signInProject.current = project;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { allRows } from "./connector-rows.ts";
-import { carriersWords, goblinScope, listWords, pcScope, projectScope, treeProjects, yoursCount } from "./connector-scopes.ts";
+import { foldWords, goblinScope, grantRows, listWords, pcCount, projectConnectors, treeProjects, yoursCount } from "./connector-scopes.ts";
 import { parseConnectorSnapshot } from "./connector-snapshot.ts";
 
 const AT = "2026-11-25T10:00:00Z";
@@ -45,16 +45,13 @@ test("This PC counts what every goblin gets, the harness sign-ins with it, and l
   const view = snapshot();
 
   // Act
-  const pc = pcScope(view);
+  const counts = [pcCount(view), yoursCount(view)];
 
   // Assert
-  assert.equal(pc.total, 6);
-  assert.equal(pc.words, "2 tools, 2 harness sign-ins, 1 credential and 1 built-in");
-  assert.deepEqual(pc.groups.map((group) => [group.title, group.count]), [["Command-line tools", 2], ["Harness sign-ins", 2], ["User environment credentials", 1], ["Built in to every goblin", 1]]);
-  assert.equal(yoursCount(view), 2);
+  assert.deepEqual(counts, [6, 2]);
 });
 
-test("the tree lists projects with a goblin first, each with what it keeps private and what its repository holds, its goblins under it with what each carries", () => {
+test("the tree lists projects with a goblin first, each with how many connectors it holds and whether one needs a look, its goblins under it", () => {
   // Arrange
   const view = snapshot();
 
@@ -62,14 +59,12 @@ test("the tree lists projects with a goblin first, each with what it keeps priva
   const { shown, more } = treeProjects(view, nameOf);
 
   // Assert
-  assert.deepEqual(shown.map((each) => [each.name, each.about, each.isTroubled]), [
-    ["acme", "9 private · 2 in repo", true], ["globex", "1 private", false], ["quiet-1", "2 private", false], ["quiet-2", "0 private", false],
-  ]);
-  assert.deepEqual(shown[0].goblins.map((each) => [each.name, each.carries, each.isTroubled]), [["Zeke", 2, true], ["Ivy", 1, false]]);
+  assert.deepEqual(shown.map((each) => [each.name, each.count, each.isTroubled]), [["acme", 11, true], ["globex", 1, false], ["quiet-1", 2, false], ["quiet-2", 0, false]]);
+  assert.deepEqual(shown[0].goblins.map((each) => [each.name, each.isTroubled]), [["Zeke", true], ["Ivy", false]]);
   assert.equal(more, 3);
 });
 
-test("the tree lists every project with a goblin, past the four it shows at least, and says a project not checked yet", () => {
+test("the tree lists every project with a goblin, past the four it shows at least", () => {
   // Arrange
   const view = snapshot();
   view.goblins.push(...["quiet-1", "quiet-2", "quiet-3", "fresh"].map((name, at) => ({ ...view.goblins[2], task: "t-" + (at + 4), project: name })));
@@ -79,73 +74,59 @@ test("the tree lists every project with a goblin, past the four it shows at leas
 
   // Assert
   assert.deepEqual(shown.map((each) => each.name), ["quiet-1", "acme", "quiet-2", "globex", "quiet-3", "fresh"]);
-  assert.equal(shown[5].about, "not checked yet");
   assert.equal(more, 1);
 });
 
-test("a project's page puts its repository's servers apart from its private services, trouble first, says who carries each and folds the quiet ones past six", () => {
-  // Arrange
-  const view = snapshot();
-  const rows = allRows(view, nameOf);
-
-  // Act
-  const { servers, services: shown, folded } = projectScope(view, rows, "acme", nameOf);
-
-  // Assert
-  assert.deepEqual(servers.map((row) => [row.name, row.word, row.about]), [["Docs", "Failed", ""], ["Supabase", "Not given", "also a service below"]]);
-  assert.deepEqual(shown.map((row) => [row.name, row.word, row.about]), [
-    ["Service 7", "Missing", "no goblin carries it"], ["Service 8", "Missing", "no goblin carries it"],
-    ["Service 1", "Set", "Zeke, Ivy carry it"], ["Service 2", "Set", "no goblin carries it"], ["Service 3", "Set", "no goblin carries it"], ["Service 4", "Set", "no goblin carries it"],
-  ]);
-  assert.deepEqual(folded.map((row) => [row.name, row.about]), [["Service 5", "no goblin carries it"], ["Service 6", "no goblin carries it"], ["Supabase", "Zeke carries it · also a server above"]]);
-});
-
-test("a project shows every service that needs a look even past six", () => {
-  // Arrange
-  const view = parseConnectorSnapshot({ machine: { checked_at: AT, items: [] }, projects: [project("busy", services(9, [1, 2, 3, 4, 5, 6, 7]))], goblins: [] });
-
-  // Act
-  const { services: shown, folded } = projectScope(view, allRows(view, nameOf), "busy", nameOf);
-
-  // Assert
-  assert.equal(shown.length, 7);
-  assert.deepEqual(folded.map((row) => row.name), ["Service 8", "Service 9"]);
-});
-
-test("a goblin's page parts what it is granted, what it is not and what its session holds, its failures first", () => {
+test("a project's connectors are its repository's servers and its services, trouble first", () => {
   // Arrange
   const rows = allRows(snapshot(), nameOf);
 
   // Act
-  const { granted, notGiven, servers, serversNotGiven, session } = goblinScope(rows, "t-1");
+  const listed = projectConnectors(rows, "acme").map((row) => [row.name, row.word]);
 
   // Assert
-  assert.deepEqual(granted.map((row) => [row.name, row.grant]), [["Service 1", "revoke"], ["Supabase", "revoke"]]);
-  assert.deepEqual(notGiven.map((row) => [row.name, row.grant]), [["Service 2", "grant"]]);
-  assert.deepEqual([servers, serversNotGiven], [[], []]);
-  assert.deepEqual(session.map((row) => [row.name, row.word]), [["Docs", "Failed to load"], ["Search", "Loaded"]]);
+  assert.deepEqual(listed.slice(0, 3), [["Service 7", "Missing"], ["Service 8", "Missing"], ["Docs", "Failed"]]);
+  assert.equal(listed.length, 11);
 });
 
-test("a goblin given its project's MCP server of a service's name lists it apart from the services, and is not counted or named as carrying the service", () => {
+test("a goblin's page parts what it is given, what it is not and what its session holds, its failures first", () => {
   // Arrange
-  const view = snapshot();
-  const rows = allRows(view, nameOf);
+  const rows = allRows(snapshot(), nameOf);
 
   // Act
-  const { granted, notGiven, servers, serversNotGiven } = goblinScope(rows, "t-2");
-  const ivy = treeProjects(view, nameOf).shown[0].goblins[1];
-  const supabase = projectScope(view, rows, "acme", nameOf).folded.find((row) => row.name === "Supabase");
+  const zeke = goblinScope(rows, "t-1");
+  const ivy = goblinScope(rows, "t-2");
 
   // Assert
-  assert.deepEqual([granted.map((row) => row.name), notGiven.map((row) => row.name)], [["Service 1"], []]);
-  assert.deepEqual([servers.map((row) => [row.name, row.grant]), serversNotGiven.map((row) => [row.name, row.grant])], [[["Supabase", "revoke"]], [["Docs", "grant"]]]);
-  assert.deepEqual([ivy.name, ivy.carries], ["Ivy", 1]);
-  assert.equal(supabase?.about, "Zeke carries it · also a server above");
+  assert.deepEqual(zeke.given.map((row) => [row.name, row.grant]), [["Service 1", "revoke"], ["Supabase", "revoke"]]);
+  assert.deepEqual(zeke.notGiven.map((row) => [row.name, row.grant]), [["Service 2", "grant"]]);
+  assert.deepEqual(zeke.session.map((row) => [row.name, row.word]), [["Docs", "Failed to load"], ["Search", "Loaded"]]);
+  assert.deepEqual(ivy.given.map((row) => [row.name, row.kind]), [["Service 1", "service"], ["Supabase", "mcp"]]);
+  assert.deepEqual(ivy.notGiven.map((row) => [row.name, row.kind]), [["Docs", "mcp"]]);
 });
 
-for (const [names, words] of [[[], "no goblin carries it"], [["Zeke"], "Zeke carries it"], [["Zeke", "Ivy", "Fern"], "Zeke, Ivy, Fern carry it"]] as const) {
-  test(`carriers of ${names.length} goblins read "${words}"`, () => {
-    assert.equal(carriersWords([...names]), words);
+test("a project's item can be given to or taken back from each goblin of the project by that goblin's row of the same item, a server apart from a service of its name", () => {
+  // Arrange
+  const rows = allRows(snapshot(), nameOf);
+  const of = (group: string, name: string) => rows.find((row) => row.level === "project" && row.project === "acme" && row.group === group && row.name === name)!;
+
+  // Act
+  const service = grantRows(rows, of("service", "Supabase")).map((row) => [row.task, row.grant]);
+  const server = grantRows(rows, of("mcp", "Supabase")).map((row) => [row.task, row.grant]);
+  const quiet = grantRows(rows, of("service", "Service 3"));
+  const ofGoblin = grantRows(rows, rows.find((row) => row.level === "goblin")!);
+
+  // Assert
+  assert.deepEqual([service, server, quiet, ofGoblin], [[["t-1", "revoke"]], [["t-2", "revoke"]], [], []]);
+});
+
+for (const [names, words] of [
+  [[], ""], [["GitHub"], "GitHub"], [["GitHub", "Vercel", "Neon"], "GitHub, Vercel and Neon"],
+  [["GitHub", "Vercel", "Neon", "Notion", "Qdrant"], "GitHub, Vercel, Neon and 2 more"], [["GitHub", "GitHub", "GitHub", "Neon"], "GitHub, Neon and 2 more"],
+  [["GitHub", "GitHub"], "GitHub and 1 more"],
+] as const) {
+  test(`a fold of ${names.length} rows reads "${words}"`, () => {
+    assert.equal(foldWords([...names]), words);
   });
 }
 

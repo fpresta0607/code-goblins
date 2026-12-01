@@ -35,7 +35,10 @@ export function item(level: string, group: string, kind: string, name: string, s
   return { id: kind + ":" + name, level, group, kind, name, status, checked_at: minutesBefore(4), ...extra };
 }
 
-export const level = (items: Json[], checkedMinutesAgo = 4): LevelJson => ({ items, checked_at: minutesBefore(checkedMinutesAgo), checking: false });
+// A level's items were checked when the level was, as the supervisor stamps them.
+export const level = (items: Json[], checkedMinutesAgo = 4): LevelJson => ({
+  items: items.map((each) => ({ ...each, checked_at: minutesBefore(checkedMinutesAgo) })), checked_at: minutesBefore(checkedMinutesAgo), checking: false,
+});
 
 export function supervisorWith(view: Omit<View, "instance">): Supervisor {
   const supervisor: Supervisor = {

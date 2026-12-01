@@ -6,8 +6,9 @@ import type { PanelControl } from "./panel-row";
 // menu opens on its first item and closes on a choice or on Escape, which hand
 // the keyboard back to More, and on a press anywhere else; Up and Down move
 // through it. When the row finds room for every control again, More goes and
-// the keyboard it held goes to the panel.
-export function PanelMore({ controls }: { controls: PanelControl[] }) {
+// the keyboard it held goes to the panel. label names it where several share
+// a view, as each row of the Connectors page has its own.
+export function PanelMore({ controls, label = "More" }: { controls: PanelControl[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -38,8 +39,8 @@ export function PanelMore({ controls }: { controls: PanelControl[] }) {
     }
   };
   return <div ref={box} className="panel-more" onKeyDown={onKeyDown}>
-    <button ref={button} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
-    {open && <div className="panel-more-menu" role="menu" aria-label="More">
+    <button ref={button} className="icon-button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" /></button>
+    {open && <div className="panel-more-menu" role="menu" aria-label={label}>
       {controls.map((control) => <button key={control.id} className="labelled-button" role="menuitem" onClick={() => { setOpen(false); button.current?.focus(); control.onPress(); }}><Icon name={control.icon} /><span>{control.name}</span></button>)}
     </div>}
   </div>;

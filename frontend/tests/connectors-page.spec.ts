@@ -1,11 +1,14 @@
 import { fleet, NOW, play, type Supervisor } from "./connectors-supervisor";
 import { expect, holdStream, openTaskList, taskList, test, type Locator, type Page } from "./site";
 
-// The Connectors page as a tree of where connectors live (#3010, after the
-// drill-down of #2902): This PC, then each project with its goblins under it,
-// then your own Claude and Codex, each row tagged with its scope, and a search
-// over every level. One page in the board, reached from its top bar,
-// whose supervisor is played here.
+// The Connectors page (#3021, after the tree of #3010 and the drill-down of
+// #2902), laid out as the connector pages of Claude, Cursor and Codex are:
+// each connector one row of its logo, its name and one quiet line, its details
+// in a detail view the row opens, a search box over every connector with an
+// empty state, and Discover for adding. Where the page is wide the places
+// connectors live stay at its left; on a phone the list is the home and each
+// place opens as its own page. One page in the board, reached from its top
+// bar, whose supervisor is played here.
 const goblin = (id: string, name: string, title: string, project: string) => ({
   id, title: "A made-up task of " + name, goblin_name: name, goblin_title: title, project, phase: "working", verified: false,
   generation: id + "-1", harness: "claude", model: "claude-opus-5-5", effort: "xhigh", backend: "native", since: "2026-11-10T09:00:00Z",
@@ -15,7 +18,7 @@ const BOARD = {
   sessions: [{ id: "ceo-1", harness: "claude", role: "ceo", model: "claude-opus-5-5" }],
   tasks: [goblin("cg-touch", "Zeke", "Touch Wrangler", "acme"), goblin("cg-other", "Ivy", "Window Painter", "globex")],
 };
-const ZEKE = "Zeke - Touch Wrangler";
+const ZEKE = "Zeke - Touch Wrangler", IVY = "Ivy - Window Painter";
 
 // The board, with the Connectors page chosen from its top bar.
 async function open(page: Page, supervisor: Supervisor, width: number): Promise<Locator> {
@@ -28,195 +31,206 @@ async function open(page: Page, supervisor: Supervisor, width: number): Promise<
   await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
   const main = page.getByRole("main", { name: "Connectors" });
   await expect(main.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
-  await expect(tree(main)).toBeVisible();
+  await expect(main.getByRole("status").first()).toContainText("Checked");
   return main;
 }
 
 const tree = (main: Locator) => main.getByRole("navigation", { name: "Where connectors live" });
+const section = (main: Locator, title: string) => main.getByRole("region", { name: title, exact: true });
+const names = (scope: Locator) => scope.locator(".connector-open");
+const quiet = (scope: Locator) => scope.locator(".connector-quiet");
+const search = (main: Locator) => main.getByRole("searchbox", { name: "Search connectors" });
+const back = (main: Locator) => main.locator(".connector-back");
 
-// Every card of Needs a look has the same parts in the same order, its
-// actions last in one row at its foot with Remove last, and cards side by side
-// share their top and their height.
-async function expectSameCards(attention: Locator) {
-  const parts = await attention.locator(".look-card").evaluateAll((cards) => cards.map((card) => {
-    const children = [...card.children].map((child) => child.className).filter((name) => name !== "look-card-vars");
-    const actions = card.querySelector(".look-card-actions")!, last = actions.querySelector(".look-card-end > :last-child")!;
-    const box = card.getBoundingClientRect(), foot = actions.getBoundingClientRect(), remove = last.getBoundingClientRect();
-    return {
-      children, last: last.textContent, isAtFoot: box.bottom - foot.bottom < 20, isRightmost: foot.right - remove.right < 2,
-      top: Math.round(box.top), height: Math.round(box.height),
-    };
-  }));
-  for (const card of parts) {
-    expect(card.children).toEqual(["look-card-head", "look-card-state", "look-card-facts", "look-card-actions"]);
-    expect(card.last).toBe("Remove");
-    expect(card.isAtFoot && card.isRightmost, "the actions sit at the card's foot with Remove at its right").toBe(true);
-  }
-  for (const [index, card] of parts.entries()) {
-    const beside = parts.find((other, at) => at !== index && other.top === card.top);
-    if (beside) expect(beside.height, "cards side by side are the same height").toBe(card.height);
-  }
+// A place of the home's lists, opened from the tree where the page is wide
+// and by its list's Show all on a phone.
+async function openPlace(main: Locator, isWide: boolean, title: string) {
+  if (isWide) await tree(main).getByRole("button", { name: new RegExp("^" + title) }).click();
+  else await section(main, title).getByRole("button", { name: /^Show all/ }).click();
 }
 
-const group = (main: Locator, title: string) => main.getByRole("region", { name: title, exact: true });
-const crumbs = (main: Locator) => main.getByRole("navigation", { name: "Where you are" });
+// A project, from the tree where the page is wide and from the home's list of
+// projects on a phone.
+async function openProject(main: Locator, isWide: boolean, project: string) {
+  if (isWide) await tree(main).getByRole("button", { name: new RegExp("^" + project + ", ") }).click();
+  else await section(main, "Projects").getByRole("button", { name: project, exact: true }).click();
+}
 
-// Nothing on the page is wider than its place, and none of its words is small.
+// Nothing on the page is wider than its place, none of its words is small and
+// no connector's name is cut short.
 async function expectFits(page: Page, main: Locator) {
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the page does not scroll sideways").toBe(true);
   expect(await main.evaluate((element) => element.scrollWidth <= element.clientWidth), "the canvas does not scroll sideways").toBe(true);
-  const small = await main.locator(".connectors-page").evaluate((element) => [...element.querySelectorAll("h2, h3, p, span, strong, button, input, summary, li, small, b")]
+  const small = await main.locator(".connectors-page").evaluate((element) => [...element.querySelectorAll("h2, h3, h4, p, span, strong, button, input, li, small, b, dt, dd, code")]
     .filter((node) => node.textContent?.trim() && parseFloat(getComputedStyle(node).fontSize) < 16).map((node) => node.textContent));
   expect(small).toEqual([]);
-  const narrowNames = await main.locator(".connector-name").evaluateAll((names) => names.filter((name) => name.getBoundingClientRect().width < 150).map((name) => name.textContent));
-  expect(narrowNames, "no row's buttons squeeze its name to a word a line").toEqual([]);
+  const cut = await main.locator(".connector-open").evaluateAll((buttons) => buttons.filter((button) => button.getClientRects().length > 0 && button.scrollWidth > button.clientWidth + 1).map((button) => button.textContent));
+  expect(cut, "no row's name is cut short").toEqual([]);
 }
 
 for (const width of [1440, 390]) {
-  test(`the page's tree goes from this PC to a project to a goblin, each row tagged with its scope, and back up by its breadcrumb, at ${width}px`, async ({ page }, testInfo) => {
+  const isWide = width === 1440;
+
+  test(`the home lists each connector as a row of its name and one quiet line, with what needs a look first, and the places beside it or below it, at ${width}px`, async ({ page }, testInfo) => {
+    // Arrange
+    const main = await open(page, fleet(), width);
+    const look = section(main, "Needs a look");
+
+    // Assert: the page's head, with when the oldest check ended and the way to add.
+    await expect(main.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
+    await expect(main.getByRole("status").first()).toHaveText("Checked 1 hour ago");
+    await expect(main.getByRole("button", { name: "Add", exact: true })).toBeVisible();
+
+    // Assert: what needs a look comes first, each row naming where it lives, in proper case.
+    await expect(names(look)).toHaveText(["Google Cloud CLI", "ACME_API_KEY", "Supabase", "Acme Docs"]);
+    await expect(look.getByRole("button", { name: "Supabase, globex", exact: true })).toBeVisible();
+    await expect(quiet(look)).toHaveText(["Not checked · This PC", "Every goblin has it · This PC", "Missing · Stale · globex", "Failed to load · " + ZEKE + " in acme"]);
+
+    // Assert: this PC and your own Claude and Codex show their first rows, the rest folded into one line.
+    const pc = section(main, "This PC");
+    await expect(names(pc)).toHaveText(["GitHub CLI", "Vercel CLI", "Google Cloud CLI"]);
+    await expect(quiet(pc)).toHaveText(["Verified · Command-line tool", "Installed · Command-line tool", "Not checked · Command-line tool"]);
+    await expect(pc.getByRole("button", { name: /^Show all 6/ })).toBeVisible();
+    await expect(pc.getByRole("button", { name: "ACME_API_KEY, Claude in Chrome and Claude Code" })).toBeVisible();
+    await expect(names(section(main, "Your Claude and Codex"))).toHaveText(["Supabase"]);
+    await expect(quiet(section(main, "Your Claude and Codex"))).toHaveText(["Not given · Claude account"]);
+
+    // Assert: where the page is wide the places are beside it, and on a phone they are below it, with Discover last.
+    if (isWide) {
+      await expect(tree(main).getByRole("button", { name: "All, 16" })).toHaveAttribute("aria-current", "location");
+      await expect(tree(main).getByRole("button", { name: /^Needs a look, 4/ })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: "This PC, 6" })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: "Your Claude and Codex, 1" })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: "acme, 3", exact: true })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: "globex, 1, needs a look" })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: ZEKE + ", needs a look" })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: IVY, exact: true })).toBeVisible();
+      await expect(tree(main).getByRole("button", { name: "Discover", exact: true })).toBeVisible();
+      await expect(section(main, "Projects")).toBeHidden();
+    } else {
+      await expect(tree(main)).toBeHidden();
+      await expect(names(section(main, "Projects"))).toHaveText(["acme", "globex"]);
+      await expect(quiet(section(main, "Projects"))).toHaveText(["3 connectors · 1 goblin", "1 to look at · Stale · 1 connector · 1 goblin"]);
+      await expect(main.getByRole("button", { name: "Discover connectors you can add" })).toBeVisible();
+    }
+    await expectFits(page, main);
+    await page.screenshot({ path: testInfo.outputPath(`connectors-home-${width}.png`) });
+  });
+
+  test(`the journey goes from what needs a look to this PC, your Claude and Codex, a project and a goblin, back by its button, and removes a service, at ${width}px`, async ({ page }, testInfo) => {
     // Arrange
     const supervisor = fleet();
     const main = await open(page, supervisor, width);
-    const isWide = width === 1440;
-    const attention = group(main, "Needs a look");
+    const view = (title: string) => main.getByRole("region", { name: title + " view", exact: true });
+    const sections = main.locator(".connector-section-head h3");
 
-    // Assert: the tree holds every scope, the widest first, each project with its goblins under it.
-    await expect(tree(main).getByRole("button", { name: "Needs a look, 4" })).toBeVisible();
-    await expect(tree(main).locator(".connector-leaf")).toHaveText(["Command-line tools3", "Harness sign-ins1", "User environment credentials1", "Built in to every goblin1"]);
-    await expect(tree(main).locator(".connector-tag")).toHaveText(["Global", "Local", "Goblin", "Goblin", "Yours only"]);
-    await expect(tree(main).locator(".connector-tree-list > li > .connector-node")).toHaveText(["acme2 private · 1 in repo", "globex1 private"]);
-    await expect(tree(main).getByRole("button", { name: "globex, 1 private, needs a look" })).toBeVisible();
-    await expect(tree(main).getByRole("button", { name: ZEKE + ", carries 1, needs a look" })).toBeVisible();
-    await expect(tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" })).toBeVisible();
-    await expect(tree(main).getByRole("button", { name: "Your Claude and Codex, 1" })).toBeVisible();
+    // Act: what needs a look.
+    await openPlace(main, isWide, "Needs a look");
 
-    // Assert: where the page is wide Needs a look shows beside the tree; on a phone the tree is the home alone.
-    if (isWide) await expect(attention).toBeVisible();
-    else await expect(attention).toBeHidden();
-    await expectFits(page, main);
-    await page.screenshot({ path: testInfo.outputPath(`connectors-home-${width}.png`) });
-
-    // Act: Needs a look.
-    await tree(main).getByRole("button", { name: "Needs a look, 4" }).click();
-
-    // Assert: what needs a look from every scope, each card tagged with its scope.
-    if (isWide) await expect(tree(main).getByRole("button", { name: "Needs a look, 4" })).toHaveAttribute("aria-current", "location");
-    await expect(attention.locator(".connector-open")).toHaveText(["gcloud", "ACME_API_KEY", "Supabase", "Acme Docs"]);
-    await expect(attention.locator(".connector-tag")).toHaveText(["Global", "Global", "Local", "Goblin"]);
-    await expect(attention.locator(".look-card-state b")).toHaveText(["Not checked", "Every goblin has it", "Missing", "Failed to load"]);
-    if (isWide) await expect(tree(main)).toBeVisible();
+    // Assert: every item in trouble from every place, each saying where it lives, and the way back.
+    await expect(names(section(main, "Needs a look"))).toHaveText(["Google Cloud CLI", "ACME_API_KEY", "Supabase", "Acme Docs"]);
+    await expect(back(main)).toHaveText("Connectors");
+    if (isWide) await expect(tree(main).getByRole("button", { name: /^Needs a look, 4/ })).toHaveAttribute("aria-current", "location");
     else await expect(tree(main)).toBeHidden();
-    await expectSameCards(attention);
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-look-${width}.png`) });
 
-    // Act: back to the home by the breadcrumb, then this PC.
-    await crumbs(main).getByRole("button", { name: "Connectors", exact: true }).click();
-    await tree(main).getByRole("button", { name: "This PC", exact: true }).click();
+    // Act: back to the home, then this PC.
+    await back(main).click();
+    await openPlace(main, isWide, "This PC");
 
-    // Assert: what every goblin gets, the harness sign-ins with it, each row Global.
-    await expect(crumbs(main).locator(".here")).toHaveText("This PC");
-    await expect(main.locator(".connector-title")).toContainText("This PCGlobal");
-    await expect(main.locator(".connector-group > h4")).toHaveText(["Command-line tools3", "Harness sign-ins1", "User environment credentials1", "Built in to every goblin1"]);
-    await expect(group(main, "Command-line tools").locator(".connector-name strong")).toHaveText(["gh", "vercel", "gcloud"]);
-    await expect(group(main, "Command-line tools").locator(".connector-state b")).toHaveText(["Verified", "Installed", "Not checked"]);
-    await expect(group(main, "Harness sign-ins").locator(".connector-tag")).toHaveText("Global");
+    // Assert: what every goblin gets, in its groups.
+    await expect(main.getByRole("heading", { name: "This PC", level: 3 })).toBeVisible();
+    await expect(main.locator(".connector-checked")).toContainText("Checked 4 minutes ago");
+    await expect(sections).toHaveText(["Command-line tools", "Harness sign-ins", "User environment credentials", "Built in to every goblin"]);
+    await expect(names(section(main, "Command-line tools"))).toHaveText(["GitHub CLI", "Vercel CLI", "Google Cloud CLI"]);
+    await expect(quiet(section(main, "Command-line tools"))).toHaveText(["Verified · Command-line tool", "Installed · Command-line tool", "Not checked · Command-line tool"]);
+    await expect(names(section(main, "Harness sign-ins"))).toHaveText(["Claude Code"]);
+    await expect(names(section(main, "User environment credentials"))).toHaveText(["ACME_API_KEY"]);
+    await expect(names(section(main, "Built in to every goblin"))).toHaveText(["Claude in Chrome"]);
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-pc-${width}.png`) });
 
-    // Act: back by the breadcrumb, which lands on the way down, then your own Claude and Codex.
-    await crumbs(main).getByRole("button", { name: "Connectors", exact: true }).click();
-    await expect(tree(main).getByRole("button", { name: "This PC", exact: true })).toBeFocused();
-    await tree(main).getByRole("button", { name: "Your Claude and Codex, 1" }).click();
+    // Act: back by the button, which lands on the place's node where the tree stands beside the page, else on the home.
+    await back(main).click();
+
+    // Assert
+    if (isWide) await expect(tree(main).getByRole("button", { name: "This PC, 6" })).toBeFocused();
+    else await expect(view("All connectors")).toBeFocused();
+
+    // Act: your own Claude and Codex.
+    await openPlace(main, isWide, "Your Claude and Codex");
 
     // Assert: what only your own sessions load.
-    await expect(crumbs(main).locator(".here")).toHaveText("Your Claude and Codex");
-    await expect(group(main, "Comes with your Claude account").locator(".connector-state b")).toHaveText("Not given");
-    await expect(group(main, "Comes with your Claude account").locator(".connector-tag")).toHaveText("Yours only");
+    await expect(sections).toHaveText(["Your Claude account"]);
+    await expect(names(section(main, "Your Claude account"))).toHaveText(["Supabase"]);
+    await expect(quiet(section(main, "Your Claude account"))).toHaveText(["Not given · Claude account"]);
 
     // Act: the projects.
-    await crumbs(main).getByRole("button", { name: "Connectors", exact: true }).click();
-    await tree(main).getByRole("button", { name: "Projects, 2, one git repository each" }).click();
+    await back(main).click();
+    await openPlace(main, isWide, "Projects");
 
     // Assert: each project once, those with a goblin first, with how much it holds.
-    await expect(group(main, "Every project").locator(".connector-open")).toHaveText(["acme", "globex"]);
-    await expect(group(main, "Every project").locator(".connector-sub")).toHaveText(["2 services · 1 MCP server · 1 goblin", "1 service · 1 goblin"]);
-    await expect(group(main, "Every project").locator(".connector-stale")).toHaveCount(1);
+    await expect(names(section(main, "Every project"))).toHaveText(["acme", "globex"]);
+    await expect(quiet(section(main, "Every project"))).toHaveText(["3 connectors · 1 goblin", "1 to look at · Stale · 1 connector · 1 goblin"]);
 
     // Act: a project.
-    await group(main, "Every project").getByRole("button", { name: "acme", exact: true }).click();
+    await section(main, "Every project").getByRole("button", { name: "acme", exact: true }).click();
 
-    // Assert: its repository's servers apart from what it keeps private to this PC, each saying who carries it.
-    await expect(crumbs(main).locator(".here")).toHaveText("acme");
-    await expect(main.locator(".connector-title")).toHaveText("acmeLocalC:/work/acme · one git repository");
-    const repository = group(main, "In the repository");
-    await expect(repository.locator(".connector-where-head")).toContainText("In the repository.mcp.json1 server");
-    await expect(repository.locator(".connector-state b")).toHaveText("Not given");
-    await expect(repository.locator(".connector-sub")).toHaveText("Supabase project …k3tv · also a service below");
-    const kept = group(main, "Private to this PC");
-    await expect(kept.locator(".connector-where-head")).toContainText("Private to this PCauth.json2 services");
-    await expect(kept.locator(".connector-name strong")).toHaveText(["GitHub", "Supabase"]);
-    await expect(kept.locator(".connector-state b")).toHaveText(["Verified", "Set"]);
-    await expect(kept.locator(".connector-sub")).toHaveText(["read from its probe · " + ZEKE + " carries it", "Supabase project …k3tv · no goblin carries it · also a server above"]);
-    await expect(kept.getByRole("list", { name: "Credential names of Supabase" }).locator("li")).toHaveText(["SUPABASE_URLset", "SUPABASE_SERVICE_KEYnot set"]);
-    await expect(kept.locator(".connector-tag").last()).toHaveText("Local");
-    await expect(group(main, "From this PC")).toContainText("3 tools, 1 harness sign-in, 1 credential and 1 built-in, the same for every project.");
-    await expect(group(main, "Goblins").locator(".connector-open")).toHaveText(ZEKE);
-    if (isWide) await expect(tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" })).toHaveAttribute("aria-current", "location");
+    // Assert: its connectors, trouble first, and the goblins running in it.
+    await expect(back(main)).toHaveText("Projects");
+    await expect(main.getByRole("heading", { name: "acme", level: 3 })).toBeVisible();
+    await expect(main.locator(".connector-checked")).toContainText("Checked 4 minutes ago");
+    await expect(main.getByRole("button", { name: "Refresh acme" })).toBeVisible();
+    await expect(names(section(main, "Connectors"))).toHaveText(["GitHub", "Supabase", "Supabase"]);
+    await expect(quiet(section(main, "Connectors"))).toHaveText(["Verified · Service", "Set · Service", "Not given · MCP server"]);
+    await expect(names(section(main, "Goblins"))).toHaveText([ZEKE]);
+    await expect(quiet(section(main, "Goblins"))).toHaveText(["1 server failed to load · Carries 1 · Claude"]);
+    if (isWide) await expect(tree(main).getByRole("button", { name: "acme, 3", exact: true })).toHaveAttribute("aria-current", "location");
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-project-${width}.png`) });
 
     // Act: a goblin.
-    await group(main, "Goblins").getByRole("button", { name: ZEKE, exact: true }).click();
+    await section(main, "Goblins").getByRole("button", { name: ZEKE, exact: true }).click();
 
-    // Assert: it sits under its project, and reads from the widest scope down.
-    await expect(crumbs(main).locator("button, .here")).toHaveText(["Connectors", "Projects", "acme", ZEKE]);
-    await expect(main.locator(".connector-where")).toHaveCount(4);
-    await expect(group(main, "From this PC")).toContainText("Every goblin gets these: 3 tools, 1 harness sign-in, 1 credential and 1 built-in.");
-    const granted = group(main, "Granted from acme");
-    await expect(granted.locator(".connector-chip")).toHaveText("1 of 2");
-    await expect(granted.getByRole("button", { name: "Disconnect GitHub from " + ZEKE })).toBeVisible();
-    await expect(granted.getByRole("button", { name: "Connect Supabase to " + ZEKE })).toHaveCount(0);
-    const servers = group(main, "Servers from acme");
-    await expect(servers.locator(".connector-where-head")).toContainText("Servers from acme.mcp.json0 of 1");
-    await expect(servers.locator("summary")).toHaveText("1 server of acme it is not given");
-    const session = group(main, "Its session");
-    await expect(session.locator(".connector-chip")).toHaveText("1 failed");
-    await expect(session.locator(".connector-state b")).toHaveText(["Failed to load", "Loaded"]);
-    await expect(session.locator(".connector-state").first()).toContainText("Connection closed");
-    await expect(session.locator("summary")).toHaveText("Tools2");
-    await expect(main.locator(".connector-row .connector-refresh")).toHaveCount(0);
+    // Assert: it is read from its own session record, and goes back to its project.
+    await expect(back(main)).toHaveText("acme");
+    await expect(main.getByRole("heading", { name: ZEKE, level: 3 })).toBeVisible();
+    await expect(sections).toHaveText(["Its session", "Given from acme", "Not given"]);
+    await expect(names(section(main, "Its session"))).toHaveText(["Acme Docs", "Acme Search"]);
+    await expect(quiet(section(main, "Its session"))).toHaveText(["Failed to load · MCP server", "Loaded · MCP server"]);
+    await expect(names(section(main, "Given from acme"))).toHaveText(["GitHub"]);
+    await expect(quiet(section(main, "Given from acme"))).toHaveText(["Carried · Service"]);
+    await expect(names(section(main, "Not given"))).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Refresh " + ZEKE })).toBeVisible();
+    await expect(main.locator(".connector-row").getByRole("button", { name: /^Refresh / })).toHaveCount(0);
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-goblin-${width}.png`) });
 
-    // Act: the services it is not given unfold.
-    await granted.getByText("1 service of acme it is not given", { exact: true }).click();
+    // Act: what it is not given unfolds.
+    await section(main, "Not given").getByRole("button", { name: "Supabase and 1 more" }).click();
 
     // Assert
-    await expect(granted.getByRole("button", { name: "Connect Supabase to " + ZEKE })).toBeVisible();
+    await expect(quiet(section(main, "Not given"))).toHaveText(["Not given · Service", "Not given · MCP server"]);
 
-    // Act: back up by the breadcrumb, a step at a time.
-    await crumbs(main).getByRole("button", { name: "acme", exact: true }).click();
+    // Act: back up a step at a time.
+    await back(main).click();
 
-    // Assert: the way back lands on the row it came down by.
-    await expect(crumbs(main).locator(".here")).toHaveText("acme");
-    await expect(group(main, "Goblins").getByRole("button", { name: ZEKE, exact: true })).toBeFocused();
+    // Assert: the way back lands on the row or node it came down by.
+    await expect(back(main)).toHaveText("Projects");
+    if (isWide) await expect(tree(main).getByRole("button", { name: ZEKE + ", needs a look" })).toBeFocused();
+    else await expect(names(section(main, "Goblins")).first()).toBeFocused();
 
-    // Act: down to the goblin again, then up two steps at once.
-    await group(main, "Goblins").getByRole("button", { name: ZEKE, exact: true }).click();
-    await crumbs(main).getByRole("button", { name: "Projects", exact: true }).click();
-
-    // Assert: the way back lands on the project it went down through.
-    await expect(group(main, "Every project").getByRole("button", { name: "acme", exact: true })).toBeFocused();
+    // Act
+    await back(main).click();
+    await back(main).click();
     expect(supervisor.posts).toEqual([]);
 
-    // Act: Needs a look again, from the tree.
-    await crumbs(main).getByRole("button", { name: "Connectors", exact: true }).click();
-    await tree(main).getByRole("button", { name: "Needs a look, 4" }).click();
-
-    // Act: remove the project's missing service, confirming what it changes.
-    await attention.getByRole("button", { name: "Remove Supabase, globex" }).click();
+    // Act: remove the project's missing service from Needs a look, confirming what it changes.
+    await openPlace(main, isWide, "Needs a look");
+    await section(main, "Needs a look").getByRole("button", { name: "More for Supabase, globex" }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
     const confirm = page.getByRole("dialog", { name: "Remove Supabase?" });
     await expect(confirm).toContainText("Takes the service supabase out of globex's auth.json");
     await page.screenshot({ path: testInfo.outputPath(`connectors-remove-${width}.png`) });
@@ -224,80 +238,190 @@ for (const width of [1440, 390]) {
 
     // Assert: the one service is removed and leaves the list and the tree's count, the rest stay.
     await expect(confirm).toBeHidden();
-    await expect(attention.locator(".connector-open")).toHaveText(["gcloud", "ACME_API_KEY", "Acme Docs"]);
-    if (isWide) await expect(tree(main).getByRole("button", { name: "Needs a look, 3" })).toBeVisible();
+    await expect(names(section(main, "Needs a look"))).toHaveText(["Google Cloud CLI", "ACME_API_KEY", "Acme Docs"]);
+    if (isWide) await expect(tree(main).getByRole("button", { name: /^Needs a look, 3/ })).toBeVisible();
     expect(supervisor.posts.map((post) => [post.path, post.token, post.body])).toEqual([["/api/connectors/remove", "fixture", { level: "project", project: "globex", task: "", generation: "", connection: "service:supabase" }]]);
   });
 
-  test(`a goblin opens straight from the tree, which marks it, and the way back lands on it, at ${width}px`, async ({ page }) => {
+  test(`a row opens its detail view, with what the row no longer spells out, and going back lands on the row, at ${width}px`, async ({ page }, testInfo) => {
+    // Arrange
+    const supervisor = fleet();
+    const main = await open(page, supervisor, width);
+    const detail = main.getByRole("article", { name: "Supabase" });
+
+    // Act
+    await section(main, "Needs a look").getByRole("button", { name: "Supabase, globex", exact: true }).click();
+
+    // Assert: its name, one quiet line, the repairs it offers and Refresh.
+    await expect(detail.getByRole("heading", { name: "Supabase", level: 3 })).toBeVisible();
+    await expect(detail.locator(".connector-detail-title .connector-quiet")).toHaveText("Missing · Service · globex");
+    await expect(detail.getByRole("button", { name: "Store SUPABASE_KEY from clipboard" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Sign in to Supabase" })).toBeVisible();
+    await expect(detail.getByRole("button", { name: "Refresh Supabase" })).toBeEnabled();
+    await expect(back(main)).toHaveText("Connectors");
+
+    // Assert: its status, then the details of where it was read from, who gets it and what it points at.
+    await expect(detail.locator(".connector-fields").first()).toContainText("StatusMissing: SUPABASE_KEY is not stored.");
+    const details = detail.getByRole("region", { name: "Details" });
+    await expect(details.locator("dt")).toHaveText(["Who gets it", "Points at", "Last checked", "Credential names"]);
+    await expect(details.locator("dd").nth(0)).toHaveText("Goblins of globex, when granted");
+    await expect(details.locator("dd").nth(1)).toHaveText("Supabase project …q7wk");
+    await expect(details.locator("dd").nth(2)).toHaveText("1 hour ago · Stale");
+    await expect(details.getByRole("list", { name: "Credential names of Supabase" }).locator("li")).toHaveText(["SUPABASE_KEYNot set"]);
+    await expect(detail.getByRole("button", { name: "Remove Supabase, globex" })).toBeVisible();
+    await expectFits(page, main);
+    await page.screenshot({ path: testInfo.outputPath(`connectors-detail-${width}.png`) });
+
+    // Act: back by the button.
+    await back(main).click();
+
+    // Assert: the way back lands on the row it came from, and nothing was asked of the supervisor.
+    await expect(section(main, "Needs a look").getByRole("button", { name: "Supabase, globex", exact: true })).toBeFocused();
+    expect(supervisor.posts).toEqual([]);
+  });
+
+  test(`a detail view shows a connector's first tools and a repository server and a service with its credential names, at ${width}px`, async ({ page }) => {
+    // Arrange: a goblin's server with more tools than the detail shows at first.
+    const supervisor = fleet();
+    supervisor.view.goblins[0].items[1].tools = ["search_pages", "read_page", "list_spaces", "get_comments", "create_page", "update_page", "delete_page", "move_page"];
+    const main = await open(page, supervisor, width);
+    await openProject(main, isWide, "acme");
+    await section(main, "Goblins").getByRole("button", { name: ZEKE, exact: true }).click();
+
+    // Act
+    await section(main, "Its session").getByRole("button", { name: "Acme Search", exact: true }).click();
+    const detail = main.getByRole("article", { name: "Acme Search" });
+
+    // Assert: six tools, then Show all, which shows the rest.
+    await expect(detail.getByLabel("Tools of Acme Search")).toHaveText("Search pages, Read page, List spaces, Get comments, Create page, Update page");
+    await expect(detail.getByRole("heading", { name: "Acme Search", level: 3 })).toBeVisible();
+    await expect(detail.locator(".connector-detail-title .connector-quiet")).toHaveText("Loaded · MCP server · " + ZEKE + " in acme");
+    await expect(detail.getByRole("region", { name: "Details" }).locator("dd").first()).toHaveText("Its session record");
+    await detail.getByRole("button", { name: "Show all 8" }).click();
+    await expect(detail.getByLabel("Tools of Acme Search")).toHaveText(/Delete page, Move page$/);
+    await expect(detail.getByRole("button", { name: "Show all 8" })).toHaveCount(0);
+    await expect(back(main)).toHaveText(ZEKE);
+    expect(supervisor.posts).toEqual([]);
+  });
+
+  test(`a goblin opens from where it is listed and the way back lands on it, at ${width}px`, async ({ page }) => {
     // Arrange
     const main = await open(page, fleet(), width);
 
     // Act
-    await tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" }).click();
+    if (isWide) await tree(main).getByRole("button", { name: IVY, exact: true }).click();
+    else {
+      await openProject(main, isWide, "globex");
+      await section(main, "Goblins").getByRole("button", { name: IVY, exact: true }).click();
+    }
 
-    // Assert: the goblin's view takes the focus.
-    await expect(crumbs(main).locator(".here")).toHaveText("Ivy - Window Painter");
-    await expect(main.getByRole("region", { name: "Ivy - Window Painter view" })).toBeFocused();
-    if (width === 1440) await expect(tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" })).toHaveAttribute("aria-current", "location");
+    // Assert: the goblin's view takes the focus, and says what its session did not record.
+    await expect(main.getByRole("region", { name: IVY + " view" })).toBeFocused();
+    await expect(main.getByRole("heading", { name: IVY, level: 3 })).toBeVisible();
+    await expect(main.getByText("Codex does not record which servers loaded", { exact: false })).toBeVisible();
+    await expect(section(main, "Its session").getByText("Its session has recorded no servers yet.", { exact: true })).toBeVisible();
+    await expect(section(main, "Given from globex").getByText("It is given none of them.", { exact: true })).toBeVisible();
+    await expect(back(main)).toHaveText("globex");
+    if (isWide) await expect(tree(main).getByRole("button", { name: IVY, exact: true })).toHaveAttribute("aria-current", "location");
     else await expect(tree(main)).toBeHidden();
 
-    // Act: across to another project from the tree, where the page is wide, then home by the breadcrumb.
-    if (width === 1440) {
-      await tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" }).click();
+    // Act: across to another project from the tree where the page is wide, then back to the goblin's own project.
+    if (isWide) {
+      await tree(main).getByRole("button", { name: "acme, 3", exact: true }).click();
       await expect(main.getByRole("region", { name: "acme view" })).toBeFocused();
-      await tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" }).click();
+      await tree(main).getByRole("button", { name: IVY, exact: true }).click();
     }
-    await crumbs(main).getByRole("button", { name: "Connectors", exact: true }).click();
+    await back(main).click();
 
     // Assert: the way back lands on the goblin it went down by.
-    await expect(tree(main).getByRole("button", { name: "Ivy - Window Painter, carries 0" })).toBeFocused();
+    if (isWide) await expect(tree(main).getByRole("button", { name: IVY, exact: true })).toBeFocused();
+    else await expect(section(main, "Goblins").getByRole("button", { name: IVY, exact: true })).toBeFocused();
   });
 
-  test(`a search finds items at every level, grouped by level, same-named items of two projects apart with their project and target, and each result opens its place, at ${width}px`, async ({ page }, testInfo) => {
+  test(`a search finds connectors in every place as he types, grouped by where they live with their project or goblin, and each result opens its detail view, at ${width}px`, async ({ page }, testInfo) => {
     // Arrange
     const supervisor = fleet();
     const main = await open(page, supervisor, width);
-    const search = main.getByRole("searchbox", { name: "Search connectors" });
     const readsBefore = supervisor.reads;
 
     // Act
-    await search.fill("supabase");
+    await search(main).fill("supabase");
 
-    // Assert: the account's connector, and each project's service and server, under their levels.
-    await expect(crumbs(main).locator(".here")).toHaveText("Search: every level");
-    await expect(main.locator(".connector-group > h4")).toHaveText(["Account1", "Project3", "Goblin2"]);
-    const projects = group(main, "Project");
-    await expect(projects.locator(".connector-sub")).toHaveText(["acme · Supabase project …k3tv", "acme · Supabase project …k3tv", "globex · Supabase project …q7wk"]);
-    await expect(projects.getByRole("button", { name: "Supabase, globex" })).toBeVisible();
-    await expect(main.getByText("6 matches, searched in the saved snapshot: nothing was checked to answer it.")).toBeVisible();
+    // Assert: your Claude's connector, each project's service and server, and the goblin's, under where they live.
+    await expect(main.getByRole("heading", { name: "Search", level: 3 })).toBeVisible();
+    await expect(main.locator(".connector-section-head h3")).toHaveText(["Your Claude and Codex", "Projects", "Goblins"]);
+    await expect(names(section(main, "Projects"))).toHaveText(["Supabase", "Supabase", "Supabase"]);
+    await expect(quiet(section(main, "Projects"))).toHaveText(["Set · acme", "Not given · acme", "Missing · Stale · globex"]);
+    await expect(section(main, "Projects").getByRole("button", { name: "Supabase, globex", exact: true })).toBeVisible();
+    await expect(quiet(section(main, "Goblins"))).toHaveText(["Not given · " + ZEKE + " in acme", "Not given · " + ZEKE + " in acme"]);
+    await expect(back(main)).toHaveCount(0);
     await expectFits(page, main);
     await page.screenshot({ path: testInfo.outputPath(`connectors-search-${width}.png`) });
 
-    // Act: a word that every level holds.
-    await search.fill("acme");
+    // Act: a word that every place holds.
+    await search(main).fill("acme");
 
     // Assert
-    await expect(main.locator(".connector-group > h4")).toHaveText(["This PC1", "Project3", "Goblin5"]);
+    await expect(main.locator(".connector-section-head h3")).toHaveText(["This PC", "Projects", "Goblins"]);
+    await expect(names(section(main, "This PC"))).toHaveText(["ACME_API_KEY"]);
+    await expect(names(section(main, "Projects"))).toHaveCount(3);
+    await expect(names(section(main, "Goblins"))).toHaveCount(5);
 
-    // Act: a result opens its place, and the search ends.
-    await projects.getByRole("button", { name: "Supabase, acme" }).first().click();
+    // Act: several words, in any order.
+    await search(main).fill("globex  supabase");
 
     // Assert
-    await expect(search).toHaveValue("");
-    await expect(crumbs(main).locator(".here")).toHaveText("acme");
+    await expect(names(main.locator(".connector-section"))).toHaveText(["Supabase"]);
+
+    // Act: a result opens its detail view, and the search ends.
+    await section(main, "Projects").getByRole("button", { name: "Supabase, globex", exact: true }).click();
+
+    // Assert
+    await expect(search(main)).toHaveValue("");
+    await expect(main.getByRole("article", { name: "Supabase" })).toBeVisible();
 
     // Act: words nothing holds.
-    await search.fill("zzz");
+    await search(main).fill("zapier");
 
-    // Assert
-    await expect(main.getByText("Nothing matches \"zzz\".", { exact: true })).toBeVisible();
+    // Assert: the empty state says so, and offers Discover.
+    const nothing = main.locator(".connector-nothing");
+    await expect(nothing).toContainText("Nothing matched “zapier”");
+    await expect(nothing.getByRole("button", { name: "Search Discover instead" })).toBeVisible();
+    await expect(main.locator(".connector-section")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath(`connectors-search-empty-${width}.png`) });
+
+    // Act
+    await nothing.getByRole("button", { name: "Search Discover instead" }).click();
+
+    // Assert: Discover opens, the search ends, and the saved snapshot answered all of it.
+    await expect(search(main)).toHaveValue("");
+    await expect(main.getByRole("heading", { name: "Discover", level: 3 })).toBeVisible();
+    await expect(main.getByText("Discover is being built.", { exact: true })).toBeVisible();
     expect(supervisor.reads).toBe(readsBefore);
     expect(supervisor.posts).toEqual([]);
   });
-}
 
-for (const width of [1440, 390]) {
+  test(`Add and Discover open the place for adding connectors, and the way back leads home, at ${width}px`, async ({ page }) => {
+    // Arrange
+    const main = await open(page, fleet(), width);
+
+    // Act
+    await main.getByRole("button", { name: "Add", exact: true }).click();
+
+    // Assert
+    await expect(main.getByRole("heading", { name: "Discover", level: 3 })).toBeVisible();
+    await expect(back(main)).toHaveText("Connectors");
+    if (isWide) await expect(tree(main).getByRole("button", { name: "Discover", exact: true })).toHaveAttribute("aria-current", "location");
+
+    // Act: home, then Discover from where the page offers it.
+    await back(main).click();
+    if (isWide) await tree(main).getByRole("button", { name: "Discover", exact: true }).click();
+    else await main.getByRole("button", { name: "Discover connectors you can add" }).click();
+
+    // Assert
+    await expect(main.getByRole("heading", { name: "Discover", level: 3 })).toBeVisible();
+  });
+
   test(`a goblin's task panel holds no connectors panel, and its Connectors line opens the page, at ${width}px`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 1100 });
@@ -320,7 +444,8 @@ for (const width of [1440, 390]) {
 
     // Assert: the page shows, beside the panel or in its place on a phone.
     const main = page.getByRole("main", { name: "Connectors" });
-    await expect(tree(main)).toBeVisible();
+    await expect(main.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
+    await expect(main.getByRole("searchbox", { name: "Search connectors" })).toBeVisible();
     await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true })).toHaveAttribute("aria-pressed", "true");
     if (width === 1440) await expect(page.locator("aside.context-pane")).toBeVisible();
     else await expect(page.locator("aside.context-pane")).toBeHidden();
@@ -335,7 +460,7 @@ for (const width of [1440, 390]) {
 
       // Assert
       await expect(page.locator("aside.context-pane")).toBeVisible();
-      await expect(tree(main)).toBeVisible();
+      await expect(main.getByRole("searchbox", { name: "Search connectors" })).toBeVisible();
     }
   });
 }
@@ -371,21 +496,25 @@ for (const width of [320, 360]) {
   });
 }
 
-test("with no goblin running the page still shows this PC and every project from the saved snapshot", async ({ page }) => {
-  // Arrange
-  const supervisor = fleet();
-  supervisor.view.goblins = [];
-  await page.addInitScript(() => localStorage.setItem("ceo-first-open", "shown"));
-  await holdStream(page, { ...BOARD, tasks: [{ ...goblin("cg-queued", "Quill", "Waiting", "acme"), generation: "", phase: "queued" }] });
-  await play(page, supervisor);
-  await page.goto("/");
+for (const width of [1440, 390]) {
+  test(`with no goblin running the page still shows this PC and every project from the saved snapshot, at ${width}px`, async ({ page }) => {
+    // Arrange
+    const supervisor = fleet();
+    supervisor.view.goblins = [];
+    await page.setViewportSize({ width, height: 1100 });
+    await page.addInitScript(() => localStorage.setItem("ceo-first-open", "shown"));
+    await holdStream(page, { ...BOARD, tasks: [{ ...goblin("cg-queued", "Quill", "Waiting", "acme"), generation: "", phase: "queued" }] });
+    await play(page, supervisor);
+    await page.goto("/");
 
-  // Act
-  await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
-  const main = page.getByRole("main", { name: "Connectors" });
-  await tree(main).getByRole("button", { name: "acme, 2 private · 1 in repo" }).click();
+    // Act
+    await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
+    const main = page.getByRole("main", { name: "Connectors" });
+    await expect(names(section(main, "This PC"))).toHaveText(["GitHub CLI", "Vercel CLI", "Google Cloud CLI"]);
+    await openProject(main, width === 1440, "acme");
 
-  // Assert
-  await expect(main.getByText("No goblin is running in this project.", { exact: true })).toBeVisible();
-  await expect(main.getByRole("region", { name: "Private to this PC" })).toBeVisible();
-});
+    // Assert
+    await expect(section(main, "Goblins").getByText("No goblin is running in this project.", { exact: true })).toBeVisible();
+    await expect(names(section(main, "Connectors"))).toHaveText(["GitHub", "Supabase", "Supabase"]);
+  });
+}

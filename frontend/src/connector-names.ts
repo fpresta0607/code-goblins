@@ -28,6 +28,10 @@ function cased(word: string): string | undefined {
 
 const capitalized = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
+// Short words a name keeps in lower case past its first word, as Claude in
+// Chrome does.
+const SMALL = new Set(["a", "an", "and", "for", "in", "of", "on", "the", "to"]);
+
 // The words of a name written in camel case, as getIssue is get and Issue.
 const camelWords = (word: string): string[] => word.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").split(" ");
 
@@ -47,7 +51,7 @@ export function withoutPrefix(name: string): string {
 export function connectorName(name: string): string {
   const words = withoutPrefix(name).split(/[\s_:-]+/).flatMap((word) => /^[a-z]/.test(word) ? camelWords(word) : [word]).filter(Boolean);
   return words.filter((word, index) => index === 0 || word.toLowerCase() !== words[index - 1].toLowerCase())
-    .map((word) => /[A-Z]/.test(word) ? word : cased(word) ?? capitalized(word)).join(" ");
+    .map((word, index) => /[A-Z]/.test(word) ? word : cased(word) ?? (index && SMALL.has(word) ? word : capitalized(word))).join(" ");
 }
 
 // toolWords is a tool's name in words, as execute_sql is Execute SQL: its
@@ -57,4 +61,20 @@ export function toolWords(tool: string, connector = ""): string {
   const words = tool.split(/[\s_.:/-]+/).flatMap(camelWords).filter(Boolean).map((word) => word.toLowerCase());
   if (words.length > 1 && words[0] === connector.toLowerCase().replace(/[^a-z0-9]/g, "")) words.shift();
   return words.map((word, index) => cased(word) ?? (index ? word : capitalized(word))).join(" ");
+}
+
+// The command-line tools and harnesses a check names by their program, as
+// their makers call them.
+const PROGRAMS: Record<string, string> = {
+  aws: "AWS CLI", az: "Azure CLI", claude: "Claude Code", codex: "Codex", doctl: "DigitalOcean CLI", fly: "Fly.io CLI", flyctl: "Fly.io CLI", gcloud: "Google Cloud CLI",
+  gh: "GitHub CLI", git: "Git", node: "Node.js", npm: "npm", npx: "npx", pi: "Pi", railway: "Railway CLI", stripe: "Stripe CLI", supabase: "Supabase CLI",
+  vercel: "Vercel CLI", wrangler: "Wrangler",
+};
+
+// itemName is an item's name as the page shows it: a program by its maker's
+// name, a credential by its own name, which is code, and a connector or
+// server in proper case.
+export function itemName(item: { kind: string; name: string }): string {
+  if (item.kind === "cli" || item.kind === "harness") return PROGRAMS[item.name.toLowerCase()] ?? connectorName(item.name) + (item.kind === "cli" ? " CLI" : "");
+  return item.kind === "credential" ? item.name : connectorName(item.name);
 }
