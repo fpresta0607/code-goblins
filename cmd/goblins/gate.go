@@ -18,6 +18,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/disk"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatedb"
 	"github.com/fpresta0607/code-goblins/internal/gatetest"
 	"github.com/fpresta0607/code-goblins/internal/home"
@@ -329,6 +330,17 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 	if taskErr != nil {
 		fmt.Fprintf(stderr, "%s: task attribution unavailable: %v\n", label, taskErr)
 	}
+	if isLint && len(commands) == 1 {
+		passed, isFound, err := testVetPass(runtime, report, commands[0], dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: no test run's vet can be taken, so vet runs: %v\n", label, err)
+		}
+		if isFound {
+			fmt.Fprintf(stdout, "%s: %s passed on this same source in the goblins gate test run of %s, so it does not run again: %s\n", label, strings.Join(commands[0], " "), passed.Start.UTC().Format(time.RFC3339), strings.TrimSuffix(passed.Log, ".log")+".json")
+			fmt.Fprintf(stdout, "%s: passed at level lint in %s\n", label, time.Since(start).Round(time.Second))
+			return 0
+		}
+	}
 
 	// A run under the disk floor is refused before it takes a turn: its
 	// tests write build output and test homes, and a full disk fails them
@@ -467,6 +479,44 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		return 1
 	}
 	return 0
+}
+
+// testVetPass finds the report of a goblins gate test run whose go vet ran
+// exactly command and passed, in the same worktree with the same toolchain as
+// lint, on the source dir holds now. The gate's Lint step vets what its Test
+// step's baseline vetted minutes before, so it takes that pass instead of
+// vetting again in a turn of its own (#3061). Two source reads cannot see an
+// ignored input (verify.SourceReads.Tested), no more than the test run's own
+// report can. The source is read only once a report ran that vet, and with no
+// turn: the read is git staging the worktree into an index of its own.
+func testVetPass(runtime commandRuntime, lint verify.Report, command []string, dir string) (verify.Report, bool, error) {
+	reports, err := verify.Reports(lint.Project)
+	if err != nil {
+		return verify.Report{}, false, err
+	}
+	var source verify.Source
+	isRead := false
+	for _, report := range reports {
+		if report.Toolchain != lint.Toolchain || !fsx.SamePath(report.Root, lint.Root) {
+			continue
+		}
+		for _, check := range report.Checks {
+			tested, err := check.Source.Tested()
+			if check.Status != "passed" || !slices.Equal(check.Command, command) || err != nil {
+				continue
+			}
+			if !isRead {
+				if source, err = runtime.gateReadSource(context.Background(), dir); err != nil {
+					return verify.Report{}, false, err
+				}
+				isRead = true
+			}
+			if tested == source {
+				return report, true, nil
+			}
+		}
+	}
+	return verify.Report{}, false, nil
 }
 
 // planLimit bounds a plan's read of the checkout, nearly all of it go list
