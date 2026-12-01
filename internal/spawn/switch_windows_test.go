@@ -99,6 +99,26 @@ func newSwitchFixtureOf(t *testing.T, kind harness.Kind, control harness.Control
 	return &switchFixture{nativeFixture: f, git: git, meta: meta}
 }
 
+// keepTranscripts points the user's home at one of the test's own and writes
+// there the transcript harness kind keeps of each session, so a relaunch
+// finds each conversation on disk and resumes it (#3024).
+func keepTranscripts(t *testing.T, kind harness.Kind, sessions ...string) {
+	t.Helper()
+	profile := t.TempDir()
+	t.Setenv("USERPROFILE", profile)
+	for _, session := range sessions {
+		path := filepath.Join(profile, ".claude", "projects", "kept", session+".jsonl")
+		switch kind {
+		case harness.Codex:
+			path = filepath.Join(profile, ".codex", "sessions", "2026", "12", "01", "rollout-2026-12-01T06-00-00-"+session+".jsonl")
+		case harness.Pi:
+			path = filepath.Join(profile, ".pi", "agent", "sessions", "--kept--", "2026-12-01T06-00-00-000Z_"+session+".jsonl")
+		}
+		makeDir(t, filepath.Dir(path))
+		writeFile(t, path, `{"type":"user"}`+"\n")
+	}
+}
+
 // newRunningGoblin spawns task-7 as a native codex goblin, in a turn that
 // never ends, so a switch has a running harness to stop or leave alone. It
 // returns the goblin's terminal.
@@ -179,6 +199,7 @@ func TestSwitchWritesAHandoffAndPointsTheNewHarnessAtIt(t *testing.T) {
 
 func TestSwitchResumesInPlaceWhenOnlyTheModelChanges(t *testing.T) {
 	f := newSwitchFixture(t, harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}})
+	keepTranscripts(t, harness.Codex, "owned-session-7")
 
 	result, err := f.service.Switch(context.Background(), SwitchRequest{ID: f.meta.ID, Model: "gpt-9", Generation: f.meta.SpawnGen, ResumeSession: "owned-session-7"})
 
@@ -203,6 +224,7 @@ func TestSwitchResumesInPlaceWhenOnlyTheModelChanges(t *testing.T) {
 func TestAResumeInPlaceTellsTheGoblinItsNote(t *testing.T) {
 	// Arrange
 	f := newSwitchFixture(t, harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}})
+	keepTranscripts(t, harness.Codex, "owned-session-7")
 	note := "The machine restarted, which ended your terminal; continue where you left off."
 
 	// Act
@@ -236,6 +258,7 @@ func TestARelaunchKeepsTheFrozenDeliveryRule(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			f := newSwitchFixture(t, test.control)
+			keepTranscripts(t, harness.Codex, "owned-session-7")
 			receipt, hash, err := project.SelectDelivery(project.Manifest{}, "", "", "").Encode()
 			if err != nil {
 				t.Fatal(err)
@@ -273,6 +296,7 @@ func TestARelaunchKeepsTheFrozenDeliveryRule(t *testing.T) {
 
 func TestPausedResumeUsesTheSavedSessionInsteadOfTheLatestSession(t *testing.T) {
 	f := newSwitchFixture(t, harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}})
+	keepTranscripts(t, harness.Codex, "saved-session-42")
 	if err := state.WriteLifecycle(f.stateDir, state.Lifecycle{ID: f.meta.ID, Generation: f.meta.SpawnGen, Operation: "resume-1", Action: "resume", Phase: "resuming"}); err != nil {
 		t.Fatal(err)
 	}
@@ -702,6 +726,7 @@ func TestARestartStartsTheSameHarnessAgainOnItsOwnConversation(t *testing.T) {
 	// Arrange
 	f, terminal := newRunningGoblin(t)
 	f.service.Harness = harness.Registry{Adapters: map[harness.Kind]harness.Adapter{harness.Codex: nativeAdapter{kind: harness.Codex, control: harness.Control{StopCommand: "/exit", ResumeArgs: []string{"resume", "--last"}}}}}
+	keepTranscripts(t, harness.Codex, "owned-session-7")
 	before, err := state.ReadTaskMeta(f.stateDir, "task-7")
 	if err != nil {
 		t.Fatal(err)
