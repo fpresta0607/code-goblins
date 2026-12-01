@@ -402,7 +402,7 @@ func (h *HTTP) addConnector(w http.ResponseWriter, r *http.Request) {
 	var told string
 	switch {
 	case kind == "service" && name != "":
-		if input.From == "" && (!isOffered || entry.Kind != "service") {
+		if input.From == "" && !isOffered {
 			apiError(w, 409, "Discover does not offer "+name+" as a service.")
 			return
 		}
@@ -427,7 +427,7 @@ func (h *HTTP) addConnector(w http.ResponseWriter, r *http.Request) {
 			return slices.ContainsFunc(project.Items, func(item connections.Item) bool { return item.ID == input.Connection })
 		}
 		switch {
-		case input.From == "" && (!isOffered || entry.Kind != "mcp"):
+		case input.From == "" && !isOffered:
 			apiError(w, 409, "Discover does not offer "+name+" as an MCP server.")
 			return
 		case input.From != "" && !isListed(projects[source]):

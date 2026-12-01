@@ -1,6 +1,7 @@
 package connections
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,8 +26,8 @@ func TestCatalogEntriesAreAsTheSnapshotsNameThem(t *testing.T) {
 		switch entry.Kind {
 		case "service":
 			services++
-			if len(entry.Credentials) == 0 || !auth.ValidEnvName(entry.Credentials[0]) {
-				t.Fatalf("service = %+v, want its environment variable names", entry)
+			if len(entry.Credentials) == 0 || slices.ContainsFunc(entry.Credentials, func(name string) bool { return !auth.ValidEnvName(name) || auth.IsHarnessBillingKey(name) }) {
+				t.Fatalf("service = %+v, want its environment variable names, none a harness billing key no goblin is given", entry)
 			}
 		case "mcp":
 			servers++
@@ -37,8 +38,8 @@ func TestCatalogEntriesAreAsTheSnapshotsNameThem(t *testing.T) {
 			t.Fatalf("entry = %+v, want service or mcp", entry)
 		}
 	}
-	if services != 12 || servers != 11 {
-		t.Fatalf("catalog has %d services and %d MCP servers, want 12 and 11", services, servers)
+	if services != 9 || servers != 11 {
+		t.Fatalf("catalog has %d services and %d MCP servers, want 9 and 11", services, servers)
 	}
 }
 
@@ -51,6 +52,9 @@ func TestCatalogEntryByIDFindsOnlyWhatTheCatalogOffers(t *testing.T) {
 		{id: "mcp:stripe", name: "Stripe", url: "https://mcp.stripe.com", isOffered: true},
 		{id: "mcp:huggingface", name: "Hugging Face", url: "https://huggingface.co/mcp", isOffered: true},
 		{id: "service:linear"},
+		{id: "service:openai"},
+		{id: "service:anthropic"},
+		{id: "service:gemini"},
 		{id: "mcp:"},
 		{id: "stripe"},
 		{id: ""},

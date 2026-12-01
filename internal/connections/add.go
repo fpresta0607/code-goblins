@@ -8,10 +8,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
+
+// manifestEdits serializes every change to a project's manifest, so one never
+// writes back a file another has changed since it read it.
+var manifestEdits sync.Mutex
 
 // AddCatalogService declares a service of the catalog in the project's
 // manifest, with the environment variables and the page the catalog names for
@@ -20,9 +25,6 @@ import (
 // not load and one that already declares the service, and a refusal writes
 // nothing.
 func (e Environment) AddCatalogService(project string, entry CatalogEntry) error {
-	if entry.Kind != "service" {
-		return errors.New(entry.Name + " is not a service, so it is not added to " + project + "'s auth.json.")
-	}
 	name := strings.TrimPrefix(entry.ID, "service:")
 	raw, err := json.Marshal(auth.Service{Name: name, Method: auth.MethodEnv, Env: entry.Credentials, URL: entry.URL})
 	if err != nil {
@@ -37,22 +39,25 @@ func (e Environment) AddCatalogService(project string, entry CatalogEntry) error
 // manifest that does not load and one that already declares it, and a refusal
 // writes nothing.
 func (e Environment) CopyService(from, project, name string) error {
-	manifest, file, err := e.readManifestFile(from)
+	_, file, err := e.readManifestFile(from)
 	if errors.Is(err, os.ErrNotExist) {
 		return errors.New(from + " has no auth.json, so it declares no " + name + " to copy. Refresh connections.")
 	}
 	if err != nil {
 		return errors.New(from + "'s auth.json could not be read, so nothing was added.")
 	}
-	if !slices.ContainsFunc(manifest.Services, func(service auth.Service) bool { return service.Name == name }) {
+	index := serviceIndex(file, name)
+	if index < 0 {
 		return errors.New(from + "'s auth.json no longer declares " + name + ". Refresh connections.")
 	}
-	return e.appendService(project, name, file.Services[serviceIndex(file, name)])
+	return e.appendService(project, name, file.Services[index])
 }
 
 // appendService adds one service entry, as its own text, after the others of
 // the project's manifest, which are written back as they were written.
 func (e Environment) appendService(project, name string, raw json.RawMessage) error {
+	manifestEdits.Lock()
+	defer manifestEdits.Unlock()
 	manifest, file, err := e.readManifestFile(project)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

@@ -19,14 +19,14 @@ import (
 )
 
 const (
-	addAcmeManifest   = `{"project":"acme","services":[{"name":"keyed","method":"env","env":["ACME_KEY"]},{"name":"openai","method":"env","env":["OPENAI_API_KEY"]}]}`
+	addAcmeManifest   = `{"project":"acme","services":[{"name":"keyed","method":"env","env":["ACME_KEY"]},{"name":"resend","method":"env","env":["RESEND_API_KEY"]}]}`
 	addGlobexManifest = `{"project":"globex","services":[{"note":"copied as written","name":"tokens","method":"env","env":["GLOBEX_TOKEN"]},{"name":"keyed","method":"env","env":["GLOBEX_KEY"]}]}`
 	// globexMCPConfig holds a value that no wake may carry.
 	globexMCPConfig = `{"mcpServers":{"linear":{"command":"npx","env":{"LINEAR_MODE":"stand-in-value"}}}}`
 )
 
 // addBoard is a supervisor whose saved snapshot lists the made-up projects acme,
-// whose manifest declares keyed and openai and which lists the MCP servers docs and neon,
+// whose manifest declares keyed and resend and which lists the MCP servers docs and neon,
 // and globex, whose manifest declares tokens and keyed and which lists the MCP
 // server linear. The recheck of a project counts itself in the returned map's
 // counter and starts nothing. It returns the service, the two manifests' paths,
@@ -104,22 +104,22 @@ func TestAddDeclaresAServiceAndAsksForAnMCPServerThroughAPullRequest(t *testing.
 		{
 			name: "catalog service", body: `{"project":"acme","connection":"service:stripe","from":""}`,
 			told:         "the Overlord added the service stripe to acme's auth.json from the catalog, from his own board",
-			wantServices: "keyed,openai,stripe",
+			wantServices: "keyed,resend,stripe",
 		},
 		{
 			name: "service copied from a project", body: `{"project":"acme","connection":"service:tokens","from":"globex"}`,
 			told:         "the Overlord added the service tokens to acme's auth.json from globex's auth.json, from his own board",
-			wantServices: "keyed,openai,tokens",
+			wantServices: "keyed,resend,tokens",
 		},
 		{
 			name: "catalog MCP server", body: `{"project":"acme","connection":"mcp:sentry","from":""}`, isServer: true,
 			told:         "the Overlord asked to add the MCP server sentry to acme's .mcp.json, a file of its repository: add it through a pull request. Its URL is https://mcp.sentry.dev/mcp.",
-			wantServices: "keyed,openai",
+			wantServices: "keyed,resend",
 		},
 		{
 			name: "MCP server copied from a project", body: `{"project":"acme","connection":"mcp:linear","from":"globex"}`, isServer: true,
 			told:         "the Overlord asked to add the MCP server linear to acme's .mcp.json, a file of its repository: add it through a pull request. Copy its entry from globex's .mcp.json.",
-			wantServices: "keyed,openai",
+			wantServices: "keyed,resend",
 		},
 	}
 	for _, test := range cases {
@@ -210,11 +210,11 @@ func TestAddRefusesAndChangesNothing(t *testing.T) {
 		{name: "source not listed", body: `{"project":"acme","connection":"service:tokens","from":"initech"}`, want: "This project is not listed.", isHisBoard: true, code: http.StatusConflict},
 		{name: "service the catalog does not offer", body: `{"project":"acme","connection":"service:nope","from":""}`, want: "Discover does not offer nope as a service", isHisBoard: true, code: http.StatusConflict},
 		{name: "MCP server offered as a service", body: `{"project":"acme","connection":"service:linear","from":""}`, want: "Discover does not offer linear as a service", isHisBoard: true, code: http.StatusConflict},
-		{name: "service the project declares", body: `{"project":"acme","connection":"service:openai","from":""}`, want: "already declares openai", isHisBoard: true, code: http.StatusConflict},
+		{name: "service the project declares", body: `{"project":"acme","connection":"service:resend","from":""}`, want: "already declares resend", isHisBoard: true, code: http.StatusConflict},
 		{name: "service the source lacks", body: `{"project":"acme","connection":"service:stripe","from":"globex"}`, want: "no longer declares stripe", isHisBoard: true, code: http.StatusConflict},
 		{name: "copied service the project declares", body: `{"project":"acme","connection":"service:keyed","from":"globex"}`, want: "already declares keyed", isHisBoard: true, code: http.StatusConflict},
 		{name: "MCP server the catalog does not offer", body: `{"project":"acme","connection":"mcp:nope","from":""}`, want: "Discover does not offer nope as an MCP server", isHisBoard: true, code: http.StatusConflict},
-		{name: "service offered as an MCP server", body: `{"project":"acme","connection":"mcp:openai","from":""}`, want: "Discover does not offer openai as an MCP server", isHisBoard: true, code: http.StatusConflict},
+		{name: "service offered as an MCP server", body: `{"project":"acme","connection":"mcp:resend","from":""}`, want: "Discover does not offer resend as an MCP server", isHisBoard: true, code: http.StatusConflict},
 		{name: "MCP server the project lists", body: `{"project":"acme","connection":"mcp:neon","from":""}`, want: "neon is already declared in acme's .mcp.json", isHisBoard: true, code: http.StatusConflict},
 		{name: "MCP server the source lacks", body: `{"project":"acme","connection":"mcp:sentry","from":"globex"}`, want: "globex's .mcp.json no longer lists sentry", isHisBoard: true, code: http.StatusConflict},
 		{name: "another kind of item", body: `{"project":"acme","connection":"cli:gh","from":""}`, want: "Discover adds only a service or an MCP server.", isHisBoard: true, code: http.StatusConflict},

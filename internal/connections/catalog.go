@@ -23,9 +23,6 @@ type CatalogEntry struct {
 var catalog = []CatalogEntry{
 	{ID: "service:stripe", Name: "Stripe", Kind: "service", Credentials: []string{"STRIPE_SECRET_KEY"}, URL: "https://dashboard.stripe.com/apikeys"},
 	{ID: "service:openrouter", Name: "OpenRouter", Kind: "service", Credentials: []string{"OPENROUTER_API_KEY"}, URL: "https://openrouter.ai/settings/keys"},
-	{ID: "service:openai", Name: "OpenAI", Kind: "service", Credentials: []string{"OPENAI_API_KEY"}, URL: "https://platform.openai.com/api-keys"},
-	{ID: "service:anthropic", Name: "Anthropic", Kind: "service", Credentials: []string{"ANTHROPIC_API_KEY"}, URL: "https://console.anthropic.com/settings/keys"},
-	{ID: "service:gemini", Name: "Gemini", Kind: "service", Credentials: []string{"GEMINI_API_KEY"}, URL: "https://aistudio.google.com/apikey"},
 	{ID: "service:resend", Name: "Resend", Kind: "service", Credentials: []string{"RESEND_API_KEY"}, URL: "https://resend.com/api-keys"},
 	{ID: "service:vercel", Name: "Vercel", Kind: "service", Credentials: []string{"VERCEL_TOKEN"}, URL: "https://vercel.com/account/tokens"},
 	{ID: "service:supabase", Name: "Supabase", Kind: "service", Credentials: []string{"SUPABASE_ACCESS_TOKEN"}, URL: "https://supabase.com/dashboard/account/tokens"},

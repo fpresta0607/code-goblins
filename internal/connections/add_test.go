@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
 )
@@ -98,14 +101,13 @@ func TestAddCatalogServiceMakesTheManifestOfAProjectWithNone(t *testing.T) {
 }
 
 // An Add that cannot be done says why and writes nothing: a service the project
-// declares, a manifest that does not load, and an entry that is not a service.
+// declares and a manifest that does not load.
 func TestAddCatalogServiceRefusesAndChangesNothing(t *testing.T) {
 	cases := []struct {
 		name, services, id, want string
 	}{
 		{name: "already declared", services: `[{"name":"stripe","method":"env","env":["OTHER_KEY"]}]`, id: "service:stripe", want: "already declares stripe"},
 		{name: "manifest does not load", services: `[{"name":"keyed","method":"unknown"}]`, id: "service:stripe", want: "could not be read"},
-		{name: "not a service", services: acmeServices, id: "mcp:sentry", want: "is not a service"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -127,6 +129,50 @@ func TestAddCatalogServiceRefusesAndChangesNothing(t *testing.T) {
 				t.Fatalf("manifest = %s, want it unchanged from %s", after, before)
 			}
 		})
+	}
+}
+
+// Adds and a Remove of one project's auth.json that overlap each keep their
+// change: every service added is declared and the one removed is gone.
+func TestOverlappingAddsAndRemoveKeepEveryChange(t *testing.T) {
+	// Arrange
+	e := newTestEnvironment(t)
+	e.manifest(t, "acme", acmeServices)
+	var added []string
+	var wait sync.WaitGroup
+	errs := make(chan error, len(Catalog())+1)
+
+	// Act
+	for _, entry := range Catalog() {
+		if entry.Kind != "service" {
+			continue
+		}
+		added = append(added, strings.TrimPrefix(entry.ID, "service:"))
+		wait.Go(func() { errs <- e.AddCatalogService("acme", entry) })
+	}
+	wait.Go(func() { errs <- e.RemoveService("acme", "hosted", time.Now()) })
+	wait.Wait()
+	close(errs)
+
+	// Assert
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("an overlapping change = %v, want nil", err)
+		}
+	}
+	manifest, err := auth.LoadManifest(e.DataDir, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, service := range manifest.Services {
+		names = append(names, service.Name)
+	}
+	slices.Sort(names)
+	want := append([]string{"keyed"}, added...)
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Fatalf("acme declares %v, want %v", names, want)
 	}
 }
 
