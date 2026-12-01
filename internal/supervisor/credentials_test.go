@@ -44,15 +44,35 @@ type credentialBoard struct {
 
 func newCredentialBoard(t *testing.T, names ...string) *credentialBoard {
 	t.Helper()
-	return newCredentialBoardFor(t, CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: names, Why: "Charge test cards in the checkout tests", Link: "https://dashboard.stripe.com/apikeys"})
+	return newCredentialBoardHolding(t, nil, names...)
 }
 
-// newCredentialBoardFor is a board that took the CEO's request filed.
-func newCredentialBoardFor(t *testing.T, filed CredentialRequest) *credentialBoard {
+// newCredentialBoardHolding is a board that took the CEO's request for names
+// filed while the project's scope already held a made-up value for each of
+// held.
+func newCredentialBoardHolding(t *testing.T, held []string, names ...string) *credentialBoard {
+	t.Helper()
+	return newCredentialBoardFor(t, CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: names, Why: "Charge test cards in the checkout tests", Link: "https://dashboard.stripe.com/apikeys"}, held...)
+}
+
+// newCredentialBoardFor is a board that took the CEO's request filed, while
+// the request's scope held a made-up value for each of held.
+func newCredentialBoardFor(t *testing.T, filed CredentialRequest, held ...string) *credentialBoard {
 	t.Helper()
 	store, h := testStore(t)
 	b := &credentialBoard{t: t, home: h, vault: t.TempDir()}
 	t.Setenv(auth.StoreDirEnv, b.vault)
+	if len(held) > 0 {
+		vault, err := auth.OpenStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range held {
+			if err := vault.Set(auth.Key{Project: filed.Project, Name: name}, newCanary(t)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	b.service = &Service{Store: store, Instance: "test-instance", Options: Options{
 		Credentials: auth.OpenStore,
 		RefreshCredentials: func(_ context.Context, project string) ([]string, error) {
@@ -255,16 +275,7 @@ func TestCredentialRequestClosesOnlyOnceEveryNameIsSaved(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
-			store, err := auth.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range test.held {
-				if err := store.Set(auth.Key{Project: "throwaway", Name: name}, newCanary(t)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			b := newCredentialBoardHolding(t, test.held, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 			var states []string
 
 			// Act
@@ -301,6 +312,40 @@ func TestCredentialRequestClosesOnlyOnceEveryNameIsSaved(t *testing.T) {
 				t.Fatalf("wakes = %+v, want the first save's to name the key still asked for", pending)
 			}
 		})
+	}
+}
+
+// A key stored after the card was filed, as the card's copied goblins auth
+// store line does without telling the board, counts as done: the card does
+// not ask to replace it, and saving the other key on the card closes it.
+func TestCredentialRequestClosesOverAKeyStoredAfterItWasFiled(t *testing.T) {
+	// Arrange
+	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_SECRET_KEY"}, newCanary(t)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+
+	// Assert
+	if response.Code != http.StatusOK {
+		t.Fatalf("save = %d %s", response.Code, response.Body)
+	}
+	if request := b.stored(); request.State != "saved" || request.ClosedAt == nil || !slices.Equal(request.Saved, []string{"STRIPE_WEBHOOK_SECRET"}) || len(request.Replaced) != 0 || len(request.Held) != 0 {
+		t.Fatalf("request = %+v, want it closed with the card's key saved and nothing held at filing", request)
+	}
+	pending, err := wake.Pending(b.home.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || strings.Contains(pending[0].Detail, "still asks") {
+		t.Fatalf("wakes = %+v, want one that asks for nothing more", pending)
 	}
 }
 

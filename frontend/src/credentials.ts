@@ -42,9 +42,10 @@ export function closedLine(request: CredentialRequest): string {
 }
 
 // The secrets a request still asks for: those not saved yet, by the card or
-// in its terminal.
+// in its terminal, apart from one the scope came to hold after the card was
+// filed, by any route. One it held at filing stays asked until replaced.
 export function stillNeeded(request: CredentialRequest): string[] {
-  return request.names.filter((name) => !request.saved.includes(name));
+  return request.names.filter((name) => !request.saved.includes(name) && (request.held.includes(name) || !request.existing.includes(name)));
 }
 
 // Every input a card still asks for: its secrets not saved and its plain
@@ -135,7 +136,8 @@ export function readersOf(request: CredentialRequest, name: string): string {
 
 // How a stored row's value was stored, in muted words after its Stored.
 export function storedHow(request: CredentialRequest, name: string): string {
-  const how = request.fetched.includes(name) ? "fetched from the page" : request.typed.includes(name) ? "typed in the terminal" : "pasted on the card";
+  const storedOutside = !request.saved.includes(name) && request.existing.includes(name) && !request.held.includes(name);
+  const how = request.fetched.includes(name) ? "fetched from the page" : request.typed.includes(name) ? "typed in the terminal" : storedOutside ? "stored outside the card" : "pasted on the card";
   return how + (request.written.includes(name) ? ", set in " + request.env_file : "");
 }
 

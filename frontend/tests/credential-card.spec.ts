@@ -535,6 +535,37 @@ for (const first of ["new", "replace"] as const) {
   });
 }
 
+// A key stored after the card was filed, as the card's copied goblins auth
+// store line does without telling the board, counts as done: its row says it
+// was stored outside the card, no Replace is asked, and saving the other key
+// finishes the card (#3029).
+test("a two-key card filed with neither key held counts a key stored outside it as done, and finishes once the other is saved", async ({ page }) => {
+  // Arrange
+  const sent = await answer(page);
+  const card = await openCard(page);
+  await recordDoneCards(page);
+  await page.evaluate((id) => window.board?.request(id, { existing: [], held: [] }), STRIPE);
+
+  // Act: the board finds the secret key stored after filing.
+  await page.evaluate((id) => window.board?.request(id, { existing: ["STRIPE_SECRET_KEY"] }), STRIPE);
+
+  // Assert
+  await expect(card.locator('[data-credential-name="STRIPE_SECRET_KEY"]')).toHaveAttribute("data-state", "saved");
+  await expect(card.locator('[data-credential-name="STRIPE_SECRET_KEY"]')).toContainText("stored outside the card");
+  await expect(card.locator(".credential-still-needed")).toHaveText("Still needed: STRIPE_WEBHOOK_SECRET");
+
+  // Act
+  const value = canary("whsec" + "_");
+  await paste(page, card.getByLabel("Value for STRIPE_WEBHOOK_SECRET"), value);
+  await expect.poll(() => sent.length).toBe(1);
+  await page.evaluate((id) => window.board?.request(id, { state: "saved", saved: ["STRIPE_WEBHOOK_SECRET"], closed_at: "2026-10-01T03:20:00Z" }), STRIPE);
+
+  // Assert
+  expect(sent[0].body).toEqual({ id: STRIPE, generation: STRIPE_GENERATION, values: { STRIPE_WEBHOOK_SECRET: value }, replace: [] });
+  await expect(page.getByRole("dialog", { name: "Replace a stored credential?" })).toHaveCount(0);
+  await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_WEBHOOK_SECRET for precisiondocs/));
+});
+
 // A fetch never replaces a stored key, so once the only keys still needed are
 // ones the scope held before, the card hides Fetch it for me: he pastes the
 // new value and confirms Replace (CEO decision 1030723).

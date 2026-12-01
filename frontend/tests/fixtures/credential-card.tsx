@@ -21,7 +21,7 @@ const requests: Record<string, unknown>[] = [
     project: "precisiondocs", repository: "C:\\dev\\precisiondocs", names: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     why: "Charge test cards in the billing tests", link: "https://dashboard.stripe.com/test/apikeys",
     steps: ["sign in to the shop's Stripe account", "Reveal the test secret key and copy it"],
-    existing: ["STRIPE_WEBHOOK_SECRET"], services: { STRIPE_SECRET_KEY: ["stripe"], STRIPE_WEBHOOK_SECRET: ["stripe"] },
+    existing: ["STRIPE_WEBHOOK_SECRET"], held: ["STRIPE_WEBHOOK_SECRET"], services: { STRIPE_SECRET_KEY: ["stripe"], STRIPE_WEBHOOK_SECRET: ["stripe"] },
     hints: [{ name: "STRIPE_SECRET_KEY", prefixes: ["sk_", "rk_"], warn: [{ prefix: "sk_live_", say: "A live secret key can do anything on the account; use a restricted rk_live_ key." }] }],
     state: "open", created_at: at, expires_at: "2026-10-02T03:00:00Z",
   },

@@ -2930,8 +2930,9 @@ Each value must also have the shape of the credential its name names, the check 
 The kinds a name says are Stripe secret and restricted keys (`sk_` or `rk_`, with `test_` or `live_` when the name says TEST or LIVE), Stripe publishable keys (`pk_`), Stripe webhook secrets (`whsec_`), GitHub tokens (`ghp_`, `github_pat_`, `gho_`, `ghu_` or `ghs_`), and OpenRouter (`sk-or-`), Anthropic (`sk-ant-`), OpenAI (`sk-`) and Resend (`re_`) keys.
 A refusal names the name and why, never any of the value, and ends `Nothing was stored.`: the Overlord's `STRIPE_TEST_SECRET_KEY` once arrived as the single Ctrl+V character a paste with nothing to paste types into a terminal, and still showed stored.
 Each name takes one save: a save of a name the request already stored is refused.
-A request closes as saved only once it has saved every name it asks for, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
+A request closes as saved only once it has saved every name it asks for, or the scope came to hold that name after the card was filed, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
 A name the scope held before the card was filed is one the asker wants replaced, so it keeps the card open until its new value is saved: a two-key card whose other key was stored before stays open after the first key's save (#3029).
+A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.
@@ -2983,7 +2984,7 @@ Nothing blocks pasting into a field, and its value is in neither the field nor t
 A paste stores its row at once, and a typed value stores when he presses Enter or the row's lock: the card sends it once from its memory, in a save of that one name.
 A row's field empties once its save is answered, taken or refused, except while the card asks **Replace a stored credential?** about a name the scope holds: **Cancel** sends nothing and keeps the pasted value, and **Replace and save** sends the same value with that name confirmed.
 A refused value's reason shows under its row, which stays open with no check.
-Enter saves its own row alone and never finishes the card: once some rows are in, a line under the table says **Still needed:** with the rest, a stored-before key among them until its new value is saved.
+Enter saves its own row alone, and finishes the card only when that row is the last one still needed: once some rows are in, a line under the table says **Still needed:** with the rest, a stored-before key among them until its new value is saved.
 A value that does not start the way its format hint expects, or starts the way a hint warns about, shows the hint's words under its field, muted, after a warning icon: a paste of it waits for his Enter or the lock instead of storing at once, and either still stores it.
 Below the table the exact `goblins auth store` lines have **Copy** and **Run**: Run opens the terminal for the names the scope does not hold, and asks the same question before a terminal that would type a stored one; while that terminal is open it runs on the card, where he types each value, and Save and Run wait for it to end.
 A board opened from anywhere but 127.0.0.1, localhost or ::1, such as through `tailscale serve`, shows the card read-only: no field, no Save and no Run, only the commands to copy, which a page without the clipboard selects for Ctrl+C.
@@ -3147,6 +3148,7 @@ A fetch that carries on and stops wakes the CEO with why.
 ### Fetch it for me
 
 A request of a goblin whose link a recipe reads offers **Fetch it for me** above its paste fields, saying what it reads, from which page, with which login.
+A fetch never replaces a key the scope holds, so the offer hides once the only keys still needed are ones the scope held when the card was filed, which he pastes and confirms with Replace.
 His click on the board on this PC starts the same fetch for the request's goblin and shows it running.
 Keys stored close the card as a save does, and a sign-in needed brings his sign-in card, after which the card shows the fetch carrying on.
 A fetch that stopped, from his click or after his sign-in, wakes the CEO with why and shows **Fetch stopped** with the reason in muted words beside it.

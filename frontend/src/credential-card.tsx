@@ -91,7 +91,7 @@ export function CredentialCard({ request, snapshot, connected, now, pager }: { r
   const commandBox = useRef<HTMLPreElement>(null);
   const local = onThisMachine(window.location.hostname);
   const open = request.state === "open";
-  const saved = (name: string) => request.saved.includes(name) || answered.includes(name);
+  const saved = (name: string) => !stillNeeded(request).includes(name) || answered.includes(name);
   const needed = stillNeeded(request).filter((name) => !answered.includes(name));
   const held = (name: string) => request.existing.includes(name) && !saved(name);
   const terminalOpen = (snapshot.runs || []).some((run) => run.credential_request === request.id && (run.state === "ready" || run.state === "running"));

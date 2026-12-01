@@ -158,14 +158,11 @@ func TestCredentialTerminalStoresEachValueHiddenAndChecksItsRows(t *testing.T) {
 // stored: a name that held no value before and holds one now.
 func TestCredentialTerminalTakesTheBoardsChecksAndChecksOnlyWhatItStored(t *testing.T) {
 	// Arrange
-	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	b := newCredentialBoardHolding(t, []string{"STRIPE_WEBHOOK_SECRET"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 	launcher := &fakeRunLauncher{started: liveStart(t)}
 	b.service.Options.Runs = launcher
 	store, err := auth.OpenStore()
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_WEBHOOK_SECRET"}, newCanary(t)); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/credentials/terminal"
@@ -329,9 +326,8 @@ func TestCredentialTerminalSkipsAStoredNameUnlessConfirmed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+			b := newCredentialBoardHolding(t, []string{"STRIPE_WEBHOOK_SECRET"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 			b.service.Options.Runs = &fakeRunLauncher{started: liveStart(t)}
-			b.typeValue("STRIPE_WEBHOOK_SECRET")
 			held, _ := b.vaultValue("STRIPE_WEBHOOK_SECRET")
 
 			// Act

@@ -118,8 +118,12 @@ type CredentialRequest struct {
 	Received []string          `json:"received,omitempty"`
 	// Existing are the names the scope already held a value for when the
 	// board last looked, which a save replaces only once confirmed.
-	Existing []string         `json:"existing,omitempty"`
-	Hints    []CredentialHint `json:"hints,omitempty"`
+	Existing []string `json:"existing,omitempty"`
+	// Held are the names the scope held when the card was filed: each one the
+	// asker wants replaced, so the card asks for it until a new value is
+	// saved. A name stored after filing, by any route, counts as done.
+	Held  []string         `json:"held,omitempty"`
+	Hints []CredentialHint `json:"hints,omitempty"`
 	// Services are the services of the project's auth.json that read each
 	// name, beside the project's goblins, whose auth.ps1 carries the scope.
 	Services map[string][]string `json:"services,omitempty"`
@@ -155,7 +159,7 @@ type CredentialHint struct {
 }
 
 func (r CredentialRequest) clone() CredentialRequest {
-	r.Names, r.Plain, r.Steps, r.Existing, r.Hints = slices.Clone(r.Names), slices.Clone(r.Plain), slices.Clone(r.Steps), slices.Clone(r.Existing), slices.Clone(r.Hints)
+	r.Names, r.Plain, r.Steps, r.Existing, r.Held, r.Hints = slices.Clone(r.Names), slices.Clone(r.Plain), slices.Clone(r.Steps), slices.Clone(r.Existing), slices.Clone(r.Held), slices.Clone(r.Hints)
 	r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Received = slices.Clone(r.Saved), slices.Clone(r.Replaced), slices.Clone(r.Told), slices.Clone(r.Typed), slices.Clone(r.Fetched), slices.Clone(r.Written), slices.Clone(r.Received)
 	r.Labels, r.Values = maps.Clone(r.Labels), maps.Clone(r.Values)
 	if r.Services != nil {
@@ -436,7 +440,7 @@ func (s *Service) ingestCredentialRequests() error {
 // fresh generation, with the names its scope already holds and each name's
 // format hint, open for a day.
 func (s *Service) acceptCredentialRequest(r CredentialRequest) (CredentialRequest, error) {
-	r.Existing, r.Hints, r.Services, r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Reason, r.ClosedAt, r.Fetch = nil, nil, nil, nil, nil, nil, nil, nil, nil, "", nil, nil
+	r.Existing, r.Held, r.Hints, r.Services, r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Reason, r.ClosedAt, r.Fetch = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "", nil, nil
 	r.WindowState, r.Values, r.Received = "", nil, nil
 	if err := validCredentialRequest(r); err != nil {
 		return r, err
@@ -471,7 +475,7 @@ func (s *Service) acceptCredentialRequest(r CredentialRequest) (CredentialReques
 	if s.Options.Credentials != nil {
 		if store, err := s.Options.Credentials(); err == nil {
 			if existing, err := storedNames(store, r.Project, r.Names); err == nil {
-				r.Existing = existing
+				r.Existing, r.Held = existing, slices.Clone(existing)
 			}
 		}
 	}
@@ -846,9 +850,10 @@ func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, erro
 			r.Values[name] = input.Values[name]
 			r.Received = append(r.Received, name)
 		}
-		// It closes only once it saved every secret and every plain value has
-		// arrived: a secret the scope held before is one the asker wants
-		// replaced, so it keeps the card open until its new value is saved.
+		// It closes only once every secret is saved or was stored after the
+		// card was filed, and every plain value has arrived: a secret the scope
+		// held at filing is one the asker wants replaced, so it keeps the card
+		// open until its new value is saved.
 		if len(stillAsked(*r)) == 0 {
 			r.State, r.ClosedAt = "saved", &now
 		}
@@ -1059,8 +1064,8 @@ func (s *Service) credentialTerminal(input credentialTerminalInput) (Run, error)
 // credentialTerminalEnded checks the rows a request's terminal stored: each
 // name it ran for that the scope holds now and did not hold before, and,
 // when the terminal finished cleanly, every name it ran for that the scope
-// holds. The request closes once every name is saved, a held one it skipped
-// included, and the CEO hears the names; goblins auth store refreshed the
+// holds. The request closes once every name is saved, one held at filing that
+// it skipped included, and the CEO hears the names; goblins auth store refreshed the
 // project's goblins itself. The caller holds credentialSaves.
 func (s *Service) credentialTerminalEnded(r Run, code *int) {
 	request, found := s.Store.credential(r.CredentialRequest)
@@ -1152,10 +1157,12 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 }
 
 // stillAsked are the inputs an open card still asks for: its secrets not
-// stored and its plain values not received.
+// saved, unless the scope holds one it did not hold when the card was filed,
+// and its plain values not received.
 func stillAsked(request CredentialRequest) []string {
 	return slices.DeleteFunc(request.inputs(), func(name string) bool {
-		return slices.Contains(request.Saved, name) || slices.Contains(request.Received, name)
+		storedAfterFiling := slices.Contains(request.Existing, name) && !slices.Contains(request.Held, name)
+		return slices.Contains(request.Saved, name) || slices.Contains(request.Received, name) || storedAfterFiling
 	})
 }
 
