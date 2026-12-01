@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "./site";
 import { at, field, GOBLIN, NAME, open, openGoblin, pickStyle, snapshot } from "./session-board";
-import { delayedScroll, flingsOverHeldReplies, landsOverHeldRepliesAfterShortRows, leaveEndWhileStreaming, moved, readOlderPastLostRelease, readUpUnderHeldFinger, readUpWhileStreaming, rowGrowsAboveHim } from "./conversation-scroll-race";
+import { delayedScroll, flingsOverHeldReplies, landsOverHeldRepliesAfterShortRows, leaveEndWhileStreaming, moved, readOlderPastLostRelease, readUpPastTheRoom, readUpUnderHeldFinger, readUpWhileStreaming, rowGrowsAboveHim } from "./conversation-scroll-race";
 
 for (const width of [1440, 390]) {
   test(`switching long conversations at ${width} px paints the latest response without walking history`, async ({ page }, testInfo) => {
@@ -89,6 +89,14 @@ for (const [reading, width] of [["wheel", 1440], ["keyboard", 820], ["scrollbar"
     await readUpWhileStreaming(page, reading);
   });
 }
+
+// One unbroken wheel spin up through rows twice their estimate, on past all
+// the room above the rows drawn can lend them (#2031).
+test("reading up by wheel past what the room above can lend moves nothing in view", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await readUpPastTheRoom(page, "wheel");
+});
 
 test("a few pixels up from the end leave it before the next streamed line", async ({ page }) => {
   test.slow();
