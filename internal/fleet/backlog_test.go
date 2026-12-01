@@ -139,8 +139,8 @@ func TestReadCurrentBacklogReportsStateFailuresWithoutInventingAQueue(t *testing
 }
 
 // Issue 2990: one queued row whose delivery evidence cannot be read blanked
-// the whole backlog. The row stays and says why, the row that waits on it
-// says the same, and the healthy row is untouched.
+// the whole backlog. The row stays and says why, the queued and parked rows
+// that wait on it say the same, and the healthy row is untouched.
 func TestReadCurrentBacklogKeepsEveryRowWhenOneDeliveryCannotBeRead(t *testing.T) {
 	for _, record := range []struct {
 		name string
@@ -152,7 +152,7 @@ func TestReadCurrentBacklogKeepsEveryRowWhenOneDeliveryCannotBeRead(t *testing.T
 		t.Run(record.name, func(t *testing.T) {
 			// Arrange
 			h := snapshotHome(t)
-			writeBacklog(t, h.Data, "## Queued\n- [ ] broken - Broken delivery\n- [ ] healthy - Healthy row\n- [ ] waiting - Waits on the broken one blocked-by: broken\n")
+			writeBacklog(t, h.Data, "## Queued\n- [ ] broken - Broken delivery\n- [ ] healthy - Healthy row\n- [ ] waiting - Waits on the broken one blocked-by: broken\n## Parked\n- [ ] parked-waiting - Parked behind the broken one blocked-by: broken\n")
 			writeFileAt(t, record.path(h), "{")
 
 			// Act
@@ -174,6 +174,9 @@ func TestReadCurrentBacklogKeepsEveryRowWhenOneDeliveryCannotBeRead(t *testing.T
 			}
 			if waiting.Problem != "" || len(waiting.Blockers) != 1 || waiting.Blockers[0].Kind != "task" || waiting.Blockers[0].Problem != broken.Problem {
 				t.Errorf("waiting row = %+v, want its task blocker to carry %q", waiting, broken.Problem)
+			}
+			if len(backlog.Parked) != 1 || len(backlog.Parked[0].Blockers) != 1 || backlog.Parked[0].Blockers[0].Problem != broken.Problem {
+				t.Errorf("parked = %+v, want its task blocker to carry %q", backlog.Parked, broken.Problem)
 			}
 		})
 	}

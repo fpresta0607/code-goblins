@@ -130,7 +130,7 @@ func TestRunFleetStillAnswersWhenOneDeliveryRecordCannotBeRead(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(state.AcceptedDeliveryPath(h.State, "broken-task")), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(h.Data, "backlog.md"), []byte("## Queued\n- [ ] broken-task - Broken delivery\n- [ ] healthy-task - Healthy row\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(h.Data, "backlog.md"), []byte("## Queued\n- [ ] broken-task - Broken delivery\n- [ ] healthy-task - Healthy row\n- [ ] waiting-task - Waits on the broken one blocked-by: broken-task\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(state.AcceptedDeliveryPath(h.State, "broken-task"), []byte("{"), 0o600); err != nil {
@@ -154,8 +154,11 @@ func TestRunFleetStillAnswersWhenOneDeliveryRecordCannotBeRead(t *testing.T) {
 				if err := json.Unmarshal(stdout.Bytes(), &snapshot); err != nil {
 					t.Fatal(err)
 				}
-				if len(snapshot.Backlog.Queued) != 2 || snapshot.Backlog.Queued[1].ID != "healthy-task" || len(snapshot.Issues) != 1 {
-					t.Errorf("snapshot = %+v, want both queued rows and one issue", snapshot)
+				if len(snapshot.Backlog.Queued) != 3 || snapshot.Backlog.Queued[1].ID != "healthy-task" || len(snapshot.Issues) != 1 {
+					t.Fatalf("snapshot = %+v, want all three queued rows and one issue", snapshot)
+				}
+				if waiting := snapshot.Backlog.Queued[2]; len(waiting.Blockers) != 1 || !strings.HasPrefix(waiting.Blockers[0].Problem, "The delivery of broken-task cannot be read: ") {
+					t.Errorf("waiting row = %+v, want its blocker to say the delivery of broken-task cannot be read", waiting)
 				}
 				return
 			}

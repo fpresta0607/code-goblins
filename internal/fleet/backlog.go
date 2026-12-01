@@ -298,13 +298,11 @@ func ReadCurrentBacklog(h home.Home) (BacklogRows, error) {
 		queued = append(queued, row)
 	}
 	backlog.Queued = queued
-	if len(unreadable) > 0 {
-		for _, rows := range [][]BacklogRow{backlog.Queued, backlog.Parked} {
-			for _, row := range rows {
-				for index, blocker := range row.Blockers {
-					if problem, isUnreadable := unreadable[blocker.Target]; isUnreadable && blocker.Kind == "task" && blocker.Problem == "" {
-						row.Blockers[index].Problem = problem
-					}
+	for _, rows := range [][]BacklogRow{backlog.Queued, backlog.Parked} {
+		for _, row := range rows {
+			for index, blocker := range row.Blockers {
+				if problem, isUnreadable := unreadable[blocker.Target]; isUnreadable && blocker.Kind == "task" {
+					row.Blockers[index].Problem = problem
 				}
 			}
 		}
