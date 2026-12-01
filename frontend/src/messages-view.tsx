@@ -401,6 +401,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         const owed = isScrolling.current ? 0 : estimated > 0 ? Math.min(roomShift.current, 0) : roomShift.current;
         const moving = change - owed;
         let moved = 0;
+        if (room < 0) rows.style.setProperty("--room-shift", -estimated + "px");
         if (Math.abs(moving) > .5) {
           const top = box.scrollTop;
           box.scrollTop = top + moving;
