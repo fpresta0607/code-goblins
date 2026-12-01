@@ -240,6 +240,7 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 	tasks, err := inProgressOrder(s.Store.Home)
 	problems = errors.Join(problems, err)
 	slices.Reverse(tasks)
+	paused := map[string]*accountFloor{}
 	for _, meta := range tasks {
 		allowance := quota.Allowance(meta.Harness, meta.Account)
 		floor := settings.WeeklyFloor(allowance)
@@ -281,9 +282,17 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 		evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", allowance, floor, reset.UTC().Format(time.RFC3339))
 		if _, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence); err != nil {
 			problems = errors.Join(problems, err)
+			continue
+		}
+		if meta.Harness == "claude" && len(settings.ClaudeAccounts) > 0 {
+			identity := allowance + "/" + reset.UTC().Round(time.Minute).Format(time.RFC3339)
+			if paused[identity] == nil {
+				paused[identity] = &accountFloor{allowance: allowance, reset: reset}
+			}
+			paused[identity].goblins = append(paused[identity].goblins, meta.ID)
 		}
 	}
-	return problems
+	return errors.Join(problems, s.offerAccountMoves(report, settings, paused, now))
 }
 
 // guardCodex arms the codex guard of every live task while a window that
