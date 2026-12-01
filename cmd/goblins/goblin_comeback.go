@@ -163,6 +163,9 @@ func bringGoblinBack(ctx context.Context, h home.Home, runtime commandRuntime, i
 	if result.Resumed {
 		return goblinComeback{id: id, said: "back on its conversation", isBack: true}, true
 	}
+	if result.Gone != "" {
+		return goblinComeback{id: id, said: "back from a handoff, since its conversation " + result.Gone + " was not on disk", isBack: true}, true
+	}
 	return goblinComeback{id: id, said: "back from a handoff, since no conversation is proved its own", isBack: true}, true
 }
 

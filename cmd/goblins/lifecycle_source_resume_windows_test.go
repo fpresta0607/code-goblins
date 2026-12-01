@@ -308,6 +308,7 @@ func TestSourceResumeComposedBoundaries(t *testing.T) {
 			if err := state.WriteConversation(h.State, state.Conversation{ID: meta.ID, Generation: meta.SpawnGen, Harness: meta.Harness, Session: "fixture-session", ProvedAt: time.Now().UTC()}); err != nil {
 				t.Fatal(err)
 			}
+			codexTranscript(t, "fixture-session")
 			database := filepath.Join(nativeRoot, "state.sqlite")
 			status := "failed"
 			if test.name == "original finishes during memory pause" {

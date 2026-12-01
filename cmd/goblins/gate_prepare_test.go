@@ -128,6 +128,57 @@ func TestGatePrepareInstallsOnlyForFrontendChanges(t *testing.T) {
 	}
 }
 
+// Preparation decides from the changed files alone, so a package lister that
+// cannot answer in time fails no Test step before any test runs (#2198): go
+// list ./... in a cold gate worktree on a loaded machine outran the plan's
+// limit, and preparation needed none of what it lists.
+func TestGatePrepareDecidesWithoutListingPackages(t *testing.T) {
+	for _, test := range []struct {
+		name, file, content string
+		wantInstalls        int
+	}{
+		{"frontend", "frontend/src/board.ts", "export const board = 2\n", 1},
+		{"go", "a/a.go", "package a\n\nfunc A() int { return 2 }\n", 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			dir := testStepModule(t, map[string]string{
+				"frontend/package.json":      `{"name":"board","version":"1.0.0"}`,
+				"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
+				"frontend/src/board.ts":      "export const board = 1\n",
+			}, map[string]string{test.file: test.content})
+			t.Chdir(dir)
+			lister := filepath.Join(t.TempDir(), "stalled go")
+			if err := os.MkdirAll(lister, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			name, script := "go", "#!/bin/sh\necho \"go $*: context deadline exceeded\" >&2\nexit 1\n"
+			if runtime.GOOS == "windows" {
+				name, script = "go.cmd", "@echo go %*: context deadline exceeded 1>&2\r\n@exit /b 1\r\n"
+			}
+			if err := os.WriteFile(filepath.Join(lister, name), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", lister+string(os.PathListSeparator)+os.Getenv("PATH"))
+			runtime := standIn()
+			installs := 0
+			runtime.gateRun = func([]string, string, []string, io.Writer, io.Writer) (int, error) {
+				installs++
+				return 0, nil
+			}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime)
+
+			// Assert
+			if exit != 0 || installs != test.wantInstalls {
+				t.Fatalf("exit=%d installs=%d, want 0/%d; stdout=%s stderr=%s", exit, installs, test.wantInstalls, &stdout, &stderr)
+			}
+		})
+	}
+}
+
 // A gate's preparation installs only once the machine has the memory, as the
 // test after it does, never under the floor (#2367): a locked install under the
 // floor failed an approved run's Test step before any test ran.

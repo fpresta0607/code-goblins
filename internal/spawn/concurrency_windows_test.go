@@ -279,6 +279,7 @@ func endedGoblin(t *testing.T) *nativeFixture {
 func TestARelaunchIsAdmittedInItsTurnAndEndsItOnceItsTerminalRuns(t *testing.T) {
 	// Arrange
 	f := endedGoblin(t)
+	keepTranscripts(t, harness.Codex, "owned-task-7-session")
 	var admittedIn *lock.Info
 	var admittedErr error
 	admit := func() error {
