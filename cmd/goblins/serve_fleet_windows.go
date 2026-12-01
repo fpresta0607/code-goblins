@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
@@ -24,8 +25,9 @@ const adoptEvery = time.Minute
 // started that left the terminal's own job. It returns when the fleet before
 // this one had ended with every process in it, or zero where it had not
 // (fleetjob.Owner.IsAfterEnd), and leave, which a supervisor that stops
-// calls so the fleet runs on, as goblins stop and an update leave it. A
-// supervisor that cannot own the fleet says why and runs without one.
+// calls so the fleet runs on, as goblins stop and an update leave it, and
+// which lets go of it the first time only. A supervisor that cannot own the
+// fleet says why and runs without one.
 func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (time.Time, func()) {
 	asked := time.Now()
 	owner, err := fleetjob.Own(h.State)
@@ -50,11 +52,11 @@ func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (time.Time, 
 			}
 		}
 	}()
-	return ended, func() {
+	return ended, sync.OnceFunc(func() {
 		if err := owner.Release(); err != nil {
 			fmt.Fprintf(stderr, "goblins serve: the fleet may end with this supervisor, since its job could not be left running: %v\n", err)
 		}
-	}
+	})
 }
 
 // adoptHosts puts each running terminal host of h in its fleet, with every
@@ -69,12 +71,16 @@ func adoptHosts(h home.Home) {
 	if err != nil {
 		return
 	}
+	processes, err := proc.Processes()
+	if err != nil {
+		return
+	}
 	for _, id := range ids {
 		record, err := host.ReadRecord(h.State, id)
 		if err != nil || !host.Running(record) {
 			continue
 		}
-		tree, _, err := proc.ProcessTree(record.HostPID)
+		tree, err := proc.Tree(processes, record.HostPID)
 		if err != nil || tree[0].Start.After(record.Started) {
 			continue
 		}

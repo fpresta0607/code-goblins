@@ -61,9 +61,14 @@ type ProgressReader interface {
 type Options struct {
 	// HoldsWatchLock says the caller took the watcher lock with
 	// AcquireWatchLock, as serve does before it listens. Start then keeps it
-	// and lets it go as its own.
+	// and lets it go as its own, and a Start that fails leaves it to the
+	// caller.
 	HoldsWatchLock bool
-	RemoteAccess   *remoteaccess.Manager
+	// LeaveFleet leaves the fleet the caller owns running as the supervisor
+	// ends, before it lets the watcher lock go, so a supervisor that takes
+	// the lock after it owns the fleet alone; without it there is none.
+	LeaveFleet   func()
+	RemoteAccess *remoteaccess.Manager
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -528,12 +533,16 @@ func Start(ctx context.Context, h home.Home, options Options) (*Service, error) 
 	clearStopRequest(h.State)
 	store, err := Open(h)
 	if err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -893,8 +902,12 @@ func (s *Service) watchForStop(ctx context.Context) {
 // letGoOfWatchLock gives the watcher lock up as the supervisor ends: to the
 // successor its stop request named, an update or an install restarting it,
 // which is handed the lock so that it is never free in between, or else by
-// releasing it. A successor that no longer runs is handed nothing.
+// releasing it. A successor that no longer runs is handed nothing. It leaves
+// the fleet running first (Options.LeaveFleet).
 func (s *Service) letGoOfWatchLock() {
+	if s.Options.LeaveFleet != nil {
+		s.Options.LeaveFleet()
+	}
 	if successor := int(s.successor.Load()); successor != 0 {
 		if lock.HandOverExclusiveNamed(s.Store.Home.State, watchLock, successor) == nil {
 			return

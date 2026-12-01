@@ -155,7 +155,10 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	defer cancel()
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
-	// which leaves the fleet running. An example board owns none.
+	// which leaves the fleet running. The supervisor leaves it before it lets
+	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
+	// ends before its supervisor runs leaves it here. An example board owns
+	// none.
 	var fleetEnded time.Time
 	leaveFleet := func() {}
 	if !*example {
@@ -284,6 +287,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	s, err := supervisor.Start(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
+		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,

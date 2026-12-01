@@ -26,7 +26,10 @@ import (
 // in it already, since leaving a terminal's job leaves it in the fleet's. A
 // host launched from a terminal of the Overlord's own, as the CEO's, joins
 // it here. A host that cannot join says why in its log and runs all the
-// same, outside the fleet, as every host ran before there was one.
+// same, outside the fleet, as every host ran before there was one. A run
+// item's terminal is launched for the run's own folder, which no fleet is
+// named for, so it joins none here and stays in the fleet's job, as every
+// host the supervisor launches does.
 func startHost(log *os.File, stateDir, name string, args, env []string) (*exec.Cmd, bool, error) {
 	start := func(flags uint32) (*exec.Cmd, error) {
 		cmd := execx.Command(name, args...)
@@ -36,7 +39,7 @@ func startHost(log *os.File, stateDir, name string, args, env []string) (*exec.C
 		if err := cmd.Start(); err != nil {
 			return cmd, err
 		}
-		if err := fleetjob.Join(stateDir, cmd.Process.Pid, time.Time{}); err != nil {
+		if err := fleetjob.Join(stateDir, cmd.Process.Pid, time.Time{}); err != nil && !errors.Is(err, fleetjob.ErrNoFleet) {
 			fmt.Fprintf(log, "%s host: pid %d is not in the fleet's job, so it does not end with the supervisor: %v\n", time.Now().UTC().Format(time.RFC3339Nano), cmd.Process.Pid, err)
 		}
 		if err := proc.Resume(cmd.Process.Pid); err != nil {

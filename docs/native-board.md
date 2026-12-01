@@ -2319,7 +2319,9 @@ One that cannot join, held in a job of the Overlord's own terminal that forbids 
 A host an earlier build started, with what its terminal ran in the background, is put in the job when the supervisor starts and once a minute after, by the host's record and the processes under it, each checked by its pid and its start.
 
 `goblins stop`, Ctrl-C in the terminal that runs `goblins serve`, and `goblins stop --force` let go of the job first, so every goblin runs on, as before there was a fleet.
-A forced end that fails after the job was let go sets the job to end with the supervisor again.
+A supervisor that stops lets go of the job before it lets go of the watcher lock, so a supervisor that starts after it owns the fleet alone.
+A forced end that fails after the job was let go sets the job to end with the supervisor again while the supervisor still runs.
+One that ended the supervisor but not everything it ran leaves the fleet running.
 `goblins update` holds the job open while it restarts the supervisor, so the new supervisor takes the same fleet over and nothing ends.
 Closing the console window of a `goblins serve` started in a terminal ends it as End task does, and so ends the fleet.
 
@@ -2346,6 +2348,7 @@ On 2026-10-16 and again on 2026-10-17 the CEO's Claude Code ended with exit code
 Every host records how its terminal's program ended in `state\hosts\<id>.end`, beside its record and outlasting it until the terminal's next program ends: the host by pid, the program by pid and creation time, when, its exit code, and whether a viewer closed the terminal.
 A launch waits for its host's record, and a host whose program ends at once can serve and remove its record between two of the launch's looks, as the CI stand-in harness of `TestANativeCEOStartsTheHarnessTheLauncherFindsNotTheOneOnTheUsersPath` did by chance (#1243): an end that names the host the launch started says it served, so the launch succeeds as it would have a moment sooner, and a host that ended without one fails the launch with its exit status and the end of `state\hosts\<id>.log`.
 Every ten seconds the supervisor looks at a closed CEO (registered, its process ended, no terminal up) whose program started in this sign-in, since one of the sign-in before is the comeback's.
+So is one of a fleet that ended with its supervisor (see [The fleet's job](#the-fleets-job)), unless it still ran when the comeback planned, as one a stopped supervisor's job held does, which the supervisor then brings back as any other.
 An end somebody asked for stays: a terminal closed through its host, as Restart the CEO, its Update, a harness switch and the uninstall close it (the uninstall stops the supervisor before the terminals in any case), and a harness that exited with code 0, as the Overlord's own exit does.
 Any other end brings the CEO back: a non-zero exit code, and a host that ended with its program without recording how, which a killed host does.
 A CEO whose terminal a host from before this build ran has no end record, so its own exit right after the update that installs this build brings it back once, since its host recorded nothing of how it ended.
