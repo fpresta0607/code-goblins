@@ -2295,15 +2295,47 @@ A home with no comeback record has no sign-in before to compare with, so its fir
 Each memory reading, once a minute, takes the comeback's next step: the CEO at the first reading at or above the memory floor, then the next goblin once memory and commit both read at the next-start mark twice in a row, memory and commit less the about 1 GB its session takes still meet the floor the machine's heavy line keeps for its next test run, as for a start the scheduler makes, and a launch has room as a spawn's does (`CheckLaunch`: [admission](#the-memory-floor-and-admission) for its harness and the disk; no count of goblins), one at a time.
 While anything waits to come back nothing else starts by itself: the scheduler's queued starts, paused goblins' automatic resumes and `memory_ready` wait.
 A Start or Resume the Overlord presses on the board, or a `goblins spawn` the CEO chooses, is still allowed.
-The CEO comes back as `goblins` brings back a closed one, under `.ceo-launch.lock`, by the rule Restart the CEO keeps: on its registered conversation, and on a new one where it has none to resume, its context is past 400K tokens or its resumed terminal does not hold, with its startup dialogs answered and a first instruction that says the machine restarted, so nobody types into it.
+The CEO comes back as `goblins` brings back a closed one, under `.ceo-launch.lock`, by the rule Restart the CEO keeps: on its registered conversation, and on a new one where it has none to resume, its context is past 400K tokens or its resumed terminal does not hold, with its startup dialogs answered and a first instruction that says the machine restarted or Code Goblins ended, so nobody types into it.
 One that does not come back is left closed with the reason, which the board's line names, and Reopen on its bar tries again.
 The CEO that comes back holds the home whichever session starts first after the restart: another Claude Code session, such as one the desktop app reopens, takes no lock and gets no wake, and one that holds the lock from an older build loses it to the CEO at the CEO's next hook ([The CEO's own session](contract/supervision.md#the-ceos-own-session)).
-Each goblin comes back as `goblins resume` brings one back, through the in-place switch on its own conversation where the board's record or the conversation its running harness proved (kept in `state\conversations\<id>.json` for its generation) proves it its own and from a handoff where neither does, with one more line in its instruction: that the machine restarted, which ended its terminal, and to continue where it left off.
+Each goblin comes back as `goblins resume` brings one back, through the in-place switch on its own conversation where the board's record or the conversation its running harness proved (kept in `state\conversations\<id>.json` for its generation) proves it its own and from a handoff where neither does, with one more line in its instruction: that the machine restarted or Code Goblins ended, which ended its terminal, and to continue where it left off.
 One whose resume the restart cut short comes back through that resume, finished as its card's Resume would, so its record reads running again, with the same line.
 One that cannot come back is recorded stopped with the reason on its card, as its action error, and raises a `check` wake keyed by its id that names `goblins switch <id> --harness <its harness>`; the next goblin's turn comes at the next reading either way.
 The snapshot's `comeback` carries the record for the board's line, and each waiting or stopped goblin's card carries its own entry; the monitor's wake for a terminal with no host says the supervisor brings it back rather than naming `goblins resume`, whatever the goblin last reported, and for one the comeback does not hold whose latest report is `done` with a pull request, or with the issue it closed or the report it kept in place of one, it says that a restart leaves it down unless a prompt reached it since, and that `goblins switch <id> --harness <its harness>` brings it back if it has more work.
 A goblin that still waits has no running session, so it reads `Paused: comes back when memory frees` and its card is drawn as a paused one, with no running clock: it keeps its place in In progress, and the CEO's bar does not count it as at work.
 An example board brings nothing back.
+
+<a id="the-fleets-job"></a>
+
+### The fleet's job
+
+On Windows the supervisor holds every process the fleet starts in one Windows job object for its home, `Local\goblins-fleet-<hash of the state folder>` (`internal/fleetjob`), so a scratch home's fleet is never the home's.
+The job ends every process in it when the supervisor ends without letting go of it first, as Task Manager's End task on the supervisor or a crash ends it.
+So nothing the fleet started outlives the board: each goblin's terminal host, its harness and what the harness runs, a heavy run a goblin starts detached, and what the supervisor starts, with their test and build children.
+The job forbids breaking away, and the supervisor runs in an inner job of its own that allows it.
+A process that asks to leave the job it was started in, as a goblin's host asks to leave the terminal that launched it and the MSYS runtime asks for what Git Bash runs, leaves only that inner job and stays in the fleet's.
+A host launched from outside the fleet, as the CEO's from the Overlord's own terminal, starts suspended and joins the fleet's job before it runs.
+One that cannot join, held in a job of the Overlord's own terminal that forbids breaking away, says why in its log and runs outside the fleet, as every host ran before there was one.
+A host an earlier build started, with what its terminal ran in the background, is put in the job when the supervisor starts and once a minute after, by the host's record and the processes under it, each checked by its pid and its start.
+
+`goblins stop`, Ctrl-C in the terminal that runs `goblins serve`, and `goblins stop --force` let go of the job first, so every goblin runs on, as before there was a fleet.
+A forced end that fails after the job was let go sets the job to end with the supervisor again.
+`goblins update` holds the job open while it restarts the supervisor, so the new supervisor takes the same fleet over and nothing ends.
+Closing the console window of a `goblins serve` started in a terminal ends it as End task does, and so ends the fleet.
+
+The supervisor records in `state\fleet.json` whether it let the fleet go.
+A supervisor that starts after one that ended without letting go knows every terminal of that fleet ended.
+The comeback then takes the time it started as the start of the sign-in, so within the same Windows sign-in it brings back the CEO and each goblin left meant to run whose terminal started before then and no longer runs, by the rules of [Restarts](#restarts).
+A stop, an update and the first start of a home bring nothing back early.
+
+Some processes stay outside the job:
+
+- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end leaves it and its agents running (#3060).
+- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends.
+- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end leaves them running until they end or the machine restarts.
+- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it.
+
+Only Windows keeps a fleet, so elsewhere the board's end leaves every goblin running, as before.
 
 <a id="a-ceo-whose-terminal-ended"></a>
 

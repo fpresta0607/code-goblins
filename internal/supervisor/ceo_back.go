@@ -168,13 +168,13 @@ func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	s.comeback.Lock()
-	signedIn, err := s.signInBegan()
+	since, err := s.comebackSince()
 	s.comeback.Unlock()
 	if err != nil {
 		return fmt.Errorf("a CEO whose terminal ended is not brought back: %w", err)
 	}
 	ended := lastCEOEnd(stateDir, primary, now)
-	if ended.isAsked || ended.Start.Before(signedIn) {
+	if ended.isAsked || ended.Start.Before(since) {
 		return nil
 	}
 	record, err := readCEOBack(stateDir)

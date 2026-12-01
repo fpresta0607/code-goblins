@@ -80,7 +80,7 @@ func Launch(stateDir string, command, env []string, spec Spec) (Record, error) {
 	}
 	args := append(append([]string(nil), command[1:]...), Arguments(stateDir, spec)...)
 	launched := time.Now()
-	cmd, contained, err := startHost(log, command[0], args, env)
+	cmd, contained, err := startHost(log, stateDir, command[0], args, env)
 	if err != nil {
 		exitLog.Close()
 		return Record{}, fmt.Errorf("host: start %s: %w", command[0], err)

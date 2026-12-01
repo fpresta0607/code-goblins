@@ -967,6 +967,57 @@ func TestTheFirstSupervisorBringsNothingBackAndALaterOneInTheSameSignInCarriesOn
 	})
 }
 
+// The end of the fleet before this supervisor's with every process in it,
+// as Task Manager's End task on the board ends it, ends every terminal of
+// the fleet as a restart does, so what it ended comes back within the same
+// sign-in: the CEO first, then each goblin. A terminal that ended after it
+// is not the comeback's, and a fleet a stop let go, or that ended before
+// this sign-in, brings nothing back that the sign-in did not. A supervisor
+// an update or a stop restarts after that end carries on from it.
+func TestTheEndOfTheFleetBeforeThisSupervisorsBringsBackWhatItEnded(t *testing.T) {
+	fleetEnded := thisSignIn.Add(2 * time.Hour)
+	for _, c := range []struct {
+		name       string
+		priorSince time.Time
+		fleetEnded time.Time
+		want       []string
+		wantSince  time.Time
+	}{
+		{name: "a fleet that ended with every process in it", priorSince: thisSignIn, fleetEnded: fleetEnded, want: []string{NativeCEOTerminal, "ended"}, wantSince: fleetEnded},
+		{name: "a fleet a stop let go", priorSince: thisSignIn, wantSince: thisSignIn},
+		{name: "a fleet that ended before this sign-in", priorSince: thisSignIn, fleetEnded: lastSignIn.Add(time.Hour), wantSince: thisSignIn},
+		{name: "a supervisor restarted after the fleet's end", priorSince: fleetEnded, wantSince: fleetEnded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			recorder := &comebackRecorder{}
+			service, h, _ := comebackBoard(t, recorder, [2]float64{8, 8})
+			service.Options.Comeback.FleetEnded = c.fleetEnded
+			if err := state.WriteComeback(h.State, state.Comeback{SignedIn: c.priorSince, Planned: c.priorSince.Add(time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+			closedCEO(t, h.State)
+			terminalStarted(t, h, NativeCEOTerminal, thisSignIn.Add(time.Hour))
+			workingGoblin(t, h, "ended", thisSignIn.Add(time.Hour))
+			workingGoblin(t, h, "later", fleetEnded.Add(time.Hour))
+
+			// Act
+			for minute := range 4 {
+				reading(t, service, minute)
+			}
+
+			// Assert
+			if came := recorder.came(); !slices.Equal(came, c.want) {
+				t.Errorf("came back %v, want %v", came, c.want)
+			}
+			record, err := state.ReadComeback(h.State)
+			if err != nil || !record.SignedIn.Equal(c.wantSince) {
+				t.Errorf("the comeback record is %+v, %v, want it to begin at %s", record, err, c.wantSince)
+			}
+		})
+	}
+}
+
 // A goblin an earlier comeback left waiting, brought back or could not bring
 // back comes back at the next restart as its current generation: each
 // restart brings back every goblin it left meant to run.

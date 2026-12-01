@@ -156,18 +156,21 @@ func TestACEOWhoseTerminalEndedUnaskedComesBackToldWhy(t *testing.T) {
 // in the sign-in before is the comeback's to bring back after a restart.
 func TestACEOThatWasStoppedStaysStopped(t *testing.T) {
 	for _, testCase := range []struct {
-		name     string
-		started  time.Time
-		code     uint32
-		isClosed bool
+		name       string
+		started    time.Time
+		code       uint32
+		isClosed   bool
+		fleetEnded time.Time
 	}{
 		{name: "closed by a viewer", started: thisSignIn.Add(time.Hour), code: 1, isClosed: true},
 		{name: "its own exit", started: thisSignIn.Add(time.Hour)},
 		{name: "of the sign-in before", started: lastSignIn.Add(time.Hour), code: 1},
+		{name: "of the fleet that ended before this supervisor's, which the comeback brings back", started: thisSignIn.Add(time.Hour), code: 1, fleetEnded: thisSignIn.Add(3 * time.Hour)},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
 			service, h, recorder := ceoBackBoard(t)
+			service.Options.Comeback.FleetEnded = testCase.fleetEnded
 			registerCEO(t, h, 999999, testCase.started, "")
 			ceoEnded(t, h, 999999, testCase.started, testCase.started.Add(time.Hour), testCase.code, testCase.isClosed)
 

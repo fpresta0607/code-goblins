@@ -40,6 +40,14 @@ const hostClassAtStart = "HOST_TEST_CLASS_AT_START"
 
 func TestMain(m *testing.M) {
 	switch {
+	case len(os.Args) > 3 && os.Args[1] == "fleet-owner":
+		fleetOwner(os.Args[2], os.Args[3])
+	case len(os.Args) > 2 && os.Args[1] == "fleet-harness":
+		fleetHarness(os.Args[2])
+	case len(os.Args) > 2 && os.Args[1] == "fleet-gate-daemon":
+		fleetGateDaemon(os.Args[2])
+	case len(os.Args) > 3 && os.Args[1] == "fleet-child":
+		fleetChild(os.Args[2], os.Args[3])
 	case len(os.Args) > 1 && os.Args[1] == "echo-child":
 		echoChild()
 	case len(os.Args) > 1 && os.Args[1] == "sleep-child":

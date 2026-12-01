@@ -29,8 +29,9 @@ type goblinComeback struct {
 }
 
 // restartNote is the line a goblin the supervisor brings back after a
-// restart is told, after the instruction a resumed session gets.
-const restartNote = "The machine restarted, which ended your terminal; this is your own session brought back, so continue where you left off."
+// restart, or after the fleet ended with its supervisor, is told, after the
+// instruction a resumed session gets.
+const restartNote = "The machine restarted or Code Goblins ended, which ended your terminal. This is your own session brought back, so continue where you left off."
 
 // messageNote is the line a goblin the supervisor brings back for a message
 // the Overlord sent it while its terminal did not run is told, after the

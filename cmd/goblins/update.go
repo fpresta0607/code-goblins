@@ -17,6 +17,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fleetjob"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/install"
@@ -963,14 +964,27 @@ func homeProgram(h home.Home, program string) bool {
 	return false
 }
 
+// fleetHeld is the home's fleet this process holds from its first stop of
+// the supervisor until it ends (endSupervisor).
+var fleetHeld *fleetjob.Held
+
 // endSupervisor asks the supervisor to stop and waits for it to exit,
-// ending it, and it alone, when it does not.
+// ending it, and it alone, when it does not. A supervisor asked to stop
+// leaves its fleet running, and this process holds the fleet's job until it
+// ends, so the supervisor it starts next takes the same fleet over. One that
+// does not stop is ended only once its fleet is left running, as a stop
+// leaves it.
 func endSupervisor(h home.Home, running serveProcess) error {
 	if !processIs(running) {
 		return nil
 	}
 	if err := provedHomeSupervisor(h, running); err != nil {
 		return fmt.Errorf("pid %d is not proved this home's supervisor (%v), so it was left running", running.pid, err)
+	}
+	if fleetHeld == nil {
+		if held, err := fleetjob.Hold(h.State); err == nil {
+			fleetHeld = held
+		}
 	}
 	// The supervisor hands this process the watcher lock as it ends, where
 	// it is of a build that reads the request's successor.
@@ -980,7 +994,15 @@ func endSupervisor(h home.Home, running serveProcess) error {
 	if awaitExit(running, updateStopWait) {
 		return nil
 	}
+	if fleetHeld != nil {
+		if err := fleetHeld.Release(); err != nil {
+			return fmt.Errorf("the supervisor (pid %d) did not stop, and was left running, since ending it would end every goblin: its fleet could not be left running: %w", running.pid, err)
+		}
+	}
 	if err := proc.TerminateVerifiedIn(running.pid, running.start, homeServe(h)); err != nil && processIs(running) {
+		if fleetHeld != nil {
+			err = errors.Join(err, fleetHeld.Arm())
+		}
 		return fmt.Errorf("the supervisor (pid %d) did not stop and could not be ended: %w", running.pid, err)
 	}
 	if !awaitExit(running, 10*time.Second) {
