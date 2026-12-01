@@ -373,6 +373,7 @@ func TestAResumedCEOThatEndsDuringStartupSettlingStartsANewConversation(t *testi
 			f.agent = agent
 			recordConversation(t, f.home.State, agent, "old-conversation", supervisor.NativeCEOTerminal)
 			claudeTranscript(t, f.home.Root, "old-conversation", 1<<10)
+			codexTranscript(t, "old-conversation")
 			settles := 0
 			isFreshRunning := false
 			f.runtime.settleCEO = func(context.Context, string, string) []string {
