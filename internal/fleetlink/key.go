@@ -49,7 +49,7 @@ func newKey(path string) ([]byte, error) {
 	if _, err := rand.Read(seed); err != nil {
 		return nil, err
 	}
-	temp := path + "." + hex.EncodeToString(seed[:4]) + ".new"
+	temp := path + "." + rand.Text() + ".new"
 	if err := auth.WriteSecretFile(temp, base64.StdEncoding.EncodeToString(seed)); err != nil {
 		return nil, err
 	}

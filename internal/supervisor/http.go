@@ -26,6 +26,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/browserlogin"
 	"github.com/fpresta0607/code-goblins/internal/clipboard"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/herdr"
 	"github.com/fpresta0607/code-goblins/internal/install"
@@ -44,7 +45,10 @@ type HTTP struct {
 	// GoblinHooks serves the hooks a Claude Code goblin posts to the board
 	// under install.GoblinHookPrefix, and proves each came from the goblin's
 	// own terminal: its Claude Code sends no Origin and holds no board token.
-	GoblinHooks   http.Handler
+	GoblinHooks http.Handler
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists; nil lists none.
+	Link          *fleetlink.Board
 	mu            sync.Mutex
 	cache         map[string]cachedResponse
 	gitSlots      chan struct{}

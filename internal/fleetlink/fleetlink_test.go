@@ -55,7 +55,7 @@ func newFleet(t *testing.T) *fleet {
 	t.Helper()
 	c := &clock{at: time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC)}
 	board := &Board{Dir: t.TempDir(), Now: c.now, Self: func(context.Context) (remoteaccess.Self, error) {
-		return remoteaccess.Self{Host: boardHost, Login: "owner@example.com", Peers: []string{deskHost, laptopHost}}, nil
+		return remoteaccess.Self{Host: boardHost, Peers: []string{deskHost, laptopHost}}, nil
 	}}
 	server := httptest.NewTLSServer(board)
 	t.Cleanup(server.Close)
@@ -71,7 +71,7 @@ func newFleet(t *testing.T) *fleet {
 // machine is one of his machines on the tailnet, with the board among its
 // peers.
 func machine(host string) remoteaccess.Self {
-	return remoteaccess.Self{Host: host, Login: "owner@example.com", Peers: []string{boardHost, deskHost, laptopHost}}
+	return remoteaccess.Self{Host: host, Peers: []string{boardHost, deskHost, laptopHost}}
 }
 
 func (f *fleet) worker(dir string, reading Reading) *Worker {
@@ -90,8 +90,8 @@ func (f *fleet) machines(t *testing.T) []MachineState {
 // The owner's word on 2026-12-01 ("Yes, build it", #3031): goblins link
 // prints a one-use link valid ten minutes, goblins join on the other
 // machine trades keys with the board, and the board lists the machine as
-// connected with its goblins and free memory, and out of reach once it
-// stops beating.
+// connected with its goblins and free memory while it beat within 35
+// seconds, and out of reach after.
 func TestAMachinePairsWithAOneUseLinkAndTheBoardHearsItsBeat(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
@@ -100,13 +100,16 @@ func TestAMachinePairsWithAOneUseLinkAndTheBoardHearsItsBeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.clock.pass(9*time.Minute + 59*time.Second)
 
 	// Act
 	paired, joinErr := Join(context.Background(), desk, link, machine(deskHost), f.caller)
 	before := f.machines(t)
 	beatErr := f.worker(desk, Reading{Goblins: 2, FreeMemory: 8 << 30}).Beat(context.Background())
 	after := f.machines(t)
-	f.clock.pass(reachFor)
+	f.clock.pass(34 * time.Second)
+	stillConnected := f.machines(t)
+	f.clock.pass(time.Second)
 	later := f.machines(t)
 
 	// Assert
@@ -116,15 +119,19 @@ func TestAMachinePairsWithAOneUseLinkAndTheBoardHearsItsBeat(t *testing.T) {
 	if paired.Name != "home" || paired.Machine != "desk" || paired.Origin != boardOrigin {
 		t.Errorf("paired = %+v, want the desk working for home at its private origin", paired)
 	}
-	if want := []MachineState{{Name: "desk", State: "out_of_reach"}}; !slices.Equal(before, want) {
-		t.Errorf("before its first beat the board lists %+v, want %+v", before, want)
+	outOfReach := []MachineState{{Name: "desk", State: "out_of_reach"}}
+	if !slices.Equal(before, outOfReach) {
+		t.Errorf("before its first beat the board lists %+v, want %+v", before, outOfReach)
 	}
-	seen := f.clock.now().Add(-reachFor).UTC()
-	if want := []MachineState{{Name: "desk", State: "connected", SeenAt: seen, Reading: Reading{Goblins: 2, FreeMemory: 8 << 30}}}; !slices.Equal(after, want) {
-		t.Errorf("after its beat the board lists %+v, want %+v", after, want)
+	connected := []MachineState{{Name: "desk", State: "connected", Reading: Reading{Goblins: 2, FreeMemory: 8 << 30}}}
+	if !slices.Equal(after, connected) {
+		t.Errorf("after its beat the board lists %+v, want %+v", after, connected)
 	}
-	if len(later) != 1 || later[0].State != "out_of_reach" {
-		t.Errorf("three beats later the board lists %+v, want the desk out of reach", later)
+	if !slices.Equal(stillConnected, connected) {
+		t.Errorf("34 seconds after its beat the board lists %+v, want %+v", stillConnected, connected)
+	}
+	if !slices.Equal(later, outOfReach) {
+		t.Errorf("35 seconds after its beat the board lists %+v, want %+v", later, outOfReach)
 	}
 }
 
@@ -138,7 +145,7 @@ func TestPairingIsRefused(t *testing.T) {
 	}{
 		"an expired link": {
 			join: func(t *testing.T, f *fleet, link string) error {
-				f.clock.pass(LinkLife)
+				f.clock.pass(10 * time.Minute)
 				_, err := Join(context.Background(), t.TempDir(), link, machine(deskHost), f.caller)
 				return err
 			},

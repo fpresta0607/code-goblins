@@ -300,6 +300,9 @@ type commandRuntime struct {
 	repositoryOf func(ctx context.Context, checkout string) (string, error)
 	// github runs gh and git for goblins issue file; nil runs the machine's.
 	github execx.Runner
+	// tailscale runs Tailscale's CLI for goblins link and join; nil runs the
+	// machine's.
+	tailscale execx.Runner
 	// githubAPI reads and writes GitHub's API for every command and the
 	// board: one client, so a process asks gh for a token at most once.
 	githubAPI *githubapi.Client

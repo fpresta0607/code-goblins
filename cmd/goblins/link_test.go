@@ -2,11 +2,25 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
+	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
 // Which machines work for his board is the Overlord's choice, so a goblin's
@@ -69,5 +83,112 @@ func TestPairingNeedsTheTailnet(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, stderr %q; want it refused with %q", exit, stdout.String(), stderr.String(), c.want)
 			}
 		})
+	}
+}
+
+// linkTailscale stands in for the Tailscale CLI on one of the owner's
+// machines: signed in to his account on his tailnet with his other machine
+// online, and on the board's PC serving remote access's route.
+type linkTailscale struct {
+	host, peer, serve string
+}
+
+func (l linkTailscale) Run(_ context.Context, r execx.Request) (execx.Result, error) {
+	switch strings.Join(r.Args, " ") {
+	case "status --json":
+		return execx.Result{Stdout: []byte(`{"BackendState":"Running","Self":{"DNSName":"` + l.host + `.","UserID":7},"Peer":{"other":{"DNSName":"` + l.peer + `.","UserID":7,"Online":true}},"User":{"7":{"LoginName":"owner@example.com"}}}`)}, nil
+	case "serve status --json":
+		return execx.Result{Stdout: []byte(l.serve)}, nil
+	}
+	return execx.Result{ExitCode: 1}, nil
+}
+
+// goblins link prints a link at the board's saved private origin, goblins
+// join pairs the other machine with it, and the serves wire the rest
+// (#3031): the board's serve hands the machine's calls to its link and
+// lists it, and the machine's serve beats to the board, so the board lists
+// it connected, with its free memory where the system reads it.
+func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	const (
+		boardHost = "home.tail.example.ts.net"
+		deskHost  = "desk.tail.example.ts.net"
+		origin    = "https://" + boardHost + ":4311"
+	)
+	board, desk := testHome(t), testHome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
+	}))
+	t.Cleanup(address.Close)
+	writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
+	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
+		t.Fatal(err)
+	}
+	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, serve: `{"TCP":{"4311":{"HTTPS":true}},"Web":{"` + boardHost + `:4311":{"Handlers":{"/":{"Proxy":"` + address.URL + `"}}}}}`}
+	boardRemote := boardRemoteAccess(board, address.URL)
+	boardRemote.Commands = boardTailscale
+	boardHTTP := supervisor.NewHTTP(&supervisor.Service{}, strings.TrimPrefix(address.URL, "http://"), nil)
+	boardGate := remoteaccess.NewGate(ctx, boardRemote, boardHTTP)
+	serveLink(ctx, board, boardRemote, boardHTTP, boardGate, nil, func(string) {})
+	tailnet := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Tailscale-User-Login", "owner@example.com")
+		boardGate.ServeHTTP(w, r)
+	}))
+	t.Cleanup(tailnet.Close)
+	transport := tailnet.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
+	}
+	transport.TLSClientConfig.ServerName = "example.com"
+	caller := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	deskRemote := boardRemoteAccess(desk, "http://127.0.0.1:4310")
+	deskRemote.Commands = linkTailscale{host: deskHost, peer: boardHost}
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{}, "127.0.0.1:4310", nil)
+	var deskSaid atomic.Value
+	deps := testCommandRuntimeForHome(board)
+	deps.tailscale = boardTailscale
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runWithRuntime([]string{"link"}, &stdout, &stderr, deps)
+	_, printed, _ := strings.Cut(stdout.String(), "goblins join ")
+	link, _, _ := strings.Cut(printed, "\n")
+	self, selfErr := deskRemote.Self(ctx)
+	_, joinErr := fleetlink.Join(ctx, linkDir(desk), link, self, caller)
+	serveLink(ctx, desk, deskRemote, deskHTTP, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), caller, func(line string) { deskSaid.Store(line) })
+	var listed struct {
+		Machines []struct {
+			Name       string `json:"name"`
+			State      string `json:"state"`
+			FreeMemory uint64 `json:"free_memory"`
+		} `json:"machines"`
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		w := httptest.NewRecorder()
+		boardGate.ServeHTTP(w, httptest.NewRequest("GET", address.URL+"/api/link/machines", nil))
+		listed.Machines = nil
+		if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil {
+			t.Fatalf("GET /api/link/machines = %d %s: %v", w.Code, w.Body, err)
+		}
+		if len(listed.Machines) == 1 && listed.Machines[0].State == "connected" {
+			break
+		}
+	}
+
+	// Assert
+	if exit != 0 || !strings.HasPrefix(link, origin+"/") {
+		t.Fatalf("goblins link: exit %d, stdout %q, stderr %q; want a link at %s", exit, stdout.String(), stderr.String(), origin)
+	}
+	if selfErr != nil || joinErr != nil {
+		t.Fatalf("the desk's Tailscale: %v; join: %v", selfErr, joinErr)
+	}
+	if len(listed.Machines) != 1 || listed.Machines[0].Name != "desk" || listed.Machines[0].State != "connected" {
+		t.Fatalf("the board lists %+v, want the desk connected; the desk said %v", listed.Machines, deskSaid.Load())
+	}
+	if goruntime.GOOS == "windows" && listed.Machines[0].FreeMemory == 0 {
+		t.Errorf("the board lists the desk with no free memory, want what Windows reads on it")
 	}
 }

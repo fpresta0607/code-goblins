@@ -20,7 +20,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/axi"
 	"github.com/fpresta0607/code-goblins/internal/boardweb"
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatedb"
@@ -270,15 +269,12 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	remote := boardRemoteAccess(h, "http://"+listener.Addr().String())
 	var remoteSetting *remoteaccess.Manager
-	var link *fleetlink.Board
 	if !*example {
 		remoteSetting = remote
-		link = &fleetlink.Board{Dir: linkDir(h), Self: remote.Self}
 	}
 	s, err := supervisor.Start(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
 		RemoteAccess:     remoteSetting,
-		Link:             link,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
 		Example:          *example,
@@ -354,7 +350,6 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// board: a serve that lost the race to it exits before here.
 	if remoteSetting != nil {
 		go remoteSetting.FollowBoard(ctx, func(line string) { fmt.Fprintln(stderr, line) })
-		go (&fleetlink.Worker{Dir: linkDir(h), Read: linkReading(h)}).Run(ctx, func(line string) { fmt.Fprintln(stderr, line) })
 	}
 	handler := supervisor.NewHTTP(s, listener.Addr().String(), assets)
 	handler.GoblinHooks = goblinHookHandler{home: h}
@@ -362,8 +357,8 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// replaces the earlier one now rather than at the first dictation.
 	handler.ReplaceDictation()
 	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
-	if link != nil {
-		remoteGate.Link = link
+	if remoteSetting != nil {
+		serveLink(ctx, h, remote, handler, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
 	}
 	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {

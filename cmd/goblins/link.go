@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
@@ -31,6 +33,18 @@ func linkReading(h home.Home) func() fleetlink.Reading {
 		}
 		return reading
 	}
+}
+
+// serveLink links the board this serve answers with the owner's other homes
+// that work for it, and this home with the board it works for: board lists
+// the machines paired with it, gate hands their calls to its link, and this
+// home beats to its board through caller, nil calling it directly, until
+// ctx ends.
+func serveLink(ctx context.Context, h home.Home, remote *remoteaccess.Manager, board *supervisor.HTTP, gate *remoteaccess.Gate, caller *http.Client, say func(string)) {
+	link := &fleetlink.Board{Dir: linkDir(h), Self: remote.Self}
+	board.Link = link
+	gate.Link = link
+	go (&fleetlink.Worker{Dir: linkDir(h), Read: linkReading(h), Caller: caller}).Run(ctx, say)
 }
 
 // pairingRefused refuses a pairing in a goblin's or a gate agent's
@@ -70,7 +84,9 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	target, isRunning := remoteTarget(ctx, h)
-	status := boardRemoteAccess(h, target).Status(ctx)
+	remote := boardRemoteAccess(h, target)
+	remote.Commands = runtime.tailscale
+	status := remote.Status(ctx)
 	switch {
 	case status.Ready && !isRunning:
 		fmt.Fprintln(stderr, "Start Code Goblins on this PC first: its board answers the other machine.")
@@ -106,7 +122,9 @@ func runJoin(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	self, err := boardRemoteAccess(h, "").Self(ctx)
+	remote := boardRemoteAccess(h, "")
+	remote.Commands = runtime.tailscale
+	self, err := remote.Self(ctx)
 	if err != nil {
 		fmt.Fprintln(stderr, "This machine's Tailscale is not ready:", err)
 		return 1

@@ -313,11 +313,12 @@ func TestTheBoardListsTheMachinesThatWorkForIt(t *testing.T) {
 				if err := os.MkdirAll(filepath.Join(link.Dir, "machines"), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(link.Dir, "machines", "desk.json"), []byte(`{"name":"desk","host":"desk.example.ts.net"}`), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(link.Dir, "machines", "desk.json"), []byte(`{"name":"desk"}`), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			handler := NewHTTP(&Service{Store: store, Instance: "instance", Options: Options{Link: link}}, "127.0.0.1:4310", nil)
+			handler := NewHTTP(&Service{Store: store, Instance: "instance"}, "127.0.0.1:4310", nil)
+			handler.Link = link
 			w := httptest.NewRecorder()
 
 			// Act

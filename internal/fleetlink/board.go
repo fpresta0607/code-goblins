@@ -64,10 +64,8 @@ type beat struct {
 
 // Machine is a home paired to work for this board.
 type Machine struct {
-	Name     string    `json:"name"`
-	Host     string    `json:"host"`
-	Key      []byte    `json:"key"`
-	PairedAt time.Time `json:"paired_at"`
+	Name string `json:"name"`
+	Key  []byte `json:"key"`
 }
 
 // Reading is how a home that works for this board stands, which it sends
@@ -80,9 +78,8 @@ type Reading struct {
 // MachineState is how a paired machine stands now: connected, while it beat
 // within reachFor, with its last reading, or out_of_reach.
 type MachineState struct {
-	Name   string    `json:"name"`
-	State  string    `json:"state"`
-	SeenAt time.Time `json:"seen_at,omitzero"`
+	Name  string `json:"name"`
+	State string `json:"state"`
 	Reading
 }
 
@@ -129,8 +126,10 @@ func (b *Board) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // join pairs the machine that brings a link this board made, once and
-// within LinkLife, when it is one of the owner's own machines on the
-// tailnet and proves it holds the key it names.
+// within LinkLife, and proves it holds the key it names. The owner's
+// Tailscale login, which the gate checked, and the link let it in. The name
+// it gives must be one of the owner's own machines online on his tailnet:
+// that names the machine, but does not prove which one connected.
 func (b *Board) join(w http.ResponseWriter, r *http.Request, body []byte) {
 	var call joinCall
 	if json.Unmarshal(body, &call) != nil || !validName(shortName(call.Host)) || !signedBy(call.Key, call.Proof, "goblins-join", call.Token, call.Host) {
@@ -154,7 +153,7 @@ func (b *Board) join(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	key, err := deviceKey(b.Dir)
 	if err == nil {
-		err = b.save(Machine{Name: shortName(call.Host), Host: call.Host, Key: call.Key, PairedAt: b.now().UTC()})
+		err = b.save(Machine{Name: shortName(call.Host), Key: call.Key})
 	}
 	if err != nil {
 		http.Error(w, "The board could not pair it: "+err.Error(), http.StatusInternalServerError)
@@ -264,11 +263,8 @@ func (b *Board) Machines() ([]MachineState, error) {
 			continue
 		}
 		state := MachineState{Name: name, State: "out_of_reach"}
-		if heard, ok := b.heard[name]; ok {
-			state.SeenAt, state.Reading = heard.at.UTC(), heard.reading
-			if b.now().Sub(heard.at) < reachFor {
-				state.State = "connected"
-			}
+		if heard, ok := b.heard[name]; ok && b.now().Sub(heard.at) < reachFor {
+			state.State, state.Reading = "connected", heard.reading
 		}
 		machines = append(machines, state)
 	}
@@ -280,15 +276,11 @@ func (b *Board) Remove(name string) error {
 	if !validName(name) {
 		return fmt.Errorf("no machine named %q is paired with this board", name)
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if err := os.Remove(filepath.Join(b.Dir, machinesDir, name+".json")); errors.Is(err, os.ErrNotExist) {
+	err := os.Remove(filepath.Join(b.Dir, machinesDir, name+".json"))
+	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("no machine named %q is paired with this board", name)
-	} else if err != nil {
-		return err
 	}
-	delete(b.heard, name)
-	return nil
+	return err
 }
 
 // shortName is a machine's name on its tailnet, the first label of its
