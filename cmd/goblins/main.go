@@ -303,6 +303,9 @@ type commandRuntime struct {
 	// tailscale runs Tailscale's CLI for goblins link and join; nil runs the
 	// machine's.
 	tailscale execx.Runner
+	// linkCaller reaches the board goblins join pairs with; nil calls it
+	// directly.
+	linkCaller *http.Client
 	// githubAPI reads and writes GitHub's API for every command and the
 	// board: one client, so a process asks gh for a token at most once.
 	githubAPI *githubapi.Client

@@ -256,8 +256,8 @@ for (const [where, origin, machines] of [
 test("the machines that work for this board show how each stands, and none shows no list", async ({ page }) => {
   // Arrange
   const workers = [
-    { name: "desk", state: "connected", seen_at: "2026-12-01T18:00:00Z", goblins: 2, free_memory: 12.34 * 2 ** 30 },
-    { name: "server", state: "out_of_reach", seen_at: "2026-12-01T17:00:00Z", goblins: 1, free_memory: 4 * 2 ** 30 },
+    { name: "desk", state: "connected", goblins: 2, free_memory: 12.34 * 2 ** 30 },
+    { name: "server", state: "out_of_reach", goblins: 0 },
   ];
 
   // Act

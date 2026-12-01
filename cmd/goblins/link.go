@@ -129,7 +129,7 @@ func runJoin(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		fmt.Fprintln(stderr, "This machine's Tailscale is not ready:", err)
 		return 1
 	}
-	paired, err := fleetlink.Join(ctx, linkDir(h), args[0], self, nil)
+	paired, err := fleetlink.Join(ctx, linkDir(h), args[0], self, runtime.linkCaller)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

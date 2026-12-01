@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -88,9 +87,9 @@ func TestPairingNeedsTheTailnet(t *testing.T) {
 
 // linkTailscale stands in for the Tailscale CLI on one of the owner's
 // machines: signed in to his account on his tailnet with his other machine
-// online, and on the board's PC serving remote access's route.
+// online, and serving remote access's route to the board at target.
 type linkTailscale struct {
-	host, peer, serve string
+	host, peer, target string
 }
 
 func (l linkTailscale) Run(_ context.Context, r execx.Request) (execx.Result, error) {
@@ -98,9 +97,30 @@ func (l linkTailscale) Run(_ context.Context, r execx.Request) (execx.Result, er
 	case "status --json":
 		return execx.Result{Stdout: []byte(`{"BackendState":"Running","Self":{"DNSName":"` + l.host + `.","UserID":7},"Peer":{"other":{"DNSName":"` + l.peer + `.","UserID":7,"Online":true}},"User":{"7":{"LoginName":"owner@example.com"}}}`)}, nil
 	case "serve status --json":
-		return execx.Result{Stdout: []byte(l.serve)}, nil
+		return execx.Result{Stdout: []byte(`{"TCP":{"4311":{"HTTPS":true}},"Web":{"` + l.host + `:4311":{"Handlers":{"/":{"Proxy":"` + l.target + `"}}}}}`)}, nil
 	}
 	return execx.Result{ExitCode: 1}, nil
+}
+
+// goblins link prints no link while the board on this PC is stopped, even
+// with remote access ready: the other machine pairs with the board itself.
+func TestGoblinsLinkPrintsNoLinkWhileTheBoardIsStopped(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	t.Setenv(boardAddressVariable, "127.0.0.1:4310")
+	h := testHome(t)
+	writeTestFile(t, filepath.Join(h.State, "remote-access.json"), `{"enabled":true,"origin":"https://home.tail.example.ts.net:4311","login":"owner@example.com","target":"http://127.0.0.1:4310"}`)
+	deps := testCommandRuntimeForHome(h)
+	deps.tailscale = linkTailscale{host: "home.tail.example.ts.net", peer: "desk.tail.example.ts.net", target: "http://127.0.0.1:4310"}
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runWithRuntime([]string{"link"}, &stdout, &stderr, deps)
+
+	// Assert
+	if exit != 1 || !strings.Contains(stderr.String(), "Start Code Goblins on this PC first") || strings.Contains(stdout.String(), "goblins join") {
+		t.Errorf("exit %d, stdout %q, stderr %q; want no link while the board is stopped", exit, stdout.String(), stderr.String())
+	}
 }
 
 // goblins link prints a link at the board's saved private origin, goblins
@@ -127,7 +147,7 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
 		t.Fatal(err)
 	}
-	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, serve: `{"TCP":{"4311":{"HTTPS":true}},"Web":{"` + boardHost + `:4311":{"Handlers":{"/":{"Proxy":"` + address.URL + `"}}}}}`}
+	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
 	boardRemote := boardRemoteAccess(board, address.URL)
 	boardRemote.Commands = boardTailscale
 	boardHTTP := supervisor.NewHTTP(&supervisor.Service{}, strings.TrimPrefix(address.URL, "http://"), nil)
@@ -144,20 +164,22 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	}
 	transport.TLSClientConfig.ServerName = "example.com"
 	caller := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	deskTailscale := linkTailscale{host: deskHost, peer: boardHost}
 	deskRemote := boardRemoteAccess(desk, "http://127.0.0.1:4310")
-	deskRemote.Commands = linkTailscale{host: deskHost, peer: boardHost}
+	deskRemote.Commands = deskTailscale
 	deskHTTP := supervisor.NewHTTP(&supervisor.Service{}, "127.0.0.1:4310", nil)
 	var deskSaid atomic.Value
 	deps := testCommandRuntimeForHome(board)
 	deps.tailscale = boardTailscale
-	var stdout, stderr bytes.Buffer
+	deskDeps := testCommandRuntimeForHome(desk)
+	deskDeps.tailscale, deskDeps.linkCaller = deskTailscale, caller
+	var stdout, stderr, joined, joinStderr bytes.Buffer
 
 	// Act
 	exit := runWithRuntime([]string{"link"}, &stdout, &stderr, deps)
 	_, printed, _ := strings.Cut(stdout.String(), "goblins join ")
 	link, _, _ := strings.Cut(printed, "\n")
-	self, selfErr := deskRemote.Self(ctx)
-	_, joinErr := fleetlink.Join(ctx, linkDir(desk), link, self, caller)
+	joinExit := runWithRuntime([]string{"join", link}, &joined, &joinStderr, deskDeps)
 	serveLink(ctx, desk, deskRemote, deskHTTP, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), caller, func(line string) { deskSaid.Store(line) })
 	var listed struct {
 		Machines []struct {
@@ -182,8 +204,8 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	if exit != 0 || !strings.HasPrefix(link, origin+"/") {
 		t.Fatalf("goblins link: exit %d, stdout %q, stderr %q; want a link at %s", exit, stdout.String(), stderr.String(), origin)
 	}
-	if selfErr != nil || joinErr != nil {
-		t.Fatalf("the desk's Tailscale: %v; join: %v", selfErr, joinErr)
+	if joinExit != 0 || !strings.Contains(joined.String(), "This machine, desk, now works for the board on home.") || !strings.Contains(joined.String(), "Start Code Goblins here") {
+		t.Fatalf("goblins join: exit %d, stdout %q, stderr %q; want the desk working for home and told to start Code Goblins", joinExit, joined.String(), joinStderr.String())
 	}
 	if len(listed.Machines) != 1 || listed.Machines[0].Name != "desk" || listed.Machines[0].State != "connected" {
 		t.Fatalf("the board lists %+v, want the desk connected; the desk said %v", listed.Machines, deskSaid.Load())
