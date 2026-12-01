@@ -136,6 +136,15 @@ function busy() {
   return { answered, go: () => go() };
 }
 
+// letGo lets a held answer go and waits for it to arrive, so the snapshot the
+// supervisor publishes before it answers never reaches a page the test has
+// already closed.
+async function letGo(page: Page, held: ReturnType<typeof busy>) {
+  const answered = page.waitForResponse("**/api/actions");
+  held.go();
+  await answered;
+}
+
 // takes has the stand-in harness take his message into its turn, as its
 // record then shows, and the board settle it.
 async function takes(page: Page) {
@@ -418,7 +427,7 @@ test.describe("while the supervisor is busy", () => {
     await expect(field(page)).toHaveValue("Read the brief");
     await expect(field(page)).toBeEnabled();
     expect(posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   test("his Cancel of a message that was not sent takes it out of the box's own list too, before the supervisor answers", async ({ page }) => {
@@ -436,7 +445,7 @@ test.describe("while the supervisor is busy", () => {
     // Assert: gone from the conversation and the box, with no answer yet.
     await expect(page.locator("[data-queued='q1']")).toHaveCount(0);
     await expect(list).toHaveCount(0);
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   for (const press of ["Cancel", "Send now"] as const) {
@@ -513,7 +522,7 @@ test.describe("while the supervisor is busy", () => {
 
     // Assert
     await expect(empty).toHaveText("No messages yet");
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   test("a harness that does not stop its turn gives Stop back once its while to stop is up, and a second Stop presses Escape again", async ({ page }) => {
