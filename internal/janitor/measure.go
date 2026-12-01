@@ -66,8 +66,15 @@ type GateHome struct {
 func MeasureGate(folders []string) *GateHome {
 	gate := &GateHome{Folders: folders, Parts: map[string]int64{}}
 	for _, folder := range folders {
-		entries, err := os.ReadDir(folder)
+		info, err := os.Lstat(folder)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			gate.IsIncomplete = true
+		}
+		if err != nil || info.Mode().Type() != fs.ModeDir {
+			continue
+		}
+		entries, err := os.ReadDir(folder)
+		if err != nil {
 			gate.IsIncomplete = true
 		}
 		for _, entry := range entries {

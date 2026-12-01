@@ -50,10 +50,13 @@ type Config struct {
 	// TempDir is the machine's temporary folder, where the fleet's tests and
 	// tools leave folders behind.
 	TempDir string
-	// GateTemp is the gate's temporary folder, the tmp of its home with its
-	// links resolved, which every gate run's agents and checks have as their
-	// own and which nothing of the gate's sweeps. The fleet's leaks there go
-	// by TempDir's rule. Empty sweeps none.
+	// GateTemp is the gate's temporary folder, the tmp of its home as the
+	// gate names it, which every gate run's agents and checks have as their
+	// TMP and which nothing of the gate's sweeps. The fleet's leaks there go
+	// by TempDir's rule. A home moved by hand reaches it through a junction,
+	// so a process may name a folder in it by the folder the junction leads
+	// to as well, and one that cannot be followed through its links is left
+	// whole. Empty, or a folder not made yet, sweeps none.
 	GateTemp string
 	// LegacyGoTmp is the folder an older build gave this home's tasks' Go
 	// temporary directories in, one per task.

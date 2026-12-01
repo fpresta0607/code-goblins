@@ -414,11 +414,11 @@ func TestSweepTakesACheckoutLinkedToNoRepositoryAndKeepsARealOne(t *testing.T) {
 			shouldTake: true,
 		},
 		{
-			name: "unregistered checkout named through another path to it",
-			gitFile: func(checkout, _ string) string {
-				return filepath.Join(`C:\Users\someone\.no-mistakes\tmp`, filepath.Base(checkout), ".git", "fallow-audit-unregistered")
+			name: "worktree of a repository moved away whose folder has the checkout's name",
+			gitFile: func(checkout, repository string) string {
+				return filepath.Join(filepath.Dir(repository), "moved", filepath.Base(checkout), ".git", "worktrees", filepath.Base(checkout))
 			},
-			shouldTake: true,
+			shouldTake: false,
 		},
 		{
 			name:       "worktree of a repository that exists",

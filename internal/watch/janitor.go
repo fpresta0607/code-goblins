@@ -153,11 +153,7 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 		if _, err := os.Stat(gate); err == nil {
 			gateRoot = gate
 		}
-		// A home moved by hand reaches its tmp through a junction, and a
-		// process names the folder it leads to.
-		if temp, err := filepath.EvalSymlinks(filepath.Join(gate, "tmp")); err == nil {
-			gateTemp = temp
-		}
+		gateTemp = filepath.Join(gate, "tmp")
 	}
 	if cfg.Home.DevDrive != "" {
 		target := gatehome.Target(cfg.Home.DevDrive)

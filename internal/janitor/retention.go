@@ -189,7 +189,9 @@ func findRepository(path string) (string, error) {
 // checkouts it caches in a temporary folder so, hundreds of them in the gate's
 // own (#3025). Such a checkout has no history, index or branch, so git keeps
 // nothing of it that could be lost. The gitdir may name the checkout through a
-// junction, so it is matched by the checkout's own name.
+// junction, so the folder it names is matched to the checkout as the folder it
+// is, never by name: a worktree of a repository moved away names a folder of
+// the checkout's name too.
 func isUnregisteredCheckout(path string) bool {
 	data, err := fsx.ReadFile(path)
 	if err != nil {
@@ -203,10 +205,14 @@ func isUnregisteredCheckout(path string) bool {
 	if _, err := os.Lstat(gitdir); !errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
-	checkout := filepath.Dir(path)
+	checkout, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
 	for parent := gitdir; filepath.Dir(parent) != parent; parent = filepath.Dir(parent) {
 		if strings.EqualFold(filepath.Base(parent), ".git") {
-			return fsx.EqualPath(filepath.Base(filepath.Dir(parent)), filepath.Base(checkout))
+			named, err := os.Stat(filepath.Dir(parent))
+			return err == nil && os.SameFile(named, checkout)
 		}
 	}
 	return false
