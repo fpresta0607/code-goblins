@@ -595,7 +595,9 @@ A policy that has `contracts` or `outside` says what every file is.
 Under it a changed file that is in no package, under no contract and not listed as outside is one nobody has said anything about, so the change requires `full` and the plan names the file.
 `TestTheRepositoryPolicyAccountsForEveryTrackedFile` in `internal/gatetest` fails when a tracked file is in that state, so a new kind of file gets its line in the policy in the change that adds it; that change is itself planned by the default branch's policy, which does not know the file yet, and so requires `full` once.
 `TestTheRepositoryPolicySelectsEveryPackageWhoseTestsReadAChangedFile` fails when a test names a tracked file, as a path from its package's directory, that does not select that package when it changes, so a file a test reads is never put outside the Go checks.
-A policy with neither field keeps the earlier rule: a file no package owns selects nothing and nothing is listed.
+A policy with neither field keeps the earlier rule for every other file: a file no package owns selects nothing and nothing is listed.
+A changed build input (a `.go`, `.s`, `.c`, `.h` or `.syso` file) still in the checkout that no package owns and whose folder holds no package `go list` reported is one nobody has said anything about too, under any policy and whatever contract names it, unless `outside` lists it, as it lists `internal/pty`, which builds only on Linux and macOS, and the packages that build only on Windows, such as `internal/conpty`: on 2026-11-17 such a file passed a gate's Test step with nothing tested (#2644).
+A changed build input gone from a folder with no package is a deleted package, whose importers are tested.
 
 The policy that applies is the default branch's, read from the commit where the branch left it and never from the branch's own copy, so a branch, or a fix commit under a gate, cannot loosen the policy it is checked by.
 A change to the file therefore takes effect once it is on the default branch.
