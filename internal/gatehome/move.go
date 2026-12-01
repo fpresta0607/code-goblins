@@ -100,9 +100,10 @@ type Mover struct {
 // Move moves the gate's home at old into the Dev Drive folder devDrive
 // through one path. It holds Lock until it ends, waiting first on another
 // move that holds it, and finds a home such a move carried while it waited,
-// which the user's NM_HOME names in the Dev Drive folder, already there. It
-// copies the home while the gate still serves and proves every copied file
-// holds the same bytes. It then waits until no gate run is in flight, copies
+// which the user's NM_HOME names in the Dev Drive folder, already there. A
+// move with a single try that finds a gate run in flight gives up as a busy
+// gate before it copies anything. It copies the home while the gate still
+// serves and proves every copied file holds the same bytes. It then waits until no gate run is in flight, copies
 // again what changed meanwhile, and asks the daemon to stop by its own
 // consent, never a forced stop, and holds it off. Only the switch runs while
 // the gate is down (#2933): the final copy of what changed since, the copy's
@@ -129,9 +130,6 @@ type Mover struct {
 func (m Mover) Move(ctx context.Context, old, devDrive string) (line string, isCarried bool, err error) {
 	if devDrive == "" {
 		return "", false, errors.New("gate home: the fleet has no Dev Drive folder to move it to")
-	}
-	if m.Stall <= 0 || m.CopyLimit <= 0 || m.DownLimit <= 0 {
-		return "", false, errors.New("gate home: the move has no limit for a stalled step, the copy or the time the gate is down, so nothing moved")
 	}
 	unlock, err := m.lock(ctx)
 	if err != nil {
@@ -160,6 +158,16 @@ func (m Mover) Move(ctx context.Context, old, devDrive string) (line string, isC
 	}
 	if linked, isLink := linkTarget(old); isLink && sameFolder(linked, target) {
 		return m.carryInPlace(ctx, old, target)
+	}
+	if max(1, m.Tries) == 1 {
+		if err := m.Daemon.InFlight(ctx, old); errors.As(err, new(Refusal)) {
+			if m.Waiting != nil {
+				m.Waiting(err)
+			}
+			return "", false, fmt.Errorf("gate home: nothing moved, and the daemon was never stopped; the home moves once no gate run is in flight: %w: %w", ErrGateBusy, err)
+		} else if err != nil {
+			return "", false, fmt.Errorf("gate home: nothing moved, and the daemon was never stopped: %w", err)
+		}
 	}
 	plan, err := planCopy(old, target, devDrive, m.Now())
 	if err != nil {

@@ -274,6 +274,36 @@ func testMoveIsRefusedWhileAGateRunIsInFlight(t *testing.T, arrange func(*fakeDa
 	assertUntouched(t, s)
 }
 
+// A move with one try, as goblins install makes, that finds a gate run in
+// flight gives up as a busy gate before it copies a file: it never copies a
+// home it would only remove again, and never asks the daemon to stop.
+func TestAMoveWithOneTryCopiesNothingWhileAGateRunIsInFlight(t *testing.T) {
+	// Arrange
+	s := newScratch(t)
+	s.daemon.inFlight = 1
+	var copies, waits int
+	t.Cleanup(func() { copyOne = copyFile })
+	copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+		copies++
+		return copyFile(ctx, source, destination, report)
+	}
+	mover := s.mover()
+	mover.Tries = 1
+	mover.Waiting = func(error) { waits++ }
+
+	// Act
+	_, isCarried, err := mover.Move(context.Background(), s.old, s.devDrive)
+
+	// Assert
+	if !errors.Is(err, ErrGateBusy) || isCarried || !strings.Contains(err.Error(), "nothing moved, and the daemon was never stopped") {
+		t.Fatalf("move = %v, %v; want a busy gate whose daemon was never stopped", isCarried, err)
+	}
+	if copies != 0 || len(s.daemon.calls) != 0 || waits != 1 {
+		t.Errorf("copied %d files, daemon calls = %q, waited %d times; want no copy, no call and one wait", copies, s.daemon.calls, waits)
+	}
+	assertUntouched(t, s)
+}
+
 // A move started while a gate run is in flight waits, and carries the home
 // once the run ended (#2525): it asks the daemon to stop only once no run is
 // in flight, and a daemon it stopped but could not hold off it starts again
