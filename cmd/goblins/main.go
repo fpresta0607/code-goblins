@@ -803,6 +803,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServices(args[1:], stdout, stderr, runtime)
 	case "shared":
 		return runShared(args[1:], stdout, stderr, runtime)
+	case "schedule":
+		return runSchedule(args[1:], stdout, stderr, runtime)
 	case "sandbox":
 		return runSandbox(args[1:], stdout, stderr, runtime)
 	case "runtime":
