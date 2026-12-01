@@ -393,10 +393,10 @@ for (const width of [1440, 390]) {
     // Act
     await nothing.getByRole("button", { name: "Search Discover instead" }).click();
 
-    // Assert: Discover opens, the search ends, and the saved snapshot answered all of it.
-    await expect(search(main)).toHaveValue("");
+    // Assert: Discover opens with the same search, and the saved snapshot answered all of it.
+    await expect(search(main)).toHaveValue("zapier");
     await expect(main.getByRole("heading", { name: "Discover", level: 3 })).toBeVisible();
-    await expect(main.getByText("Discover is being built.", { exact: true })).toBeVisible();
+    await expect(main.getByText("Nothing to add matched “zapier”.", { exact: true })).toBeVisible();
     expect(supervisor.reads).toBe(readsBefore);
     expect(supervisor.posts).toEqual([]);
   });
@@ -420,6 +420,139 @@ for (const width of [1440, 390]) {
 
     // Assert
     await expect(main.getByRole("heading", { name: "Discover", level: 3 })).toBeVisible();
+  });
+
+  test(`Discover lists the catalog and what one project has that another lacks, narrowed by kind and search, and Add asks where before it posts, at ${width}px`, async ({ page }, testInfo) => {
+    // Arrange
+    const supervisor = fleet();
+    const main = await open(page, supervisor, width);
+    const offered = () => main.getByRole("list", { name: "Connectors you can add" }).locator(".connector-row-text strong");
+    const kinds = main.getByRole("group", { name: "Kind of connector" });
+    const question = page.getByRole("dialog");
+
+    // Act
+    await main.getByRole("button", { name: "Add", exact: true }).click();
+
+    // Assert: the catalog's Stripe and Sentry, and acme's GitHub service and Supabase server, which globex lacks; both projects have the Supabase service.
+    await expect(offered()).toHaveText(["GitHub", "Sentry", "Stripe", "Supabase"]);
+    await expect(main.locator(".connector-row .connector-quiet")).toHaveText(["Service · In acme", "MCP server · mcp.sentry.dev", "Service", "MCP server · In acme"]);
+    await expect(kinds.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByRole("group", { name: "Harness or account" })).toHaveCount(0);
+    await expectFits(page, main);
+    await page.screenshot({ path: testInfo.outputPath(`connectors-discover-${width}.png`) });
+
+    // Act and Assert: one kind, then a search, then a search nothing holds.
+    await kinds.getByRole("button", { name: "MCP servers", exact: true }).click();
+    await expect(offered()).toHaveText(["Sentry", "Supabase"]);
+    await kinds.getByRole("button", { name: "All", exact: true }).click();
+    await search(main).fill("STRIPE_secret");
+    await expect(offered()).toHaveText(["Stripe"]);
+    await search(main).fill("zapier");
+    await expect(main.getByText("Nothing to add matched “zapier”.", { exact: true })).toBeVisible();
+    await search(main).fill("");
+
+    // Act: Add a catalog service, to the project chosen in its question.
+    await main.getByRole("button", { name: "Add Stripe, Service", exact: true }).click();
+
+    // Assert: it asks which project, says what Add will change, and posts nothing yet.
+    await expect(question.getByRole("heading", { name: "Add Stripe?" })).toBeVisible();
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(question.getByRole("combobox", { name: "Project" }).locator("option")).toHaveText(["acme", "globex"]);
+    await expect(question).toContainText("Add declares Stripe in acme's auth.json, from the catalog. Then store STRIPE_SECRET_KEY from its row.");
+    await page.screenshot({ path: testInfo.outputPath(`connectors-add-${width}.png`) });
+    expect(supervisor.posts).toEqual([]);
+
+    // Act
+    await question.getByRole("combobox", { name: "Project" }).selectOption("globex");
+    await question.getByRole("button", { name: "Add", exact: true }).click();
+
+    // Assert: the one post, the new row's words, and Stripe still offered to acme.
+    await expect(question).toHaveCount(0);
+    await expect(main.getByRole("status").filter({ hasText: "Added Stripe to globex." })).toBeVisible();
+    expect(supervisor.posts.map((post) => [post.path, post.body, post.token])).toEqual([["/api/connectors/add", { project: "globex", connection: "service:stripe", from: "" }, "fixture"]]);
+    await expect(offered()).toHaveText(["GitHub", "Sentry", "Stripe", "Supabase"]);
+
+    // Act: a server, copied from acme to globex, the one project that lacks it.
+    await main.getByRole("button", { name: "Add Supabase, MCP server · In acme", exact: true }).click();
+
+    // Assert: no project to choose, and the words say a pull request does it.
+    await expect(question.getByRole("combobox")).toHaveCount(0);
+    await expect(question).toContainText("Goblins get MCP servers from globex's .mcp.json, a file of its repository, so Add asks the CEO to add Supabase there through a pull request, its entry copied from acme's .mcp.json.");
+    await question.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(main.getByRole("status").filter({ hasText: "Asked the CEO to add Supabase to globex's .mcp.json." })).toBeVisible();
+    expect(supervisor.posts.at(-1)?.body).toEqual({ project: "globex", connection: "mcp:supabase", from: "acme" });
+
+    // Act: a refusal.
+    supervisor.refuses = "globex's auth.json could not be read, so nothing was added.";
+    await main.getByRole("button", { name: "Add GitHub, Service · In acme", exact: true }).click();
+    await question.getByRole("button", { name: "Add", exact: true }).click();
+
+    // Assert: it says why in the question, which stays, with only Close.
+    await expect(question.getByRole("alert")).toHaveText("Nothing changed: globex's auth.json could not be read, so nothing was added.");
+    await expect(question.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
+    await question.getByRole("button", { name: "Close" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(main.getByRole("button", { name: "Add GitHub, Service · In acme", exact: true })).toBeFocused();
+  });
+
+  test(`the harness switch narrows the page to one harness or account, OpenRouter keys among them, at ${width}px`, async ({ page }) => {
+    // Arrange: Codex signed in with a server of its own, and an OpenRouter key on this PC and in acme.
+    const supervisor = fleet();
+    supervisor.view.machine.items.push(
+      { id: "harness:codex", level: "account", group: "harness", kind: "harness", name: "codex", status: "verified", checked_at: NOW },
+      { id: "codex:notes", level: "account", group: "user_config", kind: "mcp", name: "notes", status: "set", source: "~/.codex/config.toml", checked_at: NOW },
+      { id: "credential:OPENROUTER_API_KEY", level: "pc", group: "environment", kind: "credential", name: "OPENROUTER_API_KEY", status: "set", checked_at: NOW },
+    );
+    supervisor.view.projects[0].items.push({ id: "service:openrouter", level: "project", group: "service", kind: "service", name: "openrouter", status: "set", credentials: [{ name: "OPENROUTER_API_KEY", is_resolved: true }], checked_at: NOW });
+    const main = await open(page, supervisor, width);
+    const harnesses = main.getByRole("group", { name: "Harness or account" });
+
+    // Assert: one choice for each harness and account the page holds, All chosen.
+    await expect(harnesses.getByRole("button")).toHaveText(["All", "Claude", "Codex", "OpenRouter"]);
+    await expect(harnesses.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+
+    // Act
+    await harnesses.getByRole("button", { name: "OpenRouter" }).click();
+
+    // Assert: only the OpenRouter keys, and the tree counts only them.
+    await expect(harnesses.getByRole("button", { name: "OpenRouter" })).toHaveAttribute("aria-pressed", "true");
+    await expect(main.locator(".connector-section-head h3")).toHaveText(["This PC", "Projects"]);
+    await expect(section(main, "This PC").locator(".connector-open")).toHaveText(["OPENROUTER_API_KEY"]);
+    await expect(quiet(section(main, "Projects"))).toHaveText(["Set · acme"]);
+    if (isWide) {
+      await expect(tree(main).getByRole("button", { name: "All, 2", exact: true })).toBeVisible();
+      await tree(main).getByRole("button", { name: /^acme, 1/ }).click();
+      await expect(section(main, "Connectors").locator(".connector-open")).toHaveText(["OpenRouter"]);
+    }
+
+    // Act: Codex.
+    await harnesses.getByRole("button", { name: "Codex" }).click();
+    if (isWide) await tree(main).getByRole("button", { name: /^All, / }).click();
+
+    // Assert: its sign-in and its own server, with nothing that needs a look.
+    await expect(section(main, "This PC").locator(".connector-open")).toHaveText(["Codex"]);
+    await expect(section(main, "Your Claude and Codex").locator(".connector-open")).toHaveText(["Notes"]);
+    await expect(section(main, "Needs a look")).toHaveCount(0);
+    await expectFits(page, main);
+  });
+
+  test(`each goblin wears its picture from the board in the tree, its project's list and a connector's detail view, at ${width}px`, async ({ page }) => {
+    // Arrange
+    const main = await open(page, fleet(), width);
+
+    // Act
+    await openProject(main, isWide, "acme");
+
+    // Assert
+    if (isWide) await expect(tree(main).locator(".connector-node.is-goblin .goblin-avatar")).toHaveCount(2);
+    await expect(section(main, "Goblins").locator(".connector-row .goblin-avatar")).toHaveCount(1);
+    await expect(section(main, "Goblins").locator(".connector-row .connector-initial")).toHaveCount(0);
+
+    // Act: acme's Supabase service, which Zeke can be given.
+    await section(main, "Connectors").getByRole("button", { name: "Supabase", exact: true }).first().click();
+
+    // Assert
+    await expect(main.getByRole("region", { name: "Goblins", exact: true }).locator(".goblin-avatar")).toHaveCount(1);
   });
 
   test(`a goblin's task panel holds no connectors panel, and its Connectors line opens the page, at ${width}px`, async ({ page }) => {

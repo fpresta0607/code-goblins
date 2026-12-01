@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allRows, goblinRows, groupByGroup, groupByScope, needsLook, oldestCheck, projectRows, searchRows } from "./connector-rows.ts";
+import { accountChoices, allRows, goblinRows, groupByGroup, groupByScope, inAccount, needsLook, oldestCheck, projectRows, searchRows } from "./connector-rows.ts";
 import { isAnyChecking, parseConnectorSnapshot } from "./connector-snapshot.ts";
 
 const AT = "2026-11-25T10:00:00Z";
@@ -140,7 +140,7 @@ test("the projects and goblins lists say how much each holds, what needs a look 
 
   // Act
   const projects = projectRows(view).map((row) => [row.name, row.about, row.word, row.tone, row.isChecking]);
-  const goblins = goblinRows(view, nameOf).map((row) => [row.name, row.about, row.word, row.tone]);
+  const goblins = goblinRows(view, nameOf, (task) => task === "t-1" ? "builder" : "tester").map((row) => [row.name, row.about, row.word, row.tone, row.persona]);
 
   // Assert
   assert.deepEqual(projects, [
@@ -149,8 +149,8 @@ test("the projects and goblins lists say how much each holds, what needs a look 
     ["initech", "0 connectors", "Not checked yet", "quiet", true],
   ]);
   assert.deepEqual(goblins, [
-    ["Zeke - Touch Wrangler", "Carries 1 · Claude", "1 server failed to load", "trouble"],
-    ["Ivy - Window Painter", "Carries none · Codex · Not confirmed by its session", "", "quiet"],
+    ["Zeke - Touch Wrangler", "Carries 1 · Claude", "1 server failed to load", "trouble", "builder"],
+    ["Ivy - Window Painter", "Carries none · Codex · Not confirmed by its session", "", "quiet", "tester"],
   ]);
 });
 
@@ -162,7 +162,7 @@ test("the snapshot says whether any level is being checked and when its oldest c
   assert.equal(isAnyChecking(view), true);
   assert.equal(oldestCheck(view), AT);
   assert.equal(isAnyChecking({ ...view, projects: view.projects.map((project) => ({ ...project, isChecking: false })) }), false);
-  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [] }), "");
+  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], catalog: [] }), "");
 });
 
 test("a snapshot with a level that is not one of the four is refused rather than drawn", () => {
@@ -171,4 +171,35 @@ test("a snapshot with a level that is not one of the four is refused rather than
 
   // Act and Assert
   assert.throws(() => parseConnectorSnapshot(broken), /Invalid connector level/);
+});
+
+test("each row belongs to the harness or account it comes from, and to OpenRouter where it names an OpenRouter key", () => {
+  // Arrange
+  const view = parseConnectorSnapshot({
+    machine: { checked_at: AT, items: [
+      item("account", "harness", "harness", "claude", "verified"), item("account", "harness", "harness", "codex", "set"), item("account", "harness", "harness", "pi", "set"),
+      item("pc", "built_in", "mcp", "claude-in-chrome", "set", { source: "Claude" }),
+      item("account", "account_connector", "connector", "claude.ai Gmail", "not_given", { source: "~/.claude.json" }),
+      item("account", "user_config", "mcp", "notes", "set", { source: "~/.codex/config.toml" }),
+      item("pc", "environment", "credential", "OPENROUTER_API_KEY", "everywhere", { source: "this PC's user environment" }),
+      item("pc", "cli", "cli", "gh", "verified", { source: "PATH" }),
+    ] },
+    projects: [{ name: "acme", path: "C:/work/acme", checked_at: AT, items: [
+      item("project", "service", "service", "openrouter", "set", { credentials: [{ name: "OPENROUTER_API_KEY", is_resolved: true }] }),
+    ] }],
+    goblins: [{ task: "t-2", generation: "g-2", project: "acme", harness: "codex", is_confirmed: false, checked_at: AT, items: [item("goblin", "carried", "service", "openrouter", "set")] }],
+  });
+  const rows = allRows(view, nameOf);
+
+  // Act
+  const accounts = rows.map((row) => [row.name, row.accounts]);
+
+  // Assert
+  assert.deepEqual(accounts, [
+    ["Claude Code", ["claude"]], ["Codex", ["codex"]], ["Pi", ["pi"]], ["Claude in Chrome", ["claude"]], ["Gmail", ["claude"]], ["Notes", ["codex"]],
+    ["OPENROUTER_API_KEY", ["openrouter"]], ["GitHub CLI", []], ["OpenRouter", ["openrouter"]], ["OpenRouter", ["codex", "openrouter"]],
+  ]);
+  assert.deepEqual(accountChoices(rows), ["claude", "codex", "pi", "openrouter"]);
+  assert.deepEqual(inAccount(rows, "openrouter").map((row) => row.origin), ["This PC", "acme", "Ivy - Window Painter in acme"]);
+  assert.equal(inAccount(rows, "").length, rows.length);
 });

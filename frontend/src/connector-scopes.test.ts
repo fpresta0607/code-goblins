@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allRows } from "./connector-rows.ts";
-import { foldWords, goblinScope, grantRows, listWords, pcCount, projectConnectors, treeProjects, yoursCount } from "./connector-scopes.ts";
+import { allRows, inAccount } from "./connector-rows.ts";
+import { foldWords, goblinScope, grantRows, listWords, projectConnectors, scopeCount, treeProjects } from "./connector-scopes.ts";
 import { parseConnectorSnapshot } from "./connector-snapshot.ts";
+import type { Persona } from "./workflow.ts";
 
 const AT = "2026-11-25T10:00:00Z";
 const item = (level: string, group: string, kind: string, name: string, status: string, extra: object = {}) => ({ id: kind + ":" + name, level, group, kind, name, status, checked_at: AT, ...extra });
@@ -39,13 +40,14 @@ const snapshot = () => parseConnectorSnapshot({
   ],
 });
 const nameOf = (task: string) => ({ "t-1": "Zeke", "t-2": "Ivy", "t-3": "Fern" })[task] ?? task;
+const personaOf = (task: string): Persona => task === "t-1" ? "builder" : "tester";
 
 test("This PC counts what every goblin gets, the harness sign-ins with it, and leaves your own Claude and Codex out", () => {
   // Arrange
   const view = snapshot();
 
   // Act
-  const counts = [pcCount(view), yoursCount(view)];
+  const counts = [scopeCount(allRows(view, nameOf), "global"), scopeCount(allRows(view, nameOf), "yours")];
 
   // Assert
   assert.deepEqual(counts, [6, 2]);
@@ -56,12 +58,26 @@ test("the tree lists projects with a goblin first, each with how many connectors
   const view = snapshot();
 
   // Act
-  const { shown, more } = treeProjects(view, nameOf);
+  const { shown, more } = treeProjects(view, allRows(view, nameOf), nameOf, personaOf);
 
   // Assert
   assert.deepEqual(shown.map((each) => [each.name, each.count, each.isTroubled]), [["acme", 11, true], ["globex", 1, false], ["quiet-1", 2, false], ["quiet-2", 0, false]]);
-  assert.deepEqual(shown[0].goblins.map((each) => [each.name, each.isTroubled]), [["Zeke", true], ["Ivy", false]]);
+  assert.deepEqual(shown[0].goblins.map((each) => [each.name, each.persona, each.isTroubled]), [["Zeke", "builder", true], ["Ivy", "tester", false]]);
   assert.equal(more, 3);
+});
+
+test("the harness switch narrows the tree's counts and marks to the rows of that harness", () => {
+  // Arrange
+  const view = snapshot();
+  const codex = inAccount(allRows(view, nameOf), "codex");
+
+  // Act
+  const { shown } = treeProjects(view, codex, nameOf, personaOf);
+
+  // Assert
+  assert.deepEqual([scopeCount(codex, "global"), scopeCount(codex, "yours")], [1, 0]);
+  assert.deepEqual(shown.map((each) => [each.name, each.count, each.isTroubled]), [["acme", 0, false], ["globex", 0, false], ["quiet-1", 0, false], ["quiet-2", 0, false]]);
+  assert.deepEqual(shown[0].goblins.map((each) => each.isTroubled), [false, false]);
 });
 
 test("the tree lists every project with a goblin, past the four it shows at least", () => {
@@ -70,7 +86,7 @@ test("the tree lists every project with a goblin, past the four it shows at leas
   view.goblins.push(...["quiet-1", "quiet-2", "quiet-3", "fresh"].map((name, at) => ({ ...view.goblins[2], task: "t-" + (at + 4), project: name })));
 
   // Act
-  const { shown, more } = treeProjects(view, nameOf);
+  const { shown, more } = treeProjects(view, allRows(view, nameOf), nameOf, personaOf);
 
   // Assert
   assert.deepEqual(shown.map((each) => each.name), ["quiet-1", "acme", "quiet-2", "globex", "quiet-3", "fresh"]);

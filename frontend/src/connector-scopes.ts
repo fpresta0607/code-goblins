@@ -1,6 +1,7 @@
-import { goblinsOf, projectsInOrder, troubledCount, type ConnectorRow } from "./connector-rows.ts";
+import { goblinsOf, projectsInOrder, type ConnectorRow } from "./connector-rows.ts";
 import type { ConnectorSnapshot } from "./connector-snapshot.ts";
-import { scopeOf } from "./connector-status.ts";
+import type { ConnectorScope } from "./connector-status.ts";
+import type { Persona } from "./workflow.ts";
 
 // What the Connectors page's tree and its scopes' pages hold (#3010, #3021),
 // from the widest scope down: This PC, which every goblin gets; each project,
@@ -23,19 +24,25 @@ export function foldWords(names: string[], shown = 3): string {
   return named.join(", ") + " and " + (names.length - named.length) + " more";
 }
 
-export const pcCount = (snapshot: ConnectorSnapshot): number => snapshot.machine.items.filter((item) => scopeOf(item) === "global").length;
-export const yoursCount = (snapshot: ConnectorSnapshot): number => snapshot.machine.items.filter((item) => scopeOf(item) === "yours").length;
+// How many of the rows, which the harness switch may have narrowed, live in a scope.
+export const scopeCount = (rows: ConnectorRow[], scope: ConnectorScope): number => rows.filter((row) => row.scope === scope).length;
 
-export interface TreeGoblin { task: string; name: string; isTroubled: boolean }
+export interface TreeGoblin { task: string; name: string; persona: Persona; isTroubled: boolean }
 export interface TreeProject { name: string; count: number; isTroubled: boolean; goblins: TreeGoblin[] }
 
 // The projects the tree lists, those with a goblin first, and how many more
-// the Projects page lists.
-export function treeProjects(snapshot: ConnectorSnapshot, nameOf: (task: string) => string): { shown: TreeProject[]; more: number } {
-  const ordered = projectsInOrder(snapshot).map((project): TreeProject => ({
-    name: project.name, count: project.items.length, isTroubled: troubledCount(project) > 0,
-    goblins: goblinsOf(snapshot, project.name).map((goblin) => ({ task: goblin.task, name: nameOf(goblin.task), isTroubled: troubledCount(goblin) > 0 })),
-  }));
+// the Projects page lists, each counting and marking only the rows given.
+export function treeProjects(snapshot: ConnectorSnapshot, rows: ConnectorRow[], nameOf: (task: string) => string, personaOf: (task: string) => Persona): { shown: TreeProject[]; more: number } {
+  const isTroubled = (row: ConnectorRow) => row.tone === "trouble";
+  const ordered = projectsInOrder(snapshot).map((project): TreeProject => {
+    const own = rows.filter((row) => row.level === "project" && row.project === project.name);
+    return {
+      name: project.name, count: own.length, isTroubled: own.some(isTroubled),
+      goblins: goblinsOf(snapshot, project.name).map((goblin) => ({
+        task: goblin.task, name: nameOf(goblin.task), persona: personaOf(goblin.task), isTroubled: rows.some((row) => row.level === "goblin" && row.task === goblin.task && isTroubled(row)),
+      })),
+    };
+  });
   const shown = Math.max(TREE_PROJECTS, ordered.filter((project) => project.goblins.length > 0).length);
   return { shown: ordered.slice(0, shown), more: Math.max(0, ordered.length - shown) };
 }

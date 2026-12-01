@@ -11,7 +11,7 @@ import type { ConnectorViewProps } from "./connector-view-props";
 // services Code Goblins keeps for it, trouble first; its browser logins; and
 // the goblins that run in it. Signing out of or forgetting a login acts
 // through one of those goblins.
-export function ConnectorProjectView({ snapshot, rows, now, actions, nameOf, onRow, onRemove, project: name, onForget }: ConnectorViewProps & {
+export function ConnectorProjectView({ snapshot, rows, now, actions, nameOf, personaOf, onRow, onRemove, project: name, onForget }: ConnectorViewProps & {
   project: string; onForget: (login: BrowserLogin, project: string) => void;
 }) {
   const project = snapshot.projects.find((each) => each.name === name);
@@ -30,6 +30,6 @@ export function ConnectorProjectView({ snapshot, rows, now, actions, nameOf, onR
           onSignOut={() => actions.endLogin(name, login.id, "sign-out")} onForget={() => onForget(login, name)} />)}
       </ul>
     </section>}
-    <ConnectorSection {...section} title="Goblins" rows={goblinRows({ ...snapshot, goblins }, nameOf)} empty="No goblin is running in this project." />
+    <ConnectorSection {...section} title="Goblins" rows={goblinRows({ ...snapshot, goblins }, nameOf, personaOf)} empty="No goblin is running in this project." />
   </>;
 }

@@ -112,10 +112,34 @@
 .connector-card { display: grid; gap: 14px; min-width: 0; padding: 18px 22px 22px; border: 1px solid var(--border); border-radius: 14px; background: #edf4f30a; }
 .connector-card h4 { margin: 0; font-size: 1.0625rem; }
 .connector-card .connector-row:last-child { border-bottom: 0; }
+.connector-card .connector-row-text strong { white-space: normal; overflow-wrap: anywhere; }
 .connector-detail-foot { display: grid; justify-items: start; gap: 4px; }
 .connector-remove { display: inline-flex; align-items: center; gap: 8px; min-height: 0; padding: 4px 0; border: 0; background: none; color: var(--red); font-weight: 700; }
 .connector-remove .icon { width: 18px; height: 18px; }
 .connector-remove:hover:not(:disabled) { text-decoration: underline; }
+
+/* A goblin wears its picture from the board, at a row's logo size and a
+   tree line's icon size. */
+.connector-row .goblin-avatar { width: 40px; height: 40px; border-radius: 10px; }
+.connector-node .goblin-avatar { width: 26px; height: 26px; border-radius: 6px; }
+
+/* The switch of one harness or account, and of Discover's kinds, as Claude's
+   All, Connectors and Skills is: one quiet bar, the chosen one lit. */
+.connector-switch { justify-self: start; display: flex; gap: 2px; max-width: 100%; box-sizing: border-box; padding: 3px; overflow-x: auto; scrollbar-width: none; border-radius: 12px; background: var(--field-bg); }
+.connector-switch button { flex: none; min-height: 0; padding: 7px 14px; border: 1px solid transparent; border-radius: 9px; background: none; color: #c5d3df; font-weight: 600; }
+.connector-switch button:hover { color: #edf4f3; }
+.connector-switch button[aria-pressed="true"] { border-color: var(--border); background: #a3b3c21f; color: #edf4f3; }
+
+/* Discover's plus button, what Add did, and its question's project. */
+.connector-add-one { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: none; }
+.connector-add-one .icon { width: 18px; height: 18px; }
+.connector-add-one:hover:not(:disabled) { border-color: var(--mint); color: var(--mint); }
+.connector-done { display: flex; align-items: center; gap: 8px; margin: 0; color: #edf4f3; overflow-wrap: anywhere; }
+.connector-done .icon { flex: none; width: 18px; height: 18px; color: var(--accent-green); }
+.add-connector-project { display: grid; gap: 6px; margin: 0 0 14px; color: var(--muted); }
+.add-connector-project select { appearance: auto; color-scheme: dark; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--field-bg); color: #edf4f3; }
+.add-connector-confirm { display: inline-flex; align-items: center; gap: 8px; border: 0; background: #edf4f3; color: #03050a; font-weight: 800; }
+.add-connector-confirm .icon { width: 18px; height: 18px; }
 
 /* Search's nothing-matched state, and Discover's entry on a phone. */
 .connector-nothing { display: grid; justify-items: center; gap: 8px; padding: 56px 12px; color: var(--muted); text-align: center; }

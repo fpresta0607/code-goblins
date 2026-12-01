@@ -1,3 +1,4 @@
+import { Avatar } from "./Avatar";
 import { isRemovable } from "./connector-detail";
 import { ConnectorLogo } from "./connector-logo";
 import { placeKey } from "./connector-place";
@@ -8,7 +9,8 @@ import type { PanelControl } from "./panel-row";
 import type { ConnectorActions } from "./use-connectors";
 
 // One row of the Connectors page (#3021), laid out as Claude lays out a
-// plugin: its logo or initial, its name in proper case and one quiet line,
+// plugin: its logo or initial, or a goblin's picture from the board, its name
+// in proper case and one quiet line,
 // its status in a word behind a small dot, then where it lives or what it is.
 // Only verified is green and only trouble is amber. The whole row opens: a
 // connector's detail view, or a project's or goblin's page, which a chevron
@@ -25,7 +27,8 @@ export function ConnectorRow({ row, now, showsOrigin = false, actions, onOpen, o
   ];
   const line = quietLine(row, now, showsOrigin);
   return <li className="connector-row" data-place={row.isPlace ? placeKey(row.place) : "connector:" + row.key}>
-    {row.isPlace ? <span className="connector-logo" aria-hidden="true"><span className="connector-initial">{row.name.charAt(0).toUpperCase()}</span></span> : <ConnectorLogo name={row.logoName} />}
+    {row.persona ? <Avatar persona={row.persona} small />
+      : row.isPlace ? <span className="connector-logo" aria-hidden="true"><span className="connector-initial">{row.name.charAt(0).toUpperCase()}</span></span> : <ConnectorLogo name={row.logoName} />}
     <span className="connector-row-text">
       <button type="button" className="connector-open" aria-label={label} onClick={() => onOpen(row)}>
         {row.kind === "credential" ? <code>{row.name}</code> : row.name}

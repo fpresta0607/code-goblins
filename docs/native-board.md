@@ -1572,6 +1572,11 @@ No row carries a tag or a pill: only Verified has a green dot, Missing, Unauthor
 A row's menu holds Refresh and Remove; everything else opens from the row.
 Where the page is wide, the places connectors live stay in a plain list at its left (`frontend/src/connector-tree.tsx`): Needs a look, only while something needs a look, All, This PC, Your Claude and Codex, the projects with their goblins under them, and Discover.
 On a phone the list is the home and each place opens as its own page, with one button back to where it was opened from.
+Each goblin, in that list, in its project's list and in a detail view's Goblins, wears its picture from the board in place of an initial.
+A switch above the list narrows the page to one harness or account the snapshot holds, as Claude's All, Connectors and Skills does: All, then Claude, Codex, Pi and OpenRouter, each shown only when something belongs to it.
+A row belongs to the harness whose sign-in it is, to Claude or Codex when it was read from `~/.claude.json`, from what is built in to Claude or from `~/.codex/config.toml`, to the harness of the goblin whose session holds it, and to OpenRouter when its name, target or a credential name names an OpenRouter key.
+The switch narrows every list and the counts and amber dots of the places list; the places themselves stay.
+Narrowed, the home lists that harness's or account's rows grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, as a search does.
 The home lists Needs a look, four rows, and This PC and Your Claude and Codex, three rows each, every list with Show all, and on a phone the projects too.
 A list past what it shows ends in one line naming the first three it folds and how many more, which unfolds them.
 This PC is what every goblin on this PC gets with no grant: its command line tools, its harness sign-ins, the credential names of its user environment and what is built in to every goblin.
@@ -1605,7 +1610,20 @@ What Remove does depends on what the item is, and it edits only the one declarat
 
 Search covers the whole snapshot in the browser as it is typed: a connector's name, the name it was declared by, its status, what it is, where it lives, its target, its credential names and its tools.
 Its results are grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, so services of different projects that share a name stay apart.
-When nothing matches it says so and offers to search Discover instead.
+When nothing matches it says so and offers to search Discover instead, which keeps the words.
+
+Discover lists the connectors a project can add (`frontend/src/connector-discover-view.tsx`, `internal/connections/catalog.go`), split into All, Services and MCP servers and narrowed by the same search box.
+They come from two places: a catalog of well-known services and MCP servers the supervisor keeps, and the services and servers one project declares that another lacks, each once by name.
+A connector every listed project already has is not offered.
+Each row is its logo, its name and one quiet line of what it is and the projects that have it, or for a catalog server where it runs, with a plus button.
+The plus button asks first, with the project it goes in, among those that lack it, and what Add will change; Cancel, the default, changes nothing, and a refusal is said in full in the same question.
+The page sends only the project, the connection and the project it copies from, so the supervisor writes only what its catalog or another project's auth manifest already holds (`POST /api/connectors/add`).
+What Add does depends on what the connector is:
+
+- A service is declared in the project's auth manifest, `data/projects/<project>/auth.json`, made when the project has none: from the catalog by its name, its credential names and the page its key is made on, or copied word for word from the other project's manifest.
+  No value is stored or copied; its row then offers to store each credential from the clipboard.
+  The project's level is checked again, and the CEO is told.
+- An MCP server goes in the project's own `.mcp.json`, a file of its repository changed through a pull request, as Remove says too, so Add writes nothing and asks the CEO to add it there, with the catalog's URL or the project to copy its entry from; it never puts an entry's values in the request.
 
 The supervisor checks three levels, each reading different facts from where they are true.
 The machine, which holds This PC and Your Claude and Codex, is checked once, however many projects and goblins there are.

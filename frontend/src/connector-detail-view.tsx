@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Avatar } from "./Avatar";
 import { detailFields, isRemovable, SHOWN_TOOLS, statusText } from "./connector-detail";
 import { ConnectorLogo } from "./connector-logo";
 import { toolWords } from "./connector-names";
@@ -7,14 +8,16 @@ import { grantRows } from "./connector-scopes";
 import { repairLabel, repairWords } from "./connector-status";
 import { Icon } from "./Icon";
 import type { ConnectorActions } from "./use-connectors";
+import type { Persona } from "./workflow";
 
 // One connector's detail view (#3021), as Claude's is for a plugin: its logo,
 // name and one quiet line with what it can do now beside them, then its
 // status, the details its row no longer spells out, its credential names and
-// tools, the goblins of its project that can be given it, and Remove at its
+// tools, the goblins of its project that can be given it, each with its
+// picture from the board, and Remove at its
 // foot. Credential names only, never values.
-export function ConnectorDetailView({ row, rows, now, actions, nameOf, onRemove }: {
-  row: ConnectorRow; rows: ConnectorRow[]; now: number; actions: ConnectorActions; nameOf: (task: string) => string; onRemove: (row: ConnectorRow) => void;
+export function ConnectorDetailView({ row, rows, now, actions, nameOf, personaOf, onRemove }: {
+  row: ConnectorRow; rows: ConnectorRow[]; now: number; actions: ConnectorActions; nameOf: (task: string) => string; personaOf: (task: string) => Persona; onRemove: (row: ConnectorRow) => void;
 }) {
   const [isAllTools, setIsAllTools] = useState(false);
   const [copied, setCopied] = useState("");
@@ -67,7 +70,7 @@ export function ConnectorDetailView({ row, rows, now, actions, nameOf, onRemove 
       <h4>Goblins</h4>
       <ul className="connector-rows">
         {goblins.map((each) => <li key={each.key} className="connector-row">
-          <span className="connector-logo" aria-hidden="true"><span className="connector-initial">{nameOf(each.task).charAt(0).toUpperCase()}</span></span>
+          <Avatar persona={personaOf(each.task)} small />
           <span className="connector-row-text"><strong>{nameOf(each.task)}</strong><span className={"connector-quiet is-" + (each.grant === "revoke" ? "verified" : "quiet")}>
             {each.grant === "revoke" && <i className="connector-dot" aria-hidden="true" />}<span>{each.grant === "revoke" ? "Has it" : "Not given"}</span></span></span>
           {grantButton(each, nameOf(each.task))}

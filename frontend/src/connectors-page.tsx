@@ -13,7 +13,7 @@ import { backTo, HOME, placeKey, placeTitle, type Place } from "./connector-plac
 import { ConnectorProjectView } from "./connector-project-view";
 import { ConnectorProjectsView } from "./connector-projects-view";
 import { removePlan } from "./connector-remove";
-import { allRows, oldestCheck, type ConnectorRow } from "./connector-rows";
+import { accountChoices, accountName, allRows, inAccount, oldestCheck, type ConnectorRow } from "./connector-rows";
 import { ConnectorSearchView } from "./connector-search-view";
 import { isAnyChecking } from "./connector-snapshot";
 import { ConnectorTree } from "./connector-tree";
@@ -26,6 +26,7 @@ import { RemoveConnectorDialog } from "./remove-connector-dialog";
 import { goblinName } from "./task-words";
 import type { Snapshot } from "./types";
 import { useConnectors } from "./use-connectors";
+import { personaFor } from "./workflow";
 import "./connectors-page.css";
 
 // The view a removal falls back to for focus once it took away the row it
@@ -39,6 +40,8 @@ const TITLED_HERE = new Set<Place["kind"]>(["all", "discover"]);
 // #2902), laid out as the connector pages of Claude, Cursor and Codex are: a
 // search box and Add at its head, then each connector as one row of its
 // logo, its name and one quiet line, its details behind it in a detail view.
+// A switch under it narrows the page to one harness or account, such as
+// Claude, Codex or the OpenRouter keys, and goblins wear the board's pictures.
 // Where the page is wide the places connectors live stay at its left; on a
 // phone the list is the home and each place opens as its own page. The page
 // and its search open from the saved snapshot at once and start nothing.
@@ -54,7 +57,12 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
   const now = useNow(60_000);
   const names = useMemo(() => new Map(snapshot.tasks.map((task) => [task.id, goblinName(task)])), [snapshot.tasks]);
   const nameOf = (task: string) => names.get(task) ?? task;
-  const rows = useMemo(() => view ? allRows(view, (task) => names.get(task) ?? task) : [], [view, names]);
+  const personaOf = (task: string) => personaFor(snapshot.tasks.find((each) => each.id === task));
+  const every = useMemo(() => view ? allRows(view, (task) => names.get(task) ?? task) : [], [view, names]);
+  const [account, setAccount] = useState("");
+  const accounts = accountChoices(every);
+  const shownAccount = accounts.includes(account) ? account : "";
+  const rows = inAccount(every, shownAccount);
   // Going back lands the keyboard on the row or node the way down was taken
   // from, and going down lands it on the view, so it is never left on what
   // went away.
@@ -64,7 +72,8 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
   const back = backTo(place, goblinProject);
   const go = (next: Place, isBack = false) => {
     setArrival(isBack ? placeKey(place) : "");
-    setSearch("");
+    // Discover narrows its own list by the search, so a search goes on there.
+    if (next.kind !== "discover") setSearch("");
     setPlace(next);
   };
   useEffect(() => {
@@ -75,8 +84,9 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
   }, [place, arrival]);
   const here = place.kind === "home" ? { kind: "all" } as const : place;
   const openRow = (row: ConnectorRow) => go(row.isPlace ? row.place : { kind: "connector", key: row.key, from: place });
-  const detail = place.kind === "connector" ? rows.find((row) => row.key === place.key) : undefined;
-  const isSearching = search.trim() !== "";
+  const detail = place.kind === "connector" ? every.find((row) => row.key === place.key) : undefined;
+  const isDiscover = place.kind === "discover";
+  const isSearching = search.trim() !== "" && !isDiscover;
   // The question goes with the goblin it would act through: one that restarted
   // or left is not asked about.
   const forgotten = forgetting && view?.goblins.some((each) => each.task === forgetting.task && each.generation === forgetting.generation) ? forgetting : undefined;
@@ -96,7 +106,7 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
     } finally { setIsRemoving(false); }
   };
   const plan = removing && removePlan(removing);
-  const props = view && { snapshot: view, rows, now, actions, nameOf, onOpen: (next: Place) => go(next), onRow: openRow, onRemove: (row: ConnectorRow) => { setRemoveError(""); setRemoving(row); } } satisfies ConnectorViewProps;
+  const props = view && { snapshot: view, rows, now, actions, nameOf, personaOf, onOpen: (next: Place) => go(next), onRow: openRow, onRemove: (row: ConnectorRow) => { setRemoveError(""); setRemoving(row); } } satisfies ConnectorViewProps;
   const title = isSearching ? "Search" : placeTitle(here, nameOf);
   return <div className="connectors-page">
     <header className="connectors-head">
@@ -113,13 +123,16 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
       {repair.signIn && <a href={repair.signIn} target="_blank" rel="noreferrer" onClick={() => actions.expectSignIn(repair.project)}>Open sign-in</a>}
     </div>}
     {props && <div className="connectors-split">
-      <div className="connectors-split-tree"><ConnectorTree snapshot={props.snapshot} rows={rows} nameOf={nameOf} place={place} onOpen={(next) => go(next)} /></div>
+      <div className="connectors-split-tree"><ConnectorTree snapshot={props.snapshot} rows={rows} nameOf={nameOf} personaOf={personaOf} place={place} onOpen={(next) => go(next)} /></div>
       <div className="connectors-split-place">
         {!isSearching && back && <button type="button" className="connector-back" onClick={() => go(back, true)}><Icon name="back" />{placeTitle(back, nameOf)}</button>}
+        {accounts.length > 0 && !isDiscover && place.kind !== "connector" && <div className="connector-switch" role="group" aria-label="Harness or account">
+          {["", ...accounts].map((each) => <button key={each} type="button" aria-pressed={shownAccount === each} onClick={() => setAccount(each)}>{each ? accountName(each) : "All"}</button>)}
+        </div>}
         <section ref={region} id={VIEW_ID} className="connector-view" aria-label={(place.kind === "connector" && detail ? detail.name : title) + " view"} tabIndex={-1}>
           {(isSearching || TITLED_HERE.has(here.kind)) && <div className={"connector-place-head" + (place.kind === "home" && !isSearching ? " is-home" : "")}><h3>{title}</h3></div>}
           {isSearching ? <ConnectorSearchView {...props} search={search} />
-            : place.kind === "connector" ? detail ? <ConnectorDetailView row={detail} rows={rows} now={now} actions={actions} nameOf={nameOf} onRemove={props.onRemove} />
+            : place.kind === "connector" ? detail ? <ConnectorDetailView row={detail} rows={every} now={now} actions={actions} nameOf={nameOf} personaOf={personaOf} onRemove={props.onRemove} />
               : <p className="connector-empty">This connector is no longer listed.</p>
             : place.kind === "pc" ? <ConnectorPcView {...props} />
             : place.kind === "yours" ? <ConnectorYoursView {...props} />
@@ -130,8 +143,8 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
             }} />
             : place.kind === "goblin" ? <ConnectorGoblinView {...props} task={place.task} />
             : place.kind === "look" ? <ConnectorLookView {...props} />
-            : place.kind === "discover" ? <ConnectorDiscoverView {...props} />
-            : <ConnectorAllView {...props} />}
+            : isDiscover ? <ConnectorDiscoverView {...props} rows={every} search={search} />
+            : <ConnectorAllView {...props} account={shownAccount && accountName(shownAccount)} />}
         </section>
       </div>
     </div>}
