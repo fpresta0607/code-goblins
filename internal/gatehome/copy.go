@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
@@ -27,8 +28,8 @@ var leftBehind = map[string]bool{"socket": true, "daemon.pid": true, "daemon.loc
 // after it was copied, the first copy among them, before the move gives up.
 const copyRounds = 3
 
-// copyOne copies one file of the home; a test stands in for it to change a
-// source as it is copied.
+// copyOne copies one file of the home, telling report each read; a test
+// stands in for it to change a source as it is copied, or to stall.
 var copyOne = copyFile
 
 // moveMarker is the file a copy puts in the Dev Drive folder first and a move
@@ -42,6 +43,9 @@ var makeLink = createLink
 // copyPlan is what a move copies from the home into the Dev Drive folder.
 type copyPlan struct {
 	old, target string
+	// mu guards made, which a copy ended for a stall may still add to while
+	// the move undoes.
+	mu sync.Mutex
 	// kept are the places in target the home's links lead to, which a move
 	// by hand put there and the move leaves where they are.
 	kept []string
@@ -158,79 +162,180 @@ func (p *copyPlan) done() error {
 	return errors.Join(err, removeTree(p.aside))
 }
 
-// copy copies the home into target, less the files it leaves behind and the
-// links a move by hand made into target, each link made again as its own
-// kind, then proves every copied file holds the same bytes, copying again a
-// file whose source changed since, and every link leads where it should. It
-// stops between files once ctx ends.
-func (p *copyPlan) copy(ctx context.Context) error {
+// sync makes target hold what the home holds, less the files it leaves behind
+// and the links a move by hand made into target: it copies each file target
+// lacks or holds in another size or time than the home and proves it holds
+// the same bytes, copying again a file whose source changed since, makes each
+// folder, makes each link again as its own kind and proves it leads where it
+// should, and removes what target holds that the home no longer does. A file
+// it proved keeps its source's time, so the next sync passes it by.
+//
+// While the gate still serves, the home changes under it, so a file that
+// vanished, was held open by another program or kept changing is left for
+// the next sync, which is strict once the daemon is stopped. report is told
+// each place it works on, each time it moves bytes. It stops once ctx ends.
+func (p *copyPlan) sync(ctx context.Context, isStrict bool, report func(path string)) error {
 	if _, err := os.Lstat(p.target); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(p.target, 0o700); err != nil {
 			return err
 		}
-		p.made = append(p.made, p.target)
+		p.addMade(p.target)
 	}
 	marker := filepath.Join(p.target, moveMarker)
-	if err := os.WriteFile(marker, []byte("a gate home move copies here; the next move replaces what it left\n"), 0o600); err != nil {
-		return err
+	if _, err := os.Lstat(marker); errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(marker, []byte("a gate home move copies here; the next move replaces what it left\n"), 0o600); err != nil {
+			return err
+		}
+		p.addMade(marker)
 	}
-	p.made = append(p.made, marker)
-	isMade := func(path string) bool {
-		return slices.ContainsFunc(p.made, func(made string) bool { return isUnder(path, made) })
-	}
-	err := p.walk(func(source, destination string, entry fs.DirEntry, linked string, isLink bool) error {
+	err := p.walk(isStrict, func(source, destination string, entry fs.DirEntry, linked string, isLink bool) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := os.Lstat(destination); err == nil {
-			if entry.IsDir() && !isLink {
-				return nil
-			}
-			return fmt.Errorf("%s is already there", destination)
+		report(source)
+		err := p.carry(ctx, source, destination, entry, linked, isLink, report)
+		if !isStrict && isPassing(err) {
+			return nil
 		}
-		if isLink || !isMade(destination) {
-			p.made = append(p.made, destination)
-		}
-		switch {
-		case isLink:
-			return p.copyLink(source, destination, linked)
-		case entry.IsDir():
-			return os.Mkdir(destination, 0o700)
-		}
-		return copyOne(source, destination)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	return p.walk(func(source, destination string, entry fs.DirEntry, linked string, isLink bool) error {
-		switch {
-		case isLink:
-			return p.sameLink(source, destination, linked)
-		case entry.IsDir():
+	return p.prune(ctx, report)
+}
+
+// isPassing is an error of a sync while the gate serves that the next sync
+// mends: a file that vanished, one another program holds, or one that kept
+// changing.
+func isPassing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, errKeptChanging) || isHeld(err)
+}
+
+// errKeptChanging is a file whose source changed after each of its copies.
+var errKeptChanging = errors.New("kept changing")
+
+// carry makes destination hold what source holds.
+func (p *copyPlan) carry(ctx context.Context, source, destination string, entry fs.DirEntry, linked string, isLink bool, report func(path string)) error {
+	there, err := os.Lstat(destination)
+	isThere := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	switch {
+	case isLink:
+		if isThere && p.sameLink(source, destination, linked) == nil {
 			return nil
 		}
-		return proveFile(source, destination)
+	case entry.IsDir():
+		if isThere && there.IsDir() && !isLinkMode(there) {
+			return nil
+		}
+	default:
+		info, err := os.Lstat(source)
+		if err != nil {
+			return err
+		}
+		if isThere && there.Mode().IsRegular() && there.Size() == info.Size() && there.ModTime().Equal(info.ModTime()) {
+			return nil
+		}
+	}
+	if isThere {
+		if err := removeTree(destination); err != nil {
+			return err
+		}
+	}
+	p.addMade(destination)
+	switch {
+	case isLink:
+		if err := p.copyLink(source, destination, linked); err != nil {
+			return err
+		}
+		return p.sameLink(source, destination, linked)
+	case entry.IsDir():
+		return os.Mkdir(destination, 0o700)
+	}
+	if err := copyOne(ctx, source, destination, report); err != nil {
+		return err
+	}
+	return proveFile(ctx, source, destination, report)
+}
+
+// prune removes what target holds that the home no longer does, less the
+// move's marker and the places the home's links lead to there.
+func (p *copyPlan) prune(ctx context.Context, report func(path string)) error {
+	marker := filepath.Join(p.target, moveMarker)
+	return filepath.WalkDir(p.target, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == p.target || sameFolder(path, marker) {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(p.kept, func(kept string) bool { return isUnder(path, kept) }) {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		relative, err := filepath.Rel(p.target, path)
+		if err != nil {
+			return err
+		}
+		_, isLink := linkTarget(path)
+		_, sourceErr := os.Lstat(filepath.Join(p.old, relative))
+		switch {
+		case errors.Is(sourceErr, fs.ErrNotExist) || leftBehind[relative]:
+			report(path)
+			if err := removeTree(path); err != nil {
+				return err
+			}
+		case sourceErr != nil:
+			return sourceErr
+		case !isLink:
+			return nil
+		}
+		if entry.IsDir() {
+			return fs.SkipDir
+		}
+		return nil
 	})
+}
+
+// addMade records a place the copy made in target, which a failed move
+// removes, unless a place it made already holds it.
+func (p *copyPlan) addMade(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !slices.ContainsFunc(p.made, func(made string) bool { return isUnder(path, made) }) {
+		p.made = append(p.made, path)
+	}
 }
 
 // proveFile proves destination holds source's bytes, copying source again
 // when it changed after it was copied, up to copyRounds copies in all, so
-// one stray write to the home does not undo the whole copy.
-func proveFile(source, destination string) error {
+// one stray write to the home does not undo the whole copy. A proved
+// destination takes the time source had before the proof, so a later sync
+// passes it by until source changes again.
+func proveFile(ctx context.Context, source, destination string, report func(path string)) error {
 	for round := 1; ; round++ {
-		isSame, err := isSameFile(source, destination)
+		info, err := os.Lstat(source)
+		if err != nil {
+			return err
+		}
+		isSame, err := isSameFile(ctx, source, destination, report)
 		switch {
 		case err != nil:
 			return err
 		case isSame:
-			return nil
+			return os.Chtimes(destination, info.ModTime(), info.ModTime())
 		case round == copyRounds:
-			return fmt.Errorf("%s does not hold the bytes of %s, which kept changing through %d copies", destination, source, copyRounds)
+			return fmt.Errorf("%s does not hold the bytes of %s, which %w through %d copies", destination, source, errKeptChanging, copyRounds)
 		}
 		if err := os.Remove(destination); err != nil {
 			return err
 		}
-		if err := copyOne(source, destination); err != nil {
+		if err := copyOne(ctx, source, destination, report); err != nil {
 			return err
 		}
 	}
@@ -239,9 +344,13 @@ func proveFile(source, destination string) error {
 // walk calls visit for each folder, file and link of the home the copy
 // carries, with where it goes in target and, for a link, where it leads. It
 // never walks into a link, and leaves out the links a move by hand made into
-// target, which stay where they lead.
-func (p *copyPlan) walk(visit func(source, destination string, entry fs.DirEntry, linked string, isLink bool) error) error {
+// target, which stay where they lead. Unless isStrict, a place that vanished
+// while it walked is passed by.
+func (p *copyPlan) walk(isStrict bool, visit func(source, destination string, entry fs.DirEntry, linked string, isLink bool) error) error {
 	return filepath.WalkDir(p.old, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil && path != p.old && !isStrict && isPassing(err) {
+			return nil
+		}
 		if err != nil || path == p.old {
 			return err
 		}
@@ -312,8 +421,11 @@ func (p *copyPlan) sameLink(source, destination, linked string) error {
 
 // discard removes what the copy made in target.
 func (p *copyPlan) discard() error {
+	p.mu.Lock()
+	made := slices.Clone(p.made)
+	p.mu.Unlock()
 	var errs []error
-	for _, made := range slices.Backward(p.made) {
+	for _, made := range slices.Backward(made) {
 		errs = append(errs, removeTree(made))
 	}
 	return errors.Join(errs...)
@@ -351,7 +463,7 @@ func isLinkMode(info fs.FileInfo) bool {
 	return info.Mode().Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0
 }
 
-func copyFile(source, destination string) error {
+func copyFile(ctx context.Context, source, destination string, report func(path string)) error {
 	in, err := fsx.Open(source)
 	if err != nil {
 		return err
@@ -361,31 +473,49 @@ func copyFile(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(out, in)
+	_, copyErr := io.Copy(out, reading{ctx: ctx, from: in, path: source, report: report})
 	return errors.Join(copyErr, out.Sync(), out.Close())
 }
 
+// reading reads a file of the move and tells report each read, so a step
+// that reads no byte for long is seen to stall, and stops once ctx ends.
+type reading struct {
+	ctx    context.Context
+	from   io.Reader
+	path   string
+	report func(path string)
+}
+
+func (r reading) Read(buffer []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	read, err := r.from.Read(buffer)
+	r.report(r.path)
+	return read, err
+}
+
 // isSameFile says whether destination holds source's bytes, by SHA-256.
-func isSameFile(source, destination string) (bool, error) {
-	want, err := hashOf(source)
+func isSameFile(ctx context.Context, source, destination string, report func(path string)) (bool, error) {
+	want, err := hashOf(ctx, source, report)
 	if err != nil {
 		return false, err
 	}
-	got, err := hashOf(destination)
+	got, err := hashOf(ctx, destination, report)
 	if err != nil {
 		return false, err
 	}
 	return bytes.Equal(want, got), nil
 }
 
-func hashOf(path string) ([]byte, error) {
+func hashOf(ctx context.Context, path string, report func(path string)) ([]byte, error) {
 	file, err := fsx.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
+	if _, err := io.Copy(hash, reading{ctx: ctx, from: file, path: path, report: report}); err != nil {
 		return nil, err
 	}
 	return hash.Sum(nil), nil

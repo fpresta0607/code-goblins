@@ -42,6 +42,19 @@ type fakeDaemon struct {
 	onHold func()
 	// onStart runs when a daemon is asked to start, before it answers.
 	onStart func(root string)
+	// hangs is a call, such as "stop <home>", the daemon never answers
+	// until the test ends, as a daemon that hangs does.
+	hangs string
+	// hung ends the hang at the test's end.
+	hung chan struct{}
+}
+
+// hang never answers call while it is the one the daemon hangs on, until
+// the test ends.
+func (d *fakeDaemon) hang(call string) {
+	if call == d.hangs {
+		<-d.hung
+	}
 }
 
 func (d *fakeDaemon) InFlight(context.Context, string) error {
@@ -54,6 +67,7 @@ func (d *fakeDaemon) InFlight(context.Context, string) error {
 
 func (d *fakeDaemon) Stop(_ context.Context, root string) error {
 	d.calls = append(d.calls, "stop "+root)
+	d.hang("stop " + root)
 	if d.refusals > 0 {
 		d.refusals--
 		return Refusal{Err: errors.New("refusing daemon stop because 1 active pipeline runs are in progress")}
@@ -83,6 +97,7 @@ func (d *fakeDaemon) Hold(_ context.Context, root string) (func() error, error) 
 
 func (d *fakeDaemon) Start(_ context.Context, root string) error {
 	d.calls = append(d.calls, "start "+root)
+	d.hang("start " + root)
 	if d.onStart != nil {
 		d.onStart(root)
 	}
@@ -110,7 +125,8 @@ func newScratch(t *testing.T) scratch {
 	s.repository = filepath.Join(s.old, "repos", "a1.git")
 	t.Setenv(installbase.UserEnvFileVariable, filepath.Join(root, "user-env.json"))
 	s.env = installbase.NewEnvStore(nil)
-	s.daemon = &fakeDaemon{}
+	s.daemon = &fakeDaemon{hung: make(chan struct{})}
+	t.Cleanup(func() { close(s.daemon.hung) })
 	for _, folder := range []string{s.checkout, filepath.Join(s.old, "logs", "r1"), filepath.Join(s.old, "worktrees", "a1", "r1"), s.devDrive} {
 		mustMkdir(t, folder)
 	}
@@ -145,7 +161,8 @@ func newScratch(t *testing.T) scratch {
 }
 
 func (s scratch) mover() Mover {
-	return Mover{Daemon: s.daemon, Lock: s.lock, Env: s.env, Git: execx.OSRunner{}, Tries: 3, Now: func() time.Time { return time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC) }}
+	return Mover{Daemon: s.daemon, Lock: s.lock, Env: s.env, Git: execx.OSRunner{}, Tries: 3, Now: func() time.Time { return time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC) },
+		Stall: time.Minute, CopyLimit: 5 * time.Minute, DownLimit: 5 * time.Minute}
 }
 
 func TestMoveCarriesTheHomeAndPointsEveryRecordAtIt(t *testing.T) {
@@ -497,33 +514,62 @@ func TestAStoppedDaemonThatDidNotStartAgainIsNoBusyGate(t *testing.T) {
 	assertUntouched(t, s)
 }
 
+// An interrupt such as Ctrl+C undoes the move: one while the gate still
+// serves never asked the daemon anything, and one while the gate is down
+// starts the daemon on the old home again.
 func TestAnInterruptedCopyUndoesTheMove(t *testing.T) {
-	// Arrange
-	s := newScratch(t)
-	ctx := &endsAfter{Context: context.Background(), checks: 4}
+	for _, test := range []struct {
+		name      string
+		isDown    bool
+		wantCalls func(s scratch) []string
+	}{
+		{name: "while the gate serves", wantCalls: func(scratch) []string { return nil }},
+		{name: "while the gate is down", isDown: true, wantCalls: func(s scratch) []string {
+			return []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			s := newScratch(t)
+			ctx, interrupt := context.WithCancel(context.Background())
+			defer interrupt()
+			isHeld := false
+			s.daemon.onHold = func() {
+				isHeld = true
+				writeFile(t, filepath.Join(s.old, "logs", "r1", "test.log"), "written as the daemon stopped\n")
+			}
+			t.Cleanup(func() { copyOne = copyFile })
+			copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+				if isHeld == test.isDown {
+					interrupt()
+				}
+				return copyFile(ctx, source, destination, report)
+			}
 
-	// Act
-	_, _, err := s.mover().Move(ctx, s.old, s.devDrive)
+			// Act
+			_, _, err := s.mover().Move(ctx, s.old, s.devDrive)
 
-	// Assert
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want the copy's interruption", err)
+			// Assert
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("err = %v, want the copy's interruption", err)
+			}
+			if want := test.wantCalls(s); !slices.Equal(s.daemon.calls, want) {
+				t.Errorf("daemon calls = %q, want %q", s.daemon.calls, want)
+			}
+			assertUntouched(t, s)
+		})
 	}
-	if want := []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}; !slices.Equal(s.daemon.calls, want) {
-		t.Errorf("daemon calls = %q, want %q", s.daemon.calls, want)
-	}
-	assertUntouched(t, s)
 }
 
 // rewriteAfterCopy has copyOne rewrite the source at path just after it
 // copies it, as a stray write to the home during a move does, the first
-// times copies of it, and counts its copies.
-func rewriteAfterCopy(t *testing.T, path string, times int) *int {
+// times copies of it once isArmed says so, and counts those copies.
+func rewriteAfterCopy(t *testing.T, path string, times int, isArmed func() bool) *int {
 	t.Helper()
 	copies := new(int)
 	t.Cleanup(func() { copyOne = copyFile })
-	copyOne = func(source, destination string) error {
-		if err := copyFile(source, destination); err != nil || source != path {
+	copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+		if err := copyFile(ctx, source, destination, report); err != nil || source != path || !isArmed() {
 			return err
 		}
 		*copies++
@@ -540,7 +586,7 @@ func rewriteAfterCopy(t *testing.T, path string, times int) *int {
 func TestMoveCopiesAgainAFileRewrittenAfterItsCopy(t *testing.T) {
 	// Arrange
 	s := newScratch(t)
-	copies := rewriteAfterCopy(t, filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt"), 1)
+	copies := rewriteAfterCopy(t, filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt"), 1, func() bool { return true })
 
 	// Act
 	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
@@ -555,12 +601,19 @@ func TestMoveCopiesAgainAFileRewrittenAfterItsCopy(t *testing.T) {
 	assertFile(t, filepath.Join(s.target, "worktrees", "a1", "r1", "file.txt"), "rewritten after copy 1\n")
 }
 
-// A source that keeps changing through every copy fails the move as a
-// changed file always did, and the move undoes every step.
+// A source that keeps changing through every copy while the gate is down
+// fails the move as a changed file always did, and the move undoes every
+// step. While the gate still serves, such a file waits for the final copy.
 func TestAFileThatKeepsChangingFailsTheMoveAndUndoesIt(t *testing.T) {
 	// Arrange
 	s := newScratch(t)
-	copies := rewriteAfterCopy(t, filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt"), copyRounds)
+	path := filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt")
+	isHeld := false
+	s.daemon.onHold = func() {
+		isHeld = true
+		writeFile(t, path, "written as the daemon stopped\n")
+	}
+	copies := rewriteAfterCopy(t, path, copyRounds, func() bool { return isHeld })
 
 	// Act
 	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
@@ -570,12 +623,240 @@ func TestAFileThatKeepsChangingFailsTheMoveAndUndoesIt(t *testing.T) {
 		t.Fatalf("carried %v, err = %v, want the copy refused after %d copies", isCarried, err, copyRounds)
 	}
 	if *copies != copyRounds {
-		t.Errorf("the file was copied %d times, want %d", *copies, copyRounds)
+		t.Errorf("the file was copied %d times while the gate was down, want %d", *copies, copyRounds)
 	}
 	if want := []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}; !slices.Equal(s.daemon.calls, want) {
 		t.Errorf("daemon calls = %q, want %q", s.daemon.calls, want)
 	}
 	assertUntouched(t, s)
+}
+
+// The move copies the home while the gate still serves, and stops the gate
+// only for the final switch (#2933): while the daemon is held off it copies
+// only what changed since, here the one file the daemon wrote as it stopped.
+func TestTheGateIsDownOnlyForTheFinalSwitch(t *testing.T) {
+	// Arrange
+	s := newScratch(t)
+	for index := range 40 {
+		writeFile(t, filepath.Join(s.old, "worktrees", "a1", "r1", fmt.Sprintf("work-%02d.txt", index)), "a run's work\n")
+	}
+	changed := filepath.Join(s.old, "logs", "r1", "test.log")
+	var stopped, started time.Time
+	s.daemon.onHold = func() {
+		stopped = time.Now()
+		writeFile(t, changed, "written as the daemon stopped\n")
+	}
+	s.daemon.onStart = func(root string) {
+		if root == s.target {
+			started = time.Now()
+		}
+	}
+	var copiedServing, copiedDown []string
+	t.Cleanup(func() { copyOne = copyFile })
+	copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+		time.Sleep(20 * time.Millisecond)
+		if stopped.IsZero() {
+			copiedServing = append(copiedServing, source)
+		} else {
+			copiedDown = append(copiedDown, source)
+		}
+		return copyFile(ctx, source, destination, report)
+	}
+	began := time.Now()
+
+	// Act
+	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
+
+	// Assert
+	if err != nil || !isCarried {
+		t.Fatalf("carried %v, %v", isCarried, err)
+	}
+	if !slices.Equal(copiedDown, []string{changed}) {
+		t.Errorf("copied while the gate was down: %q, want only %s", copiedDown, changed)
+	}
+	if len(copiedServing) < 40 {
+		t.Errorf("copied %d files while the gate served, want the whole home", len(copiedServing))
+	}
+	assertFile(t, filepath.Join(s.target, "logs", "r1", "test.log"), "written as the daemon stopped\n")
+	serving, down := stopped.Sub(began), started.Sub(stopped)
+	t.Logf("the gate served through the copy of %d files (%s) and was down for %s, copying %d file", len(copiedServing), serving.Round(time.Millisecond), down.Round(time.Millisecond), len(copiedDown))
+}
+
+// A move that stops making progress, or runs past its limit, ends within it,
+// undoes every step and serves the gate again on the old home (#2859): it
+// names the step and the place it stalled on, and is no busy gate, so the
+// board keeps the failure for Try again.
+func TestAMoveThatStallsEndsWithinItsLimitAndTheGateServesAgain(t *testing.T) {
+	const stall = time.Second
+	for _, test := range []struct {
+		name string
+		// arrange makes the move stall and says where.
+		arrange   func(t *testing.T, s scratch, mover *Mover) string
+		wantCalls func(s scratch) []string
+	}{
+		{
+			name: "the final copy reads no byte",
+			arrange: func(t *testing.T, s scratch, mover *Mover) string {
+				path := filepath.Join(s.old, "logs", "r1", "test.log")
+				isHeld := false
+				s.daemon.onHold = func() {
+					isHeld = true
+					writeFile(t, path, "written as the daemon stopped\n")
+				}
+				blockCopy(t, func(source string) bool { return isHeld && source == path })
+				return "the final copy step made no progress for 1s, last on " + path
+			},
+			wantCalls: func(s scratch) []string {
+				return []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}
+			},
+		},
+		{
+			name: "the final copy moves bytes past the time the gate may be down",
+			arrange: func(t *testing.T, s scratch, mover *Mover) string {
+				mover.DownLimit = 2 * time.Second
+				path := filepath.Join(s.old, "logs", "r1", "test.log")
+				isHeld := false
+				s.daemon.onHold = func() {
+					isHeld = true
+					writeFile(t, path, "written as the daemon stopped\n")
+				}
+				t.Cleanup(func() { copyOne = copyFile })
+				copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+					for isHeld && source == path && ctx.Err() == nil {
+						report(source)
+						time.Sleep(10 * time.Millisecond)
+					}
+					return copyFile(ctx, source, destination, report)
+				}
+				return "the final copy step ran past its limit of"
+			},
+			wantCalls: func(s scratch) []string {
+				return []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}
+			},
+		},
+		{
+			name: "the daemon never answers its start on the new home",
+			arrange: func(t *testing.T, s scratch, mover *Mover) string {
+				s.daemon.hangs = "start " + s.target
+				return "the daemon start step made no progress for 1s"
+			},
+			wantCalls: func(s scratch) []string {
+				return []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.target, "stop " + s.target, "forget " + s.target, "start " + s.old}
+			},
+		},
+		{
+			name: "the copy while the gate serves reads no byte",
+			arrange: func(t *testing.T, s scratch, mover *Mover) string {
+				path := filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt")
+				blockCopy(t, func(source string) bool { return source == path })
+				return "nothing moved, and the daemon was never stopped: the copy to " + s.target + " failed while the gate still served: the copy step made no progress for 1s, last on " + path
+			},
+			wantCalls: func(scratch) []string { return nil },
+		},
+		{
+			name: "the daemon never answers its stop",
+			arrange: func(t *testing.T, s scratch, mover *Mover) string {
+				s.daemon.hangs = "stop " + s.old
+				return "nothing moved, and the daemon was stopped and runs again on " + s.old + ": the daemon stop step ran past its limit of 1s"
+			},
+			wantCalls: func(s scratch) []string { return []string{"stop " + s.old, "start " + s.old} },
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			s := newScratch(t)
+			if err := s.env.Set(Variable, s.old); err != nil {
+				t.Fatal(err)
+			}
+			mover := s.mover()
+			mover.Stall = stall
+			want := test.arrange(t, s, &mover)
+			began := time.Now()
+
+			// Act
+			_, isCarried, err := mover.Move(context.Background(), s.old, s.devDrive)
+
+			// Assert
+			took := time.Since(began)
+			if !errors.Is(err, errStalled) || errors.Is(err, ErrGateBusy) || isCarried || !strings.Contains(err.Error(), want) {
+				t.Fatalf("carried %v, err = %v; want a stalled step, no busy gate, saying %q", isCarried, err, want)
+			}
+			if limit := 2*stall + stepGrace + 10*time.Second; took > limit {
+				t.Errorf("the move took %s, want it ended within %s", took, limit)
+			}
+			if want := test.wantCalls(s); !slices.Equal(s.daemon.calls, want) {
+				t.Errorf("daemon calls = %q, want %q", s.daemon.calls, want)
+			}
+			if value, _, _ := s.env.Get(Variable); value != s.old {
+				t.Errorf("user NM_HOME = %q, want it back at %s", value, s.old)
+			}
+			if _, err := os.Lstat(s.target); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the copy is still there: %v", err)
+			}
+			if got := gitOutput(t, s.checkout, "remote", "get-url", "no-mistakes"); got != s.repository {
+				t.Errorf("no-mistakes remote = %q, want it back at %q", got, s.repository)
+			}
+			assertFile(t, filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt"), "a run's file\n")
+			assertLockFree(t, s.lock)
+		})
+	}
+}
+
+// blockCopy has copyOne read no byte of a source isBlocked names until the
+// test ends, as a read the drive never answers does, and copy the rest.
+func blockCopy(t *testing.T, isBlocked func(source string) bool) {
+	t.Helper()
+	unblock := make(chan struct{})
+	t.Cleanup(func() {
+		close(unblock)
+		copyOne = copyFile
+	})
+	copyOne = func(ctx context.Context, source, destination string, report func(path string)) error {
+		if isBlocked(source) {
+			<-unblock
+			return errors.New("the test ended")
+		}
+		return copyFile(ctx, source, destination, report)
+	}
+}
+
+// A run that is a terminal predecessor, whose record the gate's database
+// refuses to change, is pointed at the moved home all the same, and the
+// database still guards it after the move (#2933).
+func TestMovePointsATerminalPredecessorsRunAtTheMovedHome(t *testing.T) {
+	// Arrange
+	s := newScratch(t)
+	const guard = "CREATE TRIGGER terminal_predecessor_update BEFORE UPDATE ON runs WHEN EXISTS (SELECT 1 FROM terminal_adoptions WHERE run_id = OLD.id) BEGIN SELECT RAISE(ABORT, 'terminal predecessor is immutable'); END"
+	db := openDB(t, filepath.Join(s.old, "state.sqlite"))
+	mustExec(t, db, "CREATE TABLE terminal_adoptions (run_id TEXT PRIMARY KEY REFERENCES runs(id))")
+	mustExec(t, db, guard)
+	mustExec(t, db, "INSERT INTO terminal_adoptions VALUES ('r1')")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
+
+	// Assert
+	if err != nil || !isCarried {
+		t.Fatalf("carried %v, %v", isCarried, err)
+	}
+	moved := openDB(t, filepath.Join(s.target, "state.sqlite"))
+	defer moved.Close()
+	var worktree, words string
+	if err := moved.QueryRow("SELECT worktree_dir FROM runs WHERE id = 'r1'").Scan(&worktree); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(s.target, "worktrees", "a1", "r1"); worktree != want {
+		t.Errorf("the terminal predecessor's worktree_dir = %q, want %q", worktree, want)
+	}
+	if err := moved.QueryRow("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'terminal_predecessor_update'").Scan(&words); err != nil || words != guard {
+		t.Errorf("the guard is %q (%v), want it as it was: %q", words, err, guard)
+	}
+	if _, err := moved.Exec("UPDATE runs SET attempts = 9 WHERE id = 'r1'"); err == nil || !strings.Contains(err.Error(), "terminal predecessor is immutable") {
+		t.Errorf("a change to the terminal predecessor after the move = %v, want the gate's refusal", err)
+	}
 }
 
 func TestAFailedStartOnTheCopyUndoesTheSwitch(t *testing.T) {
@@ -1020,11 +1301,11 @@ func TestALinkThatCannotBeMadeAgainUndoesTheMove(t *testing.T) {
 	_, isCarried, err := s.mover().Move(context.Background(), s.old, s.devDrive)
 
 	// Assert
-	if err == nil || isCarried || !strings.Contains(err.Error(), "the link "+refused) || !strings.Contains(err.Error(), "refused for the test") {
-		t.Fatalf("carried %v, err = %v; want the link %s named", isCarried, err, refused)
+	if err == nil || isCarried || !strings.Contains(err.Error(), "the link "+refused) || !strings.Contains(err.Error(), "refused for the test") || !strings.Contains(err.Error(), "the daemon was never stopped") {
+		t.Fatalf("carried %v, err = %v; want the link %s named while the gate still served", isCarried, err, refused)
 	}
-	if want := []string{"stop " + s.old, "hold " + s.old, "release " + s.old, "start " + s.old}; !slices.Equal(s.daemon.calls, want) {
-		t.Errorf("daemon calls = %q, want %q", s.daemon.calls, want)
+	if len(s.daemon.calls) != 0 {
+		t.Errorf("daemon calls = %q, want none", s.daemon.calls)
 	}
 	assertUntouched(t, s)
 	assertLink(t, refused, links.outside, true)
@@ -1182,21 +1463,6 @@ func TestMovePlacesAHomeNotMadeYetOnTheDevDrive(t *testing.T) {
 	if len(s.daemon.calls) != 0 {
 		t.Errorf("daemon calls = %q, want none", s.daemon.calls)
 	}
-}
-
-// endsAfter is a context that ends after checks reads of its error, so a
-// copy stops part way through.
-type endsAfter struct {
-	context.Context
-	checks int
-}
-
-func (c *endsAfter) Err() error {
-	if c.checks <= 0 {
-		return context.Canceled
-	}
-	c.checks--
-	return nil
 }
 
 // assertUntouched fails unless the old home is whole, nothing is on the Dev
