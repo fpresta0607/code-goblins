@@ -901,7 +901,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const reachesEnd = spans[spans.length - 1].end === conversation.length;
   const waiting = [...held.pending, ...held.sending.filter((send) => send.task === (held.task?.id ?? "") && !held.pending.some((action) => action.id === send.id)).map((send) =>
     parseAction({ id: send.id, kind: "message", task_id: send.task, text: send.text, status: "running", message: "Reaching the board.", send_now_why: "It is still reaching the board." }))];
-  const queued = waiting.filter((action) => !read.has(action.id));
+  const queued = waiting.filter((action) => !read.has(action.id) && presses.get(action.id)?.kind !== "withdraw");
   // A prompt its harness holds that names the board message which typed it
   // is that message's one row, whichever of the two the board drew first,
   // its send still reaching the board included, since a send keeps the id of
@@ -958,7 +958,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               first, so it comes before what the board still holds. */}
           {/* A prompt of a message he took off the board is gone with it, as
               the session's record may still list it a moment. */}
-          {held.waiting.filter((prompt) => harnessActions.has(prompt.id) || presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
+          {held.waiting.filter((prompt) => presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
             const action = harnessActions.get(prompt.id);
             return action
               ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />

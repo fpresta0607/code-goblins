@@ -35,6 +35,42 @@ test("a Cancel the supervisor refused puts the message back as it was, to press 
   assert.equal(pressQueued(queued, "withdraw"), true);
 });
 
+test("a Cancel the supervisor refused after it took a Send now puts the message back reading Sending, as it was", () => {
+  // Arrange
+  const queued = message("sent-then-refused");
+  pressQueued(queued, "now");
+  answerQueued(queued.id);
+  pressQueued(queued, "withdraw");
+
+  // Act
+  refuseQueued(queued.id);
+
+  // Assert
+  const press = queuedPresses().get(queued.id);
+  assert.deepEqual(press, { kind: "now", updatedAt: queued.updated_at, isAnswered: true, isSettling: false });
+  assert.equal(isShown(press, queued), true);
+});
+
+test("a Send now whose while ran out as a Cancel of it waited gives way, once that Cancel is refused, as it would have without it", (context) => {
+  // Arrange
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const queued = message("settled-under-cancel", { status: "running", awaiting: { task: "goblin-one", since: "2026-12-01T09:00:00Z", is_held: true } });
+  pressQueued(queued, "now");
+  answerQueued(queued.id);
+  pressQueued(queued, "withdraw");
+  context.mock.timers.tick(SEND_NOW_SETTLE_MS);
+  const moved = message(queued.id, { status: "running", awaiting: { task: "goblin-one", since: "2026-12-01T09:00:00Z", is_held: true }, updated_at: "2026-12-01T09:00:01Z" });
+
+  // Act
+  refuseQueued(queued.id);
+
+  // Assert
+  const press = queuedPresses().get(queued.id);
+  assert.equal(press?.kind, "now");
+  assert.equal(isShown(press, queued), true);
+  assert.equal(isShown(press, moved), false);
+});
+
 test("a Cancel the supervisor took keeps the message off the board, whatever snapshot comes after", () => {
   // Arrange
   const queued = message("cancelled");

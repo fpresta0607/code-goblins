@@ -1,5 +1,5 @@
 import { expect, test, type Page, type TestInfo } from "./site";
-import { box, field, GOBLIN, open, openGoblin, PAGE, reportSession, snapshot, typed, type Relay } from "./session-board";
+import { box, card, field, GOBLIN, NAME, open, openGoblin, OTHER, PAGE, reportSession, snapshot, typed, type Relay } from "./session-board";
 
 // The Overlord, 2026-12-01: "Goblins chat terminal interrupts, send now and
 // delete/close of queed message is supper choppy and slow" (#3030). Each of
@@ -22,6 +22,9 @@ const AT_ONCE_MS = 100;
 // How long a Send now the supervisor took reads Sending while its message
 // still waits (queued-presses.ts).
 const SEND_NOW_SETTLE_MS = 2000;
+// How long Stop reads Stopping after his last press while the turn runs on
+// (stopping-turns.ts).
+const STOP_WAIT_MS = 4000;
 const ANSWER_MS: Record<string, { now: number; withdraw: number }> = { claude: { now: 61, withdraw: 438 }, codex: { now: 12, withdraw: 7 } };
 const HARNESS_MS = 600;
 const HARNESSES = ["claude", "codex"] as const;
@@ -38,6 +41,10 @@ const held = (fields: Record<string, unknown> = {}) => ({
 // A message the board still holds, which Codex gives back to no key, so
 // Cancel acts on it only while the board holds it.
 const boardHeld = (fields: Record<string, unknown> = {}) => held({ status: "queued", awaiting: undefined, message: "Queued for " + GOBLIN.id + ".", can_send_now: true, ...fields });
+// A message the board typed that its harness never took, which the board
+// still holds as Not sent.
+const unsent = () => held({ status: "failed", awaiting: undefined, message: "Not sent. It was typed for " + GOBLIN.id + " and never submitted.", updated_at: "2026-10-22T09:01:05Z" });
+const IVY = OTHER.goblin_name + " - " + OTHER.goblin_title;
 
 // Looks is what the watched parts showed, each frame it changed, from his
 // press: the time since the press and a line per part.
@@ -240,17 +247,20 @@ test.describe("in Modern Chat", () => {
     });
   }
 
-  test("Send now on a message the board holds reads Sending from his press on, as the board's own copy then says, and never Queued again while it waits", async ({ page }) => {
+  test("Send now on a message the board holds reads Sending from his press on, as the board's own copy then says, and never Queued again while it waits or the board tries it", async ({ page }) => {
     // Arrange: the board types it at its session's next safe moment, which
     // has not come yet.
     await openOn(page, "codex", [boardHeld()]);
     const posts = await supervisor(page, () => ({ after: ANSWER_MS.codex.now, publish: snapshot({ revision: 2, actions: [boardHeld({ sent_now: true, updated_at: "2026-10-22T09:01:05Z" })] }, { harness: "codex" }) }));
     await watch(page);
 
-    // Act
+    // Act: the board's try starts after the press's own while ran out.
     await row(page).getByRole("button", { name: "Send now", exact: true }).click();
     await expect.poll(() => posts.length).toBe(1);
     await page.waitForTimeout(SEND_NOW_SETTLE_MS + 500);
+    await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })),
+      snapshot({ revision: 3, actions: [boardHeld({ sent_now: true, status: "running", updated_at: "2026-10-22T09:01:06Z" })] }, { harness: "codex" }));
+    await page.waitForTimeout(300);
 
     // Assert
     const measured = timing(await looks(page), (look) => look.startsWith("row: Sending"));
@@ -259,6 +269,87 @@ test.describe("in Modern Chat", () => {
     noStepBack(measured);
     expect(measured.looks.at(-1)?.look).toMatch(/^row: Sending, solid, Send now off, Edit, Cancel \|/);
     expect(posts).toEqual([{ kind: "message_now", target: "q1" }]);
+  });
+
+  test("a Send now the supervisor took gives way at once to a snapshot that says the message was not sent, with Send now his again", async ({ page }) => {
+    // Arrange
+    await openOn(page, "claude", [held()]);
+    const posts = await supervisor(page, () => ({ after: ANSWER_MS.claude.now }));
+    const answer = page.waitForResponse("**/api/actions");
+    await row(page).getByRole("button", { name: "Send now", exact: true }).click();
+    await answer;
+    await page.waitForTimeout(100);
+    const answered = Date.now();
+
+    // Act
+    await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), snapshot({ revision: 2, actions: [unsent()] }, { harness: "claude" }));
+
+    // Assert: well before the press's own while runs out.
+    const shown = page.locator(".messages-view:not([hidden]) .queued-message.pane[data-queued='q1']");
+    await expect(shown.locator(".queued-state")).toHaveText("Not sent");
+    expect(Date.now() - answered, "the snapshot settles the press, not its while").toBeLessThan(SEND_NOW_SETTLE_MS);
+    await expect(shown.getByRole("button", { name: "Send now", exact: true })).toBeEnabled();
+    expect(posts).toEqual([{ kind: "message_now", target: "q1" }]);
+  });
+
+  test("Cancel of a message its harness holds keeps it gone while the session's record still lists it after the board let it go", async ({ page }) => {
+    // Arrange
+    await openOn(page, "claude", [held()]);
+    const posts = await supervisor(page, () => ({ after: ANSWER_MS.claude.withdraw, publish: snapshot({ revision: 2, actions: [] }, { harness: "claude" }) }));
+    await page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "messages", data } })),
+      { conversation: PAGE.conversation, messages: null, waiting: [{ id: "w1", at: SINCE, source: "overlord", text: words, action: "q1" }] });
+    const rows = page.locator(".messages-view:not([hidden]) .conversation [data-queued]");
+    await expect(rows).toHaveCount(1);
+    await expect(row(page).locator(".queued-state")).toHaveText("Queued");
+
+    // Act
+    await row(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.poll(() => posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
+    await page.waitForTimeout(ANSWER_MS.claude.withdraw + 300);
+
+    // Assert
+    await expect(rows).toHaveCount(0);
+  });
+
+  test("a turn that ends after his Stop gives Stop back at once, so the next turn's Stop presses Escape inside Stop's while", async ({ page }) => {
+    // Arrange
+    const relay = await openOn(page, "claude", []);
+    await reportSession(page, { state: "running" });
+    const stop = box(page).getByRole("button", { name: "Stop", exact: true });
+    await stop.click();
+    const pressed = Date.now();
+    await expect(box(page).getByRole("button", { name: "Stopping", exact: true })).toBeDisabled();
+
+    // Act: the turn ends, and the next one starts.
+    await reportSession(page, { state: "ended" });
+    await expect(box(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await reportSession(page, { state: "running" });
+
+    // Assert
+    await expect(stop).toBeEnabled();
+    expect(Date.now() - pressed, "Stop came back before its own while ran out").toBeLessThan(STOP_WAIT_MS);
+    await stop.click();
+    await expect.poll(() => typed(relay)).toBe("\x1b\x1b");
+  });
+
+  test("Stop still reads Stopping when he comes back from another goblin while the turn stops, so a click there presses no second Escape", async ({ page }) => {
+    // Arrange
+    const relay = await openOn(page, "claude", []);
+    await reportSession(page, { state: "running" });
+    await box(page).getByRole("button", { name: "Stop", exact: true }).click();
+    const pressed = Date.now();
+    await expect.poll(() => typed(relay)).toBe("\x1b");
+
+    // Act: to Ivy and back while Zeke's harness stops.
+    await card(page, IVY).click();
+    await expect(page.locator("#panel-title")).toHaveText(IVY);
+    await card(page, NAME).click();
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+
+    // Assert
+    await expect(box(page).getByRole("button", { name: "Stopping", exact: true })).toBeDisabled();
+    expect(Date.now() - pressed, "back inside Stop's while").toBeLessThan(STOP_WAIT_MS);
+    expect(typed(relay)).toBe("\x1b");
   });
 });
 
@@ -309,6 +400,42 @@ test.describe("while the supervisor is busy", () => {
     // Assert: it never came back.
     const measured = timing(await looks(page), (look) => look.startsWith("row: gone"));
     expect([...new Set(measured.looks.map((each) => each.look.split(" | ")[0]))]).toEqual(["row: gone"]);
+  });
+
+  test("Up in the empty box while his Cancel waits brings back what he sent before, never the message he cancelled", async ({ page }) => {
+    // Arrange
+    await openOn(page, "claude", [held()]);
+    const cancel = busy();
+    const posts = await supervisor(page, () => ({ after: cancel.answered, publish: snapshot({ revision: 2, actions: [] }) }));
+    await row(page).getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(row(page)).toHaveCount(0);
+
+    // Act
+    await field(page).press("ArrowUp");
+
+    // Assert
+    await expect(field(page)).toHaveValue("Read the brief");
+    await expect(field(page)).toBeEnabled();
+    expect(posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
+    cancel.go();
+  });
+
+  test("his Cancel of a message that was not sent takes it out of the box's own list too, before the supervisor answers", async ({ page }) => {
+    // Arrange
+    await openOn(page, "claude", [unsent()]);
+    const cancel = busy();
+    const posts = await supervisor(page, () => ({ after: cancel.answered, publish: snapshot({ revision: 2, actions: [] }) }));
+    const list = box(page).locator(".composer-sent");
+    await expect(list.locator("[data-queued='q1'] .queued-line")).toHaveText("Not sent");
+
+    // Act
+    await page.locator(".messages-view:not([hidden]) .queued-message.pane[data-queued='q1']").getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.poll(() => posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
+
+    // Assert: gone from the conversation and the box, with no answer yet.
+    await expect(page.locator("[data-queued='q1']")).toHaveCount(0);
+    await expect(list).toHaveCount(0);
+    cancel.go();
   });
 
   for (const press of ["Cancel", "Send now"] as const) {

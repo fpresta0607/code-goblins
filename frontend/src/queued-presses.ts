@@ -23,6 +23,9 @@ export interface QueuedPress {
   updatedAt: string;
   isAnswered: boolean;
   isSettling: boolean;
+  // prior is the press the supervisor took that this one, not yet answered,
+  // stands in for, which shows again if this one is refused.
+  prior?: QueuedPress;
 }
 
 // How long a Send now the supervisor took reads Sending while its message
@@ -57,23 +60,29 @@ export function isShown(press: QueuedPress | undefined, action: Action | null): 
 export function pressQueued(action: Action, kind: QueuedPress["kind"]): boolean {
   const prior = presses.get(action.id);
   if (prior && (!prior.isAnswered || prior.kind === "withdraw")) return false;
-  change(action.id, { kind, updatedAt: action.updated_at, isAnswered: false, isSettling: false });
+  change(action.id, { kind, updatedAt: action.updated_at, isAnswered: false, isSettling: false, prior });
   return true;
 }
 
 // answerQueued notes that the supervisor took his press on message id.
 export function answerQueued(id: string): void {
-  const prior = presses.get(id);
-  if (!prior) return;
-  const answered = { ...prior, isAnswered: true };
+  const pressed = presses.get(id);
+  if (!pressed) return;
+  const answered: QueuedPress = { kind: pressed.kind, updatedAt: pressed.updatedAt, isAnswered: true, isSettling: false };
   change(id, answered);
-  if (answered.kind === "now") setTimeout(() => { if (presses.get(id) === answered) change(id, { ...answered, isSettling: true }); }, SEND_NOW_SETTLE_MS);
+  if (answered.kind === "now") setTimeout(() => {
+    const press = presses.get(id);
+    const settling = { ...answered, isSettling: true };
+    if (press === answered) change(id, settling);
+    else if (press?.prior === answered) change(id, { ...press, prior: settling });
+  }, SEND_NOW_SETTLE_MS);
 }
 
 // refuseQueued drops his press on message id, which the supervisor refused
-// or never had.
+// or never had, and shows again the press it stood in for.
 export function refuseQueued(id: string): void {
-  if (presses.has(id)) change(id, null);
+  const press = presses.get(id);
+  if (press) change(id, press.prior ?? null);
 }
 
 // settleQueuedPresses drops each Send now the supervisor took on a message

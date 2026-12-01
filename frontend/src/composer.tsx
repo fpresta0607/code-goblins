@@ -181,7 +181,11 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   // Stop reads Stopping, held, from his press until the turn ends
   // (stopping-turns.ts).
   const isStopping = useStoppingTurn(terminal);
-  useEffect(() => { if (!isWorking) stoppedTurn(terminal); }, [isWorking, terminal]);
+  const workingTerminal = useRef("");
+  useEffect(() => {
+    if (!isWorking && workingTerminal.current === terminal) stoppedTurn(terminal);
+    workingTerminal.current = isWorking ? terminal : "";
+  }, [isWorking, terminal]);
   const draftKey = task?.id || terminal;
   const [draft, setDraft] = useState(() => storedDraft(draftKey));
   useEffect(() => storeDraft(draftKey, draft), [draftKey, draft]);
@@ -795,7 +799,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const sent = messagesTo(snapshot, task?.id || "");
   // A message that still waits is at the conversation's end as its own
   // entry, and the box keeps no second copy of its words.
-  const queued = sent.filter(isPendingMessage);
+  const queued = sent.filter((action) => isPendingMessage(action) && presses.get(action.id)?.kind !== "withdraw");
   // Up in an empty box while the board holds a message of his to this session
   // takes the newest back off the queue and into the box, his words and the
   // files it named, to edit and send again; taken back, it never reaches the

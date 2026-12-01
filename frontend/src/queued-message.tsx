@@ -113,7 +113,7 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   const isUnsent = !harnessState && isNotSent(action);
   // One he sent now reads Sending, solid, from his press, as one the board
   // has been asked to type at once does on every board.
-  const isSentNow = shownPress?.kind === "now" || !harnessState && !!current?.sent_now && current.status === "queued";
+  const isSentNow = shownPress?.kind === "now" || !harnessState && !!current?.sent_now && (current.status === "queued" || current.status === "running" && !current.awaiting);
   const state = isSentNow && (isHeld || isUnsent) ? "Sending" : harnessState ?? messageState(action);
   const canActNow = isHeld && !!current && (harnessState === "Queued" || waits(current));
   // A message in its harness's queue is sent now by that harness's own key,
