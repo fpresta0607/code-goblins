@@ -17,6 +17,13 @@ test("the weekly percentage preserves zero and full allowance, marks exactly fiv
   }
 });
 
+test("a Claude account's dial names the account, and the sign-in the environment names none", () => {
+  const account = subscriptionState(reading({ provider: "claude", account: "two" }), NOW);
+  const own = subscriptionState(reading({ provider: "claude" }), NOW);
+  assert.equal(account.label, "Claude two 76% weekly remaining");
+  assert.equal(own.label, "Claude 76% weekly remaining");
+});
+
 // The Overlord, 2026-10-09: "keep using claude until at 0". The reserve the
 // dial names is the floor the home keeps for the provider, and a floor of 0
 // keeps none, while the ring still warns in the last five points.

@@ -61,6 +61,10 @@ type Request struct {
 	Class       string
 	RouteLane   string
 	RouteReason string
+	// Account is the Claude account a Claude goblin starts on, one the
+	// home's config/fleet.json names, and empty for the sign-in its
+	// environment names.
+	Account string
 	// Implement is the lane of the native worker the goblin hands bounded
 	// implementation slices to, on the goblin's own harness, and the zero lane
 	// when the goblin implements its own work.
@@ -566,6 +570,9 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: build harness launch: %w", err))
 	}
+	if err := s.claudeAccountEnvironment(launch.Env, req.Harness, req.Account); err != nil {
+		return fail(result, err)
+	}
 	launch.Dir = wt.Path
 	mergeProvisionEnv(launch.Env, provision.Env)
 	// The shared package caches fill in behind the project's own redirects,
@@ -921,6 +928,7 @@ func validateRequestLineValues(req Request) error {
 		"request title", req.Title,
 		"request route lane", req.RouteLane,
 		"request route reason", req.RouteReason,
+		"request account", req.Account,
 		"request implement lane", req.Implement.Name,
 		"request implement model", req.Implement.Model,
 		"request implement effort", req.Implement.Effort,
@@ -979,6 +987,7 @@ func partialResult(req Request, project, taskTmp, worktree, scratch string) Resu
 		Parent:         req.Parent,
 		RouteLane:      req.RouteLane,
 		RouteReason:    req.RouteReason,
+		Account:        req.Account,
 	}
 	meta.ImplementLane, meta.ImplementModel, meta.ImplementEffort = req.Implement.Name, req.Implement.Model, req.Implement.Effort
 	meta.ReviewLane, meta.ReviewModel, meta.ReviewEffort = req.Review.Name, req.Review.Model, req.Review.Effort

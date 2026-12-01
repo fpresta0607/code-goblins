@@ -8,6 +8,7 @@
 package harnessmap
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
@@ -121,6 +123,21 @@ const ownerText = "Code Goblins installed this skill and keeps it up to date; a 
 
 // Linker makes a directory junction at link pointing at target.
 type Linker func(link, target string) error
+
+// Junction links a directory through cmd's mklink /J, which needs no
+// privilege where a symbolic link would.
+func Junction(commands execx.Runner) Linker {
+	return func(link, target string) error {
+		result, err := commands.Run(context.Background(), execx.Request{Name: "cmd", Args: []string{"/c", "mklink", "/J", link, target}})
+		if err != nil {
+			return err
+		}
+		if result.ExitCode != 0 {
+			return fmt.Errorf("mklink /J exited with code %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stdout)+string(result.Stderr)))
+		}
+		return nil
+	}
+}
 
 // InstallSkills installs each skill folder in skills, a tree whose top-level
 // folders are skills, as one real copy under m.SharedSkills and a junction to

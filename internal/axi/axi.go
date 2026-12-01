@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 )
@@ -57,6 +58,18 @@ func (e *CommandError) Unwrap() error {
 // JSON returns quota-axi's raw JSON bytes.
 func (q Quota) JSON(ctx context.Context) ([]byte, error) {
 	result, err := command(ctx, q.Commands, "quota-axi --json", "quota-axi", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return result.Stdout, nil
+}
+
+// ClaudeAccount returns quota-axi's raw JSON reading of the Claude account
+// signed in to folder, its Claude Code folder, with cache as quota-axi's
+// cache folder.
+func (q Quota) ClaudeAccount(ctx context.Context, folder, cache string) ([]byte, error) {
+	env := append(os.Environ(), "CLAUDE_CONFIG_DIR="+folder, "XDG_CACHE_HOME="+cache)
+	result, err := run(ctx, q.Commands, "quota-axi --json --provider claude", execx.Request{Name: "quota-axi", Args: []string{"--json", "--provider", "claude"}, Env: env})
 	if err != nil {
 		return nil, err
 	}
