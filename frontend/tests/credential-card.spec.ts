@@ -504,6 +504,7 @@ for (const first of ["new", "replace"] as const) {
     await recordDoneCards(page);
     const [name, other] = first === "new" ? ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"] : ["STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"];
     const replaced = first === "replace" ? ["STRIPE_WEBHOOK_SECRET"] : [];
+    await expect(card.locator(".credential-still-needed")).toHaveCount(0);
 
     // Act
     await card.getByLabel("Value for " + name).click();
@@ -531,8 +532,38 @@ for (const first of ["new", "replace"] as const) {
     // Assert
     await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Stored.*Saved STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET for precisiondocs/));
     await expect(card).toHaveCount(0);
+    await expect(page.locator(".credential-still-needed")).toHaveCount(0);
   });
 }
+
+// A fetch never replaces a stored key, so once the only keys still needed are
+// ones the scope held before, the card hides Fetch it for me: he pastes the
+// new value and confirms Replace (CEO decision 1030723).
+test("a two-key card hides Fetch it for me once only its stored key is still needed, and takes that key by paste and Replace", async ({ page }) => {
+  // Arrange
+  const sent = await answer(page);
+  const card = await openCard(page);
+  const fetch = card.locator(".credential-fetch");
+  await page.evaluate((id) => window.board?.request(id, { fetch: { provider: "Stripe", login: "PrecisionDocs", names: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"], state: "", reason: "" } }), STRIPE);
+  await expect(fetch.getByRole("button", { name: "Fetch it for me" })).toBeVisible();
+
+  // Act: the fetch stores the new key and leaves the stored one.
+  await page.evaluate((id) => window.board?.request(id, { saved: ["STRIPE_SECRET_KEY"], fetched: ["STRIPE_SECRET_KEY"] }), STRIPE);
+
+  // Assert
+  await expect(fetch).toHaveCount(0);
+  await expect(card.locator('[data-credential-name="STRIPE_WEBHOOK_SECRET"]')).toHaveAttribute("data-state", "held");
+  await expect(card.locator(".credential-still-needed")).toHaveText("Still needed: STRIPE_WEBHOOK_SECRET");
+
+  // Act
+  const value = canary("whsec" + "_");
+  await paste(page, card.getByLabel("Value for STRIPE_WEBHOOK_SECRET"), value);
+  await page.getByRole("dialog", { name: "Replace a stored credential?" }).getByRole("button", { name: "Replace and save" }).click();
+
+  // Assert
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toEqual({ id: STRIPE, generation: STRIPE_GENERATION, values: { STRIPE_WEBHOOK_SECRET: value }, replace: ["STRIPE_WEBHOOK_SECRET"] });
+});
 
 test("a board opened from another machine shows no value field and no Run, only the commands to copy", async ({ page }) => {
   // Arrange: the board takes values only under 127.0.0.1, localhost or ::1,
