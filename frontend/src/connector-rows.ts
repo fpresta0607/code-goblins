@@ -45,7 +45,7 @@ export interface ConnectorRow {
 
 const GROUP_TITLES: Record<string, string> = {
   cli: "Command-line tools", environment: "User environment credentials", built_in: "Built in to every goblin",
-  harness: "Harness sign-ins", account_connector: "Comes with your Claude account", user_config: "In your Claude and Codex user config",
+  harness: "AI app sign-ins", account_connector: "Comes with your Claude account", user_config: "In your Claude and Codex user config",
   service: "Services", mcp: "MCP servers",
   failed: "Failed to load", loaded: "Loaded by its session", carried: "Carries", not_given: "Not given",
 };

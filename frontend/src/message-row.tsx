@@ -14,11 +14,6 @@ import { PastedTexts } from "./pasted-texts";
 import { copyText, replyParts, type SessionMessage } from "./session-messages";
 import type { Task, TreeNode } from "./types";
 
-// What Claude Code's note of a Stop hook's feedback says on the board: the
-// feedback itself the transcript keeps in a system reminder the board never
-// shows, so the note has no words worth a Copy.
-const HOOK_FEEDBACK = "Stop hook feedback";
-
 // When a message was sent, short: its date and time of day.
 function sentAt(at: string): string {
   const time = at && !at.startsWith("0001") ? new Date(at) : null;
@@ -104,7 +99,10 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
       </div>}
     </article>;
   }
-  if (message.source === "notice") return <p className="message-notice" data-message={message.id}>{message.text !== HOOK_FEEDBACK && copy}{linkedText(message.text)}</p>;
+  // Claude Code's note of a Stop hook's feedback: the feedback itself the
+  // transcript keeps in a system reminder the board never shows, so the note
+  // has no words worth a Copy.
+  if (message.source === "notice") return <p className="message-notice" data-message={message.id}>{message.text !== "Stop hook feedback" && copy}{linkedText(message.text)}</p>;
   const command = message.source === "slash" || message.source === "shell";
   const printed = [message.output, message.errors].filter(Boolean).join("\n");
   const pasted = command ? { text: message.text, pastes: [] } : pastedTexts(message.text);

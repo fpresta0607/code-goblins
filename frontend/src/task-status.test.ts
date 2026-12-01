@@ -339,7 +339,7 @@ test("a completed helper reports its parent handoff without claiming verificatio
 
   const status = taskStatus(zane(snapshot), snapshot);
 
-  assert.deepEqual(status, { text: "Done, awaiting parent", phase: "done" });
+  assert.deepEqual(status, { text: "Done, waiting for its parent", phase: "done" });
   assert.deepEqual(taskStatus(zane(ordinary), ordinary), { text: "Done, verifying", phase: "done" });
   assert.equal(taskColumn(zane(snapshot)), "In progress", "unverified handoff work stays in progress");
   assert.equal(taskColumn(zane(ordinary)), "In progress");

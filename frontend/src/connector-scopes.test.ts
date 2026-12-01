@@ -50,7 +50,7 @@ test("This PC counts what every goblin gets, the harness sign-ins with it, and l
   // Assert
   assert.equal(pc.total, 6);
   assert.equal(pc.words, "2 tools, 2 harness sign-ins, 1 credential and 1 built-in");
-  assert.deepEqual(pc.groups.map((group) => [group.title, group.count]), [["Command-line tools", 2], ["Harness sign-ins", 2], ["User environment credentials", 1], ["Built in to every goblin", 1]]);
+  assert.deepEqual(pc.groups.map((group) => [group.title, group.count]), [["Command-line tools", 2], ["AI app sign-ins", 2], ["User environment credentials", 1], ["Built in to every goblin", 1]]);
   assert.equal(yoursCount(view), 2);
 });
 
@@ -63,7 +63,7 @@ test("the tree lists projects with a goblin first, each with what it keeps priva
 
   // Assert
   assert.deepEqual(shown.map((each) => [each.name, each.about, each.isTroubled]), [
-    ["acme", "9 private · 2 in repo", true], ["globex", "1 private", false], ["quiet-1", "2 private", false], ["quiet-2", "0 private", false],
+    ["acme", "9 private · 2 in project", true], ["globex", "1 private", false], ["quiet-1", "2 private", false], ["quiet-2", "0 private", false],
   ]);
   assert.deepEqual(shown[0].goblins.map((each) => [each.name, each.carries, each.isTroubled]), [["Zeke", 2, true], ["Ivy", 1, false]]);
   assert.equal(more, 3);

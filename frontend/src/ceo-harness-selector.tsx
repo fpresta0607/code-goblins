@@ -42,10 +42,10 @@ export function CeoHarnessSelector({ harness, isDisabled, onSelect }: { harness:
     }
   };
   return <div ref={container} className="ceo-harness-selector" onKeyDown={onKeyDown} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-    <button ref={button} className="labelled-button ceo-harness-trigger" aria-label={`Harness: ${name}`} aria-haspopup="menu" aria-expanded={isOpen} aria-controls={isOpen ? menuId : undefined} disabled={isDisabled} onClick={() => setOpen(!isOpen)}>
+    <button ref={button} className="labelled-button ceo-harness-trigger" aria-label={`AI app: ${name}`} aria-haspopup="menu" aria-expanded={isOpen} aria-controls={isOpen ? menuId : undefined} disabled={isDisabled} onClick={() => setOpen(!isOpen)}>
       <ConnectorMark mark={harnessMark(harness)} label={name} /><span>{name}</span><Icon name="chevron" />
     </button>
-    {isOpen && <div id={menuId} className="ceo-harness-menu" role="menu" aria-label="Harness">
+    {isOpen && <div id={menuId} className="ceo-harness-menu" role="menu" aria-label="AI app">
       {HARNESSES.map((choice) => <button key={choice.id} className="labelled-button" role="menuitemradio" aria-label={choice.name} aria-checked={harness === choice.id} tabIndex={-1} onClick={() => { onSelect(choice.id); setOpen(false); button.current?.focus(); }}>
         <ConnectorMark mark={harnessMark(choice.id)} label={choice.name} /><span>{choice.name}</span>
       </button>)}

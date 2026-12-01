@@ -40,7 +40,7 @@ export function treeProjects(snapshot: ConnectorSnapshot, nameOf: (task: string)
     const servers = count("mcp");
     return {
       name: project.name, isTroubled: troubledCount(project) > 0,
-      about: isUnchecked(project) ? "not checked yet" : count("service") + " private" + (servers ? " · " + servers + " in repo" : ""),
+      about: isUnchecked(project) ? "not checked yet" : count("service") + " private" + (servers ? " · " + servers + " in project" : ""),
       goblins: goblinsOf(snapshot, project.name).map((goblin) => ({
         task: goblin.task, name: nameOf(goblin.task), carries: goblin.items.filter((item) => item.group === "carried" && item.kind === "service").length, isTroubled: troubledCount(goblin) > 0,
       })),

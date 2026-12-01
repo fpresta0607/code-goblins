@@ -10,8 +10,8 @@ import { kernelPools, poolMarks, poolScale, poolState } from "./start";
 // under its bar.
 export function PoolMeter({ memory }: { memory: Memory }) {
   const state = poolState(memory), scale = poolScale(memory), tip = poolMarks(memory);
-  return <div className="disk-meter" role="group" aria-label="Kernel pools">
-    <div className="memory-line"><span>Kernel pools</span><strong>{(kernelPools(memory) / 2 ** 30).toFixed(1)} GB</strong></div>
+  return <div className="disk-meter" role="group" aria-label="Windows memory">
+    <div className="memory-line"><span>Windows memory</span><strong>{(kernelPools(memory) / 2 ** 30).toFixed(1)} GB</strong></div>
     <div className="memory-bar" data-tip={tip}>
       <span className={"memory-fill " + state.tone} style={{ width: `${scale.fill}%` }} />
       <span className="memory-mark floor" style={{ left: `${scale.line}%` }} />

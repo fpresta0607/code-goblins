@@ -200,7 +200,7 @@ test("the pools' bar puts the line at its middle and its tip names each pool and
   assert.deepEqual(scale, { fill: 73.06666666666666, line: 50 });
   assert.equal(poolScale({ ...pools, paged_pool: 30 * GB }).fill, 100, "pools far past the line fill the bar");
   assert.equal(tip, "Paged 7.6 GB, nonpaged 3.4 GB. Red mark: 7.5 GB, past which free memory cannot hold the fleet and the CEO's panel offers Restart PC. Grew most since sign-in: Toke 3.2 GB paged, Mdl 40 MB nonpaged.");
-  assert.equal(poolState(pools).text, "The kernel's pools hold 11.0 GB, past the 7.5 GB line: Restart PC in the CEO's panel frees them.");
+  assert.equal(poolState(pools).text, "Windows holds 11.0 GB of memory for itself, past the 7.5 GB line: Restart PC in the CEO's panel frees it.");
   assert.doesNotMatch(poolMarks(memory(7)), /Grew most/, "nothing grew, nothing named");
 });
 

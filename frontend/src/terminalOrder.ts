@@ -57,7 +57,7 @@ export function ceoView(snapshot: Pick<Snapshot, "ceo_terminal" | "ceo_terminal_
 export function goblinView(task: Task): DeckView {
   if (task.phase === "resuming" || task.phase === "stopping") return { kind: "empty", text: task.phase === "resuming" ? "Resuming session..." : "Stopping session..." };
   if (task.lifecycle?.action === "resume" && task.lifecycle.phase === "failed") return { kind: "empty", text: "Resume failed." };
-  if (task.comeback?.state === "stopped") return { kind: "empty", text: "No terminal: this goblin did not come back after the restart. On its Task view, Restart under Harness brings it back and Stop retires it." };
+  if (task.comeback?.state === "stopped") return { kind: "empty", text: "No terminal: this goblin did not come back after the restart. On its Task view, Restart under AI app brings it back and Stop retires it." };
   return task.backend === "native" ? { kind: "host", query: new URLSearchParams({ task: task.id, generation: task.generation }).toString() } : { kind: "herdr" };
 }
 

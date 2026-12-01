@@ -138,7 +138,7 @@ export function FirstRun({ instance, devDrive, onStarting, onStarted, onBoard }:
       {!data.problem && <p className="muted">{data.checkouts.length ? `Goblins find ${data.checkouts.length === 1 ? "1 project" : data.checkouts.length + " projects"} here by name: ${data.checkouts.join(", ")}.` : "The folder that holds your git checkouts, where goblins find a project by its name."}</p>}
     </form>
     {offer === "offer" && devDrive && <div className="first-run-step">
-      <label className="first-run-choice"><input type="checkbox" checked={wantsDevDrive} onChange={(event) => setWantsDevDrive(event.target.checked)} />Put the goblins' worktrees and caches on a Dev Drive <span className="muted">(optional)</span></label>
+      <label className="first-run-choice"><input type="checkbox" checked={wantsDevDrive} onChange={(event) => setWantsDevDrive(event.target.checked)} />Put the goblins' working copies and caches on a Dev Drive <span className="muted">(optional)</span></label>
       <p className="muted">{devDrive.explain} Each step that needs you comes to the Command Center as its own item.</p>
     </div>}
     {offer === "unavailable" && devDrive && <p className="muted">Dev Drive: {devDrive.line}.</p>}
