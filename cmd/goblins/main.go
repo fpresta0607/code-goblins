@@ -375,6 +375,9 @@ type commandRuntime struct {
 	// agentLineLimit is the longest a run that a gate's agent started waits
 	// in line (gateAgentLineLimit).
 	agentLineLimit time.Duration
+	// turnHold is how long goblins gate turn holds a heavy turn
+	// (heavyTurnHold).
+	turnHold verify.Hold
 	// pushRun runs one check of goblins gate prepush in dir and returns its exit
 	// code, ending the check when its context ends. pushMemoryPoll is how
 	// often a run that waits for the memory floor reads memory again, and
@@ -616,6 +619,7 @@ func defaultCommandRuntime() commandRuntime {
 		availableMemory:    supervisor.MachineMemory,
 		gateWaitLimit:      time.Hour,
 		agentLineLimit:     gateAgentLineLimit,
+		turnHold:           verify.Hold{Work: turnWork, Idle: turnIdle, Cap: turnCap, Busy: turnBusy, Overtime: turnOvertime},
 		gateBudget:         gateBudget,
 		gateRun:            runGateCommand,
 		gateProgress:       5 * time.Second,
