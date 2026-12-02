@@ -7,6 +7,7 @@ const HISTORY = Array.from({ length: 300 }, (_, index) => "Codex history " + ind
 const pi = { id: "pi/old", task_id: GOBLIN.id, host_id: GOBLIN.id, role: "goblin", harness: "pi", generation: "pi-1", phase: "working" };
 const codex = { ...pi, id: "codex/current", harness: "codex", generation: "codex-2", phase: "started" };
 const pending = { id: "pending-one", kind: "message", task_id: GOBLIN.id, status: "queued", text: "keep the queued request", at };
+const GATE_LINE = "The review gate holds this branch. What you send waits for it and goes once it lets go.";
 
 for (const state of ["held", "reconnecting", "ended"] as const) {
   for (const input of ["wheel", "keyboard", "touch"] as const) {
@@ -23,8 +24,8 @@ for (const state of ["held", "reconnecting", "ended"] as const) {
       await expect(terminal).toBeVisible();
       if (state === "held") {
         relay.say({ type: "held", reason: "pipeline owns this task" });
-        // Classic's terminal says the hold itself, with no box beside it.
-        await expect(page.locator(".context-pane").getByText("Typing is paused.", { exact: true })).toBeVisible();
+        // Classic keeps its box under the held terminal, with the gate's line.
+        await expect(box(page).getByText(GATE_LINE, { exact: true })).toBeVisible();
       } else if (state === "ended") {
         relay.end();
         await expect(page.locator(".terminal-foot.box")).toBeVisible();
@@ -279,12 +280,12 @@ for (const style of ["classic", "modern"] as const) {
     }
     expect(relay.inputs.every((input) => new URL(input.address).searchParams.get("generation") === codex.generation)).toBe(true);
     relay.say({ type: "held", reason: "pipeline owns this task" });
-    // Modern keeps its conversation and the queue pinned above its box; Classic keeps the
-    // terminal alone, which says typing is paused.
+    // Modern keeps its conversation and the queue pinned above its box; Classic keeps its
+    // box under the terminal, with the gate's line over it.
     if (style === "modern") {
       await expect(page.locator(".messages-view:not([hidden]) [role=log] .queued-message").getByText(pending.text, { exact: true })).toBeVisible();
       await expect(field(page)).toBeInViewport();
-    } else await expect(page.locator(".context-pane").getByText("Typing is paused.", { exact: true })).toBeVisible();
+    } else await expect(box(page).getByText(GATE_LINE, { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`${style}-codex-replaced-pi.png`) });
   });
 }
@@ -336,11 +337,10 @@ for (const phone of [false, true]) {
         relay.say({ type: "held", reason: "pipeline owns this task" });
         if (style === "modern") await expect(field(page)).toBeInViewport();
         else {
-          // Classic's note takes a row or two from the terminal, which asks
-          // the pane for the rows left and keeps its last line, moving its
-          // first by as much as a short swipe; the swipe counts from where
-          // that leaves the history.
-          await expect(page.locator(".context-pane").getByText("Typing is paused.", { exact: true })).toBeVisible();
+          // Classic's box takes rows from the terminal, which asks the pane
+          // for the rows left and keeps its last line, moving its first; the
+          // swipe counts from where that leaves the history.
+          await expect(box(page).getByText(GATE_LINE, { exact: true })).toBeVisible();
           await expect.poll(() => relay.resizes.length).toBeGreaterThan(asked);
         }
         let held: unknown;

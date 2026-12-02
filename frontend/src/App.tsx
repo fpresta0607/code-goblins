@@ -320,6 +320,10 @@ export function App() {
     return () => window.removeEventListener(CHAT_STYLE_CHANGED, follow);
   }, []);
   const shouldKeepComposer = needsQueue || isBoxWorking;
+  // Classic keeps its box under the terminal while the box has work of its
+  // own, or while a hold is on, so his words queue through the board until it
+  // lets go (#3202).
+  const shouldClassicKeepBox = isBoxWorking || !!live?.held;
   const keyboardTo = (key: string, isOnHome = isHome) => {
     // The keyboard goes to whatever that session will actually show: the box
     // the panel draws for it, or its terminal. Classic draws the terminal
@@ -329,7 +333,7 @@ export function App() {
     const hasMessages = !!snapshot && !!messagesQuery(snapshot, target);
     const takes = !!target && takesMessages(target);
     const isClassicHere = styleOf(key, isOnHome) === "classic" && !takes;
-    const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? isBoxWorking : shouldKeepComposer);
+    const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? shouldClassicKeepBox : shouldKeepComposer);
     if (showsBox) setBoxFocus((prior) => prior + 1);
     else setSwitchFocus((prior) => prior + 1);
   };
@@ -438,12 +442,14 @@ export function App() {
   // Overlord, 2026-11-04), so a change of style carries the session, its
   // history, an unsent draft and the place he read.
   // Classic draws the terminal alone, as the board drew it before Modern
-  // Chat: no box under it, held, busy or reconnecting, with Modern one press
-  // away in the panel's row (the Overlord, 2026-10-28: "I shouldn't have to
-  // add these extra controls to the terminal. The terminal was working great
+  // Chat: no box under it, busy or reconnecting, with Modern one press away
+  // in the panel's row (the Overlord, 2026-10-28: "I shouldn't have to add
+  // these extra controls to the terminal. The terminal was working great
   // before"). A box with work of its own when he chooses Classic, a recording,
   // an upload, a Send landing or a failed Send to retry, stays until that work
-  // ends.
+  // ends. A hold keeps the box too, since a gate hold delays delivery only,
+  // never composing or queueing, in Classic as in Modern (the Overlord,
+  // 2026-10-24, #3202): the terminal's own keys stay held.
   const takesTyping = !!task && takesMessages(task);
   const hasTerminalInPlace = !!terminalKey && !takesTyping;
   const classicInPlace = styleOf(terminalKey) === "classic" && hasTerminalInPlace;
@@ -473,7 +479,7 @@ export function App() {
   // The deck owns the box for a paused goblin without a conversation, and for
   // a CEO with no terminal, which a message starts.
   const deckOwnsBox = !messagesSource && (ceoShown ? !!snapshot && ceoView(snapshot).kind === "empty" : !!task && takesMessages(task));
-  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? isBoxWorking : shouldKeepComposer);
+  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? shouldClassicKeepBox : shouldKeepComposer);
   const boxOnScreen = messagesShown || queuedBox;
   if (boxOnScreen && composerTerminal !== terminalKey) setComposerTerminal(terminalKey);
   const composerDock = queuedBox || !messagesSource ? classicDock : messageDock;
@@ -591,7 +597,7 @@ export function App() {
     shown: shownStyle,
     onChoose: (style: ChatStyle) => {
       chooseStyle(style);
-      if (style === "modern" || isBoxWorking) setBoxFocus((prior) => prior + 1);
+      if (style === "modern" || shouldClassicKeepBox) setBoxFocus((prior) => prior + 1);
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;

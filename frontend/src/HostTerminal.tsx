@@ -7,7 +7,7 @@ import { Notice } from "./notice";
 import { putImage } from "./terminal-image";
 import { TerminalTextSheet } from "./terminal-text-sheet";
 import { TerminalTouchTools } from "./terminal-touch-tools";
-import { isDetachedHold } from "./terminalInput";
+import { isDetachedHold, keysHeldReason } from "./terminalInput";
 import { closedReason, ended, reconnects, type ScreenState, storedFontSize, storeFontSize } from "./terminalStream";
 import { clearTyped, offerLink, recordTyped } from "./terminal-link";
 import { TerminalView } from "./terminalView";
@@ -225,7 +225,7 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
   const liveState = phase !== "live" ? null
     : isUnsent ? <Notice tone="warning" className="terminal-corner-left">Not sent. The terminal is reconnecting.</Notice>
     : reconnecting || !visible ? <Notice tone="warning" className="terminal-corner">Reconnecting</Notice>
-    : heldWhy && !hasComposer ? <Notice className="terminal-foot">Typing is paused.</Notice>
+    : heldWhy && !hasComposer ? <Notice className="terminal-foot">{keysHeldReason(heldWhy)}</Notice>
     : isUnread && !hasComposer ? <Notice tone="warning" className="terminal-corner-left">Program busy. Typed keys are waiting.</Notice>
     : null;
   const closed = <Notice form="box" icon="terminal" className={hasScreen ? "terminal-foot" : undefined}
