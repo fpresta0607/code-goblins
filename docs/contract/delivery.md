@@ -52,7 +52,7 @@ This contract adds no native recovery procedure or authority over another task's
 
 **Finding authority.**
 
-Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding.
+Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except that from the review's second round it may accept one that is no defect with `--accept-reason <why>`, which the CEO is told of.
 It reports the actual finding to the CEO and applies only the returned decision through the active gate.
 Once they are spent, the worker may accept that run's open review findings itself with `goblins pipeline respond <its task> --action approve --accept <ids>`, under the exact-IDs rule of the CEO's own accept.
 The task's status log records it with the task as who accepted, and the CEO is told of it in a notify nothing waits on.
