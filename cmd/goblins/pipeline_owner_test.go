@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -136,6 +137,9 @@ type ownerNative struct {
 	native               []string
 	admission            []byte
 	admitted             func()
+	// isAdmissionHoldElapsed has validate-authored's bounded hold end before
+	// its gate decides, with the admitted run still working.
+	isAdmissionHoldElapsed bool
 }
 
 func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Result, error) {
@@ -179,6 +183,9 @@ func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Res
 		}
 		n.admission = data
 		n.admitted()
+		if n.isAdmissionHoldElapsed {
+			return execx.Result{ExitCode: 1, Stdout: []byte("error: wait of 8m0s elapsed while driving the run\n")}, nil
+		}
 		return execx.Result{Stdout: []byte("authored_validation:\n  automatic_repairs_remaining: 0\n")}, nil
 	}
 	return execx.Result{}, fmt.Errorf("unexpected native command %q", request.Args)
@@ -530,29 +537,40 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 
 // An ordinary task's owner correction is a small change of code, sized
 // light, which the failure its run handed back moves up to full: its gate
-// roles start on the task's own lane, not one tier lighter.
+// roles start on the task's own lane, not one tier lighter. The run native
+// admitted is recorded once, as well when the admission's bounded hold
+// elapsed while that run works, which leaves the correction unresolved.
 func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
-	for _, step := range []string{"test", "lint"} {
-		t.Run(step, func(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		step          string
+		isHoldElapsed bool
+	}{
+		{"test", "test", false},
+		{"lint", "lint", false},
+		{"test, its admission's hold elapsed", "test", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			h, nm, wt, _, native := ownerStage(t, step, 7)
+			h, nm, wt, _, native := ownerStage(t, test.step, 7)
 			freezeClass(t, h, "task", ownerPolicy(t, 7), "ordinary")
 			meta, err := state.ReadTaskMeta(h.State, "task")
 			if err != nil {
 				t.Fatal(err)
 			}
 			native.validationGeneration = meta.PipelineHash
+			native.isAdmissionHoldElapsed = test.isHoldElapsed
 			writeTestFile(t, filepath.Join(h.Data, "routing.json"), sizedRoutes)
 			ownerCommit(t, wt, map[string]string{"b.go": "b2\n"})
 			inGoblinTerminal(t, h.State, "task")
 			var out bytes.Buffer
 
 			// Act
-			err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", step + "-failure"}, &out)
+			err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", test.step + "-failure"}, &out)
 
 			// Assert
-			if err != nil {
-				t.Fatalf("validate-authored: %v\n%s", err, out.String())
+			if test.isHoldElapsed != errors.Is(err, pipeline.ErrUnresolved) || !test.isHoldElapsed && err != nil {
+				t.Fatalf("validate-authored: %v, want it unresolved only when its hold elapsed\n%s", err, out.String())
 			}
 			var admission struct {
 				LaunchAssertion struct {
@@ -572,9 +590,9 @@ func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := fmt.Sprintf(`pipeline-check-size: branch=%s run=%s size=full rule=moved-up why="its run %s failed its %s step, so a change sized light by rule small is checked in full"`, ownerBranch, ownerSuccessor, ownerRun, step)
-			if !strings.Contains(strings.Join(lines, "\n"), want) {
-				t.Fatalf("status log %q, want %s", lines, want)
+			want := fmt.Sprintf(`pipeline-check-size: branch=%s run=%s size=full rule=moved-up why="its run %s failed its %s step, so a change sized light by rule small is checked in full"`, ownerBranch, ownerSuccessor, ownerRun, test.step)
+			if status := strings.Join(lines, "\n"); strings.Count(status, "pipeline-check-size") != 1 || !strings.Contains(status, want) {
+				t.Fatalf("status log %q, want %s once", lines, want)
 			}
 		})
 	}

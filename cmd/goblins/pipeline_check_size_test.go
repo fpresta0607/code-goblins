@@ -173,32 +173,50 @@ func TestPipelineRunNamesTheTierALightChangeMovesAReviewAndFixLaneTo(t *testing.
 	}
 }
 
-// A start native refuses checks no run, so it records no size, though it
-// said the size it would have started at.
-func TestPipelineRunThatNativeRefusesRecordsNoCheckSize(t *testing.T) {
-	// Arrange
-	policy := versionSixPolicy(t, pipeline.Reviewer{})
-	h, nm := gateHome(t, policy, operatorMachineConfig)
-	h.Data = filepath.Join(h.Root, "data")
-	writeTestFile(t, filepath.Join(h.Data, "routing.json"), sizedRoutes)
-	wt, _ := gatedTask(t, h, "task", policy, claudeGoblin)
-	refusal := execx.Result{ExitCode: 1, Stdout: []byte("error: protected-path refusal requires an explicit response\n")}
-	runner := &gateStartRunner{pipelineStartRunner: pipelineStartRunner{worktree: wt, numstat: numstatOf(map[string]int{"docs/guide.md": 30})}, nativeResult: refusal}
-	var out bytes.Buffer
+// A start's size is recorded only for a run native accepted. A start native
+// refuses checks no run and records none, though it said the size it would
+// have started at. One whose bounded hold elapsed while its new run works
+// records that run's size once, since the reattach that follows starts
+// nothing and records none.
+func TestPipelineRunRecordsItsCheckSizeOnlyForARunNativeAccepted(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		native     execx.Result
+		wantErr    string
+		wantRecord string
+	}{
+		{"refused", execx.Result{ExitCode: 1, Stdout: []byte("error: protected-path refusal requires an explicit response\n")}, "native command exited 1", ""},
+		{"its bounded hold elapsed", execx.Result{ExitCode: 1, Stdout: []byte("error: wait of 8m0s elapsed while driving the run\nhelp: Re-run `no-mistakes axi run` to reattach for another 8m0s\n")}, "Repeat this command to reattach", "pipeline-check-size: branch=feat/policy run=" + startedRun + " size=light rule=docs why="},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			policy := versionSixPolicy(t, pipeline.Reviewer{})
+			h, nm := gateHome(t, policy, operatorMachineConfig)
+			h.Data = filepath.Join(h.Root, "data")
+			writeTestFile(t, filepath.Join(h.Data, "routing.json"), sizedRoutes)
+			wt, _ := gatedTask(t, h, "task", policy, claudeGoblin)
+			runner := &gateStartRunner{pipelineStartRunner: pipelineStartRunner{worktree: wt, numstat: numstatOf(map[string]int{"docs/guide.md": 30})}, nativeResult: test.native}
+			var out bytes.Buffer
 
-	// Act
-	err := pipelineCommand(context.Background(), h, nm, runner, []string{"run", "task", "--intent", "ship safely"}, &out)
+			// Act
+			err := pipelineCommand(context.Background(), h, nm, runner, []string{"run", "task", "--intent", "ship safely"}, &out)
 
-	// Assert
-	if err == nil || !strings.Contains(err.Error(), "native command exited 1") || len(runner.native) != 1 {
-		t.Fatalf("error = %v, native = %+v; want the one start refused", err, runner.native)
-	}
-	if !strings.Contains(out.String(), "checks are light, by rule docs") {
-		t.Errorf("output %q does not say the start's size", out.String())
-	}
-	lines, err := state.TailStatus(h.State, "task", 10)
-	if err != nil || slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, "pipeline-check-size") }) {
-		t.Fatalf("status log %q (%v), want no size recorded for a run that never started", lines, err)
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) || len(runner.native) != 1 {
+				t.Fatalf("error = %v, native = %+v; want the one start to say %q", err, runner.native, test.wantErr)
+			}
+			if !strings.Contains(out.String(), "checks are light, by rule docs") {
+				t.Errorf("output %q does not say the start's size", out.String())
+			}
+			lines, err := state.TailStatus(h.State, "task", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			records := slices.DeleteFunc(lines, func(line string) bool { return !strings.Contains(line, "pipeline-check-size") })
+			if test.wantRecord == "" && len(records) != 0 || test.wantRecord != "" && (len(records) != 1 || !strings.Contains(records[0], test.wantRecord)) {
+				t.Fatalf("size records %q, want %q alone, or none when it is empty", records, test.wantRecord)
+			}
+		})
 	}
 }
 
