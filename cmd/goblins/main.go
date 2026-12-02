@@ -427,6 +427,31 @@ func (r commandRuntime) resolveProject(arg string) (string, error) {
 	return projectcfg.Resolve(arg, r.projectsRoot)
 }
 
+// startShortfall is this home's own check of a goblin's start on harness, ""
+// pricing it as the costliest: why its free memory, the room the starts
+// under way leave, or its free disk has no room for it, "" when it has, or
+// an error when one of them cannot be read. goblins spawn admits its start
+// with it, and a home that works for a board takes a task placed on it
+// unless it says there is no room.
+func startShortfall(h home.Home, harness string) (string, error) {
+	memory, err := supervisor.MachineMemory()
+	if err != nil {
+		return "", err
+	}
+	room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
+	if err != nil {
+		return "", fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
+	}
+	disk, err := supervisor.MachineDisk(h)
+	if err != nil {
+		return "", fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
+	}
+	if err := supervisor.CheckLaunch(memory, room, harness, disk); err != nil {
+		return err.Error(), nil
+	}
+	return "", nil
+}
+
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
 	return commandRuntime{
@@ -458,19 +483,11 @@ func defaultCommandRuntime() commandRuntime {
 				CEOSession:   func() (string, string) { return supervisor.RegisteredCEOSession(h.State) },
 				Progress:     os.Stderr,
 				Admit: func() error {
-					memory, err := supervisor.MachineMemory()
-					if err != nil {
-						return err
+					short, err := startShortfall(h, string(request.Harness))
+					if short != "" {
+						return errors.New(short)
 					}
-					room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
-					if err != nil {
-						return fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
-					}
-					disk, err := supervisor.MachineDisk(h)
-					if err != nil {
-						return fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
-					}
-					return supervisor.CheckLaunch(memory, room, string(request.Harness), disk)
+					return err
 				},
 			}
 			return service.Spawn(ctx, request)

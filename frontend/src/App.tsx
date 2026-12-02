@@ -353,7 +353,7 @@ export function App() {
   // narrow for the two side by side.
   const startTour = () => { setView("Board"); switchTo(CEO_KEY, false); setTouring(true); };
   const endTour = () => { setTouring(false); if (!compact) keyboardTo(CEO_KEY); };
-  // A task the Overlord started opens on its terminal once its session is up;
+  // A task the Overlord started opens in its panel once its session is up;
   // a start that failed shows why on its card instead.
   const outcome = awaitingStart && snapshot ? startOutcome(awaitingStart, snapshot) : "wait";
   if (awaitingStart && outcome !== "wait") { setAwaitingStart(null); if (outcome === "open") { setView("Board"); switchTo(awaitingStart.id); } }

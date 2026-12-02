@@ -29,7 +29,7 @@ func TestAnUndispatchedRootWithoutVerifiedIdentityNeverReachesSpawn(t *testing.T
 	// Act: the real fleet reading discovers and schedules briefs.
 	err := handler.Service.checkFleet(t.Context(), time.Now().UTC())
 	waitRootReading(t, handler.Service)
-	startErr := handler.Service.startQueued(id, false)
+	startErr := handler.Service.startQueued(id, false, "")
 
 	// Assert: spawn is the boundary before worktree allocation, installation
 	// and harness launch. Neither automatic admission path may cross it.
@@ -89,7 +89,7 @@ func TestRootVerificationUsesTheConfiguredIssueRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRootReading(t, service)
-	if err := service.startQueued("root-widgets-7", true); err != nil {
+	if err := service.startQueued("root-widgets-7", true, ""); err != nil {
 		t.Fatal(err)
 	}
 	awaitDispatch(t, service, spawner, 1)
@@ -110,14 +110,14 @@ func TestRootStartRechecksProjectIdentityAfterAnOpenVerification(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange: GitHub verified the old mapping while the root waited.
 			service, h, spawner, reads := rootStartBoard(t, "open", nil)
-			if err := service.startQueued("root-widgets-7", false); err == nil {
+			if err := service.startQueued("root-widgets-7", false, ""); err == nil {
 				t.Fatal("unverified root started")
 			}
 			waitRootReading(t, service)
 			test.change(t, service, h)
 
 			// Act
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), "differs") {
@@ -154,7 +154,7 @@ func TestAnExplicitRootRowCannotIgnoreAnUnreadablePickupIdentity(t *testing.T) {
 	writeFile(t, filepath.Join(h.State, rootPickupsFile), "unreadable json")
 
 	// Act
-	err := handler.Service.startQueued("root-widget-7", false)
+	err := handler.Service.startQueued("root-widget-7", false, "")
 
 	// Assert
 	if err == nil {
@@ -188,7 +188,7 @@ func TestRootStartKeepsActiveHeldAndRetiredPrecedence(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			service, h, spawner, reads := rootStartBoard(t, "open", nil)
 			test.arrange(t, h)
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("Start=%v, want %s", err, test.want)
 			}
@@ -201,7 +201,7 @@ func TestRootStartKeepsActiveHeldAndRetiredPrecedence(t *testing.T) {
 
 func TestRootVerificationRechecksChangedEvidenceAndExpiresFailedReads(t *testing.T) {
 	service, h, _, reads := rootStartBoard(t, "closed", nil)
-	if err := service.startQueued("root-widgets-7", false); err == nil {
+	if err := service.startQueued("root-widgets-7", false, ""); err == nil {
 		t.Fatal("unverified root started")
 	}
 	waitRootReading(t, service)
@@ -211,7 +211,7 @@ func TestRootVerificationRechecksChangedEvidenceAndExpiresFailedReads(t *testing
 		service.rootStarts[root] = reading
 	}
 	service.mu.Unlock()
-	if err := service.startQueued("root-widgets-7", false); err == nil {
+	if err := service.startQueued("root-widgets-7", false, ""); err == nil {
 		t.Fatal("expired root started")
 	}
 	waitRootReading(t, service)
@@ -222,7 +222,7 @@ func TestRootVerificationRechecksChangedEvidenceAndExpiresFailedReads(t *testing
 		t.Fatalf("repeated notices: %v", notices)
 	}
 	writeFile(t, filepath.Join(h.Data, "root-widgets-7", "brief.md"), rootBrief("widgets", "root-widgets-7", rootIssue(8), nil))
-	err := service.startQueued("root-widgets-7", true)
+	err := service.startQueued("root-widgets-7", true, "")
 	if err == nil || !strings.Contains(err.Error(), "identities disagree") {
 		t.Fatalf("changed brief reused cached state: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestRootStartUsesATicketWhenNoPickupOrGeneratedBriefRemains(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRootReading(t, service)
-	err := service.startQueued("root-widgets-7", false)
+	err := service.startQueued("root-widgets-7", false, "")
 	if err == nil || !strings.Contains(err.Error(), "is closed") || len(spawner.recorded()) != 0 {
 		t.Fatalf("Start=%v calls=%v", err, spawner.recorded())
 	}
@@ -318,7 +318,7 @@ func TestRootDispatchReconcilesTheRecordedIssueBeforeAnySpawn(t *testing.T) {
 				}
 				waitRootReading(t, service)
 			}
-			err := service.startQueued(id, false)
+			err := service.startQueued(id, false, "")
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -578,7 +578,7 @@ func TestNewRootReadingsReplacePersistedClosure(t *testing.T) {
 				service.rootStarts[root] = reading
 			}
 			service.mu.Unlock()
-			if err := service.startQueued("root-widgets-7", false); err == nil {
+			if err := service.startQueued("root-widgets-7", false, ""); err == nil {
 				t.Fatal("expired closure started a task")
 			}
 			waitRootReading(t, service)
@@ -639,13 +639,13 @@ func TestClosedRootEvidenceRechecksLocalIdentityAndOwnership(t *testing.T) {
 			}
 			waitRootReading(t, service)
 			var closed StartRefusal
-			if err := service.startQueued("root-widgets-7", false); !errors.As(err, &closed) || !closed.Held || closed.Waits {
+			if err := service.startQueued("root-widgets-7", false, ""); !errors.As(err, &closed) || !closed.Held || closed.Waits {
 				t.Fatalf("verified closure = %v, want a non-actionable refusal", err)
 			}
 			test.change(t, service, h)
 
 			// Act
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 
 			// Assert
 			var refusal StartRefusal
@@ -700,7 +700,7 @@ func TestClearedLocalRootEvidenceNeverOutlivesItsCause(t *testing.T) {
 				}
 				waitRootReading(t, service)
 			}
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 
 			// Assert: GitHub's closure decides, not the cleared local reason.
 			var refusal StartRefusal
@@ -865,7 +865,7 @@ func TestAQueuedRootNeverStartsBesideTheTaskThatOwnsItsIssue(t *testing.T) {
 				}
 				waitRootReading(t, service)
 			}
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), test.want) {
@@ -933,7 +933,7 @@ func TestRootIdentityConflictsNeverBecomeCompletionOrRestartAuthority(t *testing
 				t.Fatal(err)
 			}
 			waitRootReading(t, service)
-			err := service.startQueued("root-widgets-7", false)
+			err := service.startQueued("root-widgets-7", false, "")
 			if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), "Already finished") {
 				t.Fatalf("Start = %v, want reconciliation: %s", err, test.want)
 			}

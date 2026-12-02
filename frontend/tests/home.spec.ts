@@ -192,11 +192,11 @@ test("on a desktop Home hands the keyboard to the CEO's box when the board opens
 });
 
 // Home draws the CEO in Modern Chat whatever style the CEO's panel keeps, so
-// under Classic, the board's default, its box takes the keyboard as well.
-test.describe("under Classic, the board's default chat style", () => {
-  test.use({ chatStyle: null, hadTour: false });
+// under Classic, a browser's saved choice, its box takes the keyboard as well.
+test.describe("under the Classic chat style", () => {
+  test.use({ chatStyle: "classic", hadTour: false });
 
-  test("a new desktop user who skipped the tour presses Home and the CEO's box beside its conversation has the keyboard", async ({ page }) => {
+  test("a desktop user who skipped the tour presses Home and the CEO's box beside its conversation has the keyboard", async ({ page }) => {
     // Arrange: a browser that still owes its tour, which shows the Board with
     // the CEO's terminal beside it.
     await page.setViewportSize({ width: 1440, height: 900 });

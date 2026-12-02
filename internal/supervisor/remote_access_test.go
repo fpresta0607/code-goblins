@@ -317,8 +317,7 @@ func TestTheBoardListsTheMachinesThatWorkForIt(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			handler := NewHTTP(&Service{Store: store, Instance: "instance"}, "127.0.0.1:4310", nil)
-			handler.Link = link
+			handler := NewHTTP(&Service{Store: store, Instance: "instance", Options: Options{Link: link}}, "127.0.0.1:4310", nil)
 			w := httptest.NewRecorder()
 
 			// Act
