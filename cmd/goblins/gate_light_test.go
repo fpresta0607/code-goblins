@@ -16,14 +16,16 @@ import (
 )
 
 // holdHeavyTurn takes a heavy turn in the line slots keeps, as a long suite
-// would, and gives it back when the test ends.
-func holdHeavyTurn(t *testing.T, slots string) {
+// would, and gives it back when the test ends unless the test gave it back
+// first.
+func holdHeavyTurn(t *testing.T, slots string) verify.Turn {
 	t.Helper()
 	holder, err := verify.Admission{Dir: slots, Available: func() (uint64, error) { return 16 << 30, nil }, Who: "a long suite", Limit: time.Minute, Poll: 10 * time.Millisecond}.Wait(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { holder.Release() })
+	return holder
 }
 
 // A light run takes its turn beside a heavy run that holds the line, where an
