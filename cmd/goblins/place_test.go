@@ -104,31 +104,22 @@ func startOnDesk(t *testing.T) twoHomes {
 	// is read only on Windows: here the desk has room.
 	worker.Admit = func() (string, error) { return "", nil }
 	homes := twoHomes{board: board, desk: desk, deskCheckout: deskCheckout, boardExit: boardExit, boardSaid: boardSaid, boardStart: boardStart, worker: worker, link: &fleetlink.Board{Dir: linkDir(board)}}
-	// The desk hears the task waits, takes and starts it, then says how the
-	// start went.
-	homes.beatUntil(t, func() bool {
-		placed, _, _ := homes.link.Placed("task")
-		return placed.State == fleetlink.Started || placed.State == fleetlink.Failed
-	})
+	// The desk beats, at most a hundred times, until the board hears its
+	// start ended: it hears the task waits, takes and starts it, then says
+	// how the start went.
+	for range 100 {
+		if err := worker.Beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if placed, _, _ := homes.link.Placed("task"); placed.State == fleetlink.Started || placed.State == fleetlink.Failed {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	homes.deskStart, homes.deskSaid = deskStart, deskSaid.String()
 	return homes
-}
-
-// beatUntil beats the desk, at most a hundred times, until isDone.
-func (homes twoHomes) beatUntil(t *testing.T, isDone func() bool) {
-	t.Helper()
-	for range 100 {
-		if err := homes.worker.Beat(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if isDone() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("the desk beat a hundred times and the board never heard what it waited for")
 }
 
 // The owner's word for #3031: a goblin started from this board runs on the
@@ -224,8 +215,9 @@ func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T)
 
 // What the goblin started from this board on the other machine reports
 // shows on this board: the desk's own board reads the goblin's record and
-// its done report, the desk tells the board at its next beat, and the
-// board shows the task with its pull request, as the desk says it stands.
+// its done report, the desk's served link tells the board at its next beat,
+// and the board shows the task with its pull request, as the desk says it
+// stands.
 func TestWhatTheGoblinOnTheOtherMachineReportsShowsOnThisBoard(t *testing.T) {
 	// Arrange
 	homes := startOnDesk(t)
@@ -239,18 +231,25 @@ func TestWhatTheGoblinOnTheOtherMachineReportsShowsOnThisBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	homes.worker.Report = (&supervisor.Service{Store: deskStore, Instance: "desk"}).RemoteReports
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{Store: deskStore, Instance: "desk"}, "127.0.0.1:4310", nil)
+	deskRemote := boardRemoteAccess(homes.desk, "http://127.0.0.1:4310")
+	deskRemote.Commands = linkTailscale{host: placeDeskHost, peer: placeBoardHost}
 	boardStore, err := supervisor.Open(homes.board)
 	if err != nil {
 		t.Fatal(err)
 	}
 	boardSide := &supervisor.Service{Store: boardStore, Instance: "board", Options: supervisor.Options{Link: homes.link}}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 
 	// Act
-	homes.beatUntil(t, func() bool {
-		said, _ := homes.link.Reported("task")
-		return said != nil
-	})
+	serveLink(ctx, deskHTTP.Service, homes.worker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(string) {})
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if said, err := homes.link.Reported("task"); err != nil || said != nil {
+			break
+		}
+	}
+	cancel()
 	snapshot, err := boardSide.Snapshot()
 
 	// Assert

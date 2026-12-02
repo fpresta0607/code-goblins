@@ -67,6 +67,26 @@ const (
 	turnWork = 7 * time.Second
 )
 
+// recordedLight is when the line's own records make a run light (#3065): a
+// command whose last Runs runs in the same folder, at least one, each ended
+// by itself within Work having committed under Memory, runs light with Memory
+// as its estimate and Limit as its bound.
+type recordedLight struct {
+	Runs   int
+	Work   time.Duration
+	Memory uint64
+	Limit  time.Duration
+}
+
+// lightByRecord is the bound goblins gate turn goes by, which a test shortens.
+// In the line's records
+// of 2026-11-12 to 2026-12-02 on the Overlord's PC, 14 runs repeated a command
+// whose earlier runs in its folder took under a minute and 1 GiB, as cargo
+// fmt, ruff check and cargo test did, and they waited 5,440 seconds for a turn
+// in all, one cargo fmt that ran in a second 1,625 of them. Each took under
+// 90 seconds again, within the bound of twice the minute.
+var lightByRecord = recordedLight{Runs: 3, Work: time.Minute, Memory: 1 << 30, Limit: 2 * time.Minute}
+
 // statusControlCExit is the exit status of a console program Ctrl+C ended.
 const statusControlCExit = 0xC000013A
 
@@ -94,7 +114,9 @@ const gateTurnUsage = "usage: goblins gate turn [--as <name>] [--gate-run <run-i
 // alone, every line of goblins gate turn's own goes to standard error and starts
 // with its name, and with the turn free and memory to spare it writes none,
 // unless the goblin whose run it is could not be told that it ended
-// (tellGoblinRunEnded). The exit code is the command's. The turn is held
+// (tellGoblinRunEnded), or is told that its project's CI runs every test, or
+// that its project's record cannot be read to tell whether it does
+// (sayEveryTestInCI). The exit code is the command's. The turn is held
 // until the command has ended, through an interrupt too, which the command
 // is sent as well, in the console group it shares with this run, and
 // answers for itself; an interrupt while the run waits takes it out of the
@@ -115,11 +137,19 @@ const gateTurnUsage = "usage: goblins gate turn [--as <name>] [--gate-run <run-i
 // command takes its own, and a turn held through the gate's agents' work
 // would only keep every other run waiting.
 //
+// A goblin of a project whose CI runs every test is told so once, as its own
+// run of goblins gate test or a whole browser suite starts (sayEveryTestInCI).
+//
 // A light run (--light, or a gate's Test step of a project whose record
 // declares its Test light) takes a turn of its own beside the slots once free
 // memory covers its estimate, however many runs hold the slots or wait for
 // them (verify.Admission.IsLight), and is ended with everything it started
 // once it has run its bound, its execution limit, which its last line says.
+// A command the line's records show quick and small in this folder
+// (isQuickByRecord) runs light too, within the records' bound, unless it is a
+// gate's Test step, a low-priority run, starts Docker or WSL, or names more
+// memory or a shorter execution limit than that bound. When that bound ends
+// it, it says so and runs again at once in a full turn, whose end is the run's.
 //
 // With --detach the run is started again as a process of its own, hidden and
 // detached (detachGateTurn), and this one returns at once. The detached run
@@ -135,6 +165,9 @@ func runGateTurn(args []string, stdout, stderr io.Writer, runtime commandRuntime
 	if err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: this run takes no turn: %v\n", err)
 		return exitNoTurn
+	}
+	if !request.isDetached {
+		sayEveryTestInCI(request, stderr, runtime)
 	}
 	if request.detachLog != "" {
 		return detachGateTurn(request, dir, stdout, stderr, runtime)
@@ -264,6 +297,21 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 			waiting(waited, fmt.Sprintf("%s; its command starts Docker, so its floor adds %.1f GB for Docker (%s) and %.1f GB for its own run", why, verify.Gigabytes(room), basis, verify.Gigabytes(estimate)))
 		}
 	}
+	isLightByRecord := false
+	if !executor.Admission.IsLight && request.gateRun == "" && !request.isLowPriority && !executor.Admission.IsDocker && !startsWSL(command) &&
+		request.memory <= runtime.lightByRecord.Memory && (request.executionLimit == 0 || request.executionLimit > runtime.lightByRecord.Limit) {
+		isQuick, err := isQuickByRecord(dir, command, runtime.lightByRecord)
+		if err != nil {
+			fmt.Fprintf(stderr, "goblins gate turn: the line's records of its command cannot be read, so it waits for a full turn: %s\n", oneLine(err))
+		}
+		if isQuick {
+			isLightByRecord = true
+			executor.Admission.IsLight = true
+			executor.Admission.Estimate = runtime.lightByRecord.Memory
+			executor.Admission.Budget = runtime.lightByRecord.Limit
+			executor.ExecutionLimit = runtime.lightByRecord.Limit
+		}
+	}
 	run := command
 	if request.gateRun != "" {
 		engine := sandboxDocker(runtime, stderr)
@@ -309,6 +357,7 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	// how the run ended.
 	waiting, stopWaiting := context.WithCancel(ctx)
 	defer stopWaiting()
+	ownTook := executor.Took
 	const (
 		waitUndecided int32 = iota
 		waitTurnTaken
@@ -343,23 +392,38 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	if err := processor.KeepToFleetThreads(); err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: the command runs on the processor threads this run was started on: %s\n", oneLine(err))
 	}
-	result, record, runError := executor.RunWithin(waiting, execx.Request{Dir: dir, Name: run[0], Args: run[1:], Env: environment}, 0)
-	// A command whose cleanup was not confirmed keeps the machine's line
-	// until it is, and this process is its only owner.
-	cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := executor.RetryCleanup(cleanup); err != nil {
-		fmt.Fprintf(stderr, "goblins gate turn: what its command left may not all have ended: %s\n", oneLine(err))
-	}
-	if record != "" {
-		if evidence, err := verify.LoadExecution(record); err == nil {
-			if leftovers := evidence.Measurement.Leftovers; len(leftovers) > 0 {
-				fmt.Fprintf(stderr, "goblins gate turn: its command left %s running after it exited, which the run ended\n", processNames(leftovers))
-			}
-			if spared := evidence.Measurement.Spared; len(spared) > 0 {
-				fmt.Fprintf(stderr, "goblins gate turn: its command started %s, which serves the whole machine, so the run left it running\n", processNames(spared))
+	runOnce := func(ctx context.Context) (execx.Result, string, error) {
+		result, record, runError := executor.RunWithin(ctx, execx.Request{Dir: dir, Name: run[0], Args: run[1:], Env: environment}, 0)
+		// A command whose cleanup was not confirmed keeps the machine's line
+		// until it is, and this process is its only owner.
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := executor.RetryCleanup(cleanup); err != nil {
+			fmt.Fprintf(stderr, "goblins gate turn: what its command left may not all have ended: %s\n", oneLine(err))
+		}
+		if record != "" {
+			if evidence, err := verify.LoadExecution(record); err == nil {
+				if leftovers := evidence.Measurement.Leftovers; len(leftovers) > 0 {
+					fmt.Fprintf(stderr, "goblins gate turn: its command left %s running after it exited, which the run ended\n", processNames(leftovers))
+				}
+				if spared := evidence.Measurement.Spared; len(spared) > 0 {
+					fmt.Fprintf(stderr, "goblins gate turn: its command started %s, which serves the whole machine, so the run left it running\n", processNames(spared))
+				}
 			}
 		}
+		return result, record, runError
+	}
+	result, record, runError := runOnce(waiting)
+	// A light run its records gave that its bound ended runs again at once in
+	// a full turn. The light turn met the run's wait, so the full turn has none.
+	if isLightByRecord && errors.Is(runError, verify.ErrLimit) && !isInterrupted.Load() {
+		fmt.Fprintf(stderr, "goblins gate turn: the light run its records gave it outlived its bound of %s, so it runs again in a full turn; execution record: %s\n", executor.ExecutionLimit, record)
+		executor.Admission.IsLight = false
+		executor.Admission.Estimate, executor.Admission.Budget = request.memory, 0
+		executor.ExecutionLimit = request.executionLimit
+		executor.Monitor.Hold = heavyTurnHold(run, false, request.executionLimit, runtime.turnHold, stderr)
+		executor.Took = ownTook
+		result, record, runError = runOnce(ctx)
 	}
 	if err := verify.PruneExecutions(time.Now()); err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: old execution records could not all be removed: %s\n", oneLine(err))
@@ -437,6 +501,25 @@ func heavyTurnHold(run []string, isDocker bool, executionLimit time.Duration, tu
 		}
 	}
 	return hold
+}
+
+// isQuickByRecord says whether the line's records show command quick and
+// small in dir by bound (#3065): its last bound.Runs runs there, at least
+// one, each ended by itself with an exit code, within bound.Work, having
+// committed under bound.Memory. A run still going, or one its limit, its
+// hold or the machine's memory ended, shows nothing quick.
+func isQuickByRecord(dir string, command []string, bound recordedLight) (bool, error) {
+	runs, err := verify.RecentRuns(dir, command, bound.Runs)
+	if err != nil || len(runs) == 0 {
+		return false, err
+	}
+	for _, run := range runs {
+		measured := run.Measurement
+		if measured.State != verify.Completed || run.ExitCode == nil || measured.WallSeconds >= bound.Work.Seconds() || measured.Usage.PeakCommitBytes == 0 || measured.Usage.PeakCommitBytes >= bound.Memory {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // gateTestBinding is what a gate's Test step is bound to by its project's
@@ -913,6 +996,88 @@ func gateWait(command []string) string {
 		}
 	}
 	return ""
+}
+
+// browserSuites are the words that start a browser suite, with each program's
+// folder and .exe left out. A test file, an argument with a folder in it or
+// one of testFileExtensions, or a -g or --grep filter after them in the same
+// command narrows the suite to named tests, but the value of an option in
+// browserSuiteValueOptions never does.
+var browserSuites = []string{"playwright test", "run test:browser"}
+
+// testFileExtensions end the name of a browser suite's test file.
+var testFileExtensions = []string{".ts", ".tsx", ".js", ".mjs"}
+
+// browserSuiteValueOptions are the Playwright options whose value can follow
+// them as an argument of its own.
+var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--project", "--reporter", "--retries", "--repeat-each", "--timeout", "--global-timeout", "--shard", "--output", "--max-failures", "--trace", "--browser", "--tsconfig"}
+
+// sayEveryTestInCI tells a no-mistakes goblin of a project whose record says
+// its CI runs every test, once as its own run of goblins gate test or a whole
+// browser suite starts, that CI runs it on each pull request and that the
+// named tests of its change need no turn (#3066). The run goes on as asked.
+// A helper is told as its parent would be, since its work reaches CI on its
+// parent's pull request. A gate's run, a run of no task, a goblin of another
+// mode and a task or project with no record are told nothing.
+func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime commandRuntime) {
+	task := taskID(os.Getenv)
+	if request.gateRun != "" || task == "" {
+		return
+	}
+	isWholeSuite := false
+	for _, command := range strings.FieldsFunc(strings.Join(request.command, " "), func(r rune) bool { return strings.ContainsRune("&|;()<>", r) }) {
+		arguments := strings.FieldsFunc(command, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' })
+		said := ""
+		for at, argument := range arguments {
+			said += " " + strings.TrimSuffix(strings.ToLower(argument[strings.LastIndexAny(argument, `/\`)+1:]), ".exe")
+			switch {
+			case strings.HasSuffix(said, " goblins gate test"):
+				isWholeSuite = true
+			case slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.HasSuffix(said, " "+suite) }):
+				isNamed := false
+				for next := at + 1; next < len(arguments); next++ {
+					after := arguments[next]
+					switch {
+					case strings.HasPrefix(after, "-g") || strings.HasPrefix(after, "--grep"):
+						isNamed = true
+					case slices.Contains(browserSuiteValueOptions, after):
+						next++
+					case !strings.HasPrefix(after, "-") && (strings.ContainsAny(after, `/\`) || slices.Contains(testFileExtensions, strings.ToLower(filepath.Ext(after)))):
+						isNamed = true
+					}
+				}
+				isWholeSuite = isWholeSuite || !isNamed
+			}
+		}
+	}
+	if !isWholeSuite {
+		return
+	}
+	h, err := runtime.resolveHome()
+	var meta state.TaskMeta
+	if err == nil {
+		meta, err = state.ReadTaskMeta(h.State, task)
+	}
+	mode := meta.Mode
+	if err == nil && meta.Parent != "" {
+		var parent state.TaskMeta
+		parent, err = state.ReadTaskMeta(h.State, meta.Parent)
+		mode = parent.Mode
+	}
+	if err == nil && mode != "no-mistakes" {
+		return
+	}
+	var manifest projectcfg.Manifest
+	if err == nil {
+		manifest, _, err = projectcfg.LoadForCheckout(h.Data, meta.Project)
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		fmt.Fprintf(stderr, "goblins gate turn: cannot tell whether the CI of task %s's project runs every test: %s\n", task, oneLine(err))
+	case manifest.Verification.IsEveryTestInCI:
+		fmt.Fprintf(stderr, "goblins gate turn: %s's CI runs every test, its browser suite too, on each pull request, so this run repeats CI: run the named tests of your change, which need no turn, and leave goblins gate test and the browser suite to CI\n", filepath.Base(meta.Project))
+	}
 }
 
 // gateTurnWho names a run to the runs that wait behind it and to goblins gate

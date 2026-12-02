@@ -1170,8 +1170,9 @@ test("a queued message stays at the chat's end, right above the box, with its th
   const pinned = entry(page);
   await expect(pinned).toBeVisible();
 
-  // Act: the session goes on through twenty tool calls.
-  const rows = Array.from({ length: 20 }, (_, seq) => ({ id: "t" + seq, seq: 10 + seq, at, kind: "reply", blocks: [{ kind: "call", tool: "Bash", subject: "npm test -- step " + seq, state: "done", result: "ok\n".repeat(6) }] }));
+  // Act: the session goes on through twenty tool calls, each in a reply
+  // that opens with its words, so each is a row of its own (#3036).
+  const rows = Array.from({ length: 20 }, (_, seq) => ({ id: "t" + seq, seq: 10 + seq, at, kind: "reply", blocks: [{ kind: "text", text: "Step " + seq }, { kind: "call", tool: "Bash", subject: "npm test -- step " + seq, state: "done", result: "ok\n".repeat(6) }] }));
   await page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "page", data } })), { ...PAGE, messages: [...PAGE.messages, ...rows] });
   await expect(page.getByRole("log").locator('[data-message="t19"]')).toHaveCount(1);
 

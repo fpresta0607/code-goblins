@@ -113,25 +113,32 @@ type Worker struct {
 	board string
 }
 
+// errUntold marks what kept this machine, once the board heard its beat,
+// from telling the board how the tasks it started for it stand.
+var errUntold = errors.New("this machine could not say how its tasks stand")
+
 // Run beats now and every beatEvery until ctx ends, while this home works
 // for a board, so it joins without a restart. It says each new failure
-// once, and when the board hears it again.
+// once, and when it clears.
 func (w *Worker) Run(ctx context.Context, say func(string)) {
 	tick := time.NewTicker(beatEvery)
 	defer tick.Stop()
-	last := ""
+	last, cleared := "", ""
 	for {
-		problem := ""
-		if err := w.Beat(ctx); err != nil {
-			problem = err.Error()
+		problem, clears := "", ""
+		switch err := w.Beat(ctx); {
+		case errors.Is(err, errUntold):
+			problem, clears = "link: "+err.Error(), "link: this machine says how its tasks stand again"
+		case err != nil:
+			problem, clears = "link: the board did not hear this machine: "+err.Error(), "link: the board hears this machine again"
 		}
 		switch {
 		case problem != "" && problem != last:
-			say("link: the board did not hear this machine: " + problem)
+			say(problem)
 		case problem == "" && last != "":
-			say("link: the board hears this machine again")
+			say(cleared)
 		}
-		last = problem
+		last, cleared = problem, clears
 		select {
 		case <-ctx.Done():
 			return
@@ -142,7 +149,9 @@ func (w *Worker) Run(ctx context.Context, say func(string)) {
 
 // Beat tells the board this home works for how it stands, takes the next
 // task waiting for it once it starts no other, and starts the task it took.
-// A home that works for no board does nothing.
+// A home that works for no board does nothing. A report, record or reply
+// of this home that fails once the board heard the beat is said as
+// errUntold.
 func (w *Worker) Beat(ctx context.Context) error {
 	data, err := fsx.ReadFile(filepath.Join(w.Dir, boardFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -195,7 +204,10 @@ func (w *Worker) Beat(ctx context.Context) error {
 	w.mu.Lock()
 	w.answer, w.replied = answer, replied
 	w.mu.Unlock()
-	return errors.Join(w.startTaken(), reportErr, replyErr)
+	if err := errors.Join(w.startTaken(), reportErr, replyErr); err != nil {
+		return fmt.Errorf("%w: %w", errUntold, err)
+	}
+	return nil
 }
 
 // reply takes each of replies, the Overlord's replies to the cards the
@@ -241,7 +253,7 @@ func (w *Worker) beatCall() (call beatCall, reportErr error, err error) {
 	}
 	reports, err := w.Report(started)
 	if err != nil {
-		return call, errors.Join(reportErr, fmt.Errorf("how the tasks this machine started for the board stand cannot be read: %w", err)), nil
+		return call, errors.Join(reportErr, err), nil
 	}
 	for _, id := range slices.Sorted(maps.Keys(started)) {
 		if report, isReported := reports[id]; isReported {
@@ -340,14 +352,15 @@ func (w *Worker) record(id string) (*tookRecord, error) {
 
 // startTaken starts the task the board says this home took, once: a start
 // a stop of this home cut short counts as started when the task's record
-// is here, and failed otherwise.
+// is here, and failed otherwise. A task whose record cannot be read is
+// left alone, which standing says.
 func (w *Worker) startTaken() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, placement := range w.answer.Taken {
 		record, err := w.took(placement)
 		if err != nil {
-			return err
+			continue
 		}
 		switch {
 		case record != nil && record.IsDone:

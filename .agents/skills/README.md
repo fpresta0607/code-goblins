@@ -10,7 +10,7 @@ This directory holds the skills Code Goblins itself provides, each tracked once,
   The checks live in `goblins project check`, so the skill is the same text for every harness and names no tool of one.
 - `reverse-engineer-site` - turns an existing site into an inventory a rebuild starts from: every route, each page's content, tables, images, downloads and layout, and every route it could not read.
   Its crawl step is `goblin-crawl`, the [crawler connector](../../docs/crawler.md) every goblin carries.
-- `smart-routing` - guides the CEO's worker model and reasoning effort choices through the existing lanes, current capabilities, quota and evidence of verified completion.
+- `smart-routing` - guides the CEO's worker model and reasoning effort choices through the existing lanes, current capabilities, quota and evidence of verified completion, and names the skills each task type loads on its brief's `skills:` line.
 
 The ceo-* skills are precise trigger entry points for the extracted operating contract.
 `ceo-delivery` owns selection at task intake and scout completion as well as validation, gate findings, publication and landing; its procedure remains in the delivery contract.

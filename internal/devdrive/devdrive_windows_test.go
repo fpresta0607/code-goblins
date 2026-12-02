@@ -75,11 +75,11 @@ func TestEveryStateHasOneShortNoteForTheBoard(t *testing.T) {
 		note    string
 	}{
 		"none yet":                  {with(nil), home.Home{Root: root}, "An optional drive that Defender scans in performance mode, so files open faster."},
-		"one here, not used yet":    {with(nil, drive(Trusted)), home.Home{Root: root}, "D: is a Dev Drive the worktrees and caches can move to."},
-		"on a trusted Dev Drive":    {with(nil, drive(Trusted)), moved, `The worktrees and caches are on D:\CodeGoblins.`},
-		"on one of unknown trust":   {with(nil, drive(TrustUnknown)), moved, `The worktrees and caches are on D:\CodeGoblins.`},
+		"one here, not used yet":    {with(nil, drive(Trusted)), home.Home{Root: root}, "D: is a Dev Drive the working copies and caches can move to."},
+		"on a trusted Dev Drive":    {with(nil, drive(Trusted)), moved, `The working copies and caches are on D:\CodeGoblins.`},
+		"on one of unknown trust":   {with(nil, drive(TrustUnknown)), moved, `The working copies and caches are on D:\CodeGoblins.`},
 		"on an untrusted Dev Drive": {with(nil, drive(Untrusted)), moved, "Windows does not trust D: yet, so performance mode is off."},
-		"on a plain drive":          {with(nil), home.Home{Root: root, DevDrive: `C:\CodeGoblins`}, "The worktrees and caches are on C:, which is not a Dev Drive."},
+		"on a plain drive":          {with(nil), home.Home{Root: root, DevDrive: `C:\CodeGoblins`}, "The working copies and caches are on C:, which is not a Dev Drive."},
 		"its drive not attached":    {with(nil), moved, "D: is not attached, so no goblin starts."},
 		"none can be made":          {with(func(m *Machine) { m.SystemFree = 99 * gigabyte }), home.Home{Root: root}, "Not available here because C: has 99 GB free, under the 100 GB a new Dev Drive needs."},
 		"one here it cannot use":    {with(func(m *Machine) { m.Defender = false }, drive(Trusted)), home.Home{Root: root}, "D: is not used because Microsoft Defender's real-time protection is off, and a Dev Drive's performance mode needs it on."},
@@ -123,7 +123,7 @@ func TestADevDriveInAFileSaysHowMuchOfItsDriveTheFileHolds(t *testing.T) {
 			report := Describe(m, moved, "")
 
 			// Assert
-			note := `The worktrees and caches are on D:\CodeGoblins.`
+			note := `The working copies and caches are on D:\CodeGoblins.`
 			if test.file != "" {
 				note += " " + strings.ToUpper(test.file[:1]) + test.file[1:] + "."
 			}

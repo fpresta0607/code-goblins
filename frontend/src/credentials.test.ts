@@ -12,7 +12,7 @@ const request = (changes: Partial<CredentialRequest> = {}): CredentialRequest =>
   task_generation: "", grant_service: "",
   project: "precisiondocs", names: ["STRIPE_SECRET_KEY", "DATABASE_URL"], plain: [], labels: {}, why: "Charge test cards", link: "", steps: [],
   window: false, window_state: "", received: [], mail: null,
-  env_file: "", existing: [], hints: [], services: {}, state: "open", saved: [], replaced: [], typed: [], fetched: [], written: [], reason: "",
+  env_file: "", existing: [], held: [], hints: [], services: {}, state: "open", saved: [], replaced: [], typed: [], fetched: [], written: [], reason: "",
   created_at: "2026-10-01T03:00:00Z", expires_at: "2026-10-02T03:00:00Z", closed_at: "", fetch: null, ...changes,
 });
 
@@ -43,11 +43,22 @@ test("a settled request says which names were saved for which project, or why it
   assert.equal(credentialSettled(request({ state: "saved", saved: ["STRIPE_SECRET_KEY", "DATABASE_URL"] })), "Saved STRIPE_SECRET_KEY and DATABASE_URL for precisiondocs");
   assert.equal(credentialSettled(request({ state: "saved", saved: ["STRIPE_SECRET_KEY"] })), "Saved STRIPE_SECRET_KEY for precisiondocs");
   assert.equal(credentialSettled(request({ state: "expired", reason: "Nobody saved it within 24 hours." })), "Nobody saved it within 24 hours.");
+  const outside = request({ state: "saved", existing: ["STRIPE_SECRET_KEY", "DATABASE_URL"] });
+  assert.deepEqual(credentialFinish(outside), { heading: "Stored", label: "Stored STRIPE_SECRET_KEY and DATABASE_URL for precisiondocs outside the card" });
 });
 
 test("the card asks only for the names not saved yet", () => {
   assert.deepEqual(stillNeeded(request({ saved: ["DATABASE_URL"] })), ["STRIPE_SECRET_KEY"]);
   assert.deepEqual(stillNeeded(request()), ["STRIPE_SECRET_KEY", "DATABASE_URL"]);
+});
+
+// #3029: a name the scope held when the card was filed stays asked until its
+// new value is saved, and one stored after filing, by any route, is done.
+test("the card asks for a name held at filing and not for one stored after it", () => {
+  const stored = request({ existing: ["STRIPE_SECRET_KEY", "DATABASE_URL"], held: ["DATABASE_URL"] });
+  assert.deepEqual(stillNeeded(stored), ["DATABASE_URL"]);
+  assert.equal(storedHow(stored, "STRIPE_SECRET_KEY"), "stored outside the card");
+  assert.equal(storedHow(request({ saved: ["STRIPE_SECRET_KEY"] }), "STRIPE_SECRET_KEY"), "pasted on the card");
 });
 
 test("a request says what it asks in one line, naming its names and its project", () => {
@@ -78,10 +89,10 @@ test("a request's link shows its site and page, without the scheme", () => {
 // CEO decision 3624: Run and the card behave the same. A stored name is typed
 // again only when he confirms replacing it.
 test("the terminal types the names the scope does not hold, and a stored one only once he confirms replacing it", () => {
-  const held = request({ existing: ["DATABASE_URL"] });
+  const held = request({ existing: ["DATABASE_URL"], held: ["DATABASE_URL"] });
   assert.deepEqual(terminalNames(held, []), ["STRIPE_SECRET_KEY"]);
   assert.deepEqual(terminalNames(held, ["DATABASE_URL"]), ["STRIPE_SECRET_KEY", "DATABASE_URL"]);
-  assert.deepEqual(terminalNames(request({ existing: ["DATABASE_URL"], saved: ["STRIPE_SECRET_KEY"] }), []), []);
+  assert.deepEqual(terminalNames(request({ existing: ["DATABASE_URL"], held: ["DATABASE_URL"], saved: ["STRIPE_SECRET_KEY"] }), []), []);
   assert.deepEqual(terminalNames(request({ saved: ["DATABASE_URL"] }), []), ["STRIPE_SECRET_KEY"]);
 });
 

@@ -30,7 +30,7 @@ export function removePlan(row: Pick<ConnectorRow, "level" | "group" | "name" | 
     return {
       canRemove: true,
       words: "Takes " + row.logoName + " out of the task record of " + row.origin + ", so it no longer loads from the goblin's next start, and its failure leaves this list. "
-        + "Its worktree and every other connection stay. If every goblin of its project gets it from the project's .mcp.json, or it comes from your Claude settings, nothing changes.",
+        + "Its working copy and every other connection stay. If every goblin of its project gets it from the project's .mcp.json, or it comes from your Claude settings, nothing changes.",
     };
   }
   return { canRemove: false, words: "Code Goblins does not declare " + row.name + (row.source ? ", read from " + row.source : "") + ", so Remove leaves it: change it where it lives." };

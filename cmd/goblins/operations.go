@@ -121,7 +121,7 @@ func runRoute(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		fmt.Fprintf(stderr, "goblins route: %v\n", e)
 		return 1
 	}
-	usable := usableLane(report, skipped, settings, quotaClock(runtime), inputs.Table.StartFloorPercent)
+	usable := usableLane(report, skipped, settings, quotaClock(runtime), inputs.Table, lastResortSpend(runtime, h.Data, checkout))
 	choice, e := routing.Choose(a, inputs.Table, usable)
 	if e != nil {
 		fmt.Fprintln(stderr, e)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +19,7 @@ import (
 // for it stands, as the machine's own board reads it, with its words
 // redacted and nothing that names its files, terminals or sessions. Once
 // cleanup retired the task, it sends the task's row in Completed and says it
-// finished. A task gone with no row of this placement only says it
-// finished, even when an earlier run of the same name left one.
+// finished, the first time it is asked.
 func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 	// Arrange
 	store, h := testStore(t)
@@ -35,15 +35,13 @@ func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 	if err := os.Remove(state.TaskMetaPath(h.State, "task-1")); err != nil {
 		t.Fatal(err)
 	}
-	for id, report := range map[string]string{"task-1": "done: PR https://github.com/example/demo/pull/7", "earlier-run": "done: PR https://github.com/example/demo/pull/3"} {
-		if err := state.AppendStatus(h.State, id, report); err != nil {
-			t.Fatal(err)
-		}
+	if err := state.AppendStatus(h.State, "task-1", "done: PR https://github.com/example/demo/pull/7"); err != nil {
+		t.Fatal(err)
 	}
 	if err := service.refreshHistory(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	finished, finishedErr := service.RemoteReports(map[string]time.Time{"task-1": placed, "gone": placed, "earlier-run": time.Now().UTC().Add(time.Hour)})
+	finished, finishedErr := service.RemoteReports(map[string]time.Time{"task-1": placed})
 
 	// Assert
 	if liveErr != nil || finishedErr != nil {
@@ -66,9 +64,80 @@ func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 	if err := json.Unmarshal(finished["task-1"].Task, &row); err != nil || !finished["task-1"].IsFinished || row.PR != "https://github.com/example/demo/pull/7" || row.Phase != "done" {
 		t.Errorf("the finished report is %+v, %+v (%v); want it finished with its pull request", finished["task-1"], row, err)
 	}
-	for _, id := range []string{"gone", "earlier-run"} {
-		if report, isReported := finished[id]; !isReported || !report.IsFinished || report.Task != nil {
-			t.Errorf("the report of %s is %+v (%t), want it finished with no row", id, report, isReported)
+}
+
+// A machine that finds a task's record gone with no row of this placement
+// in Completed says nothing of it until its own Completed was rebuilt
+// since, which would have brought the row: then it says the task finished,
+// with no row, even when an earlier run of the same name left one. A later
+// placement of the same name waits for a rebuild of its own.
+func TestAMachineSaysATaskGoneWithNoRowFinishedOnlyOnceItsCompletedWasRebuilt(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	service := &Service{Store: store, Instance: "instance"}
+	if err := state.AppendStatus(h.State, "earlier-run", "done: PR https://github.com/example/demo/pull/3"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	started := map[string]time.Time{"gone": now.Add(-time.Minute), "earlier-run": now.Add(time.Hour)}
+	rebuild := func() {
+		t.Helper()
+		if err := service.refreshHistory(context.Background(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rebuild()
+
+	// Act
+	before, beforeErr := service.RemoteReports(started)
+	rebuild()
+	after, afterErr := service.RemoteReports(started)
+	again, againErr := service.RemoteReports(map[string]time.Time{"gone": now})
+
+	// Assert
+	if beforeErr != nil || afterErr != nil || againErr != nil {
+		t.Fatal(beforeErr, afterErr, againErr)
+	}
+	if len(before) != 0 {
+		t.Errorf("before a rebuild the machine said %+v, want nothing", before)
+	}
+	for id := range started {
+		if report, isReported := after[id]; !isReported || !report.IsFinished || report.Task != nil {
+			t.Errorf("after a rebuild the report of %s is %+v (%t), want it finished with no row", id, report, isReported)
+		}
+	}
+	if len(again) != 0 {
+		t.Errorf("of a later placement of gone the machine said %+v at once, want nothing before a rebuild", again)
+	}
+}
+
+// A machine's report hides a key in every word of the task's row it sends,
+// as it does in its reason, activity and last report.
+func TestAMachineHidesAKeyInEveryWordOfItsReport(t *testing.T) {
+	// Arrange
+	store, _ := testStore(t)
+	service := &Service{Store: store, Instance: "instance"}
+	service.buildSnapshot = func() (Snapshot, error) {
+		return Snapshot{Tasks: []Task{{
+			ID: "task-1", GoblinTitle: "Keeper of token=abc123", Branch: "fix/token=abc123", ClosedIssue: "https://someone:abc123@github.com/example/demo/issues/3",
+			Evaluation: Evaluation{Phase: "waiting", WaitingOn: "https://someone:abc123@github.com/example/demo"},
+		}}}, nil
+	}
+
+	// Act
+	reports, err := service.RemoteReports(map[string]time.Time{"task-1": time.Now().UTC()})
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row remoteTask
+	if err := json.Unmarshal(reports["task-1"].Task, &row); err != nil {
+		t.Fatalf("the report is %+v: %v", reports, err)
+	}
+	for name, said := range map[string]string{"goblin title": row.GoblinTitle, "branch": row.Branch, "closed issue": row.ClosedIssue, "waiting on": row.WaitingOn} {
+		if !strings.Contains(said, "[redacted]") || strings.Contains(said, "abc123") {
+			t.Errorf("the report's %s is %q, want its key redacted", name, said)
 		}
 	}
 }
@@ -153,7 +222,7 @@ func TestTheBoardShowsATaskAsItsMachineSaysItStands(t *testing.T) {
 func TestATaskThatFinishedOnItsMachineIsInCompleted(t *testing.T) {
 	// Arrange
 	now := time.Now().UTC()
-	store, _, link := placedOnDesk(t, fleetlink.Placement{State: fleetlink.Finished, PlacedAt: now.Add(-2 * time.Hour), FinishedAt: now.Add(-time.Hour)}, `{"phase":"done","reason":"Delivered pull request; task cleaned up","pr":"https://github.com/example/demo/pull/7"}`)
+	store, _, link := placedOnDesk(t, fleetlink.Placement{State: fleetlink.Finished, PlacedAt: now.Add(-2 * time.Hour), FinishedAt: now.Add(-time.Hour), HasFinalRow: true}, `{"phase":"done","reason":"Delivered pull request; task cleaned up","pr":"https://github.com/example/demo/pull/7"}`)
 	old := fleetlink.Placement{ID: "old", Machine: "desk", Project: "demo", State: fleetlink.Finished, PlacedAt: now.Add(-9 * 24 * time.Hour), FinishedAt: now.Add(-8 * 24 * time.Hour)}
 	data, err := json.Marshal(old)
 	if err != nil {
@@ -187,5 +256,43 @@ func TestATaskThatFinishedOnItsMachineIsInCompleted(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(link.Dir, "finished", "old.json")); err != nil {
 		t.Errorf("old was not put away: %v", err)
+	}
+}
+
+// A task whose machine said it finished with no row in Completed shows
+// there as finished on its machine, with the goblin, report and pull
+// request of the last row its machine sent, and none of what that row said
+// it was doing then.
+func TestATaskThatFinishedOnItsMachineWithNoRowShowsAsFinishedThere(t *testing.T) {
+	for name, said := range map[string]string{
+		"working": `{"phase":"working","reason":"Writing tests","activity":"running go test","goblin_name":"Ursa","report":"working","last_report":"working: PR https://github.com/example/demo/pull/7 opened","pr":"https://github.com/example/demo/pull/7"}`,
+		"waiting": `{"phase":"waiting","reason":"Waits on another task","waiting_on":"task-2","goblin_name":"Ursa","report":"working","last_report":"working: PR https://github.com/example/demo/pull/7 opened","pr":"https://github.com/example/demo/pull/7"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			now := time.Now().UTC()
+			store, _, link := placedOnDesk(t, fleetlink.Placement{State: fleetlink.Finished, PlacedAt: now.Add(-2 * time.Hour), FinishedAt: now.Add(-time.Hour)}, said)
+			service := &Service{Store: store, Instance: "instance", Options: Options{Link: link}}
+
+			// Act
+			err := service.refreshHistory(context.Background(), now)
+			snapshot, snapshotErr := service.Snapshot()
+
+			// Assert
+			if err != nil || snapshotErr != nil {
+				t.Fatal(err, snapshotErr)
+			}
+			at := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == "finished:task" })
+			if at < 0 {
+				t.Fatalf("Completed shows no finished:task in %+v", snapshot.Tasks)
+			}
+			done := snapshot.Tasks[at]
+			if done.Phase != "stopped" || done.Reason != "Finished on desk" || done.Activity != "" || done.WaitingOn != "" {
+				t.Errorf("Completed shows %q %q, doing %q, waiting on %q; want it stopped, finished on desk, with nothing it did while it ran", done.Phase, done.Reason, done.Activity, done.WaitingOn)
+			}
+			if done.PR != "https://github.com/example/demo/pull/7" || done.GoblinName != "Ursa" || done.Report != "working" || done.LastReport != "working: PR https://github.com/example/demo/pull/7 opened" || !done.Archived {
+				t.Errorf("Completed shows %+v, want the goblin, report and pull request the desk last sent", done)
+			}
+		})
 	}
 }

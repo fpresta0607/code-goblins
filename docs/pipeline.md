@@ -102,12 +102,13 @@ Policy v6 needs a no-mistakes build that applies launch selections.
 That is the fork at `https://github.com/fpresta0607/no-mistakes` with its pull request 5, and with pull request 4, b05697a, which v5's Codex arguments already need.
 A pi gate needs one more, the fork's pull request 10, which teaches the launch assertion to prove a `pi` selection, so a build without it accepts the Codex and Claude Code chains only.
 A gate whose reviewer or fixer runs apart from its primary needs the fork's pull request 310, bb78421, which pins those roles, so a build without it gates only a task whose roles all run on one lane.
-The install puts in the build of that fork `install.ps1` pins, commit `c4383b9`, the head of the fork's main, and each release builds and signs it beside its own programs.
+The install puts in the build of that fork `install.ps1` pins, commit `8e8f25f`, on the fork's main, and each release builds and signs it beside its own programs.
 That main carries pull requests 4 to 10, the fix that gives a gate daemon a temporary directory of its own that outlives the goblin that started it (pull request 32), and the fix that hands the Test step's correction turn the whole response an agent refused, not a snippet of it (pull request 31), and the fix that makes a review with no answer text name what pi ended on and rerun once, not twice (pull request 34).
 It also carries pull requests 46, 49, 52, 56, 60, 61 and 72, and the change that holds a repair round's rereview to what the fix changed, keeping the previous round's verdict on each file the fix left alone that no open finding names (pull request 79).
 It also carries pull request 345, which sets the variables an `axi run --agent-env` names for every agent and step command of that run and of the runs started from it.
+It also carries pull request 496, which lets an authored admission name a current agent selection for its successor while it proves the predecessor's original one.
 The checked-in `config/pipeline.json` is v7, which needs the same build.
-no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` refuses one switched to it.
+no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` and an owner correction refuse one switched to it, the owner correction before it stops the parked run.
 
 ### A gate that only checks
 
@@ -145,7 +146,9 @@ Its path names it standing on its own, as a compiler, linter or stack trace prin
 Its base name before a colon or an opening parenthesis, at the start of a line or after whitespace, as a Go test failure prints `policy_test.go:42:`, names it only when the branch already changes a file in the same directory, the repository's root for a root-level file.
 A correction outside that scope, or one from another terminal, is refused before anything is sent, and the refusal names the CEO's `--admission-file` path.
 The driver then stops the parked run with native `axi abort`, reads its native terminal preflight, and writes the admission itself, beside the task's frozen policy, as `owner-admission-<run>.json`.
-That admission carries the run's own launch nonce, validation generation, intent and launch selection with today's trusted commit, and the task's frozen policy, so the correction is validated in the run's own validation family and every allowance the run spent stays spent.
+That admission carries the run's own launch nonce, validation generation and intent, and the task's frozen policy, so the correction is validated in the run's own validation family and every allowance the run spent stays spent.
+Its agents are the task's current harness, as a gate run's are: its `launch_assertion` is the launch selection `goblins pipeline run` would write at today's trusted commit, and the run's original selection goes beside it, as native stored it, in `predecessor_launch_assertion`, as proof only.
+So a correction still starts after the model or provider the run was launched on is gone, or after the task was switched to another harness.
 It goes through the same native `axi validate-authored --admission-file` and journal as the CEO's admission, and the task's status log records a `pipeline-owner-correction:` line with the run, step, findings and task.
 Anything wider, and every `validate-terminal`, stays the CEO's admission.
 
@@ -368,6 +371,8 @@ Unknown fields and trailing input are refused.
 Its `controller_policy` must exactly match this task's frozen policy hash, class and review cycles, as a controller assertion rather than proof of native historical policy.
 `historical_source_completeness` stays `unknown`; a clean candidate certifies none of the predecessor's missing dirty or untracked files.
 An unchanged terminal candidate also requires the native terminal protocol's independent `terminal_generation`, explicit `accept_unknown_source: true`, current trusted launch assertion and exact `source_anchors`.
+An authored admission's `launch_assertion` is its successor's own selection.
+It may differ from the predecessor's original one only when `predecessor_launch_assertion` carries that original selection exactly, as proof: without it native refuses any change to the original agent selection, and either refusal names the rule it applied.
 The driver checks task, project, canonical recorded worktree, branch, predecessor repository and exact full candidate commit/tree before delegating, requiring a clean worktree including untracked files and submodules; native atomically checks the immutable history, latest owner, original launch and intent, publication target, anchors and successor proof.
 Completed ordinary predecessors remain native-ineligible.
 To prevent a replaced input file from changing checked bindings, native receives a temporary byte-identical snapshot, deleted when the call ends.
@@ -711,6 +716,14 @@ A heavy run still grows toward its expected memory, so a light run admitted on m
 It is admitted by free memory, never by a count, so any number of light runs go beside the slots while memory covers them.
 A light run names its expected memory and its bound, as `goblins gate turn --light --memory 1GiB --execution-limit 15m` does, or takes no turn.
 At its bound it is ended with everything it started, and exits 124 with a last line that says the light run outlived its bound.
+A `goblins gate turn` run whose command the line's records show quick and small runs light without `--light` (#3065).
+The records are the line's own execution records in the report store, of the same command, word for word, in the same working folder.
+Its last three runs there, or as many as there are and at least one, must each have ended by itself with an exit code in under a minute, having committed under 1 GiB.
+A record whose command never started is no run of the command and is not counted.
+That is a record refused before its command started, at the end of its wait or on an interrupt, and one still pending in line or admitted, as a wait whose process was ended outright leaves it.
+It then runs light, expected to use 1 GiB and bounded at 2 minutes.
+A gate's Test step, a `--low-priority` run, a run that starts Docker or WSL, and one that names more `--memory` than 1 GiB or an `--execution-limit` of 2 minutes or less wait for a slot as before.
+When the 2 minutes end it, the run says so on standard error and runs its command again at once in a full turn, whose end and exit code are the run's.
 At capacity two the head of the line weighs what each light run may still use, as it weighs each slot's holder.
 A run started inside a light turn, as `goblins gate test` under its wrapper is, runs inside that turn.
 
@@ -858,7 +871,7 @@ On 2026-11-02 two review fixers each spent their whole hour in line behind six h
 
 **What it prints.**
 Every line of its own goes to standard error and starts with `goblins gate turn: `.
-With the turn free and memory above the floor it writes no line at all.
+With the turn free and memory above the floor it writes no line at all, but for the one [its page](commands/gate/turn.md) names for a goblin whose project's CI runs every test.
 As it starts to wait, whenever its place in line changes and once a minute, it says which run holds the turn and for how long, or what memory the machine is short of, and where it stands:
 
 ```text
@@ -880,8 +893,10 @@ A gate shows a step's output only once the step has ended, so while a run waits 
 - Standard output. `goblins` writes nothing to it, and the command inherits the handle.
 - Standard error. The command inherits the handle, after the lines above.
 - Standard input, the working folder and the environment. All inherited, with one variable added, `GOBLINS_VERIFY_TURN`, described below.
-- The exit code. It is the command's own, whatever it is, but for a run its `--execution-limit` ended, which exits 124 even if its command exited zero.
-- The command's limits. `goblins` adds no timeout but the `--execution-limit` its caller gives, and raises none.
+- The exit code. It is the command's own, whatever it is, but for a run its `--execution-limit` or the line's hold ended, which exits 124 even if its command exited zero.
+- The command's limits. `goblins` adds no timeout but the `--execution-limit` its caller gives and the line's hold of a heavy run, as **A turn's hold** above says, and raises none.
+- A light run its records gave. When the 2 minute bound ends a light run its records gave it, the command runs again in a full turn on the same standard output, error and input.
+  So its output can hold the ended run's partial output before the full run's, and a command with side effects runs twice.
 
 **When no command runs.**
 

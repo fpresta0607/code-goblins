@@ -166,3 +166,39 @@ test("Choose this answer in the image gallery sends nothing while the board's co
   await expect(page.getByRole("dialog").getByRole("button", { name: "Choose this answer" })).toHaveCount(0);
   expect(sent).toEqual([]);
 });
+
+test("Choose this answer in the image gallery waits while a file for Other is still being kept", async ({ page }) => {
+  // Arrange: the board holds the upload open until release, as a slow keep does.
+  const sent = await record(page);
+  let uploads = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/composer/file**", async (route) => {
+    uploads += 1;
+    await held;
+    await route.fulfill({ status: 201, json: { path: "C:\\state\\composer-files\\pasted-1.txt" } });
+  });
+  const card = await openCard(page, "?images");
+  await card.getByRole("button", { name: /^Other/ }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await card.getByRole("button", { name: "Add files", exact: true }).click();
+  await (await chooser).setFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("the plan") });
+  await expect.poll(() => uploads).toBe(1);
+  await expect(card.getByRole("button", { name: "Keep 01:00", exact: true })).toBeDisabled();
+
+  // Act
+  await card.getByRole("button", { name: "View the image for Keep 01:00 full size" }).click();
+
+  // Assert
+  const choose = page.getByRole("dialog").getByRole("button", { name: "Choose this answer" });
+  await expect(page.getByRole("dialog").getByRole("group", { name: /^Image 2 of 2/ })).toBeVisible();
+  await expect(choose).toHaveCount(0);
+  expect(sent).toEqual([]);
+
+  // Act
+  release();
+
+  // Assert: once the file is kept, the gallery offers the choice again.
+  await expect(choose).toBeVisible();
+  expect(sent).toEqual([]);
+});

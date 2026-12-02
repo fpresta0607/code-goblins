@@ -475,7 +475,15 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 					Class        string `json:"class"`
 					ReviewCycles int    `json:"review_cycles"`
 				} `json:"controller_policy"`
-				Reason string `json:"reason"`
+				LaunchAssertion struct {
+					TrustedSHA string `json:"trusted_sha"`
+					Profiles   map[string][]struct {
+						Harness string `json:"harness"`
+						Model   string `json:"model"`
+					} `json:"profiles"`
+				} `json:"launch_assertion"`
+				PredecessorLaunchAssertion json.RawMessage `json:"predecessor_launch_assertion"`
+				Reason                     string          `json:"reason"`
 			}
 			if err := json.Unmarshal(native.admission, &admission); err != nil {
 				t.Fatalf("admission %s: %v", native.admission, err)
@@ -485,6 +493,12 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 			}
 			if admission.ControllerPolicy.SHA256 != selection.Hash || admission.ControllerPolicy.Class != "high-risk" || admission.ControllerPolicy.ReviewCycles != 3 {
 				t.Fatalf("controller policy = %+v, want the task's frozen high-risk cap of 3, renewed by nothing", admission.ControllerPolicy)
+			}
+			if primary := admission.LaunchAssertion.Profiles["primary"]; len(admission.LaunchAssertion.TrustedSHA) != 40 || len(primary) == 0 || primary[0].Harness != "claude" || primary[0].Model != "claude-opus-5-5" {
+				t.Fatalf("launch assertion = %+v, want the task's current claude selection at today's trusted commit", admission.LaunchAssertion)
+			}
+			if string(admission.PredecessorLaunchAssertion) != `{"trusted_sha":"old","apply":true}` {
+				t.Fatalf("predecessor launch assertion = %s, want the run's original selection as proof", admission.PredecessorLaunchAssertion)
 			}
 			lines, err := state.TailStatus(h.State, "task", 10)
 			if err != nil {
@@ -538,6 +552,37 @@ func TestPipelineOwnerCorrectionRefusesAnythingElseBeforeStoppingTheRun(t *testi
 				t.Fatalf("a refused correction reached native: %q", native.native)
 			}
 		})
+	}
+}
+
+// A task switched to a harness no gate can prove has its owner correction
+// refused before the parked run is stopped, naming the switch that fixes it.
+func TestPipelineOwnerCorrectionOnAHarnessWithNoGateIsRefusedBeforeStoppingTheRun(t *testing.T) {
+	// Arrange
+	h, nm, wt, _, native := ownerStage(t, "lint", 7)
+	ownerCommit(t, wt, map[string]string{"b.go": "b2\n"})
+	inGoblinTerminal(t, h.State, "task")
+	meta, err := state.ReadTaskMeta(h.State, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Harness = "gemini"
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", "lint-failure"}, &bytes.Buffer{})
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), `"gemini"`) || !strings.Contains(err.Error(), "goblins switch task --harness <harness>") {
+		t.Fatalf("error = %v, want one naming gemini and the switch to a gate harness", err)
+	}
+	if len(native.native) != 0 {
+		t.Fatalf("a refused correction reached native: %q", native.native)
+	}
+	if _, err := os.Stat(filepath.Join(meta.TaskTmp, "owner-admission-"+ownerRun+".json")); !os.IsNotExist(err) {
+		t.Fatalf("owner admission file stat = %v, want none written", err)
 	}
 }
 

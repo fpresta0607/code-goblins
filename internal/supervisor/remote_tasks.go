@@ -45,25 +45,42 @@ type remoteTask struct {
 // it works for, placed at the time given, how it stands as this home's
 // board reads it, with the cards it raised here, as many as one report
 // holds: its row while its record is here, and once cleanup retired it,
-// that it finished, with its row in Completed of that placement while this
-// home has it. A task whose record is here with no row yet is left out.
+// that it finished, with its row in Completed of that placement. A task
+// whose record is here with no row yet is left out, and so is one whose
+// record is gone with no row in Completed until this home rebuilt
+// Completed since it first found the record gone: then it only says the
+// task finished.
 func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetlink.Report, error) {
-	finished := map[string]bool{}
+	goneSince := map[string]uint64{}
 	for id := range started {
 		_, err := os.Stat(state.TaskMetaPath(s.Store.Home.State, id))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		finished[id] = err != nil
+		if err != nil {
+			goneSince[id] = 0
+		}
 	}
-	snapshot, err := s.Snapshot()
+	s.mu.Lock()
+	revision, rebuilt := s.revision, s.historyDone
+	if s.gone == nil {
+		s.gone = map[string]uint64{}
+	}
+	for id := range goneSince {
+		if _, isSeen := s.gone[id]; !isSeen {
+			s.gone[id] = s.historyBegun
+		}
+		goneSince[id] = s.gone[id]
+	}
+	s.mu.Unlock()
+	snapshot, err := s.SnapshotSince(revision)
 	if err != nil {
 		return nil, err
 	}
 	items := boardItems(s.Store.Snapshot())
 	reports := map[string]fleetlink.Report{}
 	for id, placedAt := range started {
-		isFinished := finished[id]
+		since, isFinished := goneSince[id]
 		at := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == id })
 		if isFinished {
 			// A row of the same name from before this placement is another
@@ -73,7 +90,7 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 			})
 		}
 		switch {
-		case at < 0 && isFinished:
+		case at < 0 && isFinished && rebuilt > since:
 			reports[id] = fleetlink.Report{IsFinished: true}
 			continue
 		case at < 0:
@@ -81,9 +98,9 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 		}
 		task := snapshot.Tasks[at]
 		row := remoteTask{
-			GoblinName: task.GoblinName, GoblinTitle: task.GoblinTitle, Harness: task.Harness, Model: task.Model, Effort: task.Effort, Mode: task.Mode, Branch: task.Branch,
-			Phase: task.Phase, Reason: redact(bounded(task.Reason, 1000)), WaitingOn: task.WaitingOn,
-			Activity: redact(bounded(task.Activity, 2000)), Report: task.Report, LastReport: redact(bounded(task.LastReport, 2000)), ClosedIssue: task.ClosedIssue,
+			GoblinName: task.GoblinName, GoblinTitle: redact(bounded(task.GoblinTitle, 200)), Harness: task.Harness, Model: task.Model, Effort: task.Effort, Mode: task.Mode, Branch: redact(bounded(task.Branch, 250)),
+			Phase: task.Phase, Reason: redact(bounded(task.Reason, 1000)), WaitingOn: redact(bounded(task.WaitingOn, 200)),
+			Activity: redact(bounded(task.Activity, 2000)), Report: task.Report, LastReport: redact(bounded(task.LastReport, 2000)), ClosedIssue: redact(bounded(task.ClosedIssue, 200)),
 			ReportedAt: task.ReportedAt, RetiredAt: task.RetiredAt, PR: task.PR, Verified: task.Verified, At: task.At,
 		}
 		row.Questions, row.Reviews = s.tasksCards(id, items)
@@ -103,6 +120,13 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 		}
 		reports[id] = fleetlink.Report{Task: data, IsFinished: isFinished}
 	}
+	s.mu.Lock()
+	for id, report := range reports {
+		if report.IsFinished {
+			delete(s.gone, id)
+		}
+	}
+	s.mu.Unlock()
 	return reports, nil
 }
 
@@ -161,7 +185,10 @@ func remoteRow(link *fleetlink.Board, id string, task *Task) error {
 
 // finishedElsewhere are the tasks that finished on the machines that work
 // for this board within the history window, as their machines last said,
-// once those that finished before it are put away.
+// once those that finished before it are put away. One whose machine said
+// it finished with no row in Completed shows only who worked on it, what
+// it last reported and its pull request of the row its machine last sent,
+// which was of the task still running.
 func (s *Service) finishedElsewhere(now time.Time) ([]Task, error) {
 	link := s.Options.Link
 	if link == nil {
@@ -180,9 +207,13 @@ func (s *Service) finishedElsewhere(now time.Time) ([]Task, error) {
 			continue
 		}
 		task := placedTask(placement)
-		task.ID, task.Title, task.Phase, task.Reason = "finished:"+placement.ID, cmp.Or(placement.Title, placement.ID), "stopped", "Finished on "+placement.Machine
+		finished := "Finished on " + placement.Machine
+		task.ID, task.Title, task.Phase, task.Reason = "finished:"+placement.ID, cmp.Or(placement.Title, placement.ID), "stopped", finished
 		if err := remoteRow(link, placement.ID, &task); err != nil {
 			return nil, err
+		}
+		if !placement.HasFinalRow {
+			task.Phase, task.Reason, task.Activity, task.WaitingOn = "stopped", finished, "", ""
 		}
 		task.Archived, task.At = true, placement.FinishedAt
 		tasks = append(tasks, task)

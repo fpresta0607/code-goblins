@@ -242,11 +242,17 @@ type Options struct {
 	// (pc_restart.go).
 	RestartWindows func() error
 	EndHeavyRuns   func() ([]string, error)
+	// Fleet is the fleet this supervisor owns, which the board's Quit and
+	// goblins quit end. Without it neither quits (quit.go).
+	Fleet *Fleet
 	// Clocks reads the machine's two clocks at once, which time a fleet
 	// reading: the wall clock, which runs on while the machine sleeps, and
 	// how long the machine has been awake, which its sleep does not move;
 	// nil reads the machine's (machineClocks).
 	Clocks func() (wall time.Time, awake time.Duration)
+	// Zone is the owner's time zone, which a scheduled ask's time of day is
+	// in. nil runs no scheduled asks, as in an example home.
+	Zone *time.Location
 }
 
 type Service struct {
@@ -266,6 +272,11 @@ type Service struct {
 	// each live goblin's failing calls (repeated_calls.go). Only that reading
 	// touches it.
 	repeatedCalls map[string]*callWatch
+	// scheduledAsks is the rules of goblins schedule as the fleet wakes'
+	// last reading found them, and scheduledAsksErr why it could not read
+	// them, which the board shows (scheduled_asks.go).
+	scheduledAsks    []ScheduledAsk
+	scheduledAsksErr error
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -285,6 +296,13 @@ type Service struct {
 	history              []Task
 	revision             uint64
 	subscribers          map[chan struct{}]struct{}
+	// historyBegun counts the rebuilds of Completed begun, and historyDone is
+	// the count of the last one that finished. gone holds, for each task this
+	// home started for the board it works for whose record RemoteReports
+	// found gone, historyBegun when it first found it gone, until it says
+	// the task finished.
+	historyBegun, historyDone uint64
+	gone                      map[string]uint64
 	// pullRequests is what GitHub last said about each finished task's pull
 	// request the history shows; only keepHistory touches it.
 	pullRequests map[string]pullRequestState
@@ -428,6 +446,9 @@ type Service struct {
 	// while it stops the fleet and after it stopped short; starts guards it
 	// (pc_restart.go).
 	pcRestart *PCRestart
+	// quit is the quit the Overlord's Quit or goblins quit began, guarded by
+	// starts (quit.go).
+	quit *Quit
 	// poolsKept is when the record of the kernel's pools last kept a
 	// sample, and poolGrowth the tags that grew most since the sign-in
 	// began as of that sample; mu guards both (kernel_pools.go).
@@ -916,9 +937,9 @@ func (s *Service) watchForStop(ctx context.Context) {
 // successor its stop request named, an update or an install restarting it,
 // which is handed the lock so that it is never free in between, or else by
 // releasing it. A successor that no longer runs is handed nothing. It leaves
-// the fleet running first (Options.LeaveFleet).
+// the fleet running first (Options.LeaveFleet), unless a quit ended it.
 func (s *Service) letGoOfWatchLock() {
-	if s.Options.LeaveFleet != nil {
+	if s.Options.LeaveFleet != nil && !s.hasQuit() {
 		s.Options.LeaveFleet()
 	}
 	if successor := int(s.successor.Load()); successor != 0 {
@@ -1152,6 +1173,10 @@ func deliveredPR(lines []string, generation string) string {
 // merged into fleet repositories, and what GitHub says of the finished
 // tasks' other pull requests.
 func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
+	s.mu.Lock()
+	s.historyBegun++
+	rebuild := s.historyBegun
+	s.mu.Unlock()
 	history := finishedTasks(s.Store.Home, &s.historyReads, now)
 	elsewhere, elsewhereErr := s.finishedElsewhere(now)
 	history = append(history, elsewhere...)
@@ -1183,7 +1208,8 @@ func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
 	}
 	err = errors.Join(err, s.withPullRequestStates(ctx, history, now))
 	s.mu.Lock()
-	s.history = history
+	s.history, s.historyDone = history, rebuild
+	s.revision++
 	s.mu.Unlock()
 	return err
 }
@@ -1904,6 +1930,10 @@ type Snapshot struct {
 	// PCRestart is the restart of the PC the Overlord's Restart PC began,
 	// absent when none runs or stopped short.
 	PCRestart *PCRestart `json:"pc_restart,omitempty"`
+	// Quit is the quit the Overlord began, and Quittable says this board
+	// owns a fleet it can quit.
+	Quit      *Quit `json:"quit,omitempty"`
+	Quittable bool  `json:"quittable,omitempty"`
 	// Scheduling is what the scheduler started, resumed or found waiting at
 	// its last reading with memory free, for the meter's line; absent while
 	// memory is short or nothing schedules.
@@ -1928,6 +1958,9 @@ type Snapshot struct {
 	// AFK is AFK mode, the Overlord's switch for running the fleet while he
 	// is away, as the board shows it.
 	AFK AFKView `json:"afk"`
+	// ScheduledAsks are the rules goblins schedule keeps, each with its next
+	// run and its last.
+	ScheduledAsks []ScheduledAsk `json:"scheduled_asks,omitempty"`
 	// Projects names each live GitHub project's repository on the board and
 	// the people active there.
 	Projects []ProjectPeople `json:"projects"`
@@ -1967,6 +2000,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
 	}
+	out.ScheduledAsks = s.scheduledAsks
+	if s.scheduledAsksErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.scheduledAsksErr.Error())
+	}
 	history := append([]Task(nil), s.history...)
 	checked, checkedIdentity := s.registration, s.registrationIdentity
 	for i := range d.Activity {
@@ -2000,6 +2037,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Comeback = s.comebackView()
 	out.Crossing = s.crossingView()
 	out.PCRestart = s.pcRestartView()
+	out.Quit = s.quitView()
+	out.Quittable = s.Options.Fleet != nil && !s.Options.Example
 	if view, issue := s.startAtLoginView(); issue != "" {
 		out.Issues = append(slices.Clone(out.Issues), issue)
 	} else {

@@ -999,3 +999,107 @@ func TestAMachinePairedWithAnotherBoardKeepsTheFirstBoardsTasksToItself(t *testi
 		t.Errorf("the desk told of %d tasks and took replies for %q, want neither", asked, taken)
 	}
 }
+
+// The board keeps whether a machine said a task finished with its row in
+// Completed: with no row, the row it keeps is the last one the machine sent
+// while the task ran.
+func TestTheBoardKeepsWhetherATaskFinishedWithItsRow(t *testing.T) {
+	for name, c := range map[string]struct {
+		final      []byte
+		isFinalRow bool
+		kept       string
+	}{
+		"with its row in Completed": {final: []byte(`{"phase":"done"}`), isFinalRow: true, kept: `{"phase":"done"}`},
+		"with no row":               {kept: `{"phase":"working"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			f := newFleet(t)
+			desk := f.pairedHome(t, deskHost, Reading{}, nil)
+			f.started(t, desk, "task")
+			report := Report{Task: []byte(`{"phase":"working"}`)}
+			desk.worker.Report = func(map[string]time.Time) (map[string]Report, error) {
+				return map[string]Report{"task": report}, nil
+			}
+			desk.beat(t)
+			report = Report{Task: c.final, IsFinished: true}
+
+			// Act
+			desk.beat(t)
+
+			// Assert
+			placed := f.placed(t, "task")
+			kept, err := f.board.Reported("task")
+			if err != nil || placed.State != Finished || placed.HasFinalRow != c.isFinalRow || string(kept) != c.kept {
+				t.Errorf("the task is %s with its row in Completed %t, and the board keeps %s (%v); want it finished, %t, keeping %s", placed.State, placed.HasFinalRow, kept, err, c.isFinalRow, c.kept)
+			}
+		})
+	}
+}
+
+// A machine whose board heard its beat but that could not say how its
+// tasks stand says so in its log, and not that the board did not hear it.
+func TestAMachineThatCouldNotSayHowItsTasksStandSaysSo(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	desk.worker.Report = func(map[string]time.Time) (map[string]Report, error) { return nil, errors.New("the snapshot failed") }
+	said := make(chan string, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	ran := make(chan struct{})
+
+	// Act
+	go func() {
+		defer close(ran)
+		desk.worker.Run(ctx, func(line string) {
+			select {
+			case said <- line:
+			default:
+			}
+		})
+	}()
+	line := ""
+	select {
+	case line = <-said:
+	case <-time.After(time.Minute):
+	}
+	cancel()
+	<-ran
+
+	// Assert
+	if !strings.HasPrefix(line, "link: this machine could not say how its tasks stand: ") || !strings.Contains(line, "the snapshot failed") {
+		t.Errorf("the machine said %q, want that it could not say how its tasks stand, and why", line)
+	}
+}
+
+// A machine whose record of the task it took cannot be read says so once
+// in a beat, and starts nothing.
+func TestAMachineSaysARecordOfATaskItTookItCannotReadOnce(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.place(t, "task", "desk")
+	desk.beat(t)
+	if err := os.MkdirAll(filepath.Join(desk.worker.Dir, tookDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(desk.worker.Dir, tookDir, "task.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unreadable := json.Unmarshal([]byte("{"), &tookRecord{})
+
+	// Act
+	var errs []error
+	for range 2 {
+		errs = append(errs, desk.worker.Beat(context.Background()))
+	}
+
+	// Assert
+	if f.placed(t, "task").State != Taken || len(desk.started()) != 0 {
+		t.Fatalf("the task is %s and the desk ran %q, want it taken and nothing run", f.placed(t, "task").State, desk.started())
+	}
+	if said := fmt.Sprint(errs[1]); strings.Count(said, unreadable.Error()) != 1 || !strings.Contains(said, "record of task cannot be read") {
+		t.Errorf("the second beat said %q, want the unreadable record said once", said)
+	}
+}
