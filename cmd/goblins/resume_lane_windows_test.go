@@ -11,6 +11,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/openrouter"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
@@ -145,6 +146,54 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 			}
 			if _, choiceErr := state.ReadEngineChoice(h.State, meta.ID); !errors.Is(choiceErr, os.ErrNotExist) {
 				t.Fatalf("engine choice after resume = %v, want none left behind", choiceErr)
+			}
+		})
+	}
+}
+
+// A goblin a resume once rerouted onto the OpenRouter lane is recorded as
+// chosen by hand, under the lane name "explicit", and still resumes only
+// under the cap (#3033).
+func TestResumeOnTheOpenRouterLaneUnderAnyLaneNameAnswersToTheCap(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		monthUSD    float64
+		wantRefusal string
+	}{
+		{name: "the month under its cap", monthUSD: 5},
+		{name: "the month at its cap", monthUSD: 20, wantRefusal: "pi stand-in/model can no longer run (OpenRouter spent $20.00 this month, at its $20.00 monthly cap), and its harness was chosen by hand"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			h := primaryHomeFixture(t)
+			writeTestFile(t, filepath.Join(h.Data, "routing.json"), lastResortTable)
+			writeTestFile(t, filepath.Join(h.Root, "config", "fleet.json"), cappedFleet)
+			meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: "pi", Model: "stand-in/model", Effort: "medium", RouteLane: "explicit", RouteReason: "engine changed by the CEO", Brief: briefOfKind(t, "scout", "Find why the card is red."), Worktree: t.TempDir()}
+			prior := state.Lifecycle{Session: "session-1", Started: time.Now().Add(-time.Hour), Handoff: "saved handoff", HandoffSaved: true}
+			report := claudeWeeks(t, time.Now().UTC(), map[string]float64{"claude": 3})
+			var request spawn.SwitchRequest
+			isSwitched := false
+			runtime := commandRuntime{
+				switchTask: func(_ context.Context, _ home.Home, selected spawn.SwitchRequest) (spawn.SwitchResult, error) {
+					request, isSwitched = selected, true
+					return spawn.SwitchResult{}, nil
+				},
+				quota:    func(context.Context) (quota.Report, string) { return report, "" },
+				keySpend: func(context.Context, openrouter.Source) openrouter.Reading { return monthSpend(test.monthUSD) },
+			}
+
+			// Act
+			err := resumeTask(t.Context(), h, runtime, &resumeRunner{}, pipeline.Reader{}, meta, &prior, nil)
+
+			// Assert
+			if test.wantRefusal != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantRefusal) || isSwitched {
+					t.Fatalf("resume = %v, switched %v; want no terminal and a refusal naming %q", err, isSwitched, test.wantRefusal)
+				}
+				return
+			}
+			if err != nil || !isSwitched || request.Harness != "" || request.ResumeSession != "session-1" {
+				t.Fatalf("resume = %v, request %+v; want it resumed on its own engine and conversation", err, request)
 			}
 		})
 	}

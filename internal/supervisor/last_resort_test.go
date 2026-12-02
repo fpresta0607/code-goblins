@@ -1,6 +1,8 @@
 package supervisor
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
 	"github.com/fpresta0607/code-goblins/internal/openrouter"
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -53,11 +56,14 @@ func openRouterOffers(t *testing.T, stateDir string) []wake.Record {
 }
 
 func TestEveryClaudeAccountSpentOffersOpenRouterOnce(t *testing.T) {
+	const flooredAtZero = `{"openrouter_cap":{"monthly_usd":20,"task_usd":2},"weekly_floor_percent":{"claude":0}}`
 	for _, test := range []struct {
 		name            string
 		accounts        []string
 		isCapped        bool
+		fleet           string
 		hasNoLastResort bool
+		isSessionSpent  bool
 		used            map[string]float64
 		wantChoice      string
 	}{
@@ -67,6 +73,9 @@ func TestEveryClaudeAccountSpentOffersOpenRouterOnce(t *testing.T) {
 		{name: "one account with week left", accounts: []string{"one", "two"}, isCapped: true, used: map[string]float64{"claude:one": 97, "claude:two": 50}},
 		{name: "Claude with week left", isCapped: true, used: map[string]float64{"claude": 50}},
 		{name: "no last resort lane", isCapped: true, hasNoLastResort: true, used: map[string]float64{"claude": 97}},
+		{name: "the five-hour session spent with week left", isCapped: true, isSessionSpent: true},
+		{name: "a floor of 0 and the week used up", fleet: flooredAtZero, used: map[string]float64{"claude": 100}, wantChoice: "Go on with OpenRouter up to the $20.00 monthly cap"},
+		{name: "a floor of 0 with a sliver of week left", fleet: flooredAtZero, used: map[string]float64{"claude": 99}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -81,9 +90,15 @@ func TestEveryClaudeAccountSpentOffersOpenRouterOnce(t *testing.T) {
 			if !test.isCapped {
 				fleet = `{}`
 			}
-			writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), fleet)
+			writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), cmp.Or(test.fleet, fleet))
 			now := time.Now().UTC().Truncate(time.Second)
 			report := accountsReport(test.used, now.Add(time.Hour))
+			if test.isSessionSpent {
+				report.Providers["claude"] = quota.Provider{Known: true, Windows: []quota.Window{
+					{ID: "five_hour", Kind: "session", WindowSeconds: 18000, PercentUsed: 100, ResetsAt: now.Add(time.Hour)},
+					{ID: "seven_day", Kind: "weekly", WindowSeconds: 604800, PercentUsed: 26, ResetsAt: now.Add(5 * 24 * time.Hour)},
+				}, Scopes: map[string]quota.Scope{"all_models": {Name: "all_models", Known: true, BoundedBy: []string{"five_hour", "seven_day"}}}}
+			}
 
 			// Act, twice, as two fleet readings of one set of resets do
 			allowancePass(t, s, &fleetWakes{}, report, now)
@@ -152,6 +167,52 @@ func TestAScoutStartWaitsWhileOpenRouterIsPastItsCap(t *testing.T) {
 			// Assert
 			if isHeld != test.isHeld {
 				t.Fatalf("held = %v, want %v", isHeld, test.isHeld)
+			}
+		})
+	}
+}
+
+// The scheduler reads the key's spend through the home's own reader: with
+// Claude at its weekly floor, a queued scout starts over OpenRouter under the
+// $20 cap and waits once the month reaches it.
+func TestTheSchedulerStartsAQueuedScoutOverOpenRouterOnlyUnderItsCap(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		monthUSD    float64
+		shouldStart bool
+	}{
+		{name: "the month under its cap", monthUSD: 5, shouldStart: true},
+		{name: "the month at its cap", monthUSD: 20},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			spawner := &spawnRecorder{}
+			handler, h := startBoard(t, 8*gigabyte, spawner)
+			queueBriefedTask(t, h, "- **next-task** - Ship it", strings.Replace(plainBrief, "mode: no-mistakes", "kind: scout\nmode: no-mistakes", 1))
+			writeFile(t, filepath.Join(h.Data, "routing.json"), lastResortTable)
+			writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), cappedFleet(t))
+			now := time.Now().UTC()
+			report := weekReport("claude", 97, now.Add(time.Hour))
+			handler.Service.Options.Quota = func(context.Context) (quota.Report, string) { return report, "" }
+			handler.Service.Options.KeySpend = func(context.Context, openrouter.Source) openrouter.Reading {
+				month := test.monthUSD
+				return openrouter.Reading{Status: openrouter.StatusAvailable, MonthUSD: &month}
+			}
+
+			// Act
+			if err := handler.Service.checkFleet(t.Context(), now); err != nil {
+				t.Fatal(err)
+			}
+
+			// Assert
+			if !test.shouldStart {
+				if calls := awaitRecorded(t, spawner, 1); len(calls) != 0 {
+					t.Fatalf("started past the OpenRouter cap: %v", calls)
+				}
+				return
+			}
+			if calls := awaitDispatch(t, handler.Service, spawner, 1); calls[0][0] != "spawn" || calls[0][1] != "next-task" {
+				t.Fatalf("dispatches=%v, want next-task spawned", calls)
 			}
 		})
 	}

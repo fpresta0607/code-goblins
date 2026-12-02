@@ -50,6 +50,14 @@ func LastResortOpen(limit *fleetconfig.OpenRouterCap, read func() openrouter.Rea
 	return true, fmt.Sprintf("OpenRouter spent $%.2f of its $%.2f monthly cap", *reading.MonthUSD, limit.MonthlyUSD)
 }
 
+// IsLastResortLane says whether lane runs as table's last resort lane does,
+// on its harness and model, whatever lane name a task recorded it under. A
+// table that names no last resort lane has none.
+func IsLastResortLane(table routing.Table, lane routing.ExecutionLane) bool {
+	lastResort, isDefined := table.Lanes[table.LastResort.Lane]
+	return table.LastResort.Lane != "" && isDefined && lane.Harness == lastResort.Harness && lane.Model == lastResort.Model
+}
+
 // lastResortReading reads the spend of the OpenRouter key a goblin of a
 // project on the last resort lane runs on, within a bound, once for each
 // project a scheduler pass asks about.
@@ -83,11 +91,12 @@ func claudeAllowances(settings fleetconfig.Settings) []string {
 	return allowances
 }
 
-// offerOpenRouter wakes the CEO once for each set of resets every Claude
-// allowance is at its weekly floor until, while the home's routing table
-// names a last resort lane, so it asks the Overlord one question: go on with
-// OpenRouter up to its cap, send build work there too, or wait (#3033).
-func (s *Service) offerOpenRouter(settings fleetconfig.Settings, watched *fleetWakes) error {
+// offerOpenRouter wakes the CEO, while the home's routing table names a last
+// resort lane and every Claude allowance's week in report is at its weekly
+// floor, used up at a floor of 0, once for each set of resets, so it asks the
+// Overlord one question: go on with OpenRouter up to its cap, send build work
+// there too, or wait (#3033). A used-up session is no such week.
+func (s *Service) offerOpenRouter(settings fleetconfig.Settings, report quota.Report, now time.Time) error {
 	policy, err := routing.Load(s.Store.Home.Data)
 	if err != nil {
 		return nil
@@ -98,11 +107,11 @@ func (s *Service) offerOpenRouter(settings fleetconfig.Settings, watched *fleetW
 	}
 	var resets []string
 	for _, allowance := range claudeAllowances(settings) {
-		floor := watched.AllowanceFloors[allowance+"/all_models"]
-		if !floor.IsLow {
+		reset, isLow := weeklyReset(report, allowance, "", settings.WeeklyFloor(allowance), now)
+		if !isLow {
 			return nil
 		}
-		resets = append(resets, allowance+" until "+floor.Reset.UTC().Round(time.Minute).Format(time.RFC3339))
+		resets = append(resets, allowance+" until "+reset.UTC().Round(time.Minute).Format(time.RFC3339))
 	}
 	slices.Sort(resets)
 	lane := table.Lanes[table.LastResort.Lane]

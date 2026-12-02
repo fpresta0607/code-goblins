@@ -260,7 +260,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			}
 			inputs.Table.Lanes[name] = lane
 		}
-		usable := usableLane(report, skipped, settings, now, inputs.Table.StartFloorPercent, inputs.Table.LastResort.Lane, lastResortSpend(runtime, h.Data, *project))
+		usable := usableLane(report, skipped, settings, now, inputs.Table, lastResortSpend(runtime, h.Data, *project))
 		choice, err := routing.Choose(assessment, inputs.Table, usable)
 		if err != nil {
 			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
@@ -497,15 +497,15 @@ func quotaClock(runtime commandRuntime) time.Time {
 // whose provider or model scope is exhausted now, or at the weekly floor
 // settings keep for its provider, is unusable; no evidence is usable. A
 // Claude lane is usable while one of the Claude accounts the home names is.
-// The table's last resort lane, named lastResort, is usable only while
+// A lane that runs as table's last resort lane is usable only while
 // supervisor.LastResortOpen says so of the spend readSpend reads. A skipped
 // quota check checks nothing else.
-func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, startFloor float64, lastResort string, readSpend func() openrouter.Reading) routing.Usable {
-	if skipped != "" && lastResort == "" {
+func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, table routing.Table, readSpend func() openrouter.Reading) routing.Usable {
+	if skipped != "" && table.LastResort.Lane == "" {
 		return nil
 	}
 	return func(lane routing.ExecutionLane) (bool, string) {
-		if lastResort != "" && lane.Name == lastResort {
+		if supervisor.IsLastResortLane(table, lane) {
 			if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
 				return false, note
 			}
@@ -515,11 +515,11 @@ func usableLane(report quota.Report, skipped string, settings fleetconfig.Settin
 			return true, ""
 		case lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0:
 			account, notes := claudeAccount(report, settings, now, func(allowance string) (bool, string) {
-				return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
+				return usableAllowance(report, settings, allowance, lane.Model, now, table.StartFloorPercent)
 			})
 			return account != "", notes
 		}
-		return usableAllowance(report, settings, lane.Harness, lane.Model, now, startFloor)
+		return usableAllowance(report, settings, lane.Harness, lane.Model, now, table.StartFloorPercent)
 	}
 }
 

@@ -40,14 +40,15 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	// A lane is judged by the allowance its relaunch draws from: the task's
 	// own Claude account while it stays on its harness, which is not one it
 	// may relaunch on once Claude asks to sign in again, and the sign-in the
-	// environment names on another. The table's last resort lane is judged
-	// first by the OpenRouter cap.
+	// environment names on another. A lane that runs as the table's last
+	// resort lane, whatever name the task recorded, is judged first by the
+	// OpenRouter cap.
 	usable := func(startFloor float64) routing.Usable {
 		return func(lane routing.ExecutionLane) (bool, string) {
 			if isOffered, note := offersModel(runtime, lane); !isOffered {
 				return false, note
 			}
-			if lastResort := inputs.Table.LastResort.Lane; lastResort != "" && lane.Name == lastResort {
+			if supervisor.IsLastResortLane(inputs.Table, lane) {
 				if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
 					return false, note
 				}
