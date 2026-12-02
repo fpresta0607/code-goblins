@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/verify"
@@ -94,6 +95,54 @@ func TestGateLintTakesTheTestStepsVetPassOfTheSameSource(t *testing.T) {
 	}
 	if reports, err := filepath.Glob(filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "reports", "*", "*.json")); err != nil || len(reports) != 1 {
 		t.Errorf("the store holds %v (%v); want only the test step's report", reports, err)
+	}
+}
+
+// The store holds every worktree's reports for the project, the run that
+// started last first, and another worktree's goblins gate test often ends
+// between this worktree's Test and Lint steps. Lint looks past that newer
+// report to the one from its own worktree, takes its pass and names it.
+func TestGateLintTakesItsOwnWorktreesPassPastANewerReportFromAnother(t *testing.T) {
+	// Arrange
+	lintModule(t)
+	report, reportPath := gateTestFirst(t)
+	other := report
+	other.Root, other.Start, other.Log = t.TempDir(), report.Start.Add(time.Minute), filepath.Join(filepath.Dir(reportPath), "another-worktree.log")
+	if err := verify.Save(filepath.Join(filepath.Dir(reportPath), "another-worktree.json"), other); err != nil {
+		t.Fatal(err)
+	}
+	if reports, err := verify.Reports(report.Project); err != nil || len(reports) != 2 || reports[0].Root != other.Root {
+		t.Fatalf("the store gives %d report(s) (%v); want the other worktree's first", len(reports), err)
+	}
+
+	// Act
+	run := runLint(t, standIn())
+
+	// Assert
+	if run.exit != 0 || len(run.commands) != 0 || run.reads != 1 || !strings.Contains(run.stdout, "passed on this same source") || !strings.Contains(run.stdout, reportPath) {
+		t.Fatalf("exit = %d, ran %v, read the source %d time(s); want 0, nothing run, one read and %s named; stdout=%s stderr=%s", run.exit, run.commands, run.reads, reportPath, run.stdout, run.stderr)
+	}
+}
+
+// A change that reaches no Go package, as a documentation-only branch's does,
+// gives lint an empty plan. Lint then vets nothing, looks for no test run's
+// pass and passes, as it did before it could take one.
+func TestGateLintOfAChangeThatReachesNoPackageVetsNothingAndPasses(t *testing.T) {
+	// Arrange
+	dir := testStepModule(t, map[string]string{"config/verify.json": `{"version":1,"outside":[{"paths":["README.md"],"why":"docs"}]}`}, map[string]string{"README.md": "module, documented\n"})
+	t.Chdir(dir)
+	t.Setenv("NO_MISTAKES_GATE", "")
+	gateTestFirst(t)
+
+	// Act
+	run := runLint(t, standIn())
+
+	// Assert
+	if run.exit != 0 || len(run.commands) != 0 || run.reads != 0 {
+		t.Fatalf("exit = %d, ran %v, read the source %d time(s); want 0 with nothing run or read; stdout=%s stderr=%s", run.exit, run.commands, run.reads, run.stdout, run.stderr)
+	}
+	if strings.Contains(run.stdout, "on this same source") || strings.Contains(run.stderr, "no test run's vet can be taken") {
+		t.Errorf("lint looked for a test run's vet with none to take; stdout=%s stderr=%s", run.stdout, run.stderr)
 	}
 }
 
