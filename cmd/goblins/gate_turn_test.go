@@ -20,6 +20,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/services"
 	"github.com/fpresta0607/code-goblins/internal/standin"
@@ -1592,12 +1593,12 @@ func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
 		wantWork       time.Duration
 		wantCap        time.Duration
 	}{
-		{name: "a test suite", run: []string{"go", "test", "./..."}, wantWork: turnWork, wantCap: turnCap},
-		{name: "a run that states its own limit", run: []string{"npm", "test"}, executionLimit: 2 * time.Hour, wantWork: turnWork},
-		{name: "a docker command", run: []string{"docker", "compose", "up"}, wantCap: turnCap},
-		{name: "a script declared to start docker", run: []string{"pwsh", "-File", "stack.ps1"}, isDocker: true, wantCap: turnCap},
-		{name: "a wsl command", run: []string{`C:\Windows\System32\wsl.exe`, "-d", "Ubuntu", "--", "make"}, wantCap: turnCap},
-		{name: "a shell that runs wsl", run: []string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, wantCap: turnCap},
+		{name: "a test suite", run: []string{"go", "test", "./..."}, wantWork: 7 * time.Second, wantCap: 90 * time.Minute},
+		{name: "a run that states its own limit", run: []string{"npm", "test"}, executionLimit: 2 * time.Hour, wantWork: 7 * time.Second},
+		{name: "a docker command", run: []string{"docker", "compose", "up"}, wantCap: 90 * time.Minute},
+		{name: "a script declared to start docker", run: []string{"pwsh", "-File", "stack.ps1"}, isDocker: true, wantCap: 90 * time.Minute},
+		{name: "a wsl command", run: []string{`C:\Windows\System32\wsl.exe`, "-d", "Ubuntu", "--", "make"}, wantCap: 90 * time.Minute},
+		{name: "a shell that runs wsl", run: []string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, wantCap: 90 * time.Minute},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -1606,15 +1607,16 @@ func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
 			// Act
 			hold := heavyTurnHold(test.run, test.isDocker, test.executionLimit, defaultCommandRuntime().turnHold, &stderr)
 
-			// Assert
-			if hold.Work != test.wantWork || hold.Idle != turnIdle || hold.Cap != test.wantCap {
-				t.Fatalf("hold = %+v; want work %s, idle %s and cap %s", hold, test.wantWork, turnIdle, test.wantCap)
+			// Assert: the numbers the line's records chose, as docs/pipeline.md
+			// gives them.
+			if hold.Work != test.wantWork || hold.Idle != 20*time.Minute || hold.Cap != test.wantCap {
+				t.Fatalf("hold = %+v; want work %s, idle 20m and cap %s", hold, test.wantWork, test.wantCap)
 			}
 			if test.wantCap == 0 {
 				return
 			}
-			if hold.Busy != turnBusy || hold.Overtime != turnOvertime || hold.PassedCap == nil {
-				t.Fatalf("hold = %+v; want busy %s, overtime %s and a word on passing the cap", hold, turnBusy, turnOvertime)
+			if hold.Busy != 2*time.Minute || hold.Overtime != 30*time.Minute || hold.PassedCap == nil {
+				t.Fatalf("hold = %+v; want busy 2m, overtime 30m and a word on passing the cap", hold)
 			}
 			hold.PassedCap()
 			if !strings.Contains(stderr.String(), "passed its turn's cap of 1h30m0s still working") {
@@ -1653,22 +1655,28 @@ func TestStartsWSLReadsTheCommandsWords(t *testing.T) {
 	}
 }
 
-// goblins gate turn ends a heavy run that holds its turn and does no work,
-// with exit 124 and a last line that says why and what to do next, and frees
-// the line. A light run keeps its own bound, which the hold leaves be
-// (#2409).
+// goblins gate turn ends a heavy run that holds its turn and does no work, or
+// that is quiet past its cap, with exit 124, a last line that says why and
+// what to do next, the same words typed into its goblin, and the line free.
+// A light run keeps its own bound, which the hold leaves be (#2409).
 func TestGateTurnEndsAnIdleHeavyRunButNotALightOne(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		args     []string
+		hold     verify.Hold
 		wantLast string
 	}{
-		{name: "heavy", wantLast: "the line ended it, since its processes did no work for 1s while it held the turn"},
-		{name: "light", args: []string{"--light", "--memory", "100MiB", "--execution-limit", "4s"}, wantLast: "the light run outlived its bound of 4s"},
+		{name: "heavy", hold: verify.Hold{Work: time.Second, Idle: time.Second, Cap: time.Hour, Busy: time.Minute, Overtime: time.Minute}, wantLast: "the line ended it, since its processes did no work for 1s while it held the turn"},
+		{name: "past its cap", hold: verify.Hold{Work: time.Hour, Cap: time.Second, Busy: 500 * time.Millisecond, Overtime: time.Minute}, wantLast: "the line ended it, since it held the turn past its cap of 1s"},
+		{name: "light", args: []string{"--light", "--memory", "100MiB", "--execution-limit", "4s"}, hold: verify.Hold{Work: time.Second, Idle: time.Second}, wantLast: "the light run outlived its bound of 4s"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			slots := turnLine(t)
+			h, worktree, proof := goblinTerminal(t, "codex")
+			t.Setenv(host.IDVariable, runEndGoblin)
+			t.Setenv(host.ProofVariable, proof)
+			t.Chdir(worktree)
 			programs := t.TempDir()
 			standin.RemoveAtCleanup(t, programs)
 			program := filepath.Join(programs, "idle.exe")
@@ -1677,8 +1685,11 @@ func TestGateTurnEndsAnIdleHeavyRunButNotALightOne(t *testing.T) {
 				name, value, _ := strings.Cut(variable, "=")
 				t.Setenv(name, value)
 			}
+			sent := &sentTexts{}
 			runtime := turnRuntime()
-			runtime.turnHold = verify.Hold{Work: time.Second, Idle: time.Second, Cap: time.Hour, Busy: time.Minute, Overtime: time.Minute}
+			runtime.resolveHome = func() (home.Home, error) { return h, nil }
+			runtime.sendText, runtime.idle = sent.send, showing(codexIdle)
+			runtime.turnHold = test.hold
 			args := append(append([]string{}, test.args...), "--", program)
 			var stdout, stderr lockedBuffer
 
@@ -1693,6 +1704,10 @@ func TestGateTurnEndsAnIdleHeavyRunButNotALightOne(t *testing.T) {
 			}
 			if test.name == "light" && strings.Contains(said, "the line ended it") {
 				t.Fatalf("stderr = %q; want a light run left to its own bound", said)
+			}
+			typed := sent.all()
+			if len(typed) != 1 || strings.Contains(test.wantLast, "the line ended it") != strings.Contains(typed[0], ": "+test.wantLast) {
+				t.Fatalf("typed %q; want one line with the last line's %q exactly when the line ended the run", typed, test.wantLast)
 			}
 			if holding, waiting, err := verify.Line(slots); err != nil || len(holding)+len(waiting) != 0 {
 				t.Fatalf("line = %+v, %+v, %v; want it free", holding, waiting, err)
