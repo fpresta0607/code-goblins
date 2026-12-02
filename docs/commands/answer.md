@@ -11,6 +11,9 @@ Otherwise delivery follows [goblins send](send.md): an answer submitted during a
 Both a retained answer and an answer submitted during a turn print `queued answer <ref>: <choice>`, with a reminder not to send it again; only completed delivery prints `answered <ref>: <choice>`.
 The accepted decision is already recorded, and duplicate submissions are refused.
 A missing host is an error unless the current native task generation is paused; a restarted task, unsupported backend or invalid choice is refused.
+
+A question the supervisor answered by default can still be changed with this command, before or after the drain retires its notify, naming it by its ID `notify-<task>-<seq>`.
+The goblin hears the CEO's answer as any answer, told that it replaces the one taken by default, and the CEO's own answer is final.
 An argument shape the command cannot act on, such as a task ID where the wake sequence belongs or a choice given without `--option`, exits 2 with the reason and its usage.
 
 `goblins answer <question-id> --option <choice> [--note "<text>"] --record-only [--in <where>]`

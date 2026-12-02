@@ -16,11 +16,14 @@ import (
 // the goblin filed.
 const answeredDir = ".wake-answered"
 
-// AnsweredByOverlord and AnsweredByCEO name who answered a blocking notify:
-// the Overlord on the board or the CEO with goblins answer.
+// AnsweredByOverlord, AnsweredByCEO and AnsweredByDefault name who answered
+// a blocking notify: the Overlord on the board, the CEO with goblins answer,
+// or the supervisor with the goblin's own recommendation once the question
+// waited for the CEO as long as config/fleet.json allows (#3172).
 const (
 	AnsweredByOverlord = "overlord"
 	AnsweredByCEO      = "ceo"
+	AnsweredByDefault  = "default"
 )
 
 type answeredMarker struct {

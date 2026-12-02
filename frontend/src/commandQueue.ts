@@ -252,6 +252,7 @@ export function answeredLabel(question: Question): string {
   if (!question.answer) return who + " answered it";
   // A board answer still on its way says so until its reader has it.
   const onItsWay = question.status === "succeeded" ? "" : " (not yet delivered to " + (question.task ? "the goblin" : "the CEO") + ")";
+  if (question.answered_by_default) return "Taken by default: " + question.answered_option + onItsWay;
   return (question.answer_kind === "other" ? who + " wrote: " + question.answer : who + " chose " + (ceoReason(question) ? question.answered_option : question.answer)) + onItsWay;
 }
 
@@ -264,6 +265,7 @@ const ceoReason = (question: Question) => question.answered_by === "ceo" && ques
 // change replaced.
 export function answerReason(question: Question): string {
   if (question.replaced_answer) return "Changed from " + question.replaced_answer;
+  if (question.answered_by_default) return "The goblin's own recommendation, taken once the CEO left it unanswered";
   const reason = ceoReason(question);
   return reason ? "Reason: " + reason : "";
 }
@@ -322,7 +324,7 @@ export function standingWho(question: Question, draft: SentDraft & { sentAt?: st
   const kind = sent ? sent.answer_kind : question.answer_kind;
   const yours = kind === "other" ? "You wrote this" : "You chose this";
   if (sent) return { mark: "you", label: yours, at: draft.sentAt || "" };
-  if (question.answered_by === "ceo") return { mark: question.answered_away ? "away" : "ceo", label: !question.answer ? "The CEO answered it" : question.answered_away ? "The CEO chose this while you were away" : "The CEO chose this", at: question.answered_at };
+  if (question.answered_by === "ceo") return { mark: question.answered_away ? "away" : "ceo", label: !question.answer ? "The CEO answered it" : question.answered_by_default ? "Taken by default for the CEO" : question.answered_away ? "The CEO chose this while you were away" : "The CEO chose this", at: question.answered_at };
   if (question.answered_in && question.answered_in !== "page") return { mark: "you", label: "You answered in " + question.answered_in, at: question.answered_at };
   return { mark: "you", label: yours, at: question.answered_at };
 }

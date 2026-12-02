@@ -30,6 +30,8 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		// setting, so a file that still sets one is refused, not obeyed.
 		{name: "a live goblin count", settings: `{"max_live_goblins":128}`},
 		{name: "a memory floor of 0", settings: `{"memory_floor_gb":0}`},
+		{name: "a default answer wait under 0", settings: `{"default_answer_minutes":-1}`},
+		{name: "a default answer wait that is no whole number", settings: `{"default_answer_minutes":2.5}`},
 		{name: "a memory floor under 0", settings: `{"memory_floor_gb":-1}`},
 		{name: "a memory floor that is no number", settings: `{"memory_floor_gb":"4"}`},
 		{name: "a weekly floor under 0", settings: `{"weekly_floor_percent":{"claude":-1}}`},
@@ -87,6 +89,37 @@ func TestMemoryFloorIsFourGigabytesUnlessTheFileSetsIt(t *testing.T) {
 			// Assert
 			if err != nil || settings.MemoryFloorGB != testCase.want {
 				t.Fatalf("memory floor %v, err %v, want %v", settings.MemoryFloorGB, err, testCase.want)
+			}
+		})
+	}
+}
+
+// A goblin's low-stakes question is answered with its own recommendation
+// after 10 minutes unless the file sets another wait, and 0 turns it off
+// (#3172).
+func TestDefaultAnswerWaitIsTenMinutesUnlessTheFileSetsIt(t *testing.T) {
+	for _, testCase := range []struct {
+		name, settings string
+		want           int
+	}{
+		{name: "no file", want: 10},
+		{name: "a file without the setting", settings: `{"disk_floor_gb":20}`, want: 10},
+		{name: "a file that sets it", settings: `{"default_answer_minutes":25}`, want: 25},
+		{name: "a file that turns it off", settings: `{"default_answer_minutes":0}`, want: 0},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || settings.DefaultAnswerMinutes != testCase.want {
+				t.Fatalf("default answer wait %v, err %v, want %v", settings.DefaultAnswerMinutes, err, testCase.want)
 			}
 		})
 	}

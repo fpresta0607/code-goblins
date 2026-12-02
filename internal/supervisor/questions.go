@@ -66,6 +66,11 @@ type Question struct {
 	// AnsweredAway marks an answer the CEO gave while AFK mode was on, so the
 	// board tells it from one the Overlord could have seen.
 	AnsweredAway bool `json:"answered_away,omitempty"`
+	// AnsweredByDefault marks a goblin's question the supervisor answered on
+	// the CEO's behalf with the goblin's own recommendation, once it waited
+	// as long as config/fleet.json allows (#3172). The CEO's own answer
+	// replaces it at any time.
+	AnsweredByDefault bool `json:"answered_by_default,omitempty"`
 	// ChangeID is the Overlord's board action changing the CEO's answer to
 	// his own, and ReplacedAnswer the CEO's choice it replaced once the
 	// goblin has his.
@@ -461,8 +466,12 @@ type ceoAnswer struct {
 	In string `json:"in,omitempty"`
 	// Away is set by the supervisor when it receives the CEO's own answer
 	// while AFK mode is on; whatever a sender puts here is replaced.
-	Away bool      `json:"away,omitempty"`
-	At   time.Time `json:"at"`
+	Away bool `json:"away,omitempty"`
+	// ByDefault is the supervisor's own answer with the goblin's
+	// recommendation. It is kept with an answer that waits for its question,
+	// and cleared from every one the CEO's pipe carries.
+	ByDefault bool      `json:"by_default,omitempty"`
+	At        time.Time `json:"at"`
 	// Awaiting is set when the answer was typed into the goblin's terminal
 	// while it was in a turn and its harness has not yet been seen taking it:
 	// the question stays on its way until the goblin's own record of the
@@ -489,6 +498,19 @@ func (c *CEOConnection) AnswerGoblin(ctx context.Context, ref, option, note stri
 		return "", false, err
 	}
 	defer release()
+	return c.answerGoblin(ctx, ref, option, note, wake.AnsweredByCEO, "", func(q Question, id, chosen, answer string, awaiting *Awaiting) error {
+		return c.recordAnswer(q, id, chosen, answer, "", awaiting)
+	})
+}
+
+// answerGoblin answers the goblin question ref names with option, as by: the
+// CEO with goblins answer, or the supervisor with the goblin's own
+// recommendation once the question waited for the CEO as long as
+// config/fleet.json allows (#3172), which adds explain to what the goblin
+// reads. keep records the answer on the board. The CEO's answer also replaces
+// one taken by default, even once the drain retired its notify, and reaches
+// the goblin as any answer does.
+func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by, explain string, keep func(q Question, id, chosen, answer string, awaiting *Awaiting) error) (chosen string, queued bool, err error) {
 	seq, err := QuestionSeq(ref)
 	if err != nil {
 		return "", false, err
@@ -503,42 +525,64 @@ func (c *CEOConnection) AnswerGoblin(ctx context.Context, ref, option, note stri
 		return "", false, fmt.Errorf("read the wake queue: %w", err)
 	}
 	i := slices.IndexFunc(pending, func(r wake.Record) bool { return r.Seq == seq })
-	if i < 0 {
-		return "", false, fmt.Errorf("notify %d is not waiting: it was never raised or the CEO already handled it", seq)
-	}
-	record := pending[i]
-	if record.Answered != "" {
-		return "", false, fmt.Errorf("notify %d was already answered: %s", seq, record.Answered)
-	}
-	asked, options, ok := wake.Question(record)
-	if !ok || len(options) == 0 && wake.Page(asked) == "" {
-		return "", false, fmt.Errorf("notify %d asks no multiple-choice question; answer it with goblins send", seq)
-	}
-	choices, _ := questionChoices(options)
-	if chosen, err = pickAnswer(asked, choices, option); err != nil {
-		return "", false, err
-	}
-	id := fmt.Sprintf("notify-%s-%d", record.Key, seq)
-	if ref != strconv.Itoa(seq) && ref != id {
-		return "", false, fmt.Errorf("%s is not the question of notify %d, which is %s", ref, seq, id)
+	isQueued := i >= 0
+	isChange := false
+	var asked string
+	var choices []string
+	var record wake.Record
+	id := ref
+	if isQueued {
+		record = pending[i]
+		isChange = by == wake.AnsweredByCEO && record.AnsweredBy == wake.AnsweredByDefault
+		if record.Answered != "" && !isChange {
+			return "", false, fmt.Errorf("notify %d was already answered: %s", seq, record.Answered)
+		}
+		var options []string
+		var ok bool
+		asked, options, ok = wake.Question(record)
+		if !ok || len(options) == 0 && wake.Page(asked) == "" {
+			return "", false, fmt.Errorf("notify %d asks no multiple-choice question; answer it with goblins send", seq)
+		}
+		choices, _ = questionChoices(options)
+		id = fmt.Sprintf("notify-%s-%d", record.Key, seq)
+		if ref != strconv.Itoa(seq) && ref != id {
+			return "", false, fmt.Errorf("%s is not the question of notify %d, which is %s", ref, seq, id)
+		}
 	}
 	q, err := readQuestion(c.State, id)
 	onBoard := err == nil
-	if errors.Is(err, fs.ErrNotExist) && time.Since(record.Time) >= questionArrival {
+	switch {
+	case !isQueued:
+		// The drain retired the notify. Only an answer taken by default is
+		// still the CEO's to change, named by its question's ID.
+		if by != wake.AnsweredByCEO || !onBoard || !q.AnsweredByDefault || q.Seq != seq {
+			return "", false, fmt.Errorf("notify %d is not waiting: it was never raised or the CEO already handled it", seq)
+		}
+		asked, choices, isChange = q.Text, q.Options, true
+	case errors.Is(err, fs.ErrNotExist) && time.Since(record.Time) >= questionArrival:
 		// Its notify could not show it on the board, such as one the board's
 		// proof refused, so it never will: the choice goes straight to the
 		// goblin that asked.
 		if q, err = askerOf(c.State, record); err != nil {
 			return "", false, err
 		}
-	} else if err != nil {
+	case err != nil:
 		return "", false, fmt.Errorf("question %s has not reached the board yet (%v); try again in a moment", id, err)
 	}
-	if q.AnswerID != "" && q.Status != "failed" {
+	if chosen, err = pickAnswer(asked, choices, option); err != nil {
+		return "", false, err
+	}
+	if q.AnswerID != "" && q.Status != "failed" && !q.AnsweredByDefault {
 		return "", false, fmt.Errorf("the Overlord is answering %s on the board (its answer is %s); nothing was sent", id, q.Status)
 	}
 	answer := withNote(chosen, note)
 	text := fmt.Sprintf("decision %d: %s", seq, answer)
+	if isChange {
+		explain = "This is the CEO's own answer and replaces the one taken by default: act on it, undoing or redoing what that one started."
+	}
+	if explain != "" {
+		text += " " + explain
+	}
 	// The recipient is read and verified once, before anything is typed, and
 	// that same metadata is what the delivery is tracked against. An answer
 	// whose evidence is not there yet is refused with nothing sent, so it can
@@ -577,16 +621,20 @@ func (c *CEOConnection) AnswerGoblin(ctx context.Context, ref, option, note stri
 		awaiting = awaitingGoblinDelivery(meta, sent, text)
 	}
 	var unrecorded []error
-	if err := wake.MarkAnswered(c.State, seq, wake.AnsweredByCEO, answer); err != nil {
-		unrecorded = append(unrecorded, fmt.Errorf("notify %d still reads unanswered: %w", seq, err))
+	if isQueued {
+		if err := wake.MarkAnswered(c.State, seq, by, answer); err != nil {
+			unrecorded = append(unrecorded, fmt.Errorf("notify %d still reads unanswered: %w", seq, err))
+		}
 	}
 	if onBoard {
-		if err := c.recordAnswer(q, id, chosen, answer, "", awaiting); err != nil {
+		if err := keep(q, id, chosen, answer, awaiting); err != nil {
 			unrecorded = append(unrecorded, err)
 		}
 	}
-	if err := logAFKAnswer(c.State, Question{ID: id, Task: q.Task, Text: asked}, answer); err != nil {
-		unrecorded = append(unrecorded, err)
+	if by == wake.AnsweredByCEO {
+		if err := logAFKAnswer(c.State, Question{ID: id, Task: q.Task, Text: asked}, answer); err != nil {
+			unrecorded = append(unrecorded, err)
+		}
 	}
 	if err := errors.Join(unrecorded...); err != nil {
 		return chosen, queued, fmt.Errorf("accepted for %s; do not send it again, but %w", q.Task, err)
@@ -736,15 +784,19 @@ func logAFKAnswer(stateDir string, q Question, answer string) error {
 // (goblins notify --follows): its other waits on the Overlord, such as a sign-in
 // only he can clear, stay his.
 func (c *CEOConnection) recordAnswer(q Question, id, chosen, answer, in string, awaiting *Awaiting) error {
-	// A goblin's page that declares no choices takes the CEO's own words.
-	option := chosen
-	if !slices.Contains(q.Options, chosen) {
-		option = ""
-	}
-	if err := sendPipeRequest(c.State, runPipeRequest{Kind: "answer", Answer: &ceoAnswer{QuestionID: id, Option: option, Answer: answer, In: in, Awaiting: awaiting, At: time.Now().UTC()}}); err != nil {
+	if err := sendPipeRequest(c.State, runPipeRequest{Kind: "answer", Answer: &ceoAnswer{QuestionID: id, Option: answeredOption(q, chosen), Answer: answer, In: in, Awaiting: awaiting, At: time.Now().UTC()}}); err != nil {
 		return fmt.Errorf("the board could not record it: %w", err)
 	}
 	return nil
+}
+
+// answeredOption is the choice of q that chosen names, or empty for the CEO's
+// own words to a goblin's page that declares no choices.
+func answeredOption(q Question, chosen string) string {
+	if !slices.Contains(q.Options, chosen) {
+		return ""
+	}
+	return chosen
 }
 
 // QuestionSeq reads the wake sequence a goblin question reference names: the
@@ -1035,7 +1087,7 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 	switch q := s.db.Questions[i]; {
 	case q.Status == "queued":
 		return errAnswerWaits
-	case !slices.Contains([]string{"pending", "superseded", "failed"}, q.Status) && !answeredByAck(q):
+	case !slices.Contains([]string{"pending", "superseded", "failed"}, q.Status) && !answeredByAck(q) && !q.AnsweredByDefault:
 		return errors.New("its question already closed as " + q.Status)
 	}
 	q, at := &s.db.Questions[i], a.At
@@ -1066,7 +1118,7 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 	if a.Option == "" {
 		q.AnswerKind = "other"
 	}
-	q.AnsweredOption, q.AnsweredBy, q.AnsweredAt, q.AnsweredAway = a.Option, "ceo", &at, a.Away
+	q.AnsweredOption, q.AnsweredBy, q.AnsweredAt, q.AnsweredAway, q.AnsweredByDefault = a.Option, "ceo", &at, a.Away, a.ByDefault
 	if awaiting != nil {
 		// Typed and submitted into the goblin's terminal while it was in a
 		// turn: the question stays open on its way, watched by the same
@@ -1081,6 +1133,9 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 		})
 	} else {
 		q.Status, q.Message, q.AnswerID = "succeeded", "Answered by the CEO.", ""
+		if a.ByDefault {
+			q.Message = "Taken by default: the goblin's own recommendation, once the CEO left it unanswered."
+		}
 	}
 	if a.In != "" {
 		q.Message, q.AnsweredBy, q.AnsweredIn = "You answered in "+a.In+"; the CEO recorded it.", "overlord", a.In

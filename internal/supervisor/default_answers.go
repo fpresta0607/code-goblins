@@ -1,0 +1,204 @@
+package supervisor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/goblinname"
+	"github.com/fpresta0607/code-goblins/internal/pipeline"
+	"github.com/fpresta0607/code-goblins/internal/state"
+	"github.com/fpresta0607/code-goblins/internal/wake"
+)
+
+// The Overlord, 2026-12-02, answering the card on the next speedups: "1, 2
+// and 4 now" (#3172). A goblin that asks the CEO a question stops until it is
+// answered, and most such questions end with the CEO choosing the option the
+// goblin recommended. So a goblin's low-stakes question that names its
+// recommended option and waited for the CEO as long as config/fleet.json's
+// default_answer_minutes allows is answered with that option on the CEO's
+// behalf: the goblin carries on, the answer reads as taken by default, and the
+// CEO hears of it at once with the goblins answer command that changes it.
+// Whether a question is low-stakes is decided here, from its words and its
+// task's gate run, never from the goblin's own say. The Overlord's own
+// questions, raised with goblins question, are no goblin's notify and never
+// reach this.
+
+// defaultAnswerKey is the fleet wakes' record that the CEO heard of the
+// default answer to the notify it names.
+const defaultAnswerKey = "default-answer:"
+
+// The kinds of question that always wait for the CEO, each read from the
+// question and its choices: one that would accept a defect, widen the change
+// beyond its brief, spend money or credits, or touch production, which is a
+// deploy, production data, a credential or a merge.
+var mustAsk = []struct {
+	kind  string
+	words *regexp.Regexp
+}{
+	{"a defect", regexp.MustCompile(`(?i)\b(findings?|defects?|bugs?|regressions?|security|vulnerab\w*|correctness|fail\w*|errors?|flaky|broken)\b`)},
+	{"a change beyond the brief", regexp.MustCompile(`(?i)\b(scope|brief|widen\w*|beyond|outside)\b`)},
+	{"spending money or credits", regexp.MustCompile(`(?i)(\$\s?\d|\b(spend\w*|cost\w*|credits?|billing|bills?|pay\w*|purchas\w*|buy\w*|subscri\w*|usd|dollars?|budget\w*)\b)`)},
+	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|api keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`)},
+}
+
+// defectCategories are the gate finding categories that are defects whatever
+// their severity.
+var defectCategories = []string{"correctness", "security", "regression"}
+
+// checkDefaultAnswers answers each goblin question that waited for the CEO
+// as long as the setting allows with the goblin's own recommendation, unless
+// it must wait for the CEO, and tells the CEO of every answer it took. The
+// wait runs from the notify's own time, which the queue keeps, so a
+// supervisor that restarts during it answers on time and never twice.
+func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now time.Time) error {
+	if s.Options.CEO == nil {
+		return nil
+	}
+	settings, err := fleetconfig.Read(s.Store.Home.Root)
+	if err != nil {
+		return err
+	}
+	wait := time.Duration(settings.DefaultAnswerMinutes) * time.Minute
+	pending, err := wake.Pending(s.Store.Home.State)
+	if err != nil {
+		return err
+	}
+	var problems error
+	for _, record := range pending {
+		key := defaultAnswerKey + strconv.Itoa(record.Seq)
+		if record.AnsweredBy == wake.AnsweredByDefault {
+			if _, told := w.Woke[key]; !told {
+				problems = errors.Join(problems, s.tellDefaultAnswer(w, record, now))
+			}
+			continue
+		}
+		if wait == 0 || record.Answered != "" || now.Sub(record.Time) < wait {
+			continue
+		}
+		if verb, ok := wake.BlockingNotify(record); !ok || verb != "blocked" {
+			continue
+		}
+		asked, options, ok := wake.Question(record)
+		if !ok {
+			continue
+		}
+		_, recommended := questionChoices(options)
+		if recommended == "" || s.mustWaitForCEO(ctx, record.Key, asked, options) != "" {
+			continue
+		}
+		explain := fmt.Sprintf("Taken by default: the CEO left your question unanswered for %d minutes, so carry on with your own recommendation. The CEO may still change it.", settings.DefaultAnswerMinutes)
+		_, _, err := s.Options.CEO.answerGoblin(ctx, strconv.Itoa(record.Seq), recommended, "", wake.AnsweredByDefault, explain, func(q Question, id, chosen, answer string, awaiting *Awaiting) error {
+			return s.Store.recordCEOAnswer(ceoAnswer{QuestionID: id, Option: answeredOption(q, chosen), Answer: answer, Awaiting: awaiting, At: now, ByDefault: true})
+		})
+		if err != nil {
+			problems = errors.Join(problems, fmt.Errorf("default answer to notify %d: %w", record.Seq, err))
+			continue
+		}
+		record.Answered, record.AnsweredBy = recommended, wake.AnsweredByDefault
+		problems = errors.Join(problems, s.tellDefaultAnswer(w, record, now))
+	}
+	return problems
+}
+
+// tellDefaultAnswer wakes the CEO once about the answer record took by
+// default, with the command that changes it.
+func (s *Service) tellDefaultAnswer(w *fleetWakes, record wake.Record, now time.Time) error {
+	asked, _, _ := wake.Question(record)
+	id := fmt.Sprintf("notify-%s-%d", record.Key, record.Seq)
+	detail := fmt.Sprintf("default_answer: %s's question %s waited for you, so it took its own recommended option: %s. Question: %s Change it with goblins answer %s --option \"<another choice>\", which the goblin hears as any answer.",
+		goblinname.Called(record.Goblin, record.Key), id, record.Answered, asked, id)
+	key := defaultAnswerKey + strconv.Itoa(record.Seq)
+	if err := wake.AppendFirstAndPublish(s.Store.Home.State, key, "check", "default-answer:"+record.Key, detail); err != nil {
+		return fmt.Errorf("tell the CEO of the default answer to notify %d: %w", record.Seq, err)
+	}
+	w.woke(key, now)
+	return nil
+}
+
+// mustWaitForCEO names why the question asked of task, with its options,
+// waits for the CEO, or is empty when it may be taken by default: its words
+// name a kind that always waits, or the task's gate run is parked on a defect
+// or cannot be read.
+func (s *Service) mustWaitForCEO(ctx context.Context, task, asked string, options []string) string {
+	words := asked + "\n" + strings.Join(options, "\n")
+	for _, kind := range mustAsk {
+		if kind.words.MatchString(words) {
+			return kind.kind
+		}
+	}
+	isDefect, err := s.gateParkedOnDefect(ctx, task)
+	switch {
+	case err != nil:
+		return "a gate run that cannot be read: " + err.Error()
+	case isDefect:
+		return "a gate run parked on a defect"
+	}
+	return ""
+}
+
+// gateParkedOnDefect reports whether task's gate run is parked on a step with
+// an error, correctness, security or regression finding, or failed: a
+// question it asks then may be about accepting one.
+func (s *Service) gateParkedOnDefect(ctx context.Context, task string) (bool, error) {
+	meta, err := state.ReadTaskMeta(s.Store.Home.State, task)
+	if err != nil {
+		return false, err
+	}
+	if meta.Mode != "no-mistakes" {
+		return false, nil
+	}
+	if s.Options.Gate == nil {
+		return false, errors.New("no gate reader")
+	}
+	branch, err := s.Git.Branch(ctx, meta.Worktree)
+	if errors.Is(err, errDetachedHead) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	p, err := s.Options.Gate.Progress(ctx, meta.Project, branch)
+	if errors.Is(err, pipeline.ErrNoProgress) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if p.IsTerminal() {
+		return false, nil
+	}
+	for _, step := range p.Steps {
+		if !awaitsDecision(step) {
+			continue
+		}
+		if step.Status == "failed" {
+			return true, nil
+		}
+		var report struct {
+			Findings []struct {
+				Severity string `json:"severity"`
+				Category string `json:"category"`
+			} `json:"findings"`
+		}
+		if step.Findings == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(step.Findings), &report); err != nil {
+			return false, fmt.Errorf("the %s step's findings cannot be read: %w", step.Name, err)
+		}
+		for _, finding := range report.Findings {
+			if strings.EqualFold(finding.Severity, "error") || slices.ContainsFunc(defectCategories, func(category string) bool { return strings.EqualFold(category, finding.Category) }) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
