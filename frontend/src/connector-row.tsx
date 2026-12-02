@@ -36,6 +36,6 @@ export function ConnectorRow({ row, now, showsOrigin = false, actions, onOpen, o
       {line && <span className={"connector-quiet is-" + tone}>{tone !== "quiet" && <i className="connector-dot" aria-hidden="true" />}<span>{line}</span></span>}
     </span>
     {row.isPlace ? <span className="connector-chevron"><Icon name="chevron" /></span>
-      : controls.length > 0 && <span className="connector-row-menu"><PanelMore controls={controls} label={"More for " + label} /></span>}
+      : controls.length > 0 && <span className="connector-row-menu"><PanelMore controls={controls} name={"More for " + label} /></span>}
   </li>;
 }

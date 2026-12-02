@@ -24,3 +24,7 @@
 .usage-pie-track { fill: rgba(163, 179, 194, .2); }
 .usage-pie-slice { fill: none; stroke: var(--usage-ink); stroke-width: 9; }
 .usage-percent { color: var(--bone); }
+/* The week's number turns the warning colour where the board's dial turns
+   its own number (styles.css), since a share left warns at its smallest
+   slice, which alone barely shows. */
+.usage-week[data-level] .usage-percent { color: var(--usage-ink); }

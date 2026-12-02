@@ -58,7 +58,7 @@ func TestGateGrowthWakesOnceForEachNewCauseAndFilesTheJunctionCauseOnTheGate(t *
 		t.Fatalf("the junction cause on two readings woke %d times, want one", woke)
 	}
 	detail := fleetWakeRecords(t, h, "disk")[0].Detail
-	for _, want := range []string{"gate_growth:", "at G1 and G2 holds 82.0 GB", "past its 24h worktree.retention", "58 under repository folders that are directory junctions", "(the oldest last written 336h ago)", "never removes anything in the gate's home"} {
+	for _, want := range []string{"gate_growth:", "at G1 and G2 holds 82.0 GB", "past its 24h worktree.retention", "58 under repository folders that are directory junctions", "(the oldest last written 336h ago)", "never removes a run's checkout from the gate's home"} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("gate wake %q lacks %q", detail, want)
 		}

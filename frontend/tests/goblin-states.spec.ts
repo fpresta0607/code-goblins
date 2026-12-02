@@ -4,7 +4,7 @@ import { expect, holdStream, type Locator, openTaskList, type Page, test } from 
 // still in progress? Goblin states in the board can use some polishing." A
 // board with one goblin in each state: each card reads one short state that
 // says whether the goblin runs, what it waits for and what brings it back,
-// its panel reads the same words, a paused goblin sits only in Paused and a
+// its panel reads the same words, a paused goblin waits only in Tasks and a
 // live one never reads Paused (#1924).
 const REPO = "https://github.com/northwind/northwind-api";
 const HEAD = "a".repeat(40);
@@ -58,14 +58,14 @@ async function open(page: Page) {
 
 const board = (page: Page) => page.locator(".task-board");
 const progress = (page: Page) => board(page).getByRole("region", { name: "In progress", exact: true });
-const pausedSection = (page: Page) => board(page).getByRole("region", { name: "Paused", exact: true });
+const pausedSection = (page: Page) => board(page).getByRole("region", { name: "Waiting", exact: true });
 const cardIn = (part: Locator, name: string) => part.locator(".task-card-shell").filter({ has: part.page().locator(".card-title").getByText(name, { exact: true }) });
 
 for (const width of [1707, 390]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 2400 } });
 
-    test("each goblin reads one state on its card and its panel, and only a stopped goblin reads Paused, in Paused", async ({ page }, testInfo) => {
+    test("each goblin reads one state on its card and its panel, and only a stopped goblin reads Paused, waiting in Tasks", async ({ page }, testInfo) => {
       test.slow();
       // Arrange
       await open(page);
@@ -79,7 +79,7 @@ for (const width of [1707, 390]) {
         const card = cardIn(board(page), name);
         await expect(card.locator(".card-status-text"), name).toHaveText(text);
         await expect(cardIn(isPaused ? pausedSection(page) : progress(page), name), name).toHaveCount(1);
-        if (!isPaused) await expect(cardIn(pausedSection(page), name), name + " is live, so never in Paused").toHaveCount(0);
+        if (!isPaused) await expect(cardIn(pausedSection(page), name), name + " is live, so never waiting in Tasks").toHaveCount(0);
         await card.locator(".task-card").click();
         await expect(page.locator("#panel-title")).toHaveText(name);
         const header = await openTaskList(page);
