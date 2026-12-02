@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -184,5 +185,41 @@ func TestServeDispatchReadsAGoblinTurnWaitingAnHour(t *testing.T) {
 	}
 	if len(aged) != 1 || !strings.HasPrefix(aged[0].Who, "a run that waits") {
 		t.Errorf("serve's LongTurnWaits an hour on = %v; want the run that waits", aged)
+	}
+}
+
+// Serve's supervisor runs scheduled asks in the machine's zone, and an example
+// home runs none of the real home's rules.
+func TestServeRunsScheduledAsksInTheMachineZoneUnlessTheHomeIsAnExample(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want *time.Location
+	}{
+		{"a real home", nil, time.Local},
+		{"an example home", []string{"--example"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			runtime := testCommandRuntime(t)
+			var started []supervisor.Options
+			runtime.startSupervisor = func(_ context.Context, _ home.Home, options supervisor.Options) (*supervisor.Service, error) {
+				started = append(started, options)
+				return nil, errors.New("stop before serving")
+			}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			code := runServe(append([]string{"--listen", "127.0.0.1:0"}, tc.args...), &stdout, &stderr, runtime)
+
+			// Assert
+			if code != 1 || len(started) != 1 {
+				t.Fatalf("serve exited %d having started %d supervisors, want 1 and one: %s", code, len(started), stderr.String())
+			}
+			if started[0].Zone != tc.want {
+				t.Fatalf("supervisor zone = %v, want %v", started[0].Zone, tc.want)
+			}
+		})
 	}
 }

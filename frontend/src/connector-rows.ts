@@ -1,7 +1,8 @@
-import { connectorName } from "./connector-names.ts";
+import { itemName } from "./connector-names.ts";
 import type { Place } from "./connector-place.ts";
 import type { ConnectorCredential, ConnectorGoblin, ConnectorItem, ConnectorLevel, ConnectorLevelResult, ConnectorProject, ConnectorSnapshot } from "./connector-snapshot.ts";
-import { hasChecked, LEVEL_WORDS, scopeOf, statusTone, statusWord, type ConnectorScope, type ConnectorTone } from "./connector-status.ts";
+import { hasChecked, isStale, scopeOf, statusTone, statusWord, type ConnectorScope, type ConnectorTone } from "./connector-status.ts";
+import type { Persona } from "./workflow.ts";
 
 // What a refresh asks the supervisor to check again: the machine, one project
 // or one goblin.
@@ -10,7 +11,8 @@ export interface RefreshTarget { level: "machine" | "project" | "goblin"; scope:
 // One row the page draws, whichever level it comes from. It carries its level,
 // and for a row of a project or a goblin the project and the goblin it is
 // of, so two projects' same-named services stay two rows, each with its own
-// project and target.
+// project and target. A row of a project or a goblin itself is a place row,
+// which opens that place; every other row opens its own detail view.
 export interface ConnectorRow {
   key: string;
   level: ConnectorLevel;
@@ -20,9 +22,12 @@ export interface ConnectorRow {
   name: string;
   // The name a logo is found by, empty for a project or a goblin.
   logoName: string;
-  // Where it is from, for a row listed outside its own place: its project, or its goblin in its project.
+  // Where it lives, in words: This PC, Your Claude and Codex, its project, or its goblin in its project.
   origin: string;
   target: string;
+  // Where the check read it from, such as a project's auth.json.
+  source: string;
+  // What a place row holds, in words.
   about: string;
   word: string;
   tone: ConnectorTone;
@@ -38,64 +43,109 @@ export interface ConnectorRow {
   project: string;
   task: string;
   refresh?: RefreshTarget;
-  // The place it opens.
+  // The place it lives in, or for a place row the place it opens.
   place: Place;
+  isPlace: boolean;
+  // The harnesses and accounts it belongs to, by key, such as claude or openrouter.
+  accounts: string[];
+  // The board's picture of the goblin a goblin's place row opens.
+  persona?: Persona;
   haystack: string;
 }
 
 const GROUP_TITLES: Record<string, string> = {
   cli: "Command-line tools", environment: "User environment credentials", built_in: "Built in to every goblin",
-  harness: "Harness sign-ins", account_connector: "Comes with your Claude account", user_config: "In your Claude and Codex user config",
+  harness: "Harness sign-ins", account_connector: "Your Claude account", user_config: "Your Claude and Codex config",
   service: "Services", mcp: "MCP servers",
   failed: "Failed to load", loaded: "Loaded by its session", carried: "Carries", not_given: "Not given",
 };
 
-const GROUP_WHY: Record<string, string> = {
-  account_connector: "Your own Claude sessions load these. Goblins do not: each starts with a strict MCP config.",
-  user_config: "Servers your own sessions load. Each row says whether goblins get it.",
-  environment: "Credential names in this PC's user environment, read as names only.",
-  service: "From the project's manifest. Each credential is named, never shown.",
-  mcp: "From the project's .mcp.json, with what each points at.",
+// What an item is, in the words of its row's quiet line.
+const KIND_WORDS: Record<string, string> = {
+  cli: "Command-line tool", harness: "Harness", environment: "User environment", built_in: "Built in",
+  account_connector: "Claude account", user_config: "Your config", service: "Service", mcp: "MCP server", failed: "MCP server", loaded: "MCP server",
 };
 
 // The groups of This PC, in the order its page reads them.
 export const PC_GROUPS = ["cli", "harness", "environment", "built_in"];
 
-const LEVEL_ORDER: ConnectorLevel[] = ["pc", "account", "project", "goblin"];
-
-const SHOWN_AS_CONNECTOR = new Set(["mcp", "service", "connector"]);
-
 export const groupTitle = (group: string): string => GROUP_TITLES[group] ?? group;
-export const groupWhy = (group: string): string => GROUP_WHY[group] ?? "";
+
+export function kindWords(row: Pick<ConnectorRow, "group" | "kind">): string {
+  return KIND_WORDS[row.group] ?? (row.kind === "mcp" ? "MCP server" : "Service");
+}
 
 export function countWords(count: number, singular: string, plural = singular + "s"): string {
   return count + " " + (count === 1 ? singular : plural);
 }
 
-interface RowContext { level: ConnectorLevelResult; origin: string; project: string; task: string; refresh?: RefreshTarget; place: Place }
+// A row's one quiet line: its status in a word, Stale past its level's life,
+// then where it lives where the list mixes places, or what it is where it
+// does not. A place row says what needs a look and what it holds.
+export function quietLine(row: ConnectorRow, now: number, showsOrigin: boolean): string {
+  const state = row.isChecking ? "Rechecking" : row.word;
+  const stale = !row.isChecking && isStale(row.level, row.checkedAt, now) ? "Stale" : "";
+  const where = row.isPlace ? row.about : showsOrigin ? row.origin : kindWords(row);
+  return [state, stale, where].filter(Boolean).join(" · ");
+}
+
+interface RowContext { level: ConnectorLevelResult; origin: string; project: string; task: string; harness: string; refresh?: RefreshTarget; place: Place }
+
+// The harnesses and accounts the page can filter by, as their makers write
+// them, in the order its switch lists them.
+const ACCOUNT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", kimi: "Kimi", openrouter: "OpenRouter" };
+
+// The harness a machine item belongs to by where it was read.
+const SOURCE_ACCOUNTS: Record<string, string> = { "~/.claude.json": "claude", Claude: "claude", "~/.codex/config.toml": "codex" };
+
+const OPENROUTER = /openrouter/i;
+
+// What an item belongs to: a harness's own sign-in, the Claude or Codex
+// config it was read from, or the harness of the goblin whose session holds
+// it; and OpenRouter where it names an OpenRouter key.
+function itemAccounts(item: ConnectorItem, harness: string): string[] {
+  const own = item.kind === "harness" ? item.name.toLowerCase() : harness || (SOURCE_ACCOUNTS[item.source] ?? "");
+  const isOpenRouter = [item.name, item.target, ...item.credentials.map((credential) => credential.name)].some((text) => OPENROUTER.test(text));
+  return [...new Set([own, isOpenRouter ? "openrouter" : ""])].filter(Boolean);
+}
+
+export const accountName = (account: string): string => ACCOUNT_NAMES[account] ?? account;
+
+// The harnesses and accounts the rows belong to, the known ones in their order.
+export function accountChoices(rows: ConnectorRow[]): string[] {
+  const found = new Set(rows.flatMap((row) => row.accounts));
+  const known = Object.keys(ACCOUNT_NAMES);
+  return [...known.filter((account) => found.has(account)), ...[...found].filter((account) => !known.includes(account)).sort()];
+}
+
+// The rows of one harness or account, or every row for none.
+export const inAccount = (rows: ConnectorRow[], account: string): ConnectorRow[] => account ? rows.filter((row) => row.accounts.includes(account)) : rows;
 
 function itemRow(item: ConnectorItem, context: RowContext): ConnectorRow {
-  const name = SHOWN_AS_CONNECTOR.has(item.kind) ? connectorName(item.name) : item.name;
+  const name = itemName(item);
   const word = statusWord(item);
   return {
     key: [item.level, context.task || context.project, item.id].join("|"), level: item.level, scope: scopeOf(item), group: item.group, kind: item.kind, name, logoName: item.name,
-    origin: context.origin, target: item.target, about: item.source ? "read from " + item.source : "", word, tone: statusTone(item.status), detail: item.detail,
+    origin: context.origin, target: item.target, source: item.source, about: "", word, tone: statusTone(item.status), detail: item.detail,
     checkedAt: hasChecked(item.checkedAt) ? item.checkedAt : context.level.checkedAt, isChecking: context.level.isChecking,
     credentials: item.credentials, tools: item.tools, actions: item.actions, grant: item.grant, connection: item.id, project: context.project, task: context.task,
-    refresh: context.refresh, place: context.place,
-    haystack: [name, item.name, LEVEL_WORDS[item.level], word, groupTitle(item.group), context.origin, item.target, item.source, item.detail, ...item.credentials.map((credential) => credential.name), ...item.tools].join("\n").toLowerCase(),
+    refresh: context.refresh, place: context.place, isPlace: false, accounts: itemAccounts(item, context.harness),
+    haystack: [name, item.name, word, kindWords(item), context.origin, item.target, item.source, item.detail, ...item.credentials.map((credential) => credential.name), ...item.tools].join("\n").toLowerCase(),
   };
 }
 
 // Every item of the snapshot, a row each: the machine's, then each project's,
 // then each goblin's. nameOf is how a goblin is called by its task.
 export function allRows(snapshot: ConnectorSnapshot, nameOf: (task: string) => string): ConnectorRow[] {
-  const machine = snapshot.machine.items.map((item) => itemRow(item, { level: snapshot.machine, origin: "", project: "", task: "", refresh: { level: "machine", scope: "" }, place: { kind: "pc" } }));
+  const machine = snapshot.machine.items.map((item) => {
+    const isYours = scopeOf(item) === "yours";
+    return itemRow(item, { level: snapshot.machine, origin: isYours ? "Your Claude and Codex" : "This PC", project: "", task: "", harness: "", refresh: { level: "machine", scope: "" }, place: isYours ? { kind: "yours" } : { kind: "pc" } });
+  });
   const projects = snapshot.projects.flatMap((project) => project.items.map((item) => itemRow(item, {
-    level: project, origin: project.name, project: project.name, task: "", refresh: { level: "project", scope: project.name }, place: { kind: "project", project: project.name },
+    level: project, origin: project.name, project: project.name, task: "", harness: "", refresh: { level: "project", scope: project.name }, place: { kind: "project", project: project.name },
   })));
   const goblins = snapshot.goblins.flatMap((goblin) => goblin.items.map((item) => itemRow(item, {
-    level: goblin, origin: nameOf(goblin.task) + " in " + goblin.project, project: goblin.project, task: goblin.task, place: { kind: "goblin", task: goblin.task },
+    level: goblin, origin: nameOf(goblin.task) + " in " + goblin.project, project: goblin.project, task: goblin.task, harness: goblin.harness, place: { kind: "goblin", task: goblin.task },
   })));
   return [...machine, ...projects, ...goblins];
 }
@@ -108,25 +158,28 @@ export function searchRows(rows: ConnectorRow[], search: string): ConnectorRow[]
   return words.length ? rows.filter((row) => words.every((word) => row.haystack.includes(word))) : [];
 }
 
-export function groupByLevel(rows: ConnectorRow[]): { level: ConnectorLevel; rows: ConnectorRow[] }[] {
-  return LEVEL_ORDER.map((level) => ({ level, rows: rows.filter((row) => row.level === level) })).filter((each) => each.rows.length > 0);
+// Rows by where they live, the widest first: this PC, your Claude and Codex,
+// projects and goblins.
+export function groupByScope(rows: ConnectorRow[]): { title: string; rows: ConnectorRow[] }[] {
+  const scopes: [string, ConnectorScope][] = [["This PC", "global"], ["Your Claude and Codex", "yours"], ["Projects", "local"], ["Goblins", "goblin"]];
+  return scopes.map(([title, scope]) => ({ title, rows: rows.filter((row) => row.scope === scope) })).filter((each) => each.rows.length > 0);
 }
 
 // Rows in their groups, in the order given, any group the order does not name
 // last.
-export function groupByGroup(rows: ConnectorRow[], known: string[]): { group: string; title: string; why: string; rows: ConnectorRow[] }[] {
+export function groupByGroup(rows: ConnectorRow[], known: string[]): { group: string; title: string; rows: ConnectorRow[] }[] {
   const found = [...new Set(rows.map((row) => row.group))];
   const groups = [...known.filter((group) => found.includes(group)), ...found.filter((group) => !known.includes(group))];
-  return groups.map((group) => ({ group, title: groupTitle(group), why: groupWhy(group), rows: rows.filter((row) => row.group === group) }));
+  return groups.map((group) => ({ group, title: groupTitle(group), rows: rows.filter((row) => row.group === group) }));
 }
 
-function placeRow(level: ConnectorLevel, fields: { key: string; name: string; about: string; place: Place; result: ConnectorLevelResult; refresh?: RefreshTarget; troubled: number; quietWord: string }): ConnectorRow {
+function placeRow(level: ConnectorLevel, fields: { key: string; name: string; about: string; place: Place; result: ConnectorLevelResult; refresh?: RefreshTarget; troubled: number }): ConnectorRow {
   const { result, troubled } = fields;
   return {
-    key: fields.key, level, scope: scopeOf({ level, group: "" }), group: "", kind: "", name: fields.name, logoName: "", origin: "", target: "", about: fields.about,
-    word: !hasChecked(result.checkedAt) ? "Not checked yet" : troubled ? troubled + " to look at" : fields.quietWord,
+    key: fields.key, level, scope: scopeOf({ level, group: "" }), group: "", kind: "", name: fields.name, logoName: "", origin: "", target: "", source: "", about: fields.about,
+    word: !hasChecked(result.checkedAt) ? "Not checked yet" : troubled ? troubled + " to look at" : "",
     tone: troubled ? "trouble" : "quiet", detail: result.error, checkedAt: result.checkedAt, isChecking: result.isChecking,
-    credentials: [], tools: [], actions: [], grant: "", connection: "", project: "", task: "", refresh: fields.refresh, place: fields.place,
+    credentials: [], tools: [], actions: [], grant: "", connection: "", project: "", task: "", refresh: fields.refresh, place: fields.place, isPlace: true, accounts: [],
     haystack: [fields.name, fields.about].join("\n").toLowerCase(),
   };
 }
@@ -145,18 +198,18 @@ export function projectsInOrder(snapshot: ConnectorSnapshot): ConnectorProject[]
 
 export function projectRows(snapshot: ConnectorSnapshot): ConnectorRow[] {
   return projectsInOrder(snapshot).map((project) => {
-    const services = project.items.filter((item) => item.group === "service").length, servers = project.items.filter((item) => item.group === "mcp").length;
     const goblins = goblinsOf(snapshot, project.name).length;
-    const about = countWords(services, "service") + (servers ? " · " + countWords(servers, "MCP server") : "") + " · " + (goblins ? countWords(goblins, "goblin") : "no goblin running");
-    return placeRow("project", { key: "project|" + project.name, name: project.name, about, place: { kind: "project", project: project.name }, result: project, refresh: { level: "project", scope: project.name }, troubled: troubledCount(project), quietWord: "Checked" });
+    const about = [countWords(project.items.length, "connector"), goblins ? countWords(goblins, "goblin") : ""].filter(Boolean).join(" · ");
+    return placeRow("project", { key: "project|" + project.name, name: project.name, about, place: { kind: "project", project: project.name }, result: project, refresh: { level: "project", scope: project.name }, troubled: troubledCount(project) });
   });
 }
 
-export function goblinRows(snapshot: ConnectorSnapshot, nameOf: (task: string) => string): ConnectorRow[] {
+export function goblinRows(snapshot: ConnectorSnapshot, nameOf: (task: string) => string, personaOf: (task: string) => Persona): ConnectorRow[] {
   return snapshot.goblins.map((goblin) => {
     const failed = goblin.items.filter((item) => item.group === "failed").length;
-    const about = goblin.project + " · " + goblin.harness + (goblin.isConfirmed ? "" : " · not confirmed by its session");
-    const row = placeRow("goblin", { key: "goblin|" + goblin.task, name: nameOf(goblin.task), about, place: { kind: "goblin", task: goblin.task }, result: goblin, troubled: failed, quietWord: "As its project" });
+    const carries = goblin.items.filter((item) => item.group === "carried").length;
+    const about = [carries ? "Carries " + carries : "Carries none", accountName(goblin.harness), goblin.isConfirmed ? "" : "Not confirmed by its session"].filter(Boolean).join(" · ");
+    const row = { ...placeRow("goblin", { key: "goblin|" + goblin.task, name: nameOf(goblin.task), about, place: { kind: "goblin", task: goblin.task }, result: goblin, troubled: failed }), persona: personaOf(goblin.task) };
     return failed ? { ...row, word: countWords(failed, "server") + " failed to load" } : row;
   });
 }
