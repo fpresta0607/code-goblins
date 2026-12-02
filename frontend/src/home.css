@@ -17,7 +17,6 @@
 .home-goblin.waiting { color: var(--amber); }
 
 .home-ceo { display: grid; justify-items: center; margin: 0 10px; }
-.home-ceo .goblin-avatar { width: 96px; height: 96px; }
 .home-ceo p { display: grid; justify-items: center; margin: 0; line-height: 1.2; }
 .home-ceo strong { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--mint); }
 .home-ceo-state { font-size: .75rem; color: var(--accent-green); }
@@ -28,7 +27,7 @@
 .topbar.home-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; height: 56px; padding: 0 10px; }
 .home-row .panel-more-menu { left: 0; right: auto; }
 .home-row .home-ceo { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
-.home-row .home-ceo .goblin-avatar { width: 36px; height: 36px; }
+.home-row .home-ceo .ceo-state { width: 36px; height: 36px; }
 .home-row .home-ceo p { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row .home-ceo strong { font-size: .9375rem; }
 /* The shell's own 6 px edge and 6 px here make the 12 px gutters. */

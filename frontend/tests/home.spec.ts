@@ -3,7 +3,8 @@ import { at, box, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
 
 // Home (#3053), his focused chat with the CEO and the view the board opens
 // on: the CEO's conversation alone in one 720 px column with today's box,
-// the CEO at the top centre with its state, and the goblins at work either
+// the CEO at the top centre as the 3D goblin in its state (#3054) with the
+// word of that state, and the goblins at work either
 // side, one waiting on him in amber. The supervisor and the CEO's
 // conversation are played by tests/session-board.ts.
 test.use({ opensOnBoard: false });
@@ -43,6 +44,8 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   // Ivy on its left and Dex on its right, and no paused goblin.
   const ceo = crew(page).locator(".home-ceo");
   await expect(ceo).toHaveText("CEO Working");
+  await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-working\b/);
+  expect((await ceo.locator(".ceo-state").boundingBox())!.width, "the 3D goblin at 96 px").toBe(96);
   await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
   const [zeke, dex, centre] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), ceo].map(async (part) => (await part.boundingBox())!));
   expect(zeke.x + zeke.width).toBeLessThanOrEqual(centre.x);
@@ -60,6 +63,22 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   expect(await sidewaysScroll(page)).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
 });
+
+// The goblin's picture says what the word under it says.
+for (const [state, picture, word] of [["started", "thinking", "Starting"], ["idle", "idle", "Waiting for input"], ["done", "done", "Turn finished"]]) {
+  test(`the CEO whose session reads ${state} shows the 3D goblin's ${picture} picture over ${word}`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Act
+    await open(page, snapshot({ ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state, reason: "", at } }], tasks: [GOBLIN] }));
+
+    // Assert
+    const ceo = crew(page).locator(".home-ceo");
+    await expect(ceo).toHaveText("CEO " + word);
+    await expect(ceo.locator(".ceo-state")).toHaveClass(new RegExp("\\bstate-" + picture + "\\b"));
+  });
+}
 
 test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, and Home brings the CEO's conversation back", async ({ page }) => {
   // Arrange
@@ -109,6 +128,8 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   // Assert: the one row.
   const row = page.locator(".topbar");
   await expect(row.locator(".home-ceo")).toHaveText("CEO Working");
+  await expect(row.locator(".home-ceo .ceo-state")).toHaveClass(/\bstate-working\b/);
+  expect((await row.locator(".home-ceo .ceo-state").boundingBox())!.width).toBe(36);
   expect((await row.boundingBox())!.height).toBe(56);
   await expect(row.getByRole("button", { name: "Views", exact: true })).toBeVisible();
   await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");
