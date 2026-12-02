@@ -53,6 +53,7 @@ type overlapForge struct {
 	// headDeadlines are the deadlines the worktree's HEAD was read under.
 	headDeadlines []time.Time
 	onActivity    func()
+	onOrigin      func()
 	requests      []execx.Request
 }
 
@@ -67,6 +68,9 @@ func (f *overlapForge) Run(ctx context.Context, request execx.Request) (execx.Re
 		}
 		return execx.Result{Stdout: []byte(branch + "\n")}, nil
 	case strings.HasPrefix(command, "git -C "):
+		if f.onOrigin != nil {
+			f.onOrigin()
+		}
 		return execx.Result{Stdout: []byte("https://github.com/o/r.git\n")}, nil
 	case strings.HasPrefix(command, "git rev-parse HEAD"):
 		if deadline, ok := ctx.Deadline(); ok {
@@ -667,20 +671,45 @@ func TestNewTeammateOverlapRequiresCurrentLiveEvidence(t *testing.T) {
 }
 
 // Each page of the shared read is bounded by thirty seconds of its own, so a
-// slow page never leaves the next one less time.
+// slow page never leaves the next one less time. Each page's deadline is
+// measured from when that page's read starts, so slow work before the read,
+// as on a loaded machine (#2230), never counts against it.
 func TestNewTeammateOverlapBoundsEachSharedReadPage(t *testing.T) {
+	// Arrange
 	service, _, forge, _, now := overlapFixture(t)
 	forge.activityPages = []string{strings.Replace(forge.activity, `"hasNextPage":false`, `"endCursor":"more","hasNextPage":true`, 1), forge.activity}
-	forge.onActivity = func() { time.Sleep(20 * time.Millisecond) }
+	forge.onOrigin = func() { time.Sleep(1500 * time.Millisecond) }
+	var called, answered []time.Time
+	forge.onActivity = func() {
+		called = append(called, time.Now())
+		time.Sleep(20 * time.Millisecond)
+		answered = append(answered, time.Now())
+	}
 	started := time.Now()
+
+	// Act
 	if err := service.checkFleet(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
-	if len(forge.activityDeadlines) != 2 || !forge.activityDeadlines[1].After(forge.activityDeadlines[0]) {
-		t.Fatalf("page deadlines = %v, want each page on a deadline of its own", forge.activityDeadlines)
+
+	// Assert
+	if len(forge.activityDeadlines) != 2 {
+		t.Fatalf("page deadlines = %v, want two pages read", forge.activityDeadlines)
 	}
-	if span := forge.activityDeadlines[0].Sub(started); span > 30*time.Second+time.Second || span < 28*time.Second {
-		t.Fatalf("page read bound = %s, want 30s", span)
+	for page, deadline := range forge.activityDeadlines {
+		// The page's read started after the page before it was answered and
+		// before the forge was called for it, so a bound of 30s puts its
+		// deadline 30s after a moment between the two.
+		readBefore := started
+		if page > 0 {
+			readBefore = answered[page-1]
+		}
+		if bound := deadline.Sub(called[page]); bound > 30*time.Second {
+			t.Errorf("page %d deadline is %s after the forge was called for it, want at most 30s", page+1, bound)
+		}
+		if bound := deadline.Sub(readBefore); bound < 30*time.Second {
+			t.Errorf("page %d deadline is %s after the read before it ended, want a 30s deadline of its own", page+1, bound)
+		}
 	}
 }
 
