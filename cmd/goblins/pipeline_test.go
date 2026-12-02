@@ -2335,7 +2335,7 @@ func registeredPrimary(t *testing.T, h home.Home, caller string) {
 }
 
 // Taking a gate's open findings as they stand is the CEO's decision, and a
-// goblin's only on its own run's spent review. A process that is neither the
+// goblin's only on its own run's review. A process that is neither the
 // registered CEO nor the task's own goblin, as this one is outside a goblin's
 // terminal, is refused before anything is recorded or sent, even while the
 // registered CEO is live; the CEO's acceptance reaches the task's status log
@@ -2375,9 +2375,9 @@ func TestPipelineAcceptIsHonouredOnlyFromTheRegisteredCEO(t *testing.T) {
 // A mixed decision fixes one open finding and declines the other: the CEO's
 // decline is audited in the task's status log as an accept before the fix
 // reaches the gate, and reaches it as --ignore, so the gate no longer refuses
-// the declined finding as unaddressed. Declining a finding while cycles are
-// left is never a goblin's, so its decline is refused with nothing recorded
-// or sent (#2092).
+// the declined finding as unaddressed. Declining a defect while cycles are
+// left is never a goblin's, and a finding with no severity counts as one, so
+// its decline is refused with nothing recorded or sent (#2092, #3168).
 func TestPipelineFixCarriesTheCEOsDecline(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the primary CEO registration is verified on Windows only")
@@ -2411,7 +2411,7 @@ func TestPipelineFixCarriesTheCEOsDecline(t *testing.T) {
 		// Assert
 		lines, _ := state.TailStatus(h.State, "task", 10)
 		pending, _ := wake.Pending(h.State)
-		if err == nil || !strings.Contains(err.Error(), "only once its 2 review repair cycles are spent") || len(runner.native) != 0 || len(lines) != 0 || len(pending) != 0 {
+		if err == nil || !strings.Contains(err.Error(), "only the CEO accepts a defect while run run's review is in round 2 with 1 left (ask with no severity)") || len(runner.native) != 0 || len(lines) != 0 || len(pending) != 0 {
 			t.Fatalf("the goblin declining with cycles left: %v, %d native calls, status %q, wakes %+v; want it refused with nothing recorded or sent", err, len(runner.native), lines, pending)
 		}
 	})
@@ -2561,8 +2561,8 @@ func TestPipelineSpentReviewRefusalNamesItsGoblinsAccept(t *testing.T) {
 }
 
 // A goblin's accept is refused, with why, before anything is recorded or
-// sent: before its run's review repair cycles are spent, on any step but
-// review, with the reason a Test exception keeps, on another task's run, from
+// sent: for a defect before its run's review repair cycles are spent, on any
+// step but review, with the reason a Test exception keeps, on another task's run, from
 // a process that carries no proof its terminal was given, and from an agent
 // a gate started, which carries whichever goblin's environment started the
 // shared gate daemon (#2049).
@@ -2583,7 +2583,7 @@ func TestPipelineGoblinAcceptIsRefusedOutsideItsOwnSpentReview(t *testing.T) {
 		change   func(t *testing.T)
 		want     string
 	}{
-		{name: "before the cap is spent", gate: early, accept: "ask,bug", terminal: "task", want: "only once its 2 review repair cycles are spent, and run run's review is in round 2 with 1 left"},
+		{name: "before the cap is spent", gate: early, accept: "ask,bug", terminal: "task", want: "only the CEO accepts a defect while run run's review is in round 2 with 1 left (ask with no severity, bug with no severity)"},
 		{name: "on the test step", gate: testStep, accept: "test-2", terminal: "task", want: "only on its run's review step, and this gate is its test step"},
 		{name: "with a reason", gate: spent, accept: "ask,bug", flags: []string{"--reason", "only style is left"}, terminal: "task", want: "--accept and --reason is honoured only from the registered primary CEO, since the reason an approved Test exception keeps is never a goblin's"},
 		{name: "on another task's run", gate: spent, accept: "ask,bug", terminal: "other", want: "this process runs in task other's terminal, and a goblin accepts only its own task's run"},
@@ -2607,6 +2607,145 @@ func TestPipelineGoblinAcceptIsRefusedOutsideItsOwnSpentReview(t *testing.T) {
 			pending, _ := wake.Pending(h.State)
 			if err == nil || !strings.Contains(err.Error(), c.want) || len(runner.native) != 0 || len(lines) != 0 || len(pending) != 0 {
 				t.Fatalf("err = %v, %d native calls, status %q, wakes %+v; want it refused saying %q with nothing recorded or sent", err, len(runner.native), lines, pending, c.want)
+			}
+		})
+	}
+}
+
+// From its review's second round, while repair cycles remain, the goblin that
+// owns the task accepts findings that are no defects itself, with the reason
+// it gives: the accept and its reason are audited with the task as who
+// accepted and reach the CEO as a notify nothing waits on, before approve
+// reaches the gate, and a fix that leaves such findings out declines them the
+// same way (#3168).
+func TestPipelineGoblinAcceptsFindingsThatAreNoDefectsFromItsSecondReviewRound(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	const reason = "both are wording the next pull request rewrites"
+	clean := pipeline.Gate{RunID: "run", StepID: "step", Step: "review", Status: "awaiting_approval", Round: 2, Findings: `{"findings":[{"id":"wording","action":"ask-user","severity":"warning"},{"id":"style","action":"auto-fix","severity":"info"},{"id":"note","action":"no-op","severity":"info"}]}`}
+	mixed := clean
+	mixed.Findings = `{"findings":[{"id":"wording","action":"ask-user","severity":"warning"},{"id":"style","action":"auto-fix","severity":"info"},{"id":"bug","action":"auto-fix","severity":"error"},{"id":"note","action":"no-op","severity":"info"}]}`
+	for _, test := range []struct {
+		name       string
+		gate       pipeline.Gate
+		args       []string
+		wantNative string
+	}{
+		{name: "an approve that accepts every open finding", gate: clean, args: []string{"--action", "approve", "--accept", "wording,style"}, wantNative: "axi respond --step review --action approve"},
+		{name: "a fix of the defect that declines the rest", gate: mixed, args: []string{"--action", "fix", "--findings", "bug", "--accept", "wording,style"}, wantNative: "axi respond --step review --action fix --findings bug --ignore wording,style,note --run run"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			h, nm, runner := registeredCEOStage(t, "goblin", test.gate)
+			inGoblinTerminal(t, h.State, "task")
+
+			// Act
+			err := pipelineCommand(context.Background(), h, nm, runner, append(append([]string{"respond", "task"}, test.args...), "--accept-reason", reason), &bytes.Buffer{})
+
+			// Assert
+			if err != nil || len(runner.native) != 1 || strings.Join(runner.native[0].Args, " ") != test.wantNative {
+				t.Fatalf("the goblin accepting no defects in round 2: %v %+v, want %q", err, runner.native, test.wantNative)
+			}
+			audit := `pipeline-findings-accepted: step=review run=run round=2 findings=wording,style by=task reason="` + reason + `"`
+			if lines, _ := state.TailStatus(h.State, "task", 10); len(lines) != 1 || !strings.HasSuffix(lines[0], audit) {
+				t.Fatalf("status log %q, want the accept audited with the task as who accepted and its reason", lines)
+			}
+			pending, err := wake.Pending(h.State)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != 1 || pending[0].Kind != "notify" || pending[0].Key != "task" || !strings.HasPrefix(pending[0].Detail, audit) || !strings.Contains(pending[0].Detail, "as no defects with 1 of its 2 review repair cycles left") {
+				t.Fatalf("wakes %+v, want one notify to the CEO with the accept, its reason and the cycles left", pending)
+			}
+			if verb, isBlocking := wake.BlockingNotify(pending[0]); isBlocking {
+				t.Fatalf("the notify is %s, a decision the CEO owes; want one nothing waits on", verb)
+			}
+		})
+	}
+}
+
+// While its run's review repair cycles remain, a goblin's accept is refused,
+// naming who may accept and why, before anything is recorded or sent: in the
+// review's first round, for a defect among the findings it names, and without
+// the reason the CEO is told (#3168).
+func TestPipelineGoblinAcceptWhileCyclesRemainIsRefusedInTheFirstRoundOrForADefect(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	const reason = "it is wording"
+	wording := pipeline.Gate{RunID: "run", StepID: "step", Step: "review", Status: "awaiting_approval", Round: 2, Findings: `{"findings":[{"id":"wording","action":"ask-user","severity":"warning"}]}`}
+	first := wording
+	first.Round = 1
+	withError := wording
+	withError.Findings = `{"findings":[{"id":"wording","action":"ask-user","severity":"warning"},{"id":"bug","action":"auto-fix","severity":"error"}]}`
+	failing := wording
+	failing.Findings = `{"findings":[{"id":"wording","action":"ask-user","severity":"warning","failing_input":"a brief of kind ship","wrong_result":"it routes as scout"}]}`
+	for _, test := range []struct {
+		name string
+		gate pipeline.Gate
+		args []string
+		want string
+	}{
+		{name: "in the first round", gate: first, args: []string{"--accept", "wording", "--accept-reason", reason}, want: "only the CEO accepts a finding in run run's first review round; from its second round a goblin accepts one that is no defect with --accept-reason <why>"},
+		{name: "an error finding", gate: withError, args: []string{"--accept", "wording,bug", "--accept-reason", reason}, want: "only the CEO accepts a defect while run run's review is in round 2 with 1 left (bug at error severity): fix it with --action fix --findings <ids>, or ask the CEO"},
+		{name: "a warning with a failing input", gate: failing, args: []string{"--accept", "wording", "--accept-reason", reason}, want: "(wording with a failing input)"},
+		{name: "without a reason", gate: wording, args: []string{"--accept", "wording"}, want: "only with --accept-reason saying why, which the CEO is told; the CEO accepts without one"},
+		{name: "a reason with no accept", gate: wording, args: []string{"--accept-reason", reason}, want: "--accept-reason goes with --accept"},
+		{name: "a blank reason", gate: wording, args: []string{"--accept", "wording", "--accept-reason", " "}, want: "--accept-reason goes with --accept and says on one line why"},
+		{name: "a reason of two lines", gate: wording, args: []string{"--accept", "wording", "--accept-reason", "it is wording\nand more"}, want: "--accept-reason goes with --accept and says on one line why"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			h, nm, runner := registeredCEOStage(t, "goblin", test.gate)
+			inGoblinTerminal(t, h.State, "task")
+
+			// Act
+			err := pipelineCommand(context.Background(), h, nm, runner, append([]string{"respond", "task", "--action", "approve"}, test.args...), &bytes.Buffer{})
+
+			// Assert
+			lines, _ := state.TailStatus(h.State, "task", 10)
+			pending, _ := wake.Pending(h.State)
+			if err == nil || !strings.Contains(err.Error(), test.want) || len(runner.native) != 0 || len(lines) != 0 || len(pending) != 0 {
+				t.Fatalf("err = %v, %d native calls, status %q, wakes %+v; want it refused saying %q with nothing recorded or sent", err, len(runner.native), lines, pending, test.want)
+			}
+		})
+	}
+}
+
+// The CEO accepts a finding that is no defect and one that is while repair
+// cycles remain, from the review's first round and with no reason, and its
+// accept wakes nobody (#3168).
+func TestPipelineCEOAcceptsADefectOrAFindingThatIsNoneWhileCyclesRemain(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	for _, test := range []struct {
+		name     string
+		findings string
+		accept   string
+	}{
+		{name: "a warning that is no defect", findings: `{"findings":[{"id":"wording","action":"ask-user","severity":"warning"}]}`, accept: "wording"},
+		{name: "an error", findings: `{"findings":[{"id":"bug","action":"auto-fix","severity":"error"}]}`, accept: "bug"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			gate := pipeline.Gate{RunID: "run", StepID: "step", Step: "review", Status: "awaiting_approval", Round: 1, Findings: test.findings}
+			h, nm, runner := registeredCEOStage(t, "ceo", gate)
+			outsideGoblinTerminal(t)
+
+			// Act
+			err := pipelineCommand(context.Background(), h, nm, runner, []string{"respond", "task", "--action", "approve", "--accept", test.accept}, &bytes.Buffer{})
+
+			// Assert
+			if err != nil || len(runner.native) != 1 || strings.Join(runner.native[0].Args, " ") != "axi respond --step review --action approve" {
+				t.Fatalf("the CEO accepting in round 1: %v %+v, want one approve", err, runner.native)
+			}
+			if lines, _ := state.TailStatus(h.State, "task", 10); len(lines) != 1 || !strings.HasSuffix(lines[0], "pipeline-findings-accepted: step=review run=run round=1 findings="+test.accept+" by=ceo") {
+				t.Fatalf("status log %q, want the accept audited with the CEO as who accepted", lines)
+			}
+			if pending, _ := wake.Pending(h.State); len(pending) != 0 {
+				t.Fatalf("wakes %+v; want the CEO's own accept to wake nobody", pending)
 			}
 		})
 	}

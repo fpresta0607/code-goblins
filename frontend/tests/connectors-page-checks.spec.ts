@@ -387,6 +387,16 @@ for (const width of WIDTHS) {
     expect(rechecks()[0]).toEqual({ path: "/api/connectors/refresh", token: "connectors-proof", body: { level: "project", scope: "globex" } });
     await returnToBoard();
     expect(rechecks()).toHaveLength(1);
+
+    // Act: the notice's Open sign-in link opens the page again, and he comes back.
+    const reopened = page.waitForEvent("popup");
+    await main.getByRole("link", { name: "Open sign-in" }).click();
+    await (await reopened).close();
+    await returnToBoard();
+
+    // Assert: that project is rechecked once more.
+    await expect.poll(() => rechecks().length).toBe(2);
+    expect(rechecks()[1]).toEqual({ path: "/api/connectors/refresh", token: "connectors-proof", body: { level: "project", scope: "globex" } });
   });
 
   test(`a level being checked is read every 2 seconds until it ends, and then the page asks nothing more, at ${width}px`, async ({ page }) => {

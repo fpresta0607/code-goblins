@@ -1,4 +1,4 @@
-import { expect, openTaskList, test, type Page } from "./site";
+import { expect, openSettings, openTaskList, test, type Page } from "./site";
 import { at, box, card, field, NAME, open, openGoblin, pasted, pickStyle, type Relay, snapshot, typed } from "./session-board";
 
 // A screen of the harness's own, a question, a permission prompt, a picker or
@@ -230,7 +230,7 @@ test("Terminal in the style menu shows the terminal of an open screen, and Moder
   expect(typed(relay)).toBe("1");
 });
 
-test("Classic chosen in the maximized panel's Workspace after a switch back to Modern chat keeps the keyboard there and types nothing", async ({ page }) => {
+test("Classic chosen in Settings over the maximized panel after a switch back to Modern chat keeps the keyboard there and types nothing", async ({ page }) => {
   // Arrange: the terminal was shown once and put back behind the messages.
   const relay = await open(page);
   await openGoblin(page);
@@ -240,8 +240,8 @@ test("Classic chosen in the maximized panel's Workspace after a switch back to M
   await pickStyle(page, "Modern chat");
   await expect(messages(page)).toBeVisible();
   await page.getByRole("button", { name: "Maximize the panel", exact: true }).click();
-  await page.locator(".panel-side .workspace-details > summary").click();
-  const classic = page.getByRole("radiogroup", { name: "Chat style", exact: true }).getByRole("radio", { name: "Classic", exact: true });
+  const settings = await openSettings(page);
+  const classic = settings.getByRole("radiogroup", { name: "Chat style", exact: true }).getByRole("radio", { name: "Classic", exact: true });
 
   // Act
   await classic.check();

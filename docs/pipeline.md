@@ -427,23 +427,25 @@ An ID that also names an actionable row is never ignored, and duplicated or malf
 There is no arbitrary managed `--ignore` input: unknown findings are never ignored, and an actionable one is declined only by the CEO's accept below.
 The native gate refuses a fix that leaves an open finding unaddressed, so a mixed decision, such as fixing an `auto-fix` finding while taking an `ask-user` one as it stands, names the declined findings with `respond <id> --action fix --findings <ids> --accept <ids>` (issue 2092).
 `--accept` beside fix must name exactly the open `ask-user` and `auto-fix` findings the fix leaves out, and they reach native `--ignore` beside the verified `no-op` IDs; a finding with an empty action still needs its fix, and a fix that selects every open finding takes no `--accept`.
-It is the registered primary CEO's decision under the authority rule below: no fix is left on a spent review, so a goblin's decline is always refused.
+It is the registered primary CEO's decision under the authority rule below, and a goblin's only for findings that are no defects from the review's second round, since no fix is left on a spent review.
 Native refusal, including an earlier round's applied fix that cannot be declined, stays a refusal without a retry or replacement run.
 The native ordinary-fix API binds run and step but exposes no expected-round assertion; this translation uses the durable current gate and does not claim an atomic round assertion at native dispatch.
 Approval is accepted only when every finding is explicitly `no-op`, or the findings list is empty.
 The one exception is the CEO's own decision: `respond <id> --action approve --accept <ids>` takes the open findings as they stand, except a recorded required test environment refusal, which only a successful Test retry clears, as [the binding](#any-command-in-the-line) says.
 It is honoured from the registered primary CEO process, proven as `goblins question` proves it.
 It is honoured too from the task's own goblin, on its run's review step once that run has spent its review repair cycles (issue 2049).
+From the review's second round, while repair cycles remain, the goblin may also accept findings that are no defects, with `--accept-reason <why>` (issue 3168).
+A defect is a finding at a severity other than `info` or `warning`, one raised in a correctness, security or regression category, or one with the `failing_input` of a concrete failure, and while cycles remain only the CEO accepts it.
 The goblin is proven by its terminal: the process names the task's own terminal and carries a proof that terminal was given, and an agent a gate started is refused, since it carries the environment of whichever goblin started the shared gate daemon.
-A goblin's accept on any other step, the Test step included, before the cycles are spent, on another task's run or with `--reason` is refused with why before anything is recorded.
+A goblin's accept on any other step, the Test step included, in the review's first round, of a defect or without `--accept-reason` before the cycles are spent, on another task's run or with `--reason` is refused before anything is recorded, naming who may accept and why.
 The IDs must be exactly the gate's open `ask-user` and `auto-fix` findings plus any configured Test command failures accepted under the following exception, no more and no fewer.
 A configured Test command failure with an empty action can also be explicitly accepted by the primary CEO with a nonblank `--reason` and every open finding ID in `--accept`, including that failure.
 This exception recognizes only the native `test-command` category, `error` severity and configured-command failure description with a nonzero exit code; unrelated empty actions still need their fix.
 The response names the recorded native run with `--run`, preserves the failed command, findings, evidence and spent budgets, and records a Test exception rather than a successful command.
 Native refusal remains a refusal, including when the installed engine does not support the run binding.
-The task's status log records `pipeline-findings-accepted` with the step, run, round, IDs and who accepted (`by=ceo`, or `by=<task>` for its goblin) before the approve, or the fix that declines them, reaches the gate.
+The task's status log records `pipeline-findings-accepted` with the step, run, round, IDs and who accepted (`by=ceo`, or `by=<task>` for its goblin), and the `--accept-reason` as `reason=` when one is given, before the approve, or the fix that declines them, reaches the gate.
 A goblin's accept also reaches the CEO's wake queue as a notify with the same words, which asks nothing, so nothing waits on it; one that cannot be queued sends no approve.
-The goblin accepts as they stand only findings that are not correctness, security or regression defects, and a real defect among them goes in one follow-up commit on the same pull request after its first CI, named in its done report.
+Once its cycles are spent, the goblin accepts as they stand only findings that are not correctness, security or regression defects, and a real defect among them goes in one follow-up commit on the same pull request after its first CI, named in its done report.
 An approved Test exception likewise keeps the operator's reason: `respond <id> --action approve --reason "<why>"` hands it to the native `--reason`, which no-mistakes records as the Test step's approval reason, and the task's status log records `pipeline-approval-reason` with the step, run, round and reason before approve reaches the gate.
 It is the registered primary CEO's reason alone, so a goblin is refused before anything is recorded.
 The native engine keeps a reason only for an approve of the Test step, so the driver refuses one for any other gate and for `fix`, and it refuses a blank reason or one that is not a single line of plain text: the engine would store a blank as none and the run would read as a Test exception nobody explained (issue 1422).
@@ -727,10 +729,11 @@ Every build orders the line by the names of its places and nothing else, so a ru
 An older build's run takes its place by when it asked and never moves to the front or ages.
 
 A command also waits while either physical or commit availability is under the shared floor.
-At capacity one the floor is 4 GiB.
+At capacity one the floor is 4 GiB, or the run's declared `--memory` and the desktop reserve when the two ask more (#3083).
 At capacity two it is weighed for the run at the head of the line: what each run holding a slot may still use, its expected memory less what it commits now and the room Docker needs for one that starts Docker, then the head's own expected memory and the desktop reserve, and never under 4 GiB.
-A run's expected memory is what `goblins gate turn --memory` declares, or 2.5 GiB without it, and a run's card in the line carries it with what the run commits, measured as it runs.
-At capacity two a run that fits the memory free goes past a run ahead of it that does not fit for its own floor, so a run that expects more than the machine has free holds back no run behind it.
+A run's expected memory is what `goblins gate turn --memory` declares, or 2.5 GiB without it.
+A waiting run's card in the line carries the memory it declares, and a holder's card its expected memory with what the run commits, measured as it runs.
+At capacity one and two a run that fits the memory free goes past a run ahead of it that does not fit for its own floor, so a run that expects more than the machine has free holds back no run behind it.
 A run that fits goes past a run ahead that does not fit only during that run's first 20 minutes in line.
 After those 20 minutes no run passes it, and the slots drain for it.
 A run that was passed starts its hour of floor waiting only once nothing can pass it, so a run past it whose turn ends within that hour leaves it its turn, and its longest wait for a turn is 20 and 60, 80 minutes, inside the line's two-hour overdue limit.
@@ -824,7 +827,7 @@ Cleanup still uses the existing measured job owner and spares machine services, 
 Those cleanup and receipt operations can extend elapsed time past the execution deadline, and native Windows calls must return before their cancellation can be observed; the limit is not a guarantee that the wrapper exits at that exact instant.
 A cleanup that cannot be confirmed keeps its custody and reports uncertainty; later confirmed cleanup never makes the timed-out run pass.
 `--low-priority` has the run wait at the lowest priority: it takes its turn only while no ordinary run waits, and an ordinary run that joins the line after it still goes first, unless the low-priority run is already taking its turn or has waited the line's two hours, as the desktop's CI jobs wait, and `goblins gate turns` marks it.
-`--memory <size>`, as `--memory 7GiB` or `--memory 512MiB`, is the most memory the run is expected to use, which a line of two slots weighs before it starts the run beside another, as [Taking turns](#taking-turns) says.
+`--memory <size>`, as `--memory 7GiB` or `--memory 512MiB`, is the most memory the run is expected to use, which a line of two slots weighs before it starts the run beside another, and a line of one slot with the desktop reserve against its 4 GiB floor, as [Taking turns](#taking-turns) says.
 Without it a run is expected to use 2.5 GiB.
 A run whose command starts Docker, which `--docker` declares for a script whose words the run does not read and which the command says when the program it runs, or one a shell's command string among its arguments runs first or after `&`, `&&`, `|`, `||`, `;` or `(`, is the `docker` or `docker-compose` program or `goblins services up`, a light run's included, waits for the floor, its own expected memory and the room Docker needs, on top of what the runs holding a turn may still use on a line of two or beside the slots, since Docker's engine, its virtual machine and the stack on them take memory no process of the run's holds: the run's project's services stack's cost, measured or else declared in its `services.json`, nothing while a task holds that stack, and 2 GiB for the engine and virtual machine when the project declares no stack; while it waits it says so.
 `--light` has the run take a light turn beside the slots, which needs `--memory` and `--execution-limit`, as [Light runs beside the line](#light-runs-beside-the-line) says.

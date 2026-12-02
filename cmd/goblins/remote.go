@@ -134,7 +134,7 @@ func remoteAccessLine(ctx context.Context, m *remoteaccess.Manager, isBoardRunni
 	case !s.Enabled && s.URL != "":
 		return "off; an earlier change left its Tailscale route reserved: run goblins remote on to finish turning it on, or goblins remote off to remove it"
 	case !s.Enabled:
-		return "off; to use the board from a phone, connect Tailscale on this PC and the phone, then turn the Tailscale switch on in the CEO's Task panel under Remote access, or run goblins remote on (see docs/remote-access.md)"
+		return "off; to use the board from a phone, connect Tailscale on this PC and the phone, then turn the Tailscale switch on under Remote access in Settings' Devices tab (the cog in the board's top bar), or run goblins remote on (see docs/remote-access.md)"
 	case !isBoardRunning:
 		return "on, but the board is stopped; start Code Goblins on this PC"
 	case !s.Ready:
