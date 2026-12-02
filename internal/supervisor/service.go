@@ -27,6 +27,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubapi"
@@ -70,6 +71,10 @@ type Options struct {
 	// the lock after it owns the fleet alone; without it there is none.
 	LeaveFleet   func()
 	RemoteAccess *remoteaccess.Manager
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists and places tasks on;
+	// nil lists none and places nothing.
+	Link *fleetlink.Board
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -237,6 +242,9 @@ type Options struct {
 	// (pc_restart.go).
 	RestartWindows func() error
 	EndHeavyRuns   func() ([]string, error)
+	// Fleet is the fleet this supervisor owns, which the board's Quit and
+	// goblins quit end. Without it neither quits (quit.go).
+	Fleet *Fleet
 	// Clocks reads the machine's two clocks at once, which time a fleet
 	// reading: the wall clock, which runs on while the machine sleeps, and
 	// how long the machine has been awake, which its sleep does not move;
@@ -428,6 +436,9 @@ type Service struct {
 	// while it stops the fleet and after it stopped short; starts guards it
 	// (pc_restart.go).
 	pcRestart *PCRestart
+	// quit is the quit the Overlord's Quit or goblins quit began, guarded by
+	// starts (quit.go).
+	quit *Quit
 	// poolsKept is when the record of the kernel's pools last kept a
 	// sample, and poolGrowth the tags that grew most since the sign-in
 	// began as of that sample; mu guards both (kernel_pools.go).
@@ -916,9 +927,9 @@ func (s *Service) watchForStop(ctx context.Context) {
 // successor its stop request named, an update or an install restarting it,
 // which is handed the lock so that it is never free in between, or else by
 // releasing it. A successor that no longer runs is handed nothing. It leaves
-// the fleet running first (Options.LeaveFleet).
+// the fleet running first (Options.LeaveFleet), unless a quit ended it.
 func (s *Service) letGoOfWatchLock() {
-	if s.Options.LeaveFleet != nil {
+	if s.Options.LeaveFleet != nil && !s.hasQuit() {
 		s.Options.LeaveFleet()
 	}
 	if successor := int(s.successor.Load()); successor != 0 {
@@ -1706,6 +1717,10 @@ type Task struct {
 	Runtime RuntimeEvidence `json:"runtime"`
 	// Parent is the goblin a helper works for; empty for every other task.
 	Parent string `json:"parent,omitempty"`
+	// Machine is the machine that works for this board a task is placed
+	// on, which starts it with its own goblins spawn; empty for a task of
+	// this PC.
+	Machine string `json:"machine,omitempty"`
 	// GoblinName and GoblinTitle are the goblin's fun name and title, which
 	// the board shows in place of its id.
 	GoblinName  string `json:"goblin_name,omitempty"`
@@ -1897,6 +1912,10 @@ type Snapshot struct {
 	// PCRestart is the restart of the PC the Overlord's Restart PC began,
 	// absent when none runs or stopped short.
 	PCRestart *PCRestart `json:"pc_restart,omitempty"`
+	// Quit is the quit the Overlord began, and Quittable says this board
+	// owns a fleet it can quit.
+	Quit      *Quit `json:"quit,omitempty"`
+	Quittable bool  `json:"quittable,omitempty"`
 	// Scheduling is what the scheduler started, resumed or found waiting at
 	// its last reading with memory free, for the meter's line; absent while
 	// memory is short or nothing schedules.
@@ -2000,6 +2019,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Comeback = s.comebackView()
 	out.Crossing = s.crossingView()
 	out.PCRestart = s.pcRestartView()
+	out.Quit = s.quitView()
+	out.Quittable = s.Options.Fleet != nil && !s.Options.Example
 	if view, issue := s.startAtLoginView(); issue != "" {
 		out.Issues = append(slices.Clone(out.Issues), issue)
 	} else {
@@ -2261,6 +2282,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == brief.ID }) {
 			out.Tasks = append(out.Tasks, brief)
+		}
+	}
+	if placed, err := s.placedTasks(); err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
+	} else {
+		for _, task := range placed {
+			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+				out.Tasks = append(out.Tasks, task)
+			}
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {

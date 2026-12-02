@@ -449,6 +449,46 @@ test("older messages are read a page at a time as he reads up, and his place is 
   await expect(talk.locator("[data-message]").last()).toContainText("Answer 101");
 });
 
+// The newest page opens with a reply led by a call, which the next reply, led
+// by a call too, joins in one row (#3036). The older page ends with a reply
+// led by words, and the row he reads from never joins it, so it keeps its id
+// and its place (#2031).
+test("an older page read in above a row of replies led by calls leaves that row whole where he reads it", async ({ page }) => {
+  // Arrange
+  const board = await open(page);
+  const newest = { ...NEWEST, messages: [
+    reply(50, { kind: "call", tool: "Bash", subject: "git status --short", state: "done" }),
+    reply(51, { kind: "call", tool: "Bash", subject: "git log --oneline -3", state: "done" }, { kind: "text", text: "Answer 51\n\nThe branch is clean." }),
+    ...range(52, 100),
+  ] };
+  await page.evaluate((each) => Object.assign(window, { fixtureCeoPage: each }), newest);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(olderPage, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await openCeo(page);
+  const talk = list(page, "CEO");
+  await expect(talk).toContainText("Answer 99");
+  await scrollTo(talk, 0);
+  const row = talk.locator('[data-message="m50"]');
+  await expect(row.locator("details.message-call-group")).toContainText("Ran 2 commands");
+  const before = await offset(talk, "m50");
+  const { end: was } = await scroll(talk);
+
+  // Act
+  release();
+
+  // Assert
+  await expect.poll(async () => (await scroll(talk)).end, "the older page's room is above").toBeGreaterThan(was);
+  expect(board.older).toEqual(["50"]);
+  await expect(row).toHaveCount(1);
+  await expect.poll(() => moved(talk, "m50", before)).toBeLessThanOrEqual(1);
+  await expect(row.locator("details.message-call-group")).toContainText("Ran 2 commands");
+  await expect(row).toContainText("The branch is clean.");
+});
+
 test("an older page that fails to arrive goes to the CEO and is asked for again on his next approach to the top five seconds later", async ({ page }) => {
   await page.clock.install();
   const board = await open(page);
@@ -564,16 +604,20 @@ test.describe("on a phone's touch screen", () => {
     // Every text carries its own Copy, while its turn runs too (#2048, which
     // supersedes the Overlord's 2026-10-28 "why the stray copy button in our
     // chat?").
-    const words = talk.locator('[data-message="m11"]');
-    const called = talk.locator('[data-message="m12"]');
-    await expect(called).toBeVisible();
-    for (const row of [talk.locator('[data-message="m10"]'), words]) await expect(row.getByRole("button", { name: "Copy" })).toHaveCount(1);
-    const copyButton = called.getByRole("button", { name: "Copy" });
+    // The reply led by a call is drawn in the row of the one before it
+    // (#3036), which so holds both texts, the call between them and the
+    // turn's end.
+    const called = talk.locator('[data-message="m11"]');
+    await expect(called.locator(".call-end")).toBeVisible();
+    await expect(talk.locator('[data-message="m12"]')).toHaveCount(0);
+    await expect(talk.locator('[data-message="m10"]').getByRole("button", { name: "Copy" })).toHaveCount(1);
+    await expect(called.getByRole("button", { name: "Copy" })).toHaveCount(2);
+    await expect(called.locator("time")).toHaveCount(1);
+    const copyButton = called.getByRole("button", { name: "Copy" }).last();
     await expect(copyButton).toHaveCSS("opacity", "1");
-    await expect(words.locator(".message-from")).toHaveCount(0);
     await expect(called.locator(".message-from")).toHaveCount(0);
     const copy = await box(copyButton);
-    expect(shared(copy, await contents(called.locator(".message-words"))), "Copy covers no word of the reply's text").toBe(0);
+    expect(shared(copy, await contents(called.locator(".message-words").last())), "Copy covers no word of the reply's text").toBe(0);
     expect(shared(copy, await box(called.locator(".call-end"))), "Copy covers no call state").toBe(0);
     const corner = await box(called);
     expect(copy.top >= corner.top - 1 && copy.bottom <= corner.bottom + 1, "Copy lies in the message's corner").toBe(true);
@@ -2046,4 +2090,47 @@ test("the newest reply of a session that works has no Run until its turn ends, a
 
   // Assert
   await expect(newest.getByRole("button", { name: "Run", exact: true })).toHaveCount(1);
+});
+
+// A reply led by a call is drawn in the row of the reply before it (#3036),
+// and a PowerShell block of its words is still named by the message it came
+// in and its place there, and has no Run while that message is the newest of
+// a session that works (#2051).
+test("a PowerShell block of a reply drawn in the row before it runs by its own message and place, once that message is written whole", async ({ page }) => {
+  // Arrange: m1's words and call, then m2's call and words, in one row.
+  await open(page);
+  const talk = { ...CODE_TALK, messages: [
+    message(0, { source: "overlord", text: "Check the date and the processes." }),
+    reply(1, { kind: "text", text: "First:\n\n```powershell\nGet-Date\n```" }, { kind: "call", tool: "Bash", subject: "git status --short", state: "done" }),
+    reply(2, { kind: "call", tool: "Bash", subject: "git log --oneline -3", state: "done" }, { kind: "text", text: "Then:\n\n```powershell\nGet-Process\n```" }),
+  ] };
+  await page.evaluate((each) => Object.assign(window, { fixtureCeoPage: each }), talk);
+  const asked: Record<string, unknown>[] = [];
+  await page.route("**/api/code-run", async (route) => {
+    asked.push(route.request().postDataJSON());
+    await route.fulfill({ json: { run_id: CODE_RUN.id } });
+  });
+  await openCeo(page);
+  const view = list(page, "CEO");
+  await expect(view).toContainText("Then:");
+  await expect(view.locator('[data-message="m2"]')).toHaveCount(0);
+  const row = view.locator('[data-message="m1"]');
+  const later = row.locator(".message-code").filter({ hasText: "Get-Process" });
+  const earlier = row.locator(".message-code").filter({ hasText: "Get-Date" });
+
+  // Act: the stream says the newest turn runs.
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m2", state: "running", newest: 2, head: 2 });
+
+  // Assert: m2's words may still grow, so its block has no Run, and m1's has.
+  await expect(later.getByRole("button", { name: "Run", exact: true })).toHaveCount(0);
+  await expect(later.getByRole("button", { name: "Copy" })).toHaveCount(1);
+  await expect(earlier.getByRole("button", { name: "Run", exact: true })).toHaveCount(1);
+
+  // Act: the turn ends, and he presses Run on m2's block.
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m2", state: "ended", newest: 2, head: 2 });
+  await later.getByRole("button", { name: "Run", exact: true }).click();
+
+  // Assert: the run names m2 and its text, the second block there.
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toEqual({ task: "", generation: "", ceo: "ceo-term", message: "m2", block: 1, fence: 0 });
 });

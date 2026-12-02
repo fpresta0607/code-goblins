@@ -388,6 +388,54 @@ func endEachBut(ctx context.Context, job windows.Handle, members []Entry, unread
 	}
 }
 
+// JobMembers returns the live processes in job, sorted by pid, with those
+// Windows holds in it but lists no more (jobEntries).
+func JobMembers(job windows.Handle) ([]Entry, error) {
+	return jobEntries([]syscall.Handle{syscall.Handle(job)})
+}
+
+// EndJobBut ends every process in job but keep, a machine service among
+// them, one by one until none else is left or ctx ends, and returns those it
+// ended, sorted by pid. Each is ended only while it is still in job and is
+// still the process that started when its member did, so a reused pid never
+// ends another process. A process that joins the job meanwhile is ended with
+// the rest. An end that runs out of time names what is left.
+func EndJobBut(ctx context.Context, job windows.Handle, keep int) ([]Entry, error) {
+	var ended []Entry
+	for {
+		members, unread, _, err := readJobEntries([]syscall.Handle{syscall.Handle(job)})
+		if err != nil {
+			return ended, err
+		}
+		var rest []int
+		var exits []windows.Handle
+		for _, member := range members {
+			if member.PID == keep {
+				continue
+			}
+			rest = append(rest, member.PID)
+			if process, isEnded := endJobMember(job, member); isEnded {
+				exits = append(exits, process)
+				if !slices.Contains(ended, member) {
+					ended = append(ended, member)
+				}
+			}
+		}
+		if len(rest) == 0 && len(unread) == 0 {
+			sort.Slice(ended, func(i, j int) bool { return ended[i].PID < ended[j].PID })
+			return ended, nil
+		}
+		if hasEachExited := awaitExits(ctx, exits); !hasEachExited || len(exits) < len(rest) || len(unread) > 0 {
+			select {
+			case <-ctx.Done():
+				sort.Slice(ended, func(i, j int) bool { return ended[i].PID < ended[j].PID })
+				return ended, fmt.Errorf("proc: the job's processes %v outlived the end, and it could not read %v: %w", rest, unread, ctx.Err())
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+}
+
 // servicesIn are the members services names as a machine service or as
 // running under one.
 func servicesIn(members []Entry, services map[int]Service) []Entry {

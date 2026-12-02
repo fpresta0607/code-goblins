@@ -91,7 +91,7 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
   // or left is not asked about.
   const forgotten = forgetting && view?.goblins.some((each) => each.task === forgetting.task && each.generation === forgetting.generation) ? forgetting : undefined;
   const oldest = view ? oldestCheck(view) : "";
-  const status = !view ? isUnreadable ? "" : "Reading the saved snapshot..."
+  const status = !view ? isUnreadable ? "" : "Reading the saved copy..."
     : isCapped ? "Still checking." : isAnyChecking(view) ? "Rechecking in the background..."
     : oldest ? "Checked " + ago(oldest, now) : "Nothing has been checked yet";
   const closeRemove = () => { setRemoving(undefined); setRemoveError(""); };

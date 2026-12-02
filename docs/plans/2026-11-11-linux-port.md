@@ -386,8 +386,26 @@ The sizes are added lines, measured against layer 3 part 1, which added 985 prog
 | 7, end to end | the hooks calling `goblins`, the run on CI under Claude Code, Codex and pi | cards in `sh`, `!` in the user's shell, folders opened with `open` | 7 | about 40 program lines, and the macOS runner in the end-to-end job |
 | 8 for macOS, installer, window and updater | the release's checksums, update by rename, the update's hold on the previous build | one universal disk image for Apple silicon and Intel holding the app with the window and the CLI, signed and notarized, which the shared `install.sh` installs on a Mac; start at sign-in as a launch agent; the Keychain; update and uninstall of the app | 8m, its own pull request, ahead of the Linux installer | about 600 program lines, 200 test lines, and the release job on a macOS runner |
 | 8 for Linux | | | 8, after 8m | nothing |
+| the release that adds macOS and Linux | the one-commit check of the release, the update proof on each runner, the release page and one stable download name per platform | the disk image as macOS's download, and the update proof on the macOS runner | 8m and 8 for the check and the update proof, 8r after 8 for the release page and the download names (see below) | about 60 workflow lines in 8m for its build and update proof, a workflow change for the CEO |
 | 9, dictation | the loader layer 9 chooses | the sherpa engine's universal library, the microphone permission, which the signed app asks for | 9 | about 80 program lines |
 | 10, the desktop CI runner | | | 10, Linux only | nothing: left out on macOS (see below) |
+
+### The release that adds macOS and Linux
+
+Issue #3116 asks that the release bringing macOS and Linux leaves its release page and installers clean, organized and current, and that every platform carries the same interface and improvements.
+The main download page sits outside this repository and links to the latest release's downloads by name; it is updated by its own task, which starts once 8r is up.
+It does not change the order of the layers: it adds to 8m and 8, and brings one pull request of its own, 8r, after 8 and before that release is cut.
+
+- **One release from one commit.** The release workflow builds Windows, macOS and Linux in one run from the same commit of main, with one version stamped in every program, and its publish job refuses a release whose platform builds differ in commit or version, or that lacks a platform's installer.
+  8m brings the macOS build into that run and the check over Windows and macOS; 8 adds Linux to both.
+- **Each platform's update path, proven on its runner.** The install workflow's `update` job proves today, on Windows, that an installed release updates to the newest build and keeps its home.
+  8m runs the same proof on the macOS runner, and 8 on the Ubuntu runner, each through `goblins update` from a build served as the earlier release.
+- **The release page, in 8r.** The release notes open with one installer per platform and one plain install line each: `CodeGoblinsSetup.exe` for Windows, the disk image for macOS, and `install.sh` for Linux, which picks the archive for its architecture.
+  The checksums follow, then short notes grouped by what changed.
+- **What leaves the download list, in 8r.** v0.5.22 lists 15 downloads, and each leaves unless an install step still reads it; 8r names in its pull request those that stay and why.
+  As read on main on 2026-12-02: `cfo.exe` and `cfo-hook.exe` are what a home on v0.5.18 or earlier, from before the rename to goblins, downloads when it updates, so they stay while such a home may still update; `ci-runner-install.ps1` is the script a person downloads to install the CI runner, which `internal/cirunner/install.go` requires, and it downloads `cg-ci-runner.exe` through `releases/latest/download`, so both stay and `cg-ci-runner.exe` also keeps a stable name; `defender-scan.txt` is read by no install step, so its record moves into the notes; the licence and the notices are read by no install step, and 8r decides whether they ride inside each platform's download instead.
+- **One stable download name per platform, in 8r.** Each platform's installer keeps the same asset name in every release, with no version in it, so a link to `releases/latest/download/<name>` always fetches the newest.
+  Windows keeps `CodeGoblinsSetup.exe` and `install.ps1`; macOS and Linux take theirs in 8m and 8, and 8r names all of them in its pull request.
 
 ### What part 1 of layer 3 leaves for macOS
 
@@ -431,7 +449,8 @@ Nothing is dropped in silence: each of these but the last says what it lacks whe
 4. 8m: the Mac installer, window and updater, signed and notarized, with the `install.sh` Linux shares.
 5. 8: the Linux installer, in the same `install.sh`.
    The one macOS/Linux entry says coming soon until both have landed.
-6. 9 and 10.
+6. 8r: the release that adds macOS and Linux, with its release page and one stable download name per platform.
+7. 9 and 10.
 
 ## How it was measured
 

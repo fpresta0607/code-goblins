@@ -145,7 +145,8 @@ func checkOwnerCIResume(ctx context.Context, h home.Home, reader pipeline.Reader
 // ownerCorrection submits the task's own goblin's one-commit correction of
 // the findings its gate handed back to the run's validation family, with the
 // run's launch and the task's frozen policy, so no allowance is renewed and no
-// CEO admission is needed. Any correction outside that is refused before the
+// CEO admission is needed. It runs on the task's current harness, as a gate
+// run does. Any correction outside that is refused before the
 // run is stopped, naming the CEO's admission.
 func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, selection pipeline.Selection, worktree, branch, runID, findings string, out io.Writer) error {
 	ceoAdmission := fmt.Sprintf("the CEO admits any other correction with goblins pipeline validate-authored %s --admission-file <file>", meta.ID)
@@ -175,7 +176,14 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err := reader.CheckCorrection(ctx, worktree, trusted, run); err != nil {
 		return fmt.Errorf("%w; %s", err, ceoAdmission)
 	}
-	file, err := reader.OwnerAdmission(ctx, worktree, trusted, meta.TaskTmp, run, selection, pipeline.NativeEnv(reader.Root))
+	if err := pipeline.GateHarness(meta.Harness); err != nil {
+		return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
+	}
+	launch, err := gateLaunchSelection(ctx, reader.Commands, reader.Root, meta, selection, trusted, out)
+	if err != nil {
+		return err
+	}
+	file, err := reader.OwnerAdmission(ctx, worktree, meta.TaskTmp, run, launch, selection, pipeline.NativeEnv(reader.Root))
 	if err != nil {
 		return err
 	}
