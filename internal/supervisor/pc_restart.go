@@ -177,10 +177,11 @@ func (s *Service) restartPC(ctx context.Context, memory Memory, signedIn time.Ti
 }
 
 // stopForRestart stops the fleet for the restart, in order: the CEO is told,
-// a start or change under way ends, every working goblin writes its handoff
-// and pauses until the PC has restarted, the runs in the machine's heavy line
-// end, and the CEO's turn ends. It says what it did, and why it stopped
-// short, empty when it did not.
+// a start or change under way, or the comeback's start of the gate daemon,
+// ends, every working goblin writes its handoff and pauses until the PC has
+// restarted, the gate daemon is asked to stop, the runs in the machine's
+// heavy line end, and the CEO's turn ends. It says what it did, and why it
+// stopped short, empty when it did not.
 func (s *Service) stopForRestart(ctx context.Context, memory Memory, signedIn time.Time) (summary, problem string) {
 	stateDir := s.Store.Home.State
 	told := fmt.Sprintf("The Overlord pressed Restart PC on his board: the kernel's pools hold %.1f GB (%.1f GB paged, %.1f GB nonpaged), past the %.1f GB line past which free memory cannot hold the fleet. The supervisor now pauses every working goblin until the PC has restarted, each writing its handoff first, stops the gate daemon, ends the runs in the machine's heavy line, waits for your turn to end, then restarts Windows. Start, resume and merge nothing meanwhile, and end your turn. After he signs in the comeback brings you back, and the scheduler resumes each goblin paused for the restart, one at a time as memory allows.",
