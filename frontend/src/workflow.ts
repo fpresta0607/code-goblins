@@ -215,13 +215,15 @@ export function inLineStatus(place: number): string {
   return place + suffix + " in line for the machine";
 }
 const GATE_STEPS: Record<string, string> = { review: "code review", lint: "lint", push: "push", test: "tests", ci: "CI", pr: "PR", document: "docs" };
-const TERMINAL_ACTIVITY: Record<string, string> = { busy: "Terminal active", active: "Terminal active", parked: "Terminal awaiting input", idle: "Terminal idle", stale: "Terminal evidence stale", unknown: "Terminal state unknown", unavailable: "Terminal unavailable", launching: "Terminal starting", ended: "Terminal ended" };
+const TERMINAL_ACTIVITY: Record<string, string> = { busy: "Terminal active", active: "Terminal active", parked: "Terminal waiting for input", idle: "Terminal idle", stale: "Terminal evidence stale", unknown: "Terminal state unknown", unavailable: "Terminal unavailable", launching: "Terminal starting", ended: "Terminal ended" };
 
 // cardActivity is a task card's activity line: for a card the gate holds, its
 // terminal and its goblin's last report, and each gate run that waits on a
 // decision and holds no card, as one on a branch of its extra worktrees,
-// named by its branch and step (#1677).
+// named by its branch and step (#1677). A task placed on another machine
+// that did not start there says what its start said.
 export function cardActivity(task: Task): string {
+  if (task.machine) return task.start_error;
   const terminal = task.runtime?.state ?? "";
   const activity = task.gate_step && ["blocked", "review"].includes(task.phase)
     ? [(TERMINAL_ACTIVITY[terminal] || (terminal ? "Terminal: " + terminal : "Terminal state unreported")), task.report && "Last report: " + task.report].filter(Boolean).join(" · ") : "";
@@ -327,7 +329,7 @@ export function nodeStatus(node: WorkflowNode, isWaitingOnYou = false, tasks: Ta
       return "Waiting on " + (WAITS[target] || (awaited ? named(awaited) : GATE_RUN.test(target) ? "its gate" : target));
     }
     if (phase === "review" && Object.hasOwn(GATE_STEPS, node.task.gate_step)) return "In review gate: " + GATE_STEPS[node.task.gate_step];
-    if (phase === "done" && !verified) return parent ? "Done, awaiting parent" : node.task.merged ? statusText("merged") : node.task.pr ? landingStatus(pullRequestTest(node.task, trains)) : node.task.closed_issue || node.task.kept_report ? "Done" : "Done, verifying";
+    if (phase === "done" && !verified) return parent ? "Done, waiting for its parent" : node.task.merged ? statusText("merged") : node.task.pr ? landingStatus(pullRequestTest(node.task, trains)) : node.task.closed_issue || node.task.kept_report ? "Done" : "Done, verifying";
     return statusText(phase);
   }
   return nativeStatus(node.session?.runtime?.state || node.session?.phase || "");

@@ -177,6 +177,7 @@ function resumes(pause: PauseCondition | undefined, tasks: Task[], parent?: Task
     case "memory": return byItself + "once 5 GB of memory is free.";
     case "allowance": return byItself + "when the allowance resets " + atOrOn(pause.until) + ".";
     case "restart": return byItself + "after the PC restarts.";
+    case "quit": return byItself + "once Code Goblins opens again.";
     case "handoff": return "Its handoff did not finish, and Resume brings it back without one.";
     case "question": return byItself + "when you answer its question.";
     case "ci": return byItself + "when its CI run finishes.";
@@ -208,6 +209,7 @@ export function pauseStatus(pause: PauseCondition | undefined, tasks: Task[], us
     case "memory": return "Paused until memory frees";
     case "allowance": return "Paused until the allowance resets";
     case "restart": return "Paused until after the restart";
+    case "quit": return "Paused until Code Goblins opens again";
     case "handoff": return "Paused for a cloud handoff";
     case "overlord": return parent ? "Paused until " + (parent.goblin_name || goblinName(parent)) + " resumes" : "Paused until you resume it";
     case "question": return "Paused until you answer";
@@ -338,6 +340,9 @@ function summaryOf(task: Task, tasks: Task[]): Summary {
     return { sentence: "", details: description ? [description] : [], isFailure: false, isPlain: true, ...linksOf(report) };
   }
   if (["pausing", "resuming", "stopping", "stopped"].includes(task.phase)) return { sentence: "", details: task.teardown, isFailure: false };
+  // A task placed on another machine has no log on this PC: its status says
+  // where it stands there, and Details what its start there said.
+  if (task.machine) return { sentence: "", details: task.start_error ? [task.start_error] : [], isFailure: false };
   // A queued task's status says it all; the Overlord wants no wait line. Why
   // its last start failed is behind Details, and the CEO was told.
   if (task.phase === "queued") return { sentence: "", details: task.start_error && !task.starting ? [task.start_error] : [], isFailure: false };

@@ -15,6 +15,7 @@ import { linkedSentence, plainMessage } from "./messageText";
 import { OPEN_AFK_REPORT } from "./afk";
 import { PanelRow, type PanelControl } from "./panel-row";
 import { CeoUpdate } from "./ceo-update";
+import { QuitButton } from "./quit-button";
 import { RestartPcButton } from "./restart-pc-button";
 import { UpdateCheckButton } from "./update-check-button";
 import { finishedEvidence, goblinName, taskSummary } from "./task-words";
@@ -150,6 +151,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
     {ceo ? <div className="ceo-header-line">
       <RestartPcButton snapshot={snapshot} />
       <CeoUpdate snapshot={snapshot} />
+      <QuitButton snapshot={snapshot} />
       {updateCheck}
     </div> : updateCheck && <div className="panel-header-line">{updateCheck}</div>}
     {chatState?.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}

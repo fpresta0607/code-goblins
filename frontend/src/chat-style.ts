@@ -12,12 +12,13 @@ export const CHAT_STYLE_KEY = "ceo-chat-style";
 // The name the board tells every open panel a choice changed under.
 export const CHAT_STYLE_CHANGED = "ceo-chat-style-changed";
 
-// chatStyle reads the saved choice, Classic where none was saved: every
-// conversation opens on the harness's own terminal until Modern Chat is ready
-// to be the default (the Overlord, 2026-10-28: "the classic terminal worked
-// well ... It should be the default for now").
+// chatStyle reads the saved choice, Modern where none was saved: every
+// conversation opens on the board's own chat unless this browser chose the
+// harness's terminal, which stays one click away (the Overlord, 2026-10-29:
+// "Modern chat looks better", and on 2026-12-01 to making it the default:
+// "Yes, build it"; #3036).
 export function chatStyle(saved?: string | null): ChatStyle {
-  return saved === "modern" ? "modern" : "classic";
+  return saved === "classic" ? "classic" : "modern";
 }
 
 // ceoDoor is the board's button to the CEO, named and drawn for what it opens:
@@ -34,7 +35,7 @@ export function storedChatStyle(): ChatStyle {
   try {
     return chatStyle(localStorage.getItem(CHAT_STYLE_KEY));
   } catch {
-    return "classic";
+    return "modern";
   }
 }
 

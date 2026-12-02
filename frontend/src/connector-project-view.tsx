@@ -15,7 +15,7 @@ export function ConnectorProjectView({ snapshot, rows, now, actions, nameOf, per
   project: string; onForget: (login: BrowserLogin, project: string) => void;
 }) {
   const project = snapshot.projects.find((each) => each.name === name);
-  if (!project) return <p className="connector-empty">This project is not in the saved snapshot.</p>;
+  if (!project) return <p className="connector-empty">This project is not in the saved copy.</p>;
   const goblins = goblinsOf(snapshot, name);
   const canActOnLogins = goblins.length > 0;
   const section = { now, actions, onOpen: onRow, onRemove };

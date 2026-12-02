@@ -20,7 +20,7 @@ export function RestartPcDialog({ pools, line, isPending, onRestart, onClose }: 
   return <dialog ref={dialog} className="stop-task-dialog restart-pc-dialog" aria-labelledby={title} aria-describedby={description} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onCancel={(event) => { event.preventDefault(); onClose(); }}>
     <Avatar persona="ceo" />
     <h2 id={title}>Restart the PC?</h2>
-    <p id={description}>The kernel's pools hold {pools} GB, past the {line} GB line where free memory can no longer hold the fleet. A restart frees them.</p>
+    <p id={description}>Windows holds {pools} GB of memory for itself, past the {line} GB line where free memory can no longer hold the fleet. A restart frees it.</p>
     <ol className="restart-pc-steps">
       <li>The CEO is told first.</li>
       <li>Every working goblin writes its handoff and pauses until the PC has restarted.</li>

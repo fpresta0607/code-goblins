@@ -139,6 +139,9 @@ type startPlan struct {
 	// every other queued task.
 	isRoot bool
 	root   *rootStart
+	// machine is the machine paired with this board the task goes to, or ""
+	// for this PC, chosen once as it starts.
+	machine string
 }
 
 func (p startPlan) args() []string {
@@ -150,6 +153,9 @@ func (p startPlan) args() []string {
 	}
 	if p.briefRevision != "" {
 		args = append(args, "--brief-revision", p.briefRevision)
+	}
+	if p.machine != "" {
+		args = append(args, "--machine", p.machine)
 	}
 	return args
 }
@@ -214,7 +220,9 @@ func (s *Service) startTask(id string) error {
 	return nil
 }
 
-func (s *Service) startQueued(id string, isOverlord bool) error {
+// startQueued starts queued task id, on machine when the scheduler chose
+// one for it already, or else where its project runs, chosen now.
+func (s *Service) startQueued(id string, isOverlord bool, machine string) error {
 	dispatch := s.Options.Dispatch
 	if dispatch == nil {
 		return StartRefusal{Reason: "This board cannot start goblins"}
@@ -287,16 +295,28 @@ func (s *Service) startQueued(id string, isOverlord bool) error {
 			return StartRefusal{Reason: reason, Waits: true}
 		}
 	}
-	room, err := s.room(time.Now().UTC())
-	if err != nil {
-		return StartRefusal{Reason: "The room for a start cannot be read, so nothing starts: " + err.Error()}
+	// A task whose project runs on another machine goes there, which has
+	// room of its own, so it waits for none here. Where it goes is chosen
+	// once, and goblins spawn is told, so a reading of free memory or reach
+	// that changed meanwhile never starts it here unchecked.
+	plan.machine = machine
+	if plan.machine == "" && s.Options.Link != nil {
+		if plan.machine, err = s.Options.Link.Where(filepath.Base(filepath.Clean(plan.project)), memory.Available); err != nil {
+			return StartRefusal{Reason: "Where the task's project runs cannot be read, so nothing starts: " + err.Error()}
+		}
 	}
-	disk, err := s.machineDisk()
-	if err != nil {
-		return StartRefusal{Reason: "Free disk cannot be read, so nothing starts: " + err.Error()}
-	}
-	if err := CheckLaunch(memory, room, plan.harness, disk); err != nil {
-		return StartRefusal{Reason: err.Error(), Passing: true}
+	if plan.machine == "" {
+		room, err := s.room(time.Now().UTC())
+		if err != nil {
+			return StartRefusal{Reason: "The room for a start cannot be read, so nothing starts: " + err.Error()}
+		}
+		disk, err := s.machineDisk()
+		if err != nil {
+			return StartRefusal{Reason: "Free disk cannot be read, so nothing starts: " + err.Error()}
+		}
+		if err := CheckLaunch(memory, room, plan.harness, disk); err != nil {
+			return StartRefusal{Reason: err.Error(), Passing: true}
+		}
 	}
 	if plan.missingBrief != nil {
 		if err := fleet.WriteQueuedBrief(s.Store.Home, *plan.missingBrief); err != nil {
@@ -401,6 +421,13 @@ func (s *Service) runStart(dispatch *Dispatch, plan startPlan) {
 		}
 		if plan.isProductionDefect {
 			detail += "; production defect jumped the order"
+		}
+		if s.Options.Link != nil {
+			if placed, isPlaced, err := s.Options.Link.Placed(plan.id); err != nil {
+				s.publish(err)
+			} else if isPlaced {
+				detail = "placed: sent to " + placed.Machine + ", whose own goblins spawn starts it, so it never starts on this PC; its row is still in backlog.md's Queued section"
+			}
 		}
 	}
 	if _, err := wake.Append(h.State, "notify", plan.id, detail); err != nil {
