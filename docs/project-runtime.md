@@ -135,10 +135,11 @@ A pass is kept for a week at most, and taken only while the execution records it
 These same-user records save a local run and approve no GitHub check.
 
 A record whose `verification.ci_runs_every_test` is true says the project's CI runs every test, its browser suite too, on each pull request.
-Each no-mistakes goblin of that project is then told at spawn to run the named tests of its change, which need no turn, and never `goblins gate test`, a whole package tree or the browser suite by hand, since CI runs them and its pipeline's Test step runs the baseline before the push (#3066).
-`goblins gate turn` tells such a goblin so once when its own run starts `goblins gate test` or a browser suite, as [its page](commands/gate/turn.md) says.
+Each no-mistakes goblin of that project is then told at spawn, and again when a switch starts it in a new conversation, to run the named tests of its change, which need no turn, and never `goblins gate test`, a whole package tree or the browser suite by hand, since CI runs them and its pipeline's Test step runs the baseline before the push (#3066).
+`goblins gate turn` tells such a goblin so once when its own run starts `goblins gate test` or a whole browser suite, as [its page](commands/gate/turn.md) says.
 A direct-PR goblin still runs `goblins verify` before each push, and a local-only one has no CI, so neither is told.
-A spawn into a project whose record cannot be read is refused, as routing refuses it.
+A helper is told as its parent is, since its work reaches CI on its parent's pull request.
+A spawn or a switch into a project whose record cannot be read is refused, as routing refuses it, and a switch so refused leaves the goblin running as it was.
 
 When a direction is rejected, `goblins supersede <task> --reason ...` records a durable supersede event, writes cleanup instructions, and steers the worker to remove unshipped debris before continuing. `goblins hygiene <task>` reports suspicious test debris without deleting it.
 

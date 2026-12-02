@@ -15,11 +15,14 @@ import (
 // CI runs every test.
 const everyTestInCI = "goblins gate turn: code-goblins's CI runs every test, its browser suite too, on each pull request, so this run repeats CI: run the named tests of your change, which need no turn, and leave goblins gate test and the browser suite to CI\n"
 
+// ciRecord is the record of a project whose CI runs every test.
+const ciRecord = `{"project": "code-goblins", "verification": {"ci_runs_every_test": true}}`
+
 // ciTask gives the test a home in which task cg-ci of the given mode works
 // on the project code-goblins, whose record is record, or which has none
 // when record is empty, and names the task in this terminal as its goblin's
-// pane does.
-func ciTask(t *testing.T, mode, record string) {
+// pane does. With parentMode set, cg-ci is a helper of task cg, of that mode.
+func ciTask(t *testing.T, mode, parentMode, record string) {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv("GOBLINS_HOME", root)
@@ -27,10 +30,18 @@ func ciTask(t *testing.T, mode, record string) {
 	t.Setenv("GOBLINS_TASK_ID", "cg-ci")
 	t.Setenv("NO_MISTAKES_GATE", "")
 	checkout := filepath.Join(t.TempDir(), "code-goblins")
-	if err := os.MkdirAll(filepath.Join(root, "state"), 0o755); err != nil {
+	stateDir := filepath.Join(root, "state")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.WriteTaskMeta(filepath.Join(root, "state"), state.TaskMeta{ID: "cg-ci", Project: checkout, Worktree: t.TempDir(), Mode: mode}); err != nil {
+	task := state.TaskMeta{ID: "cg-ci", Project: checkout, Worktree: t.TempDir(), Mode: mode}
+	if parentMode != "" {
+		if err := state.WriteTaskMeta(stateDir, state.TaskMeta{ID: "cg", Project: checkout, Worktree: t.TempDir(), Mode: parentMode}); err != nil {
+			t.Fatal(err)
+		}
+		task.Parent = "cg"
+	}
+	if err := state.WriteTaskMeta(stateDir, task); err != nil {
 		t.Fatal(err)
 	}
 	if record == "" {
@@ -46,35 +57,45 @@ func ciTask(t *testing.T, mode, record string) {
 }
 
 // A no-mistakes goblin of a project whose CI runs every test is told so once
-// as its own run of goblins gate test or a browser suite starts, and that the
-// named tests of its change need no turn, and the run goes on as asked. A
-// named test, a gate's run, another mode and a project whose record says
-// nothing of it are told nothing, and a record that cannot be read is said
-// (#3066).
+// as its own run of goblins gate test or a whole browser suite starts, and
+// that the named tests of its change need no turn, and the run goes on as
+// asked, and so is a helper of such a goblin. A named test, a browser suite
+// given a spec or a filter, a gate's run, another mode and a project whose
+// record says nothing of it are told nothing, and a record that cannot be
+// read is said to a goblin it could have told (#3066).
 func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *testing.T) {
-	const ciRecord = `{"project": "code-goblins", "verification": {"ci_runs_every_test": true}}`
+	const unreadableRecord = `{"project": "code-goblins", "verification": {"ci_runs_every_test": "yes"}}`
 	for _, test := range []struct {
-		name    string
-		mode    string
-		record  string
-		gate    string
-		command []string
-		want    string
+		name       string
+		mode       string
+		parentMode string
+		record     string
+		gate       string
+		command    []string
+		want       string
 	}{
 		{name: "goblins gate test", mode: "no-mistakes", record: ciRecord, command: []string{`C:\dev\code-goblins\bin\goblins.exe`, "gate", "test", "--level", "full"}, want: everyTestInCI},
 		{name: "the browser suite in a shell", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "cd frontend; npx playwright test"}, want: everyTestInCI},
 		{name: "the browser suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser"}, want: everyTestInCI},
+		{name: "the browser suite with options before another command", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "npx playwright test --reporter=line; echo done"}, want: everyTestInCI},
 		{name: "a named test", mode: "no-mistakes", record: ciRecord, command: []string{"go", "test", "-run", "TestGateLint", "./cmd/goblins"}},
+		{name: "a named browser spec", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "tests/afk.spec.ts"}},
+		{name: "a named browser spec through the suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "tests/afk.spec.ts"}},
+		{name: "a browser suite filtered with -g", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "-g", "the afk card"}},
+		{name: "a browser suite filtered with --grep=", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--grep=afk"}},
+		{name: "a helper of a no-mistakes goblin", mode: "local-only", parentMode: "no-mistakes", record: ciRecord, command: []string{"goblins", "gate", "test"}, want: everyTestInCI},
+		{name: "a helper of a direct-PR goblin", mode: "local-only", parentMode: "direct-PR", record: ciRecord, command: []string{"goblins", "gate", "test"}},
 		{name: "a direct-PR goblin", mode: "direct-PR", record: ciRecord, command: []string{"goblins", "gate", "test"}},
 		{name: "a project whose record says nothing of CI", mode: "no-mistakes", record: `{"project": "code-goblins"}`, command: []string{"goblins", "gate", "test"}},
 		{name: "a project with no record", mode: "no-mistakes", command: []string{"goblins", "gate", "test"}},
 		{name: "under a gate", mode: "no-mistakes", record: ciRecord, gate: "1", command: []string{"goblins", "gate", "test"}},
-		{name: "a record that cannot be read", mode: "no-mistakes", record: `{"project": "code-goblins", "verification": {"ci_runs_every_test": "yes"}}`, command: []string{"goblins", "gate", "test"}, want: "goblins gate turn: cannot tell whether the CI of task cg-ci's project runs every test: project manifest: json: cannot unmarshal string into Go struct field "},
+		{name: "a record that cannot be read", mode: "no-mistakes", record: unreadableRecord, command: []string{"goblins", "gate", "test"}, want: "goblins gate turn: cannot tell whether the CI of task cg-ci's project runs every test: project manifest: json: cannot unmarshal string into Go struct field "},
+		{name: "a direct-PR goblin whose record cannot be read", mode: "direct-PR", record: unreadableRecord, command: []string{"goblins", "gate", "test"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			turnLine(t)
-			ciTask(t, test.mode, test.record)
+			ciTask(t, test.mode, test.parentMode, test.record)
 			t.Setenv("NO_MISTAKES_GATE", test.gate)
 			var stdout, stderr lockedBuffer
 
@@ -92,12 +113,31 @@ func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *test
 	}
 }
 
+// A gate's Test step runs goblins gate test under --gate-run in the
+// environment it inherited from a goblin's pane, which can name the goblin's
+// task and lack NO_MISTAKES_GATE, and is told nothing.
+func TestGateTurnTellsAGatesRunNothing(t *testing.T) {
+	// Arrange
+	turnLine(t)
+	ciTask(t, "no-mistakes", "", ciRecord)
+	t.Setenv("NM_HOME", t.TempDir())
+	var stdout, stderr lockedBuffer
+
+	// Act
+	gateTurn(turnRuntime(), &stdout, &stderr, "--gate-run", "run", "--test-comparison-sha", "0123456789abcdef0123456789abcdef01234567", "--", os.Args[0], gateTurnTestArguments, "goblins", "gate", "test")
+
+	// Assert
+	if strings.Contains(stderr.String(), gateTurnUsage) || strings.Contains(stderr.String(), "runs every test") {
+		t.Errorf("stderr = %q; want the gate's run taken as asked and told nothing", stderr.String())
+	}
+}
+
 // A run started detached is told once, by the goblins gate turn its goblin
 // waits on, and not again in the run's log.
 func TestGateTurnDetachTellsAGoblinWhoseProjectsCIRunsEveryTestOnce(t *testing.T) {
 	// Arrange
 	turnLine(t)
-	ciTask(t, "no-mistakes", `{"project": "code-goblins", "verification": {"ci_runs_every_test": true}}`)
+	ciTask(t, "no-mistakes", "", ciRecord)
 	log := filepath.Join(t.TempDir(), "run.log")
 	runtime := turnRuntime()
 	runtime.gateTurnSelf = []string{os.Args[0], gateTurnTestWrapper}

@@ -575,7 +575,7 @@ func TestNamedTestsInstructionKeepsOnlyANoMistakesGoblinOfACIProjectToNamedTests
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Act
-			instruction := namedTestsInstruction(test.isEveryTestInCI, state.TaskMeta{ID: "task-7", Mode: test.mode})
+			instruction := namedTestsInstruction(test.isEveryTestInCI, test.mode)
 
 			// Assert
 			if isTold := strings.Contains(instruction, "Run the named tests of your change"); isTold != test.isTold {
