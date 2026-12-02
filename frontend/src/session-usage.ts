@@ -75,13 +75,15 @@ export function usageReadings(harness: string, now: number, usage?: SessionUsage
     // draws no week while the dial shows "?".
     const dial = subscription && subscriptionState(subscription, now);
     if (subscription && dial && dial.remaining !== null) {
-      readings.push({ key: "week", label: "Week", percent: share(dial.remaining, 100), detail: subscription.resets_at ? "Resets " + resetText(subscription.resets_at) : "Reset time unknown", left: { text: dial.text + " left", isNearReserve: dial.isNearReserve } });
+      const reset = resetText(subscription.resets_at);
+      readings.push({ key: "week", label: "Week", percent: share(dial.remaining, 100), detail: reset ? "Resets " + reset : "Reset time unknown", left: { text: dial.text + " left", isNearReserve: dial.isNearReserve } });
     }
     return readings;
   }
   const key = spend.find((each) => each.provider === "openrouter");
   if (key?.status === "available" && key.spent_usd != null && key.limit_usd) {
-    readings.push({ key: "spend", label: "Key spend", percent: share(key.spent_usd, key.limit_usd), detail: formatUSD(key.spent_usd) + " of " + formatUSD(key.limit_usd) + (key.resets_at ? ", resets " + resetText(key.resets_at) : "") });
+    const reset = resetText(key.resets_at);
+    readings.push({ key: "spend", label: "Key spend", percent: share(key.spent_usd, key.limit_usd), detail: formatUSD(key.spent_usd) + " of " + formatUSD(key.limit_usd) + (reset ? ", resets " + reset : "") });
   }
   return readings;
 }
@@ -92,9 +94,11 @@ function share(part: number, whole: number): number {
 }
 
 // resetText draws when an allowance resets, in the words the board uses for
-// a time today or in the week ahead.
+// a time today or in the week ahead, and nothing for a time the board's dials
+// read as unknown: one that is no time, or the zero time, the year 1, the
+// supervisor sends for a reset it did not read.
 function resetText(at: string): string {
   const time = Date.parse(at);
-  if (!Number.isFinite(time)) return at;
+  if (!Number.isFinite(time) || time <= 0) return "";
   return new Date(time).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

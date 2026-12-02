@@ -10,6 +10,9 @@ const usage = {
 };
 // The board holds an allowance fresh for an hour from when it was read.
 const NOW = Date.parse("2026-10-28T09:00:00Z");
+// The zero time, the year 1, which the supervisor sends for a week's reset it
+// did not read and for a key whose limit never resets.
+const ZERO_TIME = "0001-01-01T00:00:00Z";
 const week = (provider: "claude" | "codex", percentRemaining: number | null, status: SubscriptionUsage["status"] = "available"): SubscriptionUsage =>
   ({ provider, status, percent_remaining: percentRemaining, read_at: "2026-10-28T08:59:00Z", resets_at: "", source: "oauth", floor_percent: 5 });
 const key = (spent: number | null, limit: number | null, status: KeySpend["status"] = "available"): KeySpend =>
@@ -51,12 +54,25 @@ for (const harness of ["claude", "codex"] as const) {
   });
 }
 
+test("a week whose reset is the zero time says its reset time is unknown, as the board's dial does", () => {
+  // Arrange
+  const subscription = { ...week("claude", 40), resets_at: ZERO_TIME };
+
+  // Act
+  const readings = usageReadings("claude", NOW, undefined, [subscription]);
+
+  // Assert
+  assert.deepEqual(readings.map((reading) => reading.detail), ["Reset time unknown"]);
+});
+
 // The board's dial reads the week as what is left (the Overlord, 2026-10-29:
 // "you could put it like 48% left to match the usage meter dial on the
 // left-hand side of the screen"), so the box reads the dial's own number with
-// the word "left", draws that share, and warns where the dial does.
-for (const left of [0, 50, 95, 100]) {
-  test(`a week with ${left}% left reads ${left}% left, as the board's dial does`, () => {
+// the word "left", draws that share, and warns where the dial does: within
+// five points of the reserve, a floor of 5% here, before the reserve is
+// reached.
+for (const [left, isWarned] of [[0, true], [8, true], [10.1, false], [50, false], [95, false], [100, false]] as const) {
+  test(`a week with ${left}% left reads ${left}% left and ${isWarned ? "warns" : "stays calm"}, as the board's dial does`, () => {
     // Arrange
     const subscription = week("claude", left);
     const dial = subscriptionState(subscription, NOW);
@@ -65,8 +81,8 @@ for (const left of [0, 50, 95, 100]) {
     const readings = usageReadings("claude", NOW, undefined, [subscription]);
 
     // Assert
-    assert.equal(dial.text, left + "%");
-    assert.deepEqual(readings.map((reading) => ({ percent: reading.percent, ...reading.left })), [{ percent: left, text: left + "% left", isNearReserve: dial.isNearReserve }]);
+    assert.deepEqual({ text: dial.text, isNearReserve: dial.isNearReserve }, { text: left + "%", isNearReserve: isWarned });
+    assert.deepEqual(readings.map((reading) => ({ percent: reading.percent, ...reading.left })), [{ percent: left, text: left + "% left", isNearReserve: isWarned }]);
   });
 }
 
@@ -91,13 +107,15 @@ for (const [name, subscription] of [["unread", week("claude", null)], ["stale", 
   });
 }
 
-test("a pi session reads its key's spend against the key's limit", () => {
-  // Act
-  const readings = usageReadings("pi", NOW, undefined, [week("claude", 12)], [key(4, 20)]);
+for (const resetsAt of ["", ZERO_TIME]) {
+  test(`a pi session reads its key's spend against the key's limit, naming no reset for ${resetsAt ? "the zero time" : "none read"}`, () => {
+    // Act
+    const readings = usageReadings("pi", NOW, undefined, [week("claude", 12)], [{ ...key(4, 20), resets_at: resetsAt }]);
 
-  // Assert
-  assert.deepEqual(readings, [{ key: "spend", label: "Key spend", percent: 20, detail: "$4.000 of $20.000" }]);
-});
+    // Assert
+    assert.deepEqual(readings, [{ key: "spend", label: "Key spend", percent: 20, detail: "$4.000 of $20.000" }]);
+  });
+}
 
 for (const [name, spend] of [["no limit", key(4, null)], ["unread spend", key(null, 20)], ["an unavailable key", key(4, 20, "unavailable")]] as const) {
   test(`a pi key with ${name} draws no spend reading`, () => {

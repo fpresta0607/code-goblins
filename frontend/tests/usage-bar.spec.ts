@@ -169,3 +169,21 @@ for (const [left, isWarned] of [[12, false], [3, true]] as const) {
     }).toEqual({ isDialWarned: isWarned, isBoxWarned: isWarned, isSameInk: isWarned, isSameNumberColour: true });
   });
 }
+
+// The box reads the week by the board's own clock, so once the reading is
+// over an hour old, when the dial shows "?", the box draws no week pie and
+// keeps its other pies.
+test("once the week's reading is over an hour old the board's dial shows ? and the box draws no week pie", async ({ page }) => {
+  // Arrange
+  await open(page, snapshot({ subscriptions: [subscription("claude", 88)] }), "rebase onto main", { ...PAGE, usage: usage() });
+  await openGoblin(page);
+  await expect(meter(page, "Week").locator(".usage-percent")).toHaveText("88% left");
+
+  // Act
+  await page.clock.fastForward("01:01:00");
+
+  // Assert
+  await expect(page.getByRole("img", { name: "Claude weekly remaining unavailable", exact: true })).toBeVisible();
+  await expect(meter(page, "Week")).toHaveCount(0);
+  await expect(meter(page, "Context")).toBeVisible();
+});
