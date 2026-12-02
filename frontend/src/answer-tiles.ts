@@ -19,6 +19,7 @@ const NEXT = / \[\d+\/\d+\] (?=User answer to CEO question )/;
 const CHANGED = /^The Overlord changed the answer to (?:your question(?: \S+)?|\S+'s question \S+) on the board\. (?:\S+ restarted, ended or cannot be reached, so act on it yourself\. )?Question: ([\s\S]*) Was: ([\s\S]*?)\. Now(?:, in his own words)?: ([\s\S]*)\. Act on the new answer: undo or redo what the first answer started\.$/;
 const ITEMS = [
   /^The Overlord answered your review item \S+ \(([\s\S]*?)\): ([\s\S]*)$/,
+  /^Answer to (?:your|\S+'s) review item \S+ \(([\s\S]*?)\)(?:, which came to you because \S+ restarted or ended)?: ([\s\S]*)$/,
   /^The Overlord answered your command \S+ \(([\s\S]*?)\) instead of running it: ([\s\S]*)$/,
   /^The Overlord answered your card \S+ \(([\s\S]*?)\) instead of taking its step: ([\s\S]*)$/,
 ];
