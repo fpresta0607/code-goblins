@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -70,6 +71,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// harnesses is the harness each start or resume would run on, which the
 	// room prices it by.
 	harnesses := map[string]string{}
+	readSpend := s.lastResortReading(ctx)
 	for _, id := range queuedCandidates(s.Store.Home) {
 		plan, err := planStart(s.Store.Home, id, finished, reading)
 		harnesses[id] = room.startHarness(plan.harness)
@@ -90,7 +92,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			record.Waiting = append(record.Waiting, WaitingWork{ID: id, Why: err.Error()})
 			continue
 		}
-		if startHeldByAllowance(s.Store.Home, plan, watched, now) {
+		if startHeldByAllowance(s.Store.Home, plan, watched, readSpend, now) {
 			continue
 		}
 		isHeldByFold, foldErr := s.startHeldByFold(plan)
@@ -118,6 +120,11 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	}
 	problems := tellRetiredRows(s.Store.Home.State, finished.retired)
 	var ready []state.Lifecycle
+	// held is each paused goblin whose pause cleared and that this reading
+	// does not resume, with why.
+	var held []heldResume
+	// readyBecause says, by task, why each ready goblin is ready to resume.
+	readyBecause := map[string]string{}
 	memoryPending := ""
 	// unreadPauses holds each paused goblin whose condition could not be
 	// read at this reading. It is read again at the next, and is a problem
@@ -151,9 +158,13 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			problems = errors.Join(problems, err)
 			continue
 		}
-		if allowanceBlocked(watched, harness, model, now) {
-			continue
+		// A goblin resumes on its own Claude account while it stays on Claude.
+		account := ""
+		if harness == meta.Harness {
+			account = meta.Account
 		}
+		allowance := quota.Allowance(harness, account)
+		isBlockedByAllowance := allowanceBlocked(watched, allowance, model, now)
 		harnesses[meta.ID] = room.startHarness(harness)
 		isRoomFree := room.Shortfall(memory, harnesses[meta.ID]) == ""
 		var isReady bool
@@ -171,6 +182,14 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			problems = errors.Join(problems, watched.failing("pause:"+meta.ID, fmt.Errorf("pause condition for %s: %w", meta.ID, err)))
 			continue
 		}
+		// A goblin on an allowance at its floor never resumes, and is held
+		// once its pause condition has cleared.
+		if isBlockedByAllowance {
+			if isReady {
+				held = append(held, heldResume{id: record.ID, operation: record.Operation, ready: pauseClearedText(record), why: "its " + allowance + " allowance is at its floor"})
+			}
+			continue
+		}
 		isWithParent, err := s.resumesWithItsParent(meta, record)
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("parent of %s: %w", meta.ID, err))
@@ -181,8 +200,15 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		// resuming on another model of the same harness still waits, since
 		// without a reading the account's own floor may be what paused it.
 		isOtherAllowance := record.Pause.Reason == "allowance" && harness != meta.Harness
-		isReady = isReady || isWithParent || isOtherAllowance
-		if isReady {
+		switch {
+		case isReady:
+			readyBecause[record.ID] = pauseClearedText(record)
+		case isWithParent:
+			readyBecause[record.ID] = "it resumes with its parent " + meta.Parent
+		case isOtherAllowance:
+			readyBecause[record.ID] = "it resumes on " + harness + ", away from the " + meta.Harness + " allowance it paused on"
+		}
+		if isReady || isWithParent || isOtherAllowance {
 			ready = append(ready, record)
 		} else if record.Pause.Reason == "memory" && memoryPending == "" {
 			memoryPending = meta.ID
@@ -204,6 +230,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// included, waits while its session would leave the machine's heavy line
 	// short of its next floor, so both test slots stay usable (#1926).
 	isHeldByLine := hold != "" && (len(queued) > 0 || memoryPending != "" || len(ready) > 0)
+	cleared := slices.Clone(ready)
 	if hold != "" {
 		defect, queued, memoryPending, ready = "", nil, "", nil
 	}
@@ -235,6 +262,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		roomShort = room.Shortfall(memory, harnesses[next])
 	}
 	var startErr error
+	isResumingReady := false
 	switch {
 	case starting != "":
 		record.Text = starting + " is starting"
@@ -261,6 +289,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 		record.Text = "nothing starts: " + bounded(busy, 120)
 	case len(ready) > 0:
 		record.Text = "resuming " + ready[0].ID
+		isResumingReady = true
 		problems = errors.Join(problems, s.resumeAutomatically(ready[0]))
 	case len(queued) > 0 && memoryPending == "":
 		record.Text = "starting " + queued[0]
@@ -290,7 +319,15 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			startErr = nil
 		}
 	}
-	return record, errors.Join(problems, startErr)
+	// A cleared pause waits for one reading's resume at a time, so the ones
+	// behind the goblin that resumes are not held. Any other case leaves
+	// every cleared goblin paused.
+	if !isResumingReady {
+		for _, paused := range cleared {
+			held = append(held, heldResume{id: paused.ID, operation: paused.Operation, ready: readyBecause[paused.ID], why: record.Text})
+		}
+	}
+	return record, errors.Join(problems, startErr, s.wakeWhenResumeHeld(watched, held, now))
 }
 
 // changingVerbs says what a task in the middle of a change is doing.

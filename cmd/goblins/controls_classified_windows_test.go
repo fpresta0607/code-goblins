@@ -27,6 +27,8 @@ var staysAtNormal = map[string]string{
 	"dev-drive":         "reads and sets up drives",
 	"defender":          "reads Microsoft Defender's own records, which takes seconds",
 	"allowance-floor":   "sets one number nothing waits on",
+	"accounts":          "records an account and files a card nothing waits on",
+	"openrouter-cap":    "sets two numbers nothing waits on",
 	"start-hook":        "records one accepted file nothing waits on",
 	"home":              "hashes and moves a whole home",
 	"memory":            "validates and hashes memory sources without controlling a running task",

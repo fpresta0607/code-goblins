@@ -9,6 +9,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -34,16 +35,36 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	}
 	report, skipped := readQuota(runtime)
 	now := quotaClock(runtime)
+	inputs, inputsErr := supervisor.LoadRouteInputs(h.Data, meta.Project)
+	readSpend := lastResortSpend(runtime, h.Data, meta.Project)
+	// A lane is judged by the allowance its relaunch draws from: the task's
+	// own Claude account while it stays on its harness, which is not one it
+	// may relaunch on once Claude asks to sign in again, and the sign-in the
+	// environment names on another. A lane that runs as the table's last
+	// resort lane, whatever name the task recorded, is judged first by the
+	// OpenRouter cap.
 	usable := func(startFloor float64) routing.Usable {
-		allowance := usableLane(report, skipped, settings, now, startFloor)
 		return func(lane routing.ExecutionLane) (bool, string) {
 			if isOffered, note := offersModel(runtime, lane); !isOffered {
 				return false, note
 			}
-			if allowance == nil {
+			if supervisor.IsLastResortLane(inputs.Table, lane) {
+				if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
+					return false, note
+				}
+			}
+			if skipped != "" {
 				return true, ""
 			}
-			return allowance(lane)
+			account := ""
+			if lane.Harness == meta.Harness {
+				account = meta.Account
+			}
+			allowance := quota.Allowance(lane.Harness, account)
+			if account != "" && report.Providers[allowance].Status == "auth_required" {
+				return false, allowance + " is not signed in"
+			}
+			return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
 		}
 	}
 	// The start floor keeps allowance back for new work, so it does not
@@ -56,9 +77,8 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	if meta.RouteLane == "explicit" {
 		return recorded, "", fmt.Errorf("%s, and its harness was chosen by hand; give it another with goblins switch %s", cannot, meta.ID)
 	}
-	inputs, err := supervisor.LoadRouteInputs(h.Data, meta.Project)
-	if err != nil {
-		return recorded, "", fmt.Errorf("%s, and the lane table cannot be read: %w", cannot, err)
+	if inputsErr != nil {
+		return recorded, "", fmt.Errorf("%s, and the lane table cannot be read: %w", cannot, inputsErr)
 	}
 	if len(inputs.Table.Lanes) == 0 {
 		return recorded, "", fmt.Errorf("%s, and no lane table names another", cannot)

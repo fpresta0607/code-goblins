@@ -11,6 +11,7 @@ import { DevDriveSetting } from "./dev-drive-setting";
 import { isCeoRestartOffered, RestartCeoButton } from "./restart-ceo-button";
 import { RemoteAccessSetting } from "./remote-access-setting";
 import { AppBadgeSetting } from "./app-badge-setting";
+import { WorkerMachines } from "./worker-machines";
 import { ChatStyleSetting } from "./chat-style-setting";
 import { messagesQuery } from "./session-messages";
 import { linkedText } from "./messageText";
@@ -52,7 +53,7 @@ export function WorkspaceDetails({ task, node, snapshot, connected, onConnectors
       {hasChat && <ChatStyleSetting />}
       {isCeo && snapshot.dev_drive && <DevDriveSetting drive={snapshot.dev_drive} instance={snapshot.instance} />}
     </Disclosure>
-    {isCeo && !snapshot.example && <Disclosure kind="remote-access" title="Remote access"><RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} /><AppBadgeSetting instance={snapshot.instance} /></Disclosure>}
+    {isCeo && !snapshot.example && <Disclosure kind="remote-access" title="Remote access"><RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} /><WorkerMachines /><AppBadgeSetting instance={snapshot.instance} /></Disclosure>}
     <Disclosure kind="harness" title="Harness">
       {task && !child ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <>
         {!(isCeo && isCeoRestartOffered(snapshot)) && <ul className="connection-list" aria-label="Harness and model">

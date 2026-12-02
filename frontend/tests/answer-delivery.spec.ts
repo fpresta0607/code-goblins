@@ -15,8 +15,7 @@ async function answerTheCEO(page: Page): Promise<string> {
   await page.goto("/tests/fixtures/answer-delivery.html");
   await openItem(page, "Lift the merge freeze?");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: /Lift it/ }).check();
-  await dialog.getByRole("button", { name: "Send decision" }).click();
+  await dialog.getByRole("button", { name: /Lift it/ }).click();
   await expect.poll(() => answer).not.toBe("");
   return answer;
 }
@@ -67,8 +66,7 @@ test("an answer the board refuses after he closed its card stays waiting, and it
   await page.goto("/tests/fixtures/answer-delivery.html");
   await openItem(page, "Lift the merge freeze?");
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: /Lift it/ }).check();
-  await dialog.getByRole("button", { name: "Send decision" }).click();
+  await dialog.getByRole("button", { name: /Lift it/ }).click();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 

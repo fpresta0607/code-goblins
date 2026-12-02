@@ -23,7 +23,7 @@ func TestADevDriveCodeGoblinsMadeGoesAsAdministratorAndOneThePersonHadKeepsAllBu
 		}
 
 		// Act
-		items, err := m.devDrive(context.Background())
+		items, err := m.devDrive(context.Background(), Choices{})
 
 		// Assert
 		if err != nil || len(items) != 3 {
@@ -53,7 +53,7 @@ func TestADevDriveCodeGoblinsMadeGoesAsAdministratorAndOneThePersonHadKeepsAllBu
 		}
 
 		// Act
-		items, err := m.devDrive(context.Background())
+		items, err := m.devDrive(context.Background(), Choices{})
 
 		// Assert
 		if err != nil || len(items) != 1 || items[0].Admin || items[0].Where != folder {
@@ -79,7 +79,7 @@ func TestTheStartupTasksPartRemovesTheTaskItsScriptAndItsResult(t *testing.T) {
 	if err := home.WriteDevDriveConfig(m.Home.Root, home.DevDriveConfig{Root: `Q:\CodeGoblins`, VHD: vhd}); err != nil {
 		t.Fatal(err)
 	}
-	items, err := m.devDrive(context.Background())
+	items, err := m.devDrive(context.Background(), Choices{})
 	if err != nil || len(items) != 3 {
 		t.Fatalf("found\n%s\n%v; want the drive, its task and its folder", whats(items), err)
 	}

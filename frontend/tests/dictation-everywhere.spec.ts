@@ -117,7 +117,7 @@ test("a dictation from each box in one window shows in the one recent list of ev
   // Act: the Command Center's box, by the shortcut right after choosing Other.
   await openItem(tab, "Which train goes first?");
   const card = tab.getByRole("dialog");
-  await card.getByRole("radio", { name: /^Other/ }).check();
+  await card.getByRole("button", { name: /^Other/ }).click();
   await shortcut(tab);
   await expect(card.getByRole("textbox", { name: "Your written answer" })).toHaveValue(words[0]);
   await card.getByRole("button", { name: "Close the Command Center" }).click();

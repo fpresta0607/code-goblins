@@ -6,6 +6,7 @@ The one card for a step only the Supreme Overlord can take ([A browser step only
 A NAME is a secret for the vault and a `--plain` NAME a value that comes back to the asker; a card that asks for nothing has his Done.
 `--window` shows the goblin's own browser on the card, where he takes control and hands it back, `--wait` waits on the card and prints what came of it the moment it closes, `--done` closes it once the asker sees the step done, `--withdraw` takes it back, and `--reopen` brings back a card he closed.
 Every card has his Skip and Other.
+`--wait` and `--wait-on` refuse inside a turn of the heavy line, which `GOBLINS_VERIFY_TURN` names, and file nothing, since a wait on him there keeps every run in line waiting on him too: wait on the card outside the heavy run, and give only the heavy part a `goblins gate turn` of its own.
 Ask the Supreme Overlord for credential values by name: he pastes each value on the request's card in the Command Center, on the board on this machine only, and the board stores it the way `goblins auth store` does, refreshes the project's running goblins, each for the services its task carries, and wakes you with the names stored, never a value.
 A stored name reaches a goblin only when a service of the manifest declares it and the goblin's task carries that service.
 Names only: anything shaped like a value (a known key prefix, an equals sign, long random text) is refused without being repeated.

@@ -546,7 +546,7 @@ func TestGateTestPlanRequiresEveryPackageForAFileThePolicyDoesNotAccountFor(t *t
 		t.Fatalf("exit = %d, want 0; stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
 	}
 	for _, want := range []string{
-		"goblins gate test: level full: tools/new.sh is in no package, under no contract and not listed as outside the Go checks",
+		"goblins gate test: level full: tools/new.sh is in no package and not listed as outside the Go checks",
 		"goblins gate test: every package is tested",
 		"changed files outside the Go checks:\n- README.md (documentation no Go check reads)\n",
 		"changed files the policy does not account for:\n- tools/new.sh\n",
@@ -556,6 +556,49 @@ func TestGateTestPlanRequiresEveryPackageForAFileThePolicyDoesNotAccountFor(t *t
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("stdout %q lacks %q", stdout.String(), want)
 		}
+	}
+}
+
+// Issue 2644: a changed Go file in a folder go list reports no package for
+// passed the Test step with nothing tested. Whether such a file is still in
+// the checkout, and so unaccounted for, or gone with a deleted package, is
+// read under the root the step finds for the checkout, so both are planned
+// here through the step itself.
+func TestGateTestPlanTellsAnUnlistedGoFileFromADeletedPackage(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		isDeleted       bool
+		wantUnaccounted string
+	}{
+		{name: "still in the checkout", wantUnaccounted: "changed files the policy does not account for:\n- d/d.go\n"},
+		{name: "gone with its package", isDeleted: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			dir := testStepModule(t,
+				map[string]string{"d/d.go": "package d\n"},
+				map[string]string{"d/d.go": "//go:build never\n\npackage d\n"})
+			if test.isDeleted {
+				for _, args := range [][]string{{"rm", "-q", "d/d.go"}, {"commit", "-qm", "delete d"}} {
+					if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+						t.Fatalf("git %v: %v\n%s", args, err, out)
+					}
+				}
+			}
+			t.Chdir(dir)
+
+			// Act
+			var stdout, stderr bytes.Buffer
+			exit := gateTest(&stdout, &stderr, "--level", "full", "--plan")
+
+			// Assert
+			if exit != 0 {
+				t.Fatalf("exit = %d, want 0; stdout=%s stderr=%s", exit, stdout.String(), stderr.String())
+			}
+			if isUnaccounted := strings.Contains(stdout.String(), "does not account for"); isUnaccounted != (test.wantUnaccounted != "") || !strings.Contains(stdout.String(), test.wantUnaccounted) {
+				t.Errorf("stdout %q; want the policy's unaccounted files to be %q", stdout.String(), test.wantUnaccounted)
+			}
+		})
 	}
 }
 

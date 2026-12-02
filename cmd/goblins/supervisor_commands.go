@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fleetjob"
+	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
@@ -73,8 +76,34 @@ func runStop(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		return 0
 	}
 	if *force {
+		// A forced stop leaves the fleet running, as a stop does: only the
+		// supervisor's own processes end.
+		held, err := fleetjob.Hold(h.State)
+		switch {
+		case err == nil:
+			defer held.Close()
+			if err := held.Release(); err != nil {
+				fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) was left running, since its fleet could not be left running without it: %v\n", record.PID, err)
+				return 1
+			}
+		case !errors.Is(err, fleetjob.ErrNoFleet):
+			fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) was left running, since its fleet could not be held to leave it running without it: %v\n", record.PID, err)
+			return 1
+		}
+		running := serveProcess{pid: record.PID}
+		running.start, _ = proc.StartTime(record.PID)
 		if err := runtime.killTree(record.PID); err != nil {
+			if held != nil && awaitExit(running, 10*time.Second) {
+				removeBoardRecord(h.State, record.PID)
+				fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) was ended and its fleet runs on, but not everything it ran could be ended: %v\n", record.PID, err)
+				return 1
+			}
 			fmt.Fprintf(stderr, "goblins: the supervisor (pid %d) could not be ended: %v\n", record.PID, err)
+			if held != nil {
+				if err := held.Arm(); err != nil {
+					fmt.Fprintf(stderr, "goblins: the fleet no longer ends with that supervisor until it starts again: %v\n", err)
+				}
+			}
 			return 1
 		}
 		removeBoardRecord(h.State, record.PID)

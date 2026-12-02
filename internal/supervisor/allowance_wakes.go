@@ -39,7 +39,7 @@ type allowanceWall struct {
 // terminal shows these wakes.
 func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, now time.Time) error {
 	stateDir := s.Store.Home.State
-	goblins, problems := runningGoblins(stateDir)
+	goblins, problems := RunningGoblins(stateDir)
 	type warning struct {
 		provider string
 		window   quota.Window
@@ -47,7 +47,8 @@ func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, 
 	}
 	warnings := map[string]*warning{}
 	for _, meta := range goblins {
-		reading, ok := report.Providers[meta.Harness]
+		allowance := quota.Allowance(meta.Harness, meta.Account)
+		reading, ok := report.Providers[allowance]
 		if !ok || reading.Stale || !reading.Known {
 			continue
 		}
@@ -58,9 +59,9 @@ func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, 
 			}
 			// quota-axi's reset times move by microseconds between
 			// readings of one window.
-			identity := meta.Harness + "/" + window.ID + "/" + window.ResetsAt.UTC().Round(time.Minute).Format(time.RFC3339)
+			identity := allowance + "/" + window.ID + "/" + window.ResetsAt.UTC().Round(time.Minute).Format(time.RFC3339)
 			if warnings[identity] == nil {
-				warnings[identity] = &warning{provider: meta.Harness, window: window}
+				warnings[identity] = &warning{provider: allowance, window: window}
 			}
 			warnings[identity].goblins = append(warnings[identity].goblins, meta.ID)
 			if window.Kind != "session" && !isWeekly(window) || window.PercentUsed < 100 {
@@ -69,9 +70,9 @@ func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, 
 			if watched.AllowanceWalls == nil {
 				watched.AllowanceWalls = map[string]allowanceWall{}
 			}
-			key := meta.Harness + "/" + window.ID
+			key := allowance + "/" + window.ID
 			wall := watched.AllowanceWalls[key]
-			wall.Provider, wall.Window, wall.Reset = meta.Harness, window.ID, window.ResetsAt
+			wall.Provider, wall.Window, wall.Reset = allowance, window.ID, window.ResetsAt
 			if !slices.Contains(wall.Goblins, meta.ID) {
 				wall.Goblins = append(wall.Goblins, meta.ID)
 				slices.Sort(wall.Goblins)
@@ -118,8 +119,8 @@ func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, 
 	return problems
 }
 
-// runningGoblins are the live goblins whose native terminal runs now.
-func runningGoblins(stateDir string) ([]state.TaskMeta, error) {
+// RunningGoblins are the live goblins whose native terminal runs now.
+func RunningGoblins(stateDir string) ([]state.TaskMeta, error) {
 	var running []state.TaskMeta
 	var problems error
 	for _, meta := range liveTasks(stateDir) {

@@ -33,10 +33,14 @@ const (
 // place: same task id, same worktree, same terminal id. An empty field keeps
 // what the task already has.
 type SwitchRequest struct {
-	ID            string
-	Harness       harness.Kind
-	Model         string
-	Effort        string
+	ID      string
+	Harness harness.Kind
+	Model   string
+	Effort  string
+	// Account is the Claude account the goblin goes on, one the home's
+	// config/fleet.json names; empty keeps the task's own while it stays on
+	// Claude.
+	Account       string
 	ForceDirty    bool
 	IsResume      bool
 	ResumeSession string
@@ -69,7 +73,10 @@ type SwitchResult struct {
 	From    string
 	Handoff string
 	Resumed bool
-	Output  string
+	// Gone is the conversation the relaunch would have resumed but found no
+	// transcript of on disk, so it started from Handoff instead.
+	Gone   string
+	Output string
 }
 
 // Switch stops the goblin's current harness, then starts the requested one in
@@ -89,6 +96,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 		"switch harness", string(req.Harness),
 		"switch model", req.Model,
 		"switch effort", req.Effort,
+		"switch account", req.Account,
 		"resume session", req.ResumeSession,
 		"resume handoff", req.ResumeHandoff,
 	); err != nil {
@@ -134,7 +142,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 
 	target := requestedTarget(meta, req)
 	if req.Restart {
-		target = switchTarget{Harness: harness.Kind(meta.Harness), Model: meta.Model, Effort: meta.Effort}
+		target = switchTarget{Harness: harness.Kind(meta.Harness), Model: meta.Model, Effort: meta.Effort, Account: meta.Account}
 	}
 	if target == (switchTarget{}) {
 		return SwitchResult{}, fmt.Errorf("switch: task %s has no harness to switch", req.ID)
@@ -297,6 +305,9 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("switch: build harness launch: %w; task %s was left running as it was", err, req.ID)
 	}
+	if err := s.claudeAccountEnvironment(launch.Env, target.Harness, target.Account); err != nil {
+		return SwitchResult{}, fmt.Errorf("%w; task %s was left running as it was", err, req.ID)
+	}
 
 	// Stop before anything else is written, so a harness that refuses to exit
 	// leaves the task exactly as it was.
@@ -304,7 +315,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("switch: current harness %q has no adapter: %w", meta.Harness, err)
 	}
-	from := describe(meta.Harness, meta.Model, meta.Effort)
+	from := describe(meta.Harness, meta.Model, meta.Effort, meta.Account)
 	endTurn := func() error { return nil }
 	if req.Admit != nil {
 		if endTurn, err = s.takeLaunchTurn(ctx, "the relaunch of "+req.ID); err != nil {
@@ -437,14 +448,15 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 		}
 	}
 	launchMeta.SpawnGen = meta.SpawnGen
-	handoff, resumed, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, dirty, req.ID, manifest.Env, cooldown, preflight, userEnv, mcp.Held, req, endTurn)
+	resumed, gone := resumesConversation(launchMeta, target, adapter, worktreePath, req)
+	handoff, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, dirty, req.ID, manifest.Env, cooldown, preflight, userEnv, mcp.Held, req, resumed, endTurn)
 	if err != nil {
 		// The failure may have come after the new harness was already
 		// running, so the terminal is checked again before it is described.
 		// Reporting an empty terminal that actually holds a live harness sends
 		// the operator to `goblins switch` again, which would stop a working
 		// goblin and lose its context.
-		to := describe(string(target.Harness), target.Model, target.Effort)
+		to := describe(string(target.Harness), target.Model, target.Effort, target.Account)
 		recovery := fmt.Sprintf("the native terminal now has no harness: %s was stopped and %s did not start. Work in %s is untouched; start one with `goblins switch %s --harness <h>`",
 			from, to, worktreePath, req.ID)
 		if nativeTerminalRuns(s.StateDir, meta.ID) {
@@ -460,9 +472,17 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 
 	result.Handoff = handoff
 	result.Resumed = resumed
-	line := fmt.Sprintf("switched: %s -> %s", from, describe(meta.Harness, meta.Model, meta.Effort))
+	result.Gone = gone
+	line := fmt.Sprintf("switched: %s -> %s", from, describe(meta.Harness, meta.Model, meta.Effort, meta.Account))
+	goneNote := ""
+	if gone != "" {
+		goneNote = "its conversation " + gone + " was not on disk, so it started fresh from its handoff"
+	}
 	if result.Handoff != "" {
 		line += " handoff=" + result.Handoff
+		if goneNote != "" {
+			line += " (" + goneNote + ")"
+		}
 	} else {
 		line += " (resumed in place)"
 	}
@@ -484,9 +504,12 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 
 	result.Meta = meta
 	result.From = from
-	result.Output = fmt.Sprintf("switched %s %s -> %s worktree=%s window=%s", req.ID, from, describe(meta.Harness, meta.Model, meta.Effort), worktreePath, meta.Window)
+	result.Output = fmt.Sprintf("switched %s %s -> %s worktree=%s window=%s", req.ID, from, describe(meta.Harness, meta.Model, meta.Effort, meta.Account), worktreePath, meta.Window)
 	if result.Handoff != "" {
 		result.Output += "\nhandoff " + result.Handoff
+	}
+	if goneNote != "" {
+		result.Output += "\n" + req.ID + ": " + goneNote
 	}
 	if notice := containedNotice(nativeHost); notice != "" {
 		result.Output += "\n" + notice
@@ -543,6 +566,31 @@ func (s Service) returnHarnessStrays(ctx context.Context, git worktree.Git, proj
 	return worktree.StrayNote(returned, "relaunch")
 }
 
+// resumesConversation reports whether the relaunch resumes the conversation
+// request names in place, and gone, that conversation, when it would but the
+// harness keeps no transcript of it. Claude Code, Codex and pi each resume a
+// recorded conversation, so the resume of a pause does wherever its pause
+// recorded one, but only while its transcript is on disk: Claude Code ends
+// with code 1 on a --resume it finds no transcript for, and after a disk
+// cleanup emptied .claude\projects on 2026-12-01 every goblin relaunched onto
+// its conversation died within a second (#3024); pi 0.85.1 writes a session's
+// file when its first reply ends and exits on a --session it finds no file
+// for. A conversation that is gone starts the harness fresh from a handoff.
+func resumesConversation(meta state.TaskMeta, target switchTarget, adapter harness.Adapter, worktreePath string, request SwitchRequest) (resumed bool, gone string) {
+	resumed = target.Harness == harness.Kind(meta.Harness) && target.Account == meta.Account && len(adapter.Control().ResumeArgs) > 0 && request.ResumeSession != ""
+	if request.IsResume {
+		resumed = request.ResumeSession != ""
+	}
+	if !resumed {
+		return false, ""
+	}
+	userHome, _ := os.UserHomeDir()
+	if fleettree.HeldTranscript(userHome, string(target.Harness), worktreePath, request.ResumeSession) == "" {
+		return false, request.ResumeSession
+	}
+	return true, ""
+}
+
 // relaunchHarness injects credentials into the target's launch, has a
 // sandbox task's next host command walk its worktree for a .git again
 // (sandbox.ForgetNestedGitWalk), since a Codex goblin's apply_patch writes
@@ -552,20 +600,9 @@ func (s Service) returnHarnessStrays(ctx context.Context, git worktree.Git, proj
 // returns through the same empty-terminal recovery. Anything knowable before
 // the stop is resolved by Switch and handed in: the built launch, the
 // project's redirects, the release cooldown, its credentials, the user's
-// environment and the MCP servers withheld from the task.
-func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, dirty, id string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld []string, request SwitchRequest, endTurn func() error) (handoff string, resumed bool, nativeHost host.Record, packNote string, err error) {
-	resumed = target.Harness == harness.Kind(meta.Harness) && len(adapter.Control().ResumeArgs) > 0 && request.ResumeSession != ""
-	// Claude Code, Codex and pi each resume a recorded conversation, so the
-	// resume of a pause does wherever its pause recorded one, and pi only once
-	// it has written that session's file: pi 0.85.1 writes it when its first
-	// reply ends, and exits on a --session it finds no file for.
-	if request.IsResume {
-		resumed = request.ResumeSession != ""
-	}
-	if resumed && target.Harness == harness.Pi {
-		userHome, _ := os.UserHomeDir()
-		resumed = fleettree.SessionTranscript(userHome, "pi", request.ResumeSession) != ""
-	}
+// environment, the MCP servers withheld from the task and whether it resumes
+// its conversation in place.
+func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, dirty, id string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld []string, request SwitchRequest, resumed bool, endTurn func() error) (handoff string, nativeHost host.Record, packNote string, err error) {
 	launch.Dir = worktreePath
 	// The launch is rebuilt from scratch, so the project's declared
 	// environment redirects have to be re-applied or the new harness runs
@@ -574,11 +611,11 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 	mergeProvisionEnv(launch.Env, preflight.Caches)
 	mergeProvisionEnv(launch.Env, cooldown)
 	if err := containEnvironment(launch.Env, meta); err != nil {
-		return "", false, host.Record{}, "", err
+		return "", host.Record{}, "", err
 	}
 	if meta.SandboxImage != "" {
 		if err := sandbox.ForgetNestedGitWalk(meta.TaskTmp); err != nil {
-			return "", false, host.Record{}, "", err
+			return "", host.Record{}, "", err
 		}
 	}
 	s.nativeEnvironment(launch.Env, meta)
@@ -599,17 +636,17 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 	} else {
 		handoff, err = s.writeHandoff(ctx, meta, target, worktreePath, briefPath, dirty)
 		if err != nil {
-			return "", false, host.Record{}, "", err
+			return "", host.Record{}, "", err
 		}
 		launch.Instruction = handoffInstruction(handoff, briefPath, meta) + cooldownInstruction(cooldown)
 	}
 	brief, err := fsx.ReadFile(briefPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return handoff, false, host.Record{}, "", fmt.Errorf("spawn: read the brief for the context pack: %w", err)
+		return handoff, host.Record{}, "", fmt.Errorf("spawn: read the brief for the context pack: %w", err)
 	}
 	packInstruction, recordPack, err := s.writeContextPack(ctx, meta, string(brief), resumed)
 	if err != nil {
-		return handoff, false, host.Record{}, "", err
+		return handoff, host.Record{}, "", err
 	}
 	launch.Instruction += packInstruction
 	// What the task carries is said before any note the relaunch is given,
@@ -621,8 +658,10 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 		recovery := harness.RESUME_LEAD + " You are authorized to continue the unfinished task. Do not repeat the pause handoff or stop because the retained context says to pause. Preserve unfinished work and existing decisions. Check interrupted commands and verification results before continuing; do not assume they completed or restart work that is still running."
 		if request.ResumeHandoff != "" {
 			recovery += " Read the retained pause handoff at " + request.ResumeHandoff + " for recovery, not as a new pause instruction."
-		} else {
+		} else if resumed {
 			recovery += " No completed pause handoff was saved; recover from the retained conversation, brief, status and worktree."
+		} else {
+			recovery += " No completed pause handoff was saved; recover from the handoff, brief, status and worktree."
 		}
 		launch.Instruction = recovery + "\n\n" + launch.Instruction
 	}
@@ -635,12 +674,12 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 	}
 
 	if nativeHost, err = s.launchNativeHost(id, target.Harness, launch, userEnv, preflight, request.InTerminal); err != nil {
-		return handoff, resumed, nativeHost, "", err
+		return handoff, nativeHost, "", err
 	}
 	// Its release error, if any, reaches Switch's caller with the result.
 	_ = endTurn()
 	if nativeHost, err = s.briefNativeHarness(ctx, id, nativeHost, target.Harness, launch, userEnv, preflight); err != nil {
-		return handoff, resumed, nativeHost, "", err
+		return handoff, nativeHost, "", err
 	}
 	// The harness runs and holds its instruction, so a record that cannot be
 	// written is told with the result, never a failed switch: it only
@@ -648,21 +687,23 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 	if err := recordPack(); err != nil {
 		packNote = "context pack: " + err.Error()
 	}
-	return handoff, resumed, nativeHost, packNote, nil
+	return handoff, nativeHost, packNote, nil
 }
 
-// switchTarget is the harness, model, and effort the task should run after
-// the switch.
+// switchTarget is the harness, model, effort and Claude account the task
+// should run on after the switch.
 type switchTarget struct {
 	Harness harness.Kind
 	Model   string
 	Effort  string
+	Account string
 }
 
 func (t switchTarget) same(meta state.TaskMeta) bool {
 	return string(t.Harness) == meta.Harness &&
 		valueOrDefault(t.Model) == valueOrDefault(meta.Model) &&
-		valueOrDefault(t.Effort) == valueOrDefault(meta.Effort)
+		valueOrDefault(t.Effort) == valueOrDefault(meta.Effort) &&
+		t.Account == meta.Account
 }
 
 // requestedTarget fills the request's blanks from the task's current values,
@@ -675,9 +716,12 @@ func (t switchTarget) same(meta state.TaskMeta) bool {
 // operator still passes explicitly is refused loudly when its launch is
 // built.
 func requestedTarget(meta state.TaskMeta, req SwitchRequest) switchTarget {
-	target := switchTarget{Harness: req.Harness, Model: req.Model, Effort: req.Effort}
+	target := switchTarget{Harness: req.Harness, Model: req.Model, Effort: req.Effort, Account: req.Account}
 	if target.Harness == "" {
 		target.Harness = harness.Kind(meta.Harness)
+	}
+	if target.Account == "" && target.Harness == harness.Kind(meta.Harness) {
+		target.Account = meta.Account
 	}
 	if target.Model == "" && target.Harness == harness.Kind(meta.Harness) {
 		target.Model = meta.Model
@@ -702,6 +746,7 @@ func (s Service) publishSwitch(meta *state.TaskMeta, target switchTarget) error 
 	meta.Harness = string(target.Harness)
 	meta.Model = valueOrDefault(target.Model)
 	meta.Effort = valueOrDefault(target.Effort)
+	meta.Account = target.Account
 	// The task keeps the generation it was spawned under, and one an older
 	// build spawned gains the one it ran on until now.
 	if meta.FirstGen == "" {
@@ -771,7 +816,7 @@ func (s Service) writeHandoff(ctx context.Context, meta state.TaskMeta, target s
 	var note strings.Builder
 	fmt.Fprintf(&note, "# Handoff for %s\n\n", meta.ID)
 	fmt.Fprintf(&note, "You are taking over a task in progress. The previous harness (%s) was stopped and you were started in its place as %s. Its conversation is gone; this note is what survives.\n\n",
-		describe(meta.Harness, meta.Model, meta.Effort), describe(string(target.Harness), target.Model, target.Effort))
+		describe(meta.Harness, meta.Model, meta.Effort, meta.Account), describe(string(target.Harness), target.Model, target.Effort, target.Account))
 
 	fmt.Fprintf(&note, "## Read first\n\n")
 	if briefPath != "" {
@@ -850,7 +895,7 @@ func resumeInstruction(meta state.TaskMeta, target switchTarget, stateDir, brief
 		handoff = filepath.Join(stateDir, "tasktmp", meta.ID)
 	}
 	return fmt.Sprintf("Your session was restarted as %s (was %s). Your prior context is intact. Before acting, read the brief at %s as it stands now, the task's own status log at %s and the handoff kept in %s: work may have landed, been merged or been decided while you were paused, and nothing here overrides what they now say. Do not ask again for a decision already answered there; only a decision still unanswered and blocking the next step goes to goblins notify --blocked.",
-		describe(string(target.Harness), target.Model, target.Effort), describe(meta.Harness, meta.Model, meta.Effort), brief, status, handoff) + notifyInstruction(meta)
+		describe(string(target.Harness), target.Model, target.Effort, target.Account), describe(meta.Harness, meta.Model, meta.Effort, meta.Account), brief, status, handoff) + notifyInstruction(meta)
 }
 
 // recentStatus returns the tail of the task's status log, which is the only
@@ -884,6 +929,12 @@ func (s Service) gitLine(ctx context.Context, dir string, args ...string) string
 	return strings.TrimSpace(line)
 }
 
-func describe(harnessName, model, effort string) string {
-	return fmt.Sprintf("%s/%s/%s", harnessName, valueOrDefault(model), valueOrDefault(effort))
+// describe names a harness, model and effort, and the Claude account after
+// an @ when there is one.
+func describe(harnessName, model, effort, account string) string {
+	described := fmt.Sprintf("%s/%s/%s", harnessName, valueOrDefault(model), valueOrDefault(effort))
+	if account != "" {
+		described += "@" + account
+	}
+	return described
 }

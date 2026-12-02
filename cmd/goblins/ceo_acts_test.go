@@ -47,6 +47,10 @@ func TestACommandThatActsAsTheCEOIsRefusedInAnotherAgentsSession(t *testing.T) {
 		{"reap", "--force", "19524"},
 		{"reap", "--force=g1"},
 		{"allowance-floor", "claude", "0"},
+		{"accounts", "add", "two"},
+		{"accounts", "sign-in", "two"},
+		{"openrouter-cap", "20", "2"},
+		{"openrouter-cap", "off"},
 		{"start-hook", "accept", "g1", `C:\worktree\.venv\Lib\site-packages\zope.interface-6.4-py3.12-nspkg.pth`},
 		{"memory", "lesson", "accept", "lesson-000000000000"},
 		{"memory", "lesson", "reject", "lesson-000000000000", "--reason", "too narrow"},
@@ -83,6 +87,8 @@ func TestReadingTheFleetIsNotActingAsTheCEO(t *testing.T) {
 		{"reap"},
 		{"reap", "--dry-run", "--json"},
 		{"allowance-floor"},
+		{"accounts"},
+		{"openrouter-cap"},
 		{"memory", "recall", "harbor cache"},
 		{"memory", "retrieve", "--id", "current"},
 		{"memory", "retrieve", "--project", "harbor", "--cold"},
@@ -136,7 +142,7 @@ func TestCommandAuthorityMatchesReadOnlyPolicy(t *testing.T) {
 		// and the runner service's status.
 		{"ci-runner"},
 	}
-	sometimes := []string{"drain", "reap", "allowance-floor", "memory", "auth"}
+	sometimes := []string{"drain", "reap", "allowance-floor", "accounts", "openrouter-cap", "memory", "auth"}
 	commands := append([]string{"brief", "spawn", "send", "switch", "title", "pause", "resume", "kill", "cleanup", "supersede", "backlog", "pr", "merge-local", "deploy", "start-hook"}, sometimes...)
 	for _, group := range notTheCEOs {
 		commands = append(commands, group...)
