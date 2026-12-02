@@ -267,7 +267,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
   // puts it.
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-    if (shouldFocusAnswer) content.current?.querySelector<HTMLTextAreaElement>(".question-card textarea")?.focus({ preventScroll: true });
+    content.current?.querySelector<HTMLElement>(shouldFocusAnswer ? ".question-card textarea" : ".question-card .question-body, .question-card h3")?.focus({ preventScroll: true });
   }, [shownKey, shouldFocusAnswer, changeQuestion?.id]);
   const close = () => {
     if (finishing) setSent((prior) => new Set([...prior, item.key]));
@@ -549,7 +549,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         : !item ? null
         : gallery !== null && images.length > 0
           ? <ImageGallery images={images} index={Math.min(gallery, images.length - 1)} lavish={item.kind === "question" ? pageFor(item.question)?.url : item.kind === "review" ? item.review.lavish : undefined} onIndex={setGallery} onClose={() => setGallery(null)}
-            onChoose={item.kind === "question" && item.question.status === "pending" ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); } : undefined} />
+            onChoose={item.kind === "question" && item.question.status === "pending" ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); send(item, "option:" + value); } : undefined} />
           : <div className="card-stage"
             onPointerDown={(event) => { if (event.pointerType !== "mouse") swipe.current = { x: event.clientX, y: event.clientY }; }}
             onPointerUp={(event) => {

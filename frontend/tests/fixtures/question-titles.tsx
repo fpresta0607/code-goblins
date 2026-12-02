@@ -24,6 +24,8 @@ const SHORT = "Keep the old release notes page?";
 // AFK step's own words can be, so it has no title and keeps the old clamp.
 const UNTITLED ="Approve the step that rewrites the nightly import so it waits for the database backup to finish, retries each locked table three times, and reports every skipped table to the CEO before morning?";
 const isUntitled = new URLSearchParams(location.search).has("untitled");
+// ?images gives the long question one review image for each of its choices.
+const hasImages = new URLSearchParams(location.search).has("images");
 
 const at = "2026-12-01T14:46:19Z";
 const snapshot = parseSnapshot({
@@ -31,7 +33,7 @@ const snapshot = parseSnapshot({
   questions: isUntitled ? [
     { id: "afk-step", identity: "c".repeat(64), text: UNTITLED + "\n- Link: https://example.com/step", options: ["Approve it", "Hold it"], status: "pending", created_at: at },
   ] : [
-    { id: "nightly-import-slot", identity: "a".repeat(64), text: LONG, options: ["Move it", "Keep 01:00"], recommended: "Move it", status: "pending", created_at: at },
+    { id: "nightly-import-slot", identity: "a".repeat(64), text: LONG, options: ["Move it", "Keep 01:00"], recommended: "Move it", status: "pending", created_at: at, image_count: hasImages ? 2 : 0 },
     { id: "release-notes-page", identity: "b".repeat(64), text: SHORT, options: ["Keep it", "Drop it"], status: "pending", created_at: at },
   ],
 });

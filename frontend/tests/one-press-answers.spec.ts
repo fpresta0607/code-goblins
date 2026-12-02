@@ -18,8 +18,8 @@ async function record(page: Page) {
   return sent;
 }
 
-async function openCard(page: Page) {
-  await page.goto("/tests/fixtures/question-titles.html");
+async function openCard(page: Page, search = "") {
+  await page.goto("/tests/fixtures/question-titles.html" + search);
   await page.getByRole("button", { name: "Open the long question", exact: true }).click();
   const card = page.getByRole("dialog").locator(".question-card");
   await expect(card.getByRole("heading", { level: 3 })).toHaveText(TITLE);
@@ -88,4 +88,66 @@ test("a number typed in his own words is a word, and those words still need Send
   expect(sent).toEqual([]);
   await card.getByRole("button", { name: "Send decision" }).click();
   await expect.poll(() => sent).toEqual([expect.objectContaining({ question_id: "nightly-import-slot", answer_kind: "other", text: "Move it to 32" })]);
+});
+
+test("a number key with a modifier is a plain key and sends nothing", async ({ page }) => {
+  // Arrange
+  const sent = await record(page);
+  const card = await openCard(page);
+
+  // Act
+  await page.keyboard.press("Control+1");
+  await page.keyboard.press("Alt+2");
+
+  // Assert
+  expect(sent).toEqual([]);
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText(TITLE);
+  await page.keyboard.press("2");
+  await expect.poll(() => sent).toEqual([expect.objectContaining({ question_id: "nightly-import-slot", answer_kind: "option", text: "Keep 01:00" })]);
+});
+
+test("the number keys answer the next card once the first is sent", async ({ page }) => {
+  // Arrange
+  const sent = await record(page);
+  const card = await openCard(page);
+  await page.keyboard.press("2");
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("Keep the old release notes page?");
+
+  // Act
+  await page.keyboard.press("1");
+
+  // Assert
+  await expect.poll(() => sent).toEqual([
+    expect.objectContaining({ question_id: "nightly-import-slot", text: "Keep 01:00" }),
+    expect.objectContaining({ question_id: "release-notes-page", text: "Keep it" }),
+  ]);
+});
+
+test("the number keys answer the card Next shows", async ({ page }) => {
+  // Arrange
+  const sent = await record(page);
+  const card = await openCard(page);
+  await card.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(card.getByRole("heading", { level: 3 })).toHaveText("Keep the old release notes page?");
+
+  // Act
+  await page.keyboard.press("2");
+
+  // Assert
+  await expect.poll(() => sent).toEqual([expect.objectContaining({ question_id: "release-notes-page", answer_kind: "option", text: "Drop it" })]);
+});
+
+test("Choose this answer in the image gallery sends that choice and the card closes", async ({ page }) => {
+  // Arrange
+  const sent = await record(page);
+  const card = await openCard(page, "?images");
+  await card.getByRole("button", { name: "View the image for Keep 01:00 full size" }).click();
+
+  // Act
+  await page.getByRole("dialog").getByRole("button", { name: "Choose this answer" }).click();
+
+  // Assert
+  await expect.poll(() => sent).toEqual([expect.objectContaining({ question_id: "nightly-import-slot", answer_kind: "option", text: "Keep 01:00" })]);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Choose this answer" })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("heading", { level: 3, name: TITLE })).toHaveCount(0);
 });
