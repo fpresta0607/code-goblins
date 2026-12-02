@@ -26,6 +26,8 @@ const UNTITLED ="Approve the step that rewrites the nightly import so it waits f
 const isUntitled = new URLSearchParams(location.search).has("untitled");
 // ?images gives the long question one review image for each of its choices.
 const hasImages = new URLSearchParams(location.search).has("images");
+// ?offline draws the board with its connection dropped.
+const isOffline = new URLSearchParams(location.search).has("offline");
 
 const at = "2026-12-01T14:46:19Z";
 const snapshot = parseSnapshot({
@@ -42,7 +44,7 @@ function QuestionTitles() {
   const [focus, setFocus] = useState<CommandFocus | null>(null);
   return <main>
     <button onClick={() => setFocus({ key: isUntitled ? "question:afk-step" : "question:nightly-import-slot", at: Date.now() })}>Open the long question</button>
-    <CommandCenterMenu snapshot={snapshot} connected presentations={[]} now={Date.parse("2026-12-01T15:10:19Z")} focus={focus} onUnsent={() => {}} />
+    <CommandCenterMenu snapshot={snapshot} connected={!isOffline} presentations={[]} now={Date.parse("2026-12-01T15:10:19Z")} focus={focus} onUnsent={() => {}} />
   </main>;
 }
 

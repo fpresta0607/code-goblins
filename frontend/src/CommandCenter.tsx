@@ -549,7 +549,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         : !item ? null
         : gallery !== null && images.length > 0
           ? <ImageGallery images={images} index={Math.min(gallery, images.length - 1)} lavish={item.kind === "question" ? pageFor(item.question)?.url : item.kind === "review" ? item.review.lavish : undefined} onIndex={setGallery} onClose={() => setGallery(null)}
-            onChoose={item.kind === "question" && item.question.status === "pending" ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); send(item, "option:" + value); } : undefined} />
+            onChoose={item.kind === "question" && item.question.status === "pending" && connected && !draft?.sending && !draft?.adding ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); send(item, "option:" + value); } : undefined} />
           : <div className="card-stage"
             onPointerDown={(event) => { if (event.pointerType !== "mouse") swipe.current = { x: event.clientX, y: event.clientY }; }}
             onPointerUp={(event) => {

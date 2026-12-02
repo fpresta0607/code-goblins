@@ -151,3 +151,18 @@ test("Choose this answer in the image gallery sends that choice and the card clo
   await expect(page.getByRole("dialog").getByRole("button", { name: "Choose this answer" })).toHaveCount(0);
   await expect(page.getByRole("dialog").getByRole("heading", { level: 3, name: TITLE })).toHaveCount(0);
 });
+
+test("Choose this answer in the image gallery sends nothing while the board's connection is down", async ({ page }) => {
+  // Arrange
+  const sent = await record(page);
+  const card = await openCard(page, "?images&offline");
+  await expect(card.getByRole("button", { name: "Keep 01:00", exact: true })).toBeDisabled();
+
+  // Act
+  await card.getByRole("button", { name: "View the image for Keep 01:00 full size" }).click();
+
+  // Assert
+  await expect(page.getByRole("dialog").getByRole("group", { name: /^Image 2 of 2/ })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Choose this answer" })).toHaveCount(0);
+  expect(sent).toEqual([]);
+});
