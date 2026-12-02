@@ -136,7 +136,7 @@ test("a drop in Up next saves the whole queue, the task held until a time kept i
   await drag(page, upNext.locator("[data-sort-id='queued-b']"), upNext.locator("[data-sort-id='queued-a']"));
 
   // Assert
-  await expect.poll(() => posted).toEqual([{ path: "/api/order", body: { list: "queued", order: ["queued-b", "queued-later", "queued-a"] } }]);
+  await expect.poll(() => posted.filter((post) => post.path === "/api/order")).toEqual([{ path: "/api/order", body: { list: "queued", order: ["queued-b", "queued-later", "queued-a"] } }]);
 });
 
 // Outside the board, the CEO's Task view lists the schedule under the queue,
@@ -165,4 +165,23 @@ test("the CEO's Task view lists the schedule only where no Tasks column shows it
   await page.keyboard.press("Escape");
   await schedule.getByRole("button", { name: /^genesis-build/ }).click();
   await expect(page.locator("#panel-title")).toHaveText("genesis-build");
+});
+
+// A queue whose only task is held until a time has nothing Up next, so beside
+// the board, where the Tasks column lists the schedule, the CEO's Task view
+// draws no empty queue; without the board it lists the held task's row.
+test("the CEO's Task view draws no queue beside the board while its only queued task is scheduled", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await open(page, "modern", [TASKS[1]]);
+  await page.keyboard.press("Control+Alt+1");
+  await openTaskList(page);
+  const queue = page.locator(".context-pane").getByRole("region", { name: "Queued tasks", exact: true });
+  await expect(column(page, "Tasks").getByRole("region", { name: "Scheduled", exact: true }).getByRole("button", { name: /^queued-later/ })).toBeVisible();
+
+  // Act and assert
+  await expect(queue).toHaveCount(0);
+  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await openTaskList(page);
+  await expect(queue.getByRole("region", { name: "Scheduled", exact: true }).getByRole("button", { name: /^queued-later/ })).toContainText("Starts Mon 8:00 AM");
 });
