@@ -75,7 +75,7 @@ func runDecide(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	question, state := use.question(), use.state(string(text))
 	answer := decide.Client{Settings: policy.Decide, Getenv: os.Getenv}.Ask(context.Background(), question, state)
 	record := filepath.Join(h.State, "decide", "calls.jsonl")
-	if err := decide.Append(record, decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question.Use, state), Asked: policy.Decide.Model, Answer: answer}); err != nil {
+	if err := decide.Append(record, decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Asked: policy.Decide.Model, Answer: answer}); err != nil {
 		fmt.Fprintf(stderr, "goblins decide: the answer could not be recorded in %s: %v\n", record, err)
 	}
 	fmt.Fprintln(stdout, sayAnswer(question.Use, answer))

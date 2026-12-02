@@ -28,7 +28,7 @@ func classifyBrief(h home.Home, settings decide.Settings, task, brief string) (r
 		answer := decide.Client{Settings: settings, Getenv: os.Getenv}.Ask(context.Background(), question, state)
 		// A record that cannot be written costs the fleet only its history,
 		// so the spawn goes on.
-		_ = decide.Append(filepath.Join(h.State, "decide", "calls.jsonl"), decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question.Use, state), Item: task, Asked: settings.Model, Answer: answer})
+		_ = decide.Append(filepath.Join(h.State, "decide", "calls.jsonl"), decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Item: task, Asked: settings.Model, Answer: answer})
 		return answer
 	})
 	switch answer.Outcome {

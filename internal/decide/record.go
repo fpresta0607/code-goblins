@@ -32,10 +32,17 @@ type Record struct {
 	Answer
 }
 
-// InputHash names what a question about state sent, for the record.
-func InputHash(use, state string) string {
-	sum := sha256.Sum256([]byte(use + "\n" + state))
-	return hex.EncodeToString(sum[:])
+// InputHash names what a question about state sent, for the record: the
+// question's words and options as well as the state, so a reworded question
+// is a new question and a scoring run asks it again.
+func InputHash(question Question, state string) string {
+	sent := sha256.New()
+	fmt.Fprintf(sent, "%q\n%q\n", question.Use, question.Instructions)
+	for _, option := range question.Options {
+		fmt.Fprintf(sent, "%q %q\n", option.Value, option.Meaning)
+	}
+	fmt.Fprintf(sent, "%q", state)
+	return hex.EncodeToString(sent.Sum(nil))
 }
 
 // Append adds one record to the JSON lines file at path.
