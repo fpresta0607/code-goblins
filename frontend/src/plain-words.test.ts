@@ -28,6 +28,9 @@ test("no string the board shows holds a listed word", () => {
 for (const { name, code, word } of [
   { name: "text between tags", code: "export const Row = () => <p>Open the worktree</p>;", word: "worktree" },
   { name: "a label", code: "export const Row = () => <button aria-label=\"Worktree\" />;", word: "Worktree" },
+  { name: "a tip", code: "export const Row = () => <button data-tip=\"Open the worktree\" />;", word: "worktree" },
+  { name: "a single word between tags", code: "export const Row = () => <span>worktrees</span>;", word: "worktrees" },
+  { name: "a single word in a label", code: "export const Row = () => <button aria-label=\"repo\" />;", word: "repo" },
   { name: "a sentence in a string", code: "export const WHY = \"The kernel's pools hold it\";", word: "kernel" },
   { name: "a plural in a template", code: "export const why = (n: number) => `${n} snapshots kept`;", word: "snapshots" },
 ]) {

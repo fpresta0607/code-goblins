@@ -28,12 +28,13 @@ const isClassList = (text: string) => {
   return names.every((name) => /^[a-z0-9-]*$/.test(name)) && names.some((name) => name.includes("-"));
 };
 
-// Words he reads: text between tags, and a string with a space or a capital
+// Words he reads outside tags and labels: a string with a space or a capital
 // at its start, which a name for code never has.
 const isProse = (text: string) => /[A-Za-z]/.test(text) && (/\s/.test(text.trim()) || /^[A-Z]/.test(text.trim())) && !isClassList(text);
 
 // A string the board never shows: a name for code, words reportToCeo sends
-// the CEO, or data it compares a received text against.
+// the CEO, or data it compares a received text against. data-tip is a tip he
+// reads, so it is no name for code.
 function isCodeString(node: ts.Node, source: ts.SourceFile): boolean {
   const parent = node.parent;
   return !!ts.findAncestor(parent, (ancestor) => ts.isCallExpression(ancestor) && ancestor.expression.getText(source) === "reportToCeo")
@@ -41,7 +42,7 @@ function isCodeString(node: ts.Node, source: ts.SourceFile): boolean {
     || ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent) || ts.isLiteralTypeNode(parent) || ts.isElementAccessExpression(parent)
     || ts.isExternalModuleReference(parent) || (ts.isCallExpression(parent) && parent.expression.getText(source) === "import")
     || (ts.isPropertyAssignment(parent) && parent.name === node)
-    || (ts.isJsxAttribute(parent) && (CODE_ATTRIBUTES.has(parent.name.getText(source)) || parent.name.getText(source).startsWith("data-")));
+    || (ts.isJsxAttribute(parent) && (CODE_ATTRIBUTES.has(parent.name.getText(source)) || (parent.name.getText(source).startsWith("data-") && parent.name.getText(source) !== "data-tip")));
 }
 
 // A listed word as a whole word, or its plural, in any case: never part of a
@@ -55,7 +56,7 @@ export function insideWordsIn(file: string, code: string, words: PlainWord[]): F
   const found: Found[] = [];
   const visit = (node: ts.Node) => {
     const isText = ts.isJsxText(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node);
-    if (isText && isProse(node.text) && (ts.isJsxText(node) || !isCodeString(node, source))) {
+    if (isText && (ts.isJsxText(node) || (!isCodeString(node, source) && (ts.isJsxAttribute(node.parent) || isProse(node.text))))) {
       const word = pattern.exec(node.text);
       if (word) found.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, word: word[0], text: node.text.trim() });
     }

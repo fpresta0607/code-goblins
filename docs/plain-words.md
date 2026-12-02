@@ -7,6 +7,7 @@ Harness stays too, since he uses it as his own word for Claude Code, Codex and P
 
 `frontend/src/plain-words.test.ts` reads this table and fails when a listed word, or its plural, appears in a string the board shows: text between tags, a label, a tip, or a string with a space in it or a capital at its start.
 A goblin's or the CEO's own words reach the board as data, so they are never held to the list, and neither is a text the board only compares against or a report it sends the CEO.
+The test reads the board's own source, so text the supervisor writes for the board, such as the Dev Drive's line and status, is not held by it and is kept to this table by hand.
 To add a word, add its row here and replace it in the board's strings in the same change.
 
 | Inside word | Shown instead |
