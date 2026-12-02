@@ -120,12 +120,15 @@ for (const [size, viewport, scale] of [["the Overlord's window", { width: 1707, 
       // for, never Queued alone: its status says it in a few words, in place
       // of Queued.
       // The list runs in start order (2026-10-07, "next up should be at the
-      // top of the column"): the one task that can start, then those held.
+      // top of the column"): the one task that can start, then those held,
+      // then under Waiting the goblin paused by the Overlord (#3119).
       await expect(tasks.locator(".card-title")).toHaveText([
         "Updates arrive as their own special Overlord command in the Command Center, with one Update button (checksum-verified, safe swap and rollback, goblins untouched, the desktop window too)",
         blocked,
         "The already-pushed skip design for tests-kept and the other open hardening items",
+        "Memory and subscription dials in one header",
       ]);
+      await expect(tasks.getByRole("region", { name: "Waiting", exact: true }).locator(".card-title")).toHaveText(["Memory and subscription dials in one header"]);
       await expect(card(blocked).locator(".card-status-text")).toHaveText("Waits for 12 GB free");
       await expect(card("The already-pushed skip design for tests-kept and the other open hardening items").locator(".card-status-text")).toHaveText("No task is named \"priority\"");
       await expect(tasks.locator(".card-secondary")).toHaveCount(0);
