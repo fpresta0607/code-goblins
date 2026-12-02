@@ -252,6 +252,25 @@ test("the switch keys on Home open the Board on the goblin they reach", async ({
   await expect(page.locator(".task-board")).toBeVisible();
 });
 
+test.describe("in Classic", () => {
+  test.use({ chatStyle: "classic" });
+
+  test("the switch keys on Home hand the keyboard to the terminal Classic draws for the goblin on the Board", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, board());
+    await expect(field(page, "CEO")).toBeFocused();
+
+    // Act
+    await page.keyboard.press("Control+Alt+ArrowDown");
+
+    // Assert
+    await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+  });
+});
+
 test("a panel he maximized before keeps Home's CEO at the top centre with no column beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });

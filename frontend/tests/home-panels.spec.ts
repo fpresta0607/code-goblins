@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "./site";
-import { at, box, field, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
+import { at, box, card, field, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
 
 // Home's panels (#3125, #3121, #3123): a row under the top bar opens Tasks,
 // Terminal and Diagnostics, which sit in a grid on the right of the chat on a
@@ -15,6 +15,15 @@ const QUEUED = { ...GOBLIN, id: "cg-queued", title: "Sort the spoons; Claude Cod
 const RESTING = { ...GOBLIN, id: "cg-rest", title: "Rest a while; Claude Code", goblin_name: "Rex", goblin_title: "Napper", phase: "paused", generation: "cg-rest-1" };
 const MEMORY = { available: 9 * GB, total: 32 * GB, commit_available: 20 * GB, commit_limit: 48 * GB, floor: 4 * GB, next: 5 * GB, paged_pool: GB, nonpaged_pool: GB, pool_line: 7 * GB };
 const GUARD = { at: "2026-10-22T09:12:00", available: 3 * GB, commit_available: 5 * GB, floor: 4 * GB, action: "it paused Rex Napper" };
+// The home's drive alone, with free disk well above its floor.
+const DISK = { drive: "C:", free: 74 * GB, total: 953 * GB, floor: 15 * GB, wake: 10 * GB, drives: [{ drive: "C:", free: 74 * GB, total: 953 * GB }] };
+// A reply whose command drives the goblin's own browser, and what that
+// browser's screen says as it connects.
+const BROWSING_REPLY = { id: "reply-1", seq: 1, at, kind: "reply", blocks: [
+  { kind: "call", call_id: "browser-1", tool: "Bash", subject: "chrome-devtools-axi screenshot --output shot.png", state: "done", result: "saved shot.png" },
+] };
+const BROWSING_ROWS = { conversation: "fixture-conversation", more: false, messages: [{ id: "prompt-0", seq: 0, at, kind: "prompt", source: "overlord", text: "Check the sign-in page" }, BROWSING_REPLY] };
+const SCREEN_STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false };
 
 // One child of a goblin's tree, as Orchestration's fleet tree reads it.
 const child = (fields: Record<string, unknown>) => ({
@@ -40,6 +49,7 @@ const panel = (page: Page, name: string) => page.getByRole("region", { name, exa
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
 const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the goblins at work" });
 const edge = (page: Page, name: string) => page.getByRole("separator", { name, exact: true });
+const panelView = (page: Page, name: "Chat" | "Task" | "Screen") => page.getByRole("group", { name: "Panel view", exact: true }).getByRole("button", { name, exact: true });
 const rect = async (locator: Locator) => (await locator.boundingBox())!;
 
 // Drags a divider by its middle by dx and dy, in a few moves.
@@ -297,6 +307,41 @@ test.describe("on a desktop", () => {
     });
   }
 
+  test("Diagnostics shows the disk meter alone when the machine's disk was read and its memory was not", async ({ page }) => {
+    // Arrange
+    await open(page, board({ memory: null, disk: DISK, tasks: [GOBLIN, OTHER] }));
+
+    // Act
+    await toggle(page, "Diagnostics").click();
+
+    // Assert
+    const diagnostics = panel(page, "Diagnostics");
+    await expect(diagnostics.getByRole("group", { name: "Disk" })).toContainText("74.0 GB");
+    await expect(diagnostics.getByRole("group", { name: "Memory" })).toHaveCount(0);
+    await expect(diagnostics).not.toContainText("No reading of the machine has arrived.");
+  });
+
+  test("a drag of one of Home's edges marks the workspace as resizing until it is let go", async ({ page }) => {
+    // Arrange
+    await open(page, board());
+    for (const name of ["Tasks", "Terminal", "Diagnostics"]) await toggle(page, name).click();
+    const { x, y, width, height } = await rect(edge(page, "Resize the stacked panels"));
+    await page.mouse.move(x + width / 2, y + height / 2);
+
+    // Act
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2, y + height / 2 - 40, { steps: 4 });
+
+    // Assert
+    await expect(page.locator(".workspace")).toHaveClass(/\bresizing\b/);
+
+    // Act
+    await page.mouse.up();
+
+    // Assert
+    await expect(page.locator(".workspace")).not.toHaveClass(/\bresizing\b/);
+  });
+
   test("a goblin picked in Home's crew opens its conversation in Home's column with the keyboard in its box, the Terminal panel follows it, and the CEO brings the CEO's conversation back", async ({ page }) => {
     // Arrange
     const fetchedViews: string[] = [];
@@ -325,6 +370,73 @@ test.describe("on a desktop", () => {
     await expect(box(page, NAME)).toHaveCount(0);
     await expect(field(page, "CEO")).toBeFocused();
     expect(fetchedViews).toEqual([]);
+  });
+
+  test("a Task view chosen on the Board leaves Home's column on the conversation, the CEO's and a goblin's picked there, and the Board keeps that view", async ({ page }) => {
+    // Arrange
+    await open(page, board());
+    await views(page).getByRole("button", { name: "Board", exact: true }).click();
+    await card(page, NAME).click();
+    await panelView(page, "Task").click();
+    await expect(panelView(page, "Task")).toHaveAttribute("aria-pressed", "true");
+
+    // Act
+    await views(page).getByRole("button", { name: "Home", exact: true }).click();
+
+    // Assert
+    await expect(box(page, "CEO")).toBeVisible();
+
+    // Act
+    await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
+
+    // Assert
+    await expect(box(page, NAME)).toBeVisible();
+    await expect(field(page, NAME)).toBeFocused();
+
+    // Act
+    await views(page).getByRole("button", { name: "Board", exact: true }).click();
+
+    // Assert
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(panelView(page, "Task")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a picked goblin's browser row opens its Screen view on the Board, with the keyboard in it", async ({ page }) => {
+    // Arrange
+    await page.routeWebSocket("**/api/screen?*", (socket) => socket.send(JSON.stringify(SCREEN_STATE)));
+    await open(page, board({ tasks: [{ ...GOBLIN, browser: true }, OTHER] }), undefined, BROWSING_ROWS);
+    await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
+    const call = page.getByRole("log", { name: "Messages of " + NAME }).locator("details.message-call", { hasText: "chrome-devtools-axi screenshot" });
+    if (await call.getAttribute("open") === null) await call.locator("> summary").click();
+
+    // Act
+    await call.getByRole("button", { name: "Open screen", exact: true }).click();
+
+    // Assert
+    await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(panelView(page, "Screen")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: NAME + "'s browser", exact: true })).toBeFocused();
+  });
+});
+
+test.describe("on a desktop in Classic", () => {
+  test.use({ chatStyle: "classic" });
+  test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
+
+  test("a goblin picked in Home's crew opens in Modern chat with the keyboard in its box, and no terminal in Home's column", async ({ page }) => {
+    // Arrange
+    await open(page, board());
+    await expect(field(page, "CEO")).toBeFocused();
+
+    // Act
+    await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
+
+    // Assert
+    await expect(home(page).getByRole("region", { name: "Messages", exact: true })).toBeVisible();
+    await expect(box(page, NAME)).toBeVisible();
+    await expect(field(page, NAME)).toBeFocused();
+    await expect(home(page).getByRole("textbox", { name: "Terminal input", exact: true })).toBeHidden();
   });
 });
 

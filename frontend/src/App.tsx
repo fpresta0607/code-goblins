@@ -428,7 +428,7 @@ export function App() {
   // browser closed gives way to the conversation, which stays when a browser
   // starts again, so nothing brings the Screen view back by itself (#2362).
   if (panelView === "screen" && !views.includes("screen")) setPanelView("terminal");
-  const shownView: PanelView = child ? "terminal" : views.includes(panelView) ? panelView : views.includes("terminal") ? "terminal" : "task";
+  const shownView: PanelView = child || isHome ? "terminal" : views.includes(panelView) ? panelView : views.includes("terminal") ? "terminal" : "task";
   // The session whose chat row opened its Screen view, which takes the
   // keyboard as it opens, once: another view, another session or a closed
   // panel ends it.
@@ -481,8 +481,8 @@ export function App() {
   // Screen view while that goblin's browser runs, which takes the keyboard.
   const hasScreen = views.includes("screen");
   const rowOpener = useMemo<RowOpener>(() => ({
-    screen: hasScreen ? () => { setPanelView("screen"); setScreenAsked(terminalKey); } : undefined,
-  }), [hasScreen, terminalKey, setScreenAsked]);
+    screen: hasScreen ? () => { if (isHome) setView("Board"); setPanelView("screen"); setScreenAsked(terminalKey); } : undefined,
+  }), [hasScreen, isHome, terminalKey, setScreenAsked]);
   // Once offered, the composer stays reachable as input becomes ready so an
   // upload, a Send still landing, a failed Send to retry or its own recording
   // keeps its controls and result.
