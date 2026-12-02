@@ -6,7 +6,7 @@
 
 Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
-An answer below the floor, 0.6 unless the settings raise it, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, a timeout, an unreachable server, a reply too long, or a reply outside the question's answers.
+An answer below the floor, 0.6 unless the settings name another, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, a timeout, an unreachable server, a reply too long, or a reply outside the question's answers.
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
 
 It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
@@ -20,7 +20,8 @@ The key goes only in the request's authorization header and is never recorded or
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
-Each call is added to `--record`, and a later run with the same record asks only what that model has not answered yet, so a run stopped at the budget continues where it stopped.
+Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet, so a run stopped at the budget continues where it stopped and an item that failed is asked again.
+A reused answer is judged again against this run's floor.
 `--worst-usd` is what one call may cost at most and has no default, so each run states its own bound.
 Every call the record holds, of any model, counts against `--budget-usd` at the cost its reply reported, or at `--worst-usd` when it reported none, and no call is made that could cross it.
 It prints how many items were answered, abstained and failed, how many answers were right, how often the model's choice was right below the floor too, its Brier score over those choices, what the record has spent, and the median and 90th percentile time of a call, and exits 3 when the budget stopped it.
