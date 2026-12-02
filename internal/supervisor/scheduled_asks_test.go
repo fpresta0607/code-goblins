@@ -56,8 +56,10 @@ func readAt(t *testing.T, s *Service, times ...time.Time) {
 }
 
 func TestScheduledAskDueAtAFixedTimeDeliversExactlyOneWake(t *testing.T) {
-	// Arrange
-	s, h := scheduledFleet(t, mondayAsk(false))
+	// Arrange: an ask as long as a rule may hold.
+	rule := mondayAsk(false)
+	rule.Ask = strings.Repeat("Summarize open pull requests. ", 66)
+	s, h := scheduledFleet(t, rule)
 	due := time.Date(2026, 11, 30, 8, 0, 0, 0, ownerZone)
 
 	// Act
@@ -68,10 +70,13 @@ func TestScheduledAskDueAtAFixedTimeDeliversExactlyOneWake(t *testing.T) {
 	if len(asked) != 1 {
 		t.Fatalf("scheduled wakes = %d, want exactly 1: %+v", len(asked), asked)
 	}
-	for _, words := range []string{"pull-requests", "mon at 08:00", "project code-goblins", "Summarize open pull requests", "Mon 30 Nov 08:00", scheduledAskAuthority} {
+	for _, words := range []string{"pull-requests", "mon at 08:00", "project code-goblins", "Mon 30 Nov 08:00", "goblins schedule list", scheduledAskAuthority} {
 		if !strings.Contains(asked[0].Detail, words) {
 			t.Errorf("wake %q does not say %q", asked[0].Detail, words)
 		}
+	}
+	if strings.Contains(asked[0].Detail, "Summarize open pull requests") {
+		t.Errorf("wake %q carries the ask, want it named where to read", asked[0].Detail)
 	}
 	if asked[0].Key != "schedule:pull-requests" {
 		t.Errorf("wake key = %q, want schedule:pull-requests", asked[0].Key)
@@ -107,7 +112,7 @@ func TestScheduledAskThreeMissedRunsDeliverOneWakeThatSaysThree(t *testing.T) {
 	if !strings.Contains(asked[0].Detail, "3 of its runs are due") || !strings.Contains(asked[0].Detail, "Mon 14 Dec 08:00") {
 		t.Fatalf("wake %q does not say three runs, the newest on 14 December", asked[0].Detail)
 	}
-	asks, err := ScheduledAsks(h, time.Date(2026, 12, 15, 9, 2, 0, 0, ownerZone), ownerZone)
+	asks, err := ScheduledAsks(h, ownerZone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +213,7 @@ func TestScheduledAskTheQueueRefusedShowsTheAttemptAndIsAskedAtTheNextReading(t 
 		t.Fatal(err)
 	}
 	snapshot, snapshotErr := s.Snapshot()
-	kept, keptErr := ScheduledAsks(h, due, ownerZone)
+	kept, keptErr := ScheduledAsks(h, ownerZone)
 
 	// Assert
 	if refusedErr == nil {
@@ -224,6 +229,9 @@ func TestScheduledAskTheQueueRefusedShowsTheAttemptAndIsAskedAtTheNextReading(t 
 		last := *asks[0].Last
 		if !last.At.Equal(due) || last.Count != 1 || !strings.HasPrefix(last.Result, "could not ask the CEO: ") || !last.Planned.IsZero() {
 			t.Fatalf("last run = %+v, want the refused attempt at %v of 1 run, with no run kept as asked", last, due)
+		}
+		if !asks[0].Next.Equal(due) {
+			t.Fatalf("next run = %v, want the refused run of %v, asked again at the next reading", asks[0].Next, due)
 		}
 	}
 	readAt(t, s, due.Add(time.Minute))

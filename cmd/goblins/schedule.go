@@ -56,7 +56,7 @@ func runSchedule(args []string, stdout, stderr io.Writer, runtime commandRuntime
 			fmt.Fprintln(stderr, scheduleUsage)
 			return 2
 		}
-		asks, err := supervisor.ScheduledAsks(h, now, scheduleZone(false))
+		asks, err := supervisor.ScheduledAsks(h, scheduleZone(false))
 		if err != nil {
 			fmt.Fprintln(stderr, "goblins schedule:", err)
 			return 1

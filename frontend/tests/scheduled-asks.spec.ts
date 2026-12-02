@@ -43,3 +43,29 @@ test("a board with no scheduled asks shows no button for them", async ({ page })
   await page.getByRole("button", { name: "Board", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Scheduled asks/ })).toHaveCount(0);
 });
+
+const question = { id: "q-plan", text: "Which plan?", options: ["Hold it", "Do it"], recommended: "Hold it", status: "pending", task: "", generation: "", created_at: "2026-12-01T11:00:00Z" };
+const ceoRows = [
+  { name: "a closed CEO's rest row", fields: { ceo_runs: false, ceo_closed: true, ceo_configured: true }, row: ".ceo-rest", says: "The CEO is closed." },
+  { name: "the CEO's lantern box while something waits and AFK is off", fields: { ceo_runs: true, afk: { state: "off" }, questions: [question] }, row: ".dialogue", says: "Open Command Center" },
+];
+
+for (const { name, fields, row, says } of ceoRows) {
+  test(`scheduled asks open from ${name}`, async ({ page }) => {
+    // Arrange
+    await page.clock.install({ time: new Date(NOW) });
+    await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, at: NOW, scheduled_asks: asks, ...fields });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Board", exact: true }).click();
+    const ceoRow = page.locator(".ceo-pin").locator(row);
+    await expect(ceoRow).toContainText(says);
+
+    // Act
+    await ceoRow.getByRole("button", { name: "Scheduled asks: 1 of 2 running", exact: true }).click();
+
+    // Assert
+    const panel = page.getByRole("dialog", { name: "Scheduled asks" });
+    await expect(panel.getByRole("listitem")).toHaveCount(2);
+    await expect(panel).toContainText("pull-requests");
+  });
+}
