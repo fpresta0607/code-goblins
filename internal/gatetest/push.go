@@ -245,7 +245,7 @@ func push(found findings, times Times) Push {
 		if len(reach.Unknown) > 1 {
 			subject = fmt.Sprintf("%s and %d more files are", reach.Unknown[0], len(reach.Unknown)-1)
 		}
-		pick.Left = append(pick.Left, Deferred{Check: "tests of every other package", Why: subject + " in no package, under no contract and not listed as outside the Go checks"})
+		pick.Left = append(pick.Left, Deferred{Check: "tests of every other package", Why: subject + " in no package and not listed as outside the Go checks"})
 	}
 	return pick
 }

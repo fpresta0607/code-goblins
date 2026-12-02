@@ -101,16 +101,37 @@ func allowanceBlocked(watched *fleetWakes, provider, model string, now time.Time
 	return floor.IsLow && (floor.Reset.IsZero() || now.Before(floor.Reset))
 }
 
+// startBlocked is whether a new goblin on harness and model can start on
+// none of its allowances: while the home names Claude accounts, a Claude
+// goblin waits only once every one of them is at its floor.
+func startBlocked(watched *fleetWakes, accounts []fleetconfig.ClaudeAccount, harness, model string, now time.Time) bool {
+	if harness != "claude" || len(accounts) == 0 {
+		return allowanceBlocked(watched, harness, model, now)
+	}
+	for _, account := range accounts {
+		if !allowanceBlocked(watched, quota.Allowance(harness, account.Name), model, now) {
+			return false
+		}
+	}
+	return true
+}
+
 // startHeldByAllowance is whether a queued start waits for an allowance to
-// renew. A start naming its harness waits on that provider's floor. One that
-// leaves the harness to routing waits while every lane goblins spawn may choose
-// for its brief is at its floor, so it is held rather than started into a
-// spawn that refuses. A queued row without a brief is routed by the brief
-// Start will write for it. A lane table or brief that cannot be read holds
-// nothing: the start runs and goblins spawn reports why it cannot route.
+// renew. A start naming its harness waits on that provider's floor, or on
+// every Claude account's. One that leaves the harness to routing waits while
+// every lane goblins spawn may choose for its brief is at its floor, so it is
+// held rather than started into a spawn that refuses. A queued row without a
+// brief is routed by the brief Start will write for it. A lane table or brief
+// that cannot be read holds nothing: the start runs and goblins spawn reports
+// why it cannot route. A config/fleet.json that cannot be read, which the
+// fleet reading reports, names no Claude account.
 func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now time.Time) bool {
+	var accounts []fleetconfig.ClaudeAccount
+	if settings, err := fleetconfig.Read(h.Root); err == nil {
+		accounts = settings.ClaudeAccounts
+	}
 	if plan.harness != "" {
-		return allowanceBlocked(watched, plan.harness, plan.model, now)
+		return startBlocked(watched, accounts, plan.harness, plan.model, now)
 	}
 	inputs, err := LoadRouteInputs(h.Data, plan.project)
 	if err != nil {
@@ -133,7 +154,7 @@ func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now 
 		return false
 	}
 	_, err = routing.Choose(assessment, inputs.Table, func(lane routing.ExecutionLane) (bool, string) {
-		return !allowanceBlocked(watched, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
+		return !startBlocked(watched, accounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
 	})
 	return err != nil
 }
@@ -199,13 +220,14 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 	problems = errors.Join(problems, err)
 	slices.Reverse(tasks)
 	for _, meta := range tasks {
-		floor := settings.WeeklyFloor(meta.Harness)
-		reset, isLow := AllowanceReset(report, meta.Harness, meta.Model, floor, now)
+		allowance := quota.Allowance(meta.Harness, meta.Account)
+		floor := settings.WeeklyFloor(allowance)
+		reset, isLow := AllowanceReset(report, allowance, meta.Model, floor, now)
 		if !isLow {
 			continue
 		}
 		if reset.IsZero() {
-			problems = errors.Join(problems, fmt.Errorf("%s allowance is at its %v percent weekly floor without a reset time, so no pause condition can be recorded", meta.Harness, floor))
+			problems = errors.Join(problems, fmt.Errorf("%s allowance is at its %v percent weekly floor without a reset time, so no pause condition can be recorded", allowance, floor))
 			continue
 		}
 		if meta.Backend != "native" {
@@ -235,7 +257,7 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 				continue
 			}
 		}
-		evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", meta.Harness, floor, reset.UTC().Format(time.RFC3339))
+		evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", allowance, floor, reset.UTC().Format(time.RFC3339))
 		if _, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence); err != nil {
 			problems = errors.Join(problems, err)
 		}

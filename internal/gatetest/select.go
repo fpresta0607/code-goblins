@@ -9,6 +9,7 @@ package gatetest
 
 import (
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -76,9 +77,10 @@ var buildInputs = []string{".go", ".s", ".c", ".h", ".syso"}
 // .h or .syso), a file under its testdata directory, and a file one of its
 // embed patterns covers, present or deleted. A file no package owns this way,
 // such as README.md or a doc nothing embeds, chooses nothing. A changed build
-// input in a directory with no package names a deleted or moved package, the
-// module path joined with that directory: it is not tested, but every package
-// that still imports it directly or transitively is. Reasons name the first
+// input that is gone from a directory with no package names a deleted or
+// moved package, the module path joined with that directory: it is not
+// tested, but every package that still imports it directly or transitively
+// is. One still in the checkout there chooses nothing. Reasons name the first
 // immediate import on a shortest path, with changed seeds before deleted seeds
 // and subsequent frontiers sorted. The changed packages come first, each group
 // in import-path order. everything reports that go.mod or go.sum
@@ -122,15 +124,26 @@ func (s Set) String() string {
 // file, unless the package changed itself; a contract selects its packages
 // alone, not their importers. Of the remaining files, one the policy lists as
 // outside the Go checks is reported under that rule's reason, and one nothing
-// accounts for is unknown. A policy that classifies nothing leaves the
-// selection as Select makes it, with nothing outside and nothing unknown.
+// accounts for is unknown. A build input still in the checkout in a directory
+// with no listed package is among the remaining files whatever contract names
+// it, since no package's tests run it: a listing that misses its package
+// never reads as a change with nothing to test (#2644). A policy that
+// classifies nothing leaves the selection as Select makes it, with nothing
+// outside, and only such build inputs unknown.
 func Classify(root, module string, files []string, packages []Package, policy Policy) Reach {
 	owned := ownership(root, module, files, packages)
 	if owned.everything {
 		return Reach{Everything: true}
 	}
 	if !policy.Classifies() {
-		return Reach{Choices: owned.choices(packages, nil)}
+		reach := Reach{Choices: owned.choices(packages, nil)}
+		for _, name := range files {
+			if owned.unlisted[name] && !owned.files[name] {
+				reach.Unknown = append(reach.Unknown, filepath.ToSlash(name))
+			}
+		}
+		slices.Sort(reach.Unknown)
+		return reach
 	}
 	holder := root + string(filepath.Separator)
 	byDir := make(map[string]string, len(packages))
@@ -163,7 +176,7 @@ func Classify(root, module string, files []string, packages []Package, policy Po
 				}
 			}
 		}
-		if owned.files[name] || contracted {
+		if owned.files[name] || contracted && !owned.unlisted[name] {
 			continue
 		}
 		rule := slices.IndexFunc(policy.Outside, func(rule Outside) bool {
@@ -197,6 +210,9 @@ type owned struct {
 	changed, gone map[string]bool
 	// files are the changed files a package owns or a gone package owned.
 	files map[string]bool
+	// unlisted are the changed build inputs still in the checkout in a
+	// directory with no listed package, which no package's tests run.
+	unlisted map[string]bool
 	// everything says go.mod or go.sum changed.
 	everything bool
 }
@@ -207,7 +223,7 @@ func ownership(root, module string, files []string, packages []Package) owned {
 	for _, p := range packages {
 		dirs[caseKey(filepath.ToSlash(filepath.Clean(p.Dir)), isFolded)] = true
 	}
-	found := owned{changed: map[string]bool{}, gone: map[string]bool{}, files: map[string]bool{}}
+	found := owned{changed: map[string]bool{}, gone: map[string]bool{}, files: map[string]bool{}, unlisted: map[string]bool{}}
 	for _, name := range files {
 		file := caseKey(filepath.ToSlash(name), isFolded)
 		if file == "go.mod" || file == "go.sum" {
@@ -215,8 +231,12 @@ func ownership(root, module string, files []string, packages []Package) owned {
 		}
 		full := caseKey(filepath.ToSlash(filepath.Join(root, file)), isFolded)
 		if slices.Contains(buildInputs, path.Ext(file)) && !dirs[path.Dir(full)] {
-			found.gone[path.Join(module, path.Dir(filepath.ToSlash(name)))] = true
-			found.files[name] = true
+			if _, err := os.Lstat(filepath.Join(root, name)); err == nil {
+				found.unlisted[name] = true
+			} else {
+				found.gone[path.Join(module, path.Dir(filepath.ToSlash(name)))] = true
+				found.files[name] = true
+			}
 		}
 		for _, p := range packages {
 			if rel, inside := strings.CutPrefix(full, caseKey(filepath.ToSlash(filepath.Clean(p.Dir)), isFolded)+"/"); inside && owns(rel, p.EmbedPatterns, isFolded) {

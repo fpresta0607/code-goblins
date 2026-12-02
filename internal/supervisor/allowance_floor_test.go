@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -333,6 +334,9 @@ func TestTheSchedulerStartsAQueuedGoblinByTheHomesFloor(t *testing.T) {
 	}
 	for _, testCase := range []struct {
 		name, settings, lanes string
+		row                   string
+		accounts              []string
+		used                  map[string]float64
 		isBriefless           bool
 		shouldStart           bool
 	}{
@@ -342,6 +346,9 @@ func TestTheSchedulerStartsAQueuedGoblinByTheHomesFloor(t *testing.T) {
 		{name: "a table routing to codex", lanes: `{"default_lane":"build","lanes":{"build":{"harness":"codex","model":"gpt-5.5","effort":"high"}}}`, shouldStart: true},
 		{name: "the shipped table routes around claude", lanes: string(shipped), shouldStart: true},
 		{name: "a row without a brief", isBriefless: true},
+		{name: "one Claude account at its floor and another clear", accounts: []string{"one", "two"}, used: map[string]float64{"claude": 99, "claude:one": 96, "claude:two": 60}, shouldStart: true},
+		{name: "every Claude account at its floor", accounts: []string{"one", "two"}, used: map[string]float64{"claude": 10, "claude:one": 96, "claude:two": 97}},
+		{name: "a row naming claude with a Claude account clear", row: "- **next-task** - Ship it (harness: claude)", accounts: []string{"one", "two"}, used: map[string]float64{"claude": 99, "claude:one": 96, "claude:two": 60}, shouldStart: true},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -350,7 +357,7 @@ func TestTheSchedulerStartsAQueuedGoblinByTheHomesFloor(t *testing.T) {
 			if testCase.isBriefless {
 				writeFile(t, filepath.Join(h.Data, "backlog.md"), "## Queued\n- **next-task** - Ship it (repo: code-goblins)\n")
 			} else {
-				queueBriefedTask(t, h, "- **next-task** - Ship it", plainBrief)
+				queueBriefedTask(t, h, cmp.Or(testCase.row, "- **next-task** - Ship it"), plainBrief)
 			}
 			lanes := `{"default_lane":"build","lanes":{"build":{"harness":"claude","model":"sonnet","effort":"high"}}}`
 			if testCase.lanes != "" {
@@ -360,9 +367,16 @@ func TestTheSchedulerStartsAQueuedGoblinByTheHomesFloor(t *testing.T) {
 			if testCase.settings != "" {
 				writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), testCase.settings)
 			}
+			if testCase.accounts != nil {
+				writeClaudeAccounts(t, h.Root, testCase.accounts...)
+			}
 			now := time.Now().UTC()
+			report := weekReport("claude", 99, now.Add(time.Hour))
+			if testCase.used != nil {
+				report = accountsReport(testCase.used, now.Add(time.Hour))
+			}
 			handler.Service.Options.Quota = func(context.Context) (quota.Report, string) {
-				return weekReport("claude", 99, now.Add(time.Hour)), ""
+				return report, ""
 			}
 
 			// Act

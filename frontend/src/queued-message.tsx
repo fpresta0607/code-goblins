@@ -5,6 +5,7 @@ import { keptFileAddress, keptPictures, pastedTexts } from "./kept-files";
 import { MessagePictures } from "./message-pictures";
 import { isHarnessHeld, isNotSent, messageState } from "./messages";
 import { PastedTexts } from "./pasted-texts";
+import { answerQueued, isShown, pressQueued, refuseQueued, useQueuedPresses, type QueuedPress } from "./queued-presses";
 import type { Action } from "./types";
 import { linkedText } from "./messageText";
 
@@ -45,36 +46,40 @@ export const QUEUED_NOTICE = "ceo-queued-notice";
 // with no take seen being drawn where he sent it, so the list measures it and
 // keeps his place by it as by the session's own rows, and onPutAway hears its
 // ID once he sent it again or took it off the board, so that row goes (#2541).
+// Send now and Cancel show what they do in the frame he presses them, before
+// the supervisor answers, and hold it while it works (queued-presses.ts,
+// #3030).
 export const QueuedMessage = memo(function QueuedMessage({ action, harnessState, liveAction, instance, name, variant, row, onPutAway }: QueuedProps) {
   const [isSending, setSending] = useState(false);
+  const [isSentAgain, setSentAgain] = useState(false);
   // What he already asked of this message, so a second press asks nothing
   // more (the Overlord, 2026-10-28: "lack of indmepotent click on teh
-  // queue"): Send now stays pressed until the message leaves the queue, and a
-  // Cancel taken takes the actions away. A Cancel's request ID is the
-  // message's own, so one sent again from another screen withdraws nothing
-  // twice.
-  const [asked, setAsked] = useState<"" | "now" | "withdrawn" | "again">("");
-  // The failure a Send now was asked of, by when it ended: Send now stays
-  // pressed for that one alone, so a message not sent again since can be
-  // sent now once more.
-  const [resent, setResent] = useState("");
+  // queue"): Send now stays pressed until the message leaves the queue or
+  // its harness's key did not have it taken, and a Cancel takes the message
+  // away. A Cancel's request ID is the message's own, so one sent again from
+  // another screen withdraws nothing twice.
+  const press = useQueuedPresses().get(action.id);
+  const isPressing = !!press && !press.isAnswered;
   const post = (body: object) => request("/api/actions", undefined, {
     method: "POST", headers: { "Content-Type": "application/json", "X-CEO-Token": instance }, body: JSON.stringify(body),
   });
   const refuse = (text: string) => window.dispatchEvent(new CustomEvent(QUEUED_NOTICE, { detail: { task: action.task_id, text } }));
-  const act = async (body: { kind: string; text?: string }, after: () => void) => {
-    if (isSending) return;
-    setSending(true);
-    const id = body.kind === "message_withdraw" ? "withdraw-" + action.id : crypto.randomUUID();
-    try { await post({ id, task_id: action.task_id, target: action.id, ...body }); after(); }
+  const act = async (pressed: Action, kind: QueuedPress["kind"]) => {
+    if (!pressQueued(pressed, kind)) return;
+    const body = kind === "now" ? { id: crypto.randomUUID(), kind: "message_now" } : { id: "withdraw-" + action.id, kind: "message_withdraw", text: pressed.text };
+    try {
+      await post({ task_id: action.task_id, target: action.id, ...body });
+      answerQueued(action.id);
+      if (kind === "withdraw") onPutAway?.(action.id);
+    }
     catch (error: unknown) {
+      refuseQueued(action.id);
       refuse(message(error));
       // A press the supervisor answered is refused for a reason he reads over
       // the box; only one that never had its answer is the board's own
       // failure, which the CEO hears of.
       if (!(error instanceof Error && error.cause !== undefined)) reportToCeo("a queued message to " + name, message(error));
     }
-    finally { setSending(false); }
   };
   // A message typed and never seen taken may have arrived, so it says so and
   // offers Send again, which sends its words as a new message, once sent
@@ -86,14 +91,18 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   const sendAgain = async () => {
     if (isSending) return;
     setSending(true);
-    try { await post({ id: crypto.randomUUID(), kind: "message", task_id: action.task_id, generation: "", text: action.text }); setAsked("again"); onPutAway?.(action.id); }
+    try { await post({ id: crypto.randomUUID(), kind: "message", task_id: action.task_id, generation: "", text: action.text }); setSentAgain(true); onPutAway?.(action.id); }
     catch (error: unknown) {
       refuse(message(error));
       if (!(error instanceof Error && error.cause !== undefined)) reportToCeo("a message sent again to " + name, message(error));
     }
     finally { setSending(false); }
   };
-  if (asked === "again") return null;
+  // While he reads up the row shows the message as it was, and its controls
+  // act on the board's live copy of it, which the board may hold no longer.
+  const current = liveAction === undefined ? action : liveAction;
+  const shownPress = isShown(press, current) ? press : undefined;
+  if (isSentAgain || shownPress?.kind === "withdraw") return null;
   // A message waits where he can still act on it: on the board, or in its
   // harness's own queue, typed into a turn that has not taken it, where Send
   // now, Edit and Cancel act on that queue (#2332). One its harness is
@@ -102,15 +111,15 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   const isHeld = harnessState !== "Sending" && (harnessState === "Queued" || waits(action));
   const isTyped = action.status === "running" && !!action.awaiting && !isHeld;
   const isUnsent = !harnessState && isNotSent(action);
-  const state = harnessState ?? messageState(action);
-  // While he reads up the row shows the message as it was, and its controls
-  // act on the board's live copy of it, which the board may hold no longer.
-  const current = liveAction === undefined ? action : liveAction;
-  const canActNow = isHeld && asked !== "withdrawn" && !!current && (harnessState === "Queued" || waits(current));
+  // One he sent now reads Sending, solid, from his press, as one the board
+  // has been asked to type at once does on every board.
+  const isSentNow = shownPress?.kind === "now" || !harnessState && !!current?.sent_now && (current.status === "queued" || current.status === "running" && !current.awaiting);
+  const state = isSentNow && (isHeld || isUnsent) ? "Sending" : harnessState ?? messageState(action);
+  const canActNow = isHeld && !!current && (harnessState === "Queued" || waits(current));
   // A message in its harness's queue is sent now by that harness's own key,
   // which he may press again while the message still waits there.
   const isInHarness = !!current && (harnessState === "Queued" || isHarnessHeld(current));
-  const canSendNow = asked !== "now" && canActNow;
+  const canSendNow = !isSentNow && canActNow;
   // A press the message no longer allows, as one shown while he reads up
   // that has moved on since, says why over the box: the board has it on its
   // way, it has left the queue, or, for a send the board has not taken yet,
@@ -124,34 +133,30 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   return <div className={"queued-message " + variant} data-queued={action.id} data-message={row}>
     {variant === "pane" && <MessagePictures sources={kept.paths.map(keptFile)} />}
     {variant === "pane" && <PastedTexts pastes={pasted.pastes} source={keptFile} />}
-    {variant === "pane" && kept.text && <div className={"message-bubble queued-bubble" + (isHeld ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
+    {variant === "pane" && kept.text && <div className={"message-bubble queued-bubble" + (isHeld && !isSentNow ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
     {variant === "pane" && <p className="queued-state">{state}</p>}
     {variant === "queue" && <span className="composer-sent-text" aria-describedby={why}>{linkedText(action.text)}</span>}
     {variant === "queue" && <p className="queued-line"><strong>{state}</strong></p>}
     <p className="sr-only" id={why}>{reason || state}</p>
-    {isHeld && asked !== "withdrawn" && <div className="queued-actions">
-      <button type="button" className="icon-button" aria-label="Send now" disabled={isSending || asked === "now" || isInHarness && resent === action.updated_at} aria-disabled={!canSendNow}
+    {isHeld && <div className="queued-actions">
+      <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} aria-disabled={!canSendNow}
         onClick={() => {
           if (!canSendNow || !current) refuse(current?.send_now_why || movedWhy);
-          else if (isInHarness) void act({ kind: "message_now" }, () => setResent(action.updated_at));
-          else if (current.can_send_now) void act({ kind: "message_now" }, () => setAsked("now"));
+          else if (isInHarness || current.can_send_now) void act(current, "now");
           else refuse(current.send_now_why || "It cannot be typed into its session now.");
         }}><Icon name="arrow-up" /></button>
-      <button type="button" className="icon-button" aria-label="Edit" disabled={isSending} aria-disabled={!canActNow}
+      <button type="button" className="icon-button" aria-label="Edit" disabled={isPressing} aria-disabled={!canActNow}
         onClick={() => { if (canActNow) window.dispatchEvent(new CustomEvent<string>(TAKE_BACK_MESSAGE, { detail: action.id })); else refuse(movedWhy); }}><Icon name="edit" /></button>
-      <button type="button" className="icon-button" aria-label="Cancel" disabled={isSending} aria-disabled={!canActNow}
-        onClick={() => { if (canActNow && current) void act({ kind: "message_withdraw", text: current.text }, () => { setAsked("withdrawn"); onPutAway?.(action.id); }); else refuse(movedWhy); }}><Icon name="close" /></button>
+      <button type="button" className="icon-button" aria-label="Cancel" disabled={isPressing} aria-disabled={!canActNow}
+        onClick={() => { if (canActNow && current) void act(current, "withdraw"); else refuse(movedWhy); }}><Icon name="close" /></button>
     </div>}
-    {isUnsent && asked !== "withdrawn" && <div className="queued-actions">
-      <button type="button" className="icon-button" aria-label="Send now" disabled={isSending || resent === action.updated_at}
-        onClick={() => void act({ kind: "message_now" }, () => { setAsked("now"); setResent(action.updated_at); })}><Icon name="arrow-up" /></button>
-      <button type="button" className="icon-button" aria-label="Cancel" disabled={isSending}
-        onClick={() => void act({ kind: "message_withdraw", text: action.text }, () => { setAsked("withdrawn"); onPutAway?.(action.id); })}><Icon name="close" /></button>
+    {isUnsent && <div className="queued-actions">
+      <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} onClick={() => void act(action, "now")}><Icon name="arrow-up" /></button>
+      <button type="button" className="icon-button" aria-label="Cancel" disabled={isPressing} onClick={() => void act(action, "withdraw")}><Icon name="close" /></button>
     </div>}
-    {!harnessState && action.status === "uncertain" && asked !== "withdrawn" && <div className="queued-actions">
-      <button type="button" className="icon-button" aria-label="Send again" disabled={isSending} onClick={() => void sendAgain()}><Icon name="arrow-up" /></button>
-      <button type="button" className="icon-button" aria-label="Dismiss" disabled={isSending}
-        onClick={() => void act({ kind: "message_withdraw", text: action.text }, () => { setAsked("withdrawn"); onPutAway?.(action.id); })}><Icon name="close" /></button>
+    {!harnessState && action.status === "uncertain" && <div className="queued-actions">
+      <button type="button" className="icon-button" aria-label="Send again" disabled={isSending || isPressing} onClick={() => void sendAgain()}><Icon name="arrow-up" /></button>
+      <button type="button" className="icon-button" aria-label="Dismiss" disabled={isSending || isPressing} onClick={() => void act(action, "withdraw")}><Icon name="close" /></button>
     </div>}
   </div>;
 }, isSameQueued);
@@ -164,7 +169,7 @@ type QueuedProps = { action: Action; harnessState?: "Queued" | "Sending"; liveAc
 function isSameAction(was: Action | null | undefined, is: Action | null | undefined): boolean {
   if (!was || !is) return was === is;
   return was.id === is.id && was.task_id === is.task_id && was.text === is.text && was.status === is.status && was.message === is.message
-    && !!was.awaiting === !!is.awaiting && was.is_held === is.is_held && was.updated_at === is.updated_at && was.can_send_now === is.can_send_now && was.send_now_why === is.send_now_why;
+    && !!was.awaiting === !!is.awaiting && was.is_held === is.is_held && was.updated_at === is.updated_at && was.can_send_now === is.can_send_now && was.send_now_why === is.send_now_why && was.sent_now === is.sent_now;
 }
 
 function isSameQueued(prior: QueuedProps, next: QueuedProps): boolean {

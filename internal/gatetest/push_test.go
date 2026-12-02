@@ -361,7 +361,7 @@ func TestPushSaysWhatAFileThePolicyDoesNotKnowLeavesToCI(t *testing.T) {
 	pick := push(found, nil)
 
 	// Assert
-	if wantLeft := "tests of every other package (scripts/new.ps1 is in no package, under no contract and not listed as outside the Go checks)"; !slices.Contains(lefts(pick), wantLeft) {
+	if wantLeft := "tests of every other package (scripts/new.ps1 is in no package and not listed as outside the Go checks)"; !slices.Contains(lefts(pick), wantLeft) {
 		t.Errorf("push leaves to CI\n%s\nwant among it %s", strings.Join(lefts(pick), "\n"), wantLeft)
 	}
 }

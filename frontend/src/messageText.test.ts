@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { decisionAndDetails, inlineElements, isLongText, leadAndRest, linkedSentence, linkedText, literalLinks, messageBlocks, messageElements, pathElements, plainMessage } from "./messageText.ts";
+import { decisionAndDetails, inlineElements, isLongText, leadAndRest, linkedSentence, linkedText, literalLinks, messageBlocks, messageElements, pathElements, plainMessage, questionTitle, titleAndRest } from "./messageText.ts";
 
 const html = (text: string) => renderToStaticMarkup(messageElements(text));
 
@@ -316,6 +316,31 @@ test("a message that opens with a table has no lead line, so the table stays who
   assert.deepEqual(messageBlocks(opensWithTable.rest).map((block) => block.kind), ["table", "paragraph"]);
   assert.deepEqual(opensWithWords, { lead: "Add these records", rest: table });
 });
+
+// #3035: a question leads with a short title, its first line, which its card
+// draws as its heading and its row in the Command Center shows whole. One
+// that opens with a bullet, a fence or a table, or whose first line is longer
+// than the 80 characters a title holds, has none, so all of it is the rest.
+const longFirstLine = "Pick the store layout for the new checkout page that ships with the spring catalog.";
+for (const { name, text, title, rest, row } of [
+  { name: "a question with its lines and evidence", text: "Merge the **fix** now?\n- Merge it: the fix ships tonight.\nDetails:\n- run 01M6EASKNZ3NNDFC6PWCBFHY7R", title: "Merge the **fix** now?", rest: "- Merge it: the fix ships tonight.", row: "Merge the fix now?" },
+  { name: "a question of one line", text: "Pick a store layout on the page", title: "Pick a store layout on the page", rest: "", row: "Pick a store layout on the page" },
+  { name: "a question that opens with a bullet", text: "- Merge it now\n- Hold it", title: "", rest: "- Merge it now\n- Hold it", row: "" },
+  { name: "a question that opens with a fence", text: "```powershell\ngoblins doctor\n```\nRun this?", title: "", rest: "```powershell\ngoblins doctor\n```\nRun this?", row: "" },
+  { name: "a question that opens with a table", text: "| Type | Name |\n| --- | --- |\n| MX | `mail` |\nAdd this record?", title: "", rest: "| Type | Name |\n| --- | --- |\n| MX | `mail` |\nAdd this record?", row: "" },
+  { name: "a question whose first line is 80 characters", text: "a".repeat(79) + "?\n- Hold it", title: "a".repeat(79) + "?", rest: "- Hold it", row: "a".repeat(79) + "?" },
+  { name: "a question whose first line is over 80 characters", text: longFirstLine + "\n- Grid: three columns.", title: "", rest: longFirstLine + "\n- Grid: three columns.", row: "" },
+]) {
+  test(`${name} has the title its card and its row show`, () => {
+    // Act
+    const split = titleAndRest(decisionAndDetails(text).decision);
+
+    // Assert
+    assert.equal(split.title, title);
+    assert.equal(split.rest, rest);
+    assert.equal(questionTitle(text), row);
+  });
+}
 
 // The Overlord, 2026-10-17: "if there is a folder, there should be a link to
 // the open the file explorer folder on my PC". A path renders as a link the

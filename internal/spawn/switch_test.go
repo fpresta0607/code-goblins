@@ -57,13 +57,16 @@ func TestSwitchCarriesOnlyWhatTheNewHarnessUnderstands(t *testing.T) {
 		request SwitchRequest
 		want    switchTarget
 	}{
-		{"a model change keeps the effort", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Model: "sonnet"}, switchTarget{harness.Claude, "sonnet", "high"}},
-		{"a new harness drops the model and the effort", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi}, switchTarget{harness.Pi, "", ""}},
-		{"an explicit effort crosses harnesses", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi, Effort: "xhigh"}, switchTarget{harness.Pi, "", "xhigh"}},
-		{"an explicit model crosses harnesses", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi, Model: "its-model"}, switchTarget{harness.Pi, "its-model", ""}},
-		{"claude with no model runs Opus 5.5", state.TaskMeta{Harness: "pi", Model: "default", Effort: "default"}, SwitchRequest{Harness: harness.Claude}, switchTarget{harness.Claude, "claude-opus-5-5", ""}},
-		{"an effort change keeps a named model", state.TaskMeta{Harness: "claude", Model: "claude-sonnet-5", Effort: "high"}, SwitchRequest{Effort: "max"}, switchTarget{harness.Claude, "claude-sonnet-5", "max"}},
-		{"an effort change gives an unnamed claude model Opus 5.5", state.TaskMeta{Harness: "claude", Model: "default", Effort: "high"}, SwitchRequest{Effort: "max"}, switchTarget{harness.Claude, "claude-opus-5-5", "max"}},
+		{"a model change keeps the effort", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Model: "sonnet"}, switchTarget{harness.Claude, "sonnet", "high", ""}},
+		{"a new harness drops the model and the effort", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi}, switchTarget{harness.Pi, "", "", ""}},
+		{"an explicit effort crosses harnesses", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi, Effort: "xhigh"}, switchTarget{harness.Pi, "", "xhigh", ""}},
+		{"an explicit model crosses harnesses", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high"}, SwitchRequest{Harness: harness.Pi, Model: "its-model"}, switchTarget{harness.Pi, "its-model", "", ""}},
+		{"claude with no model runs Opus 5.5", state.TaskMeta{Harness: "pi", Model: "default", Effort: "default"}, SwitchRequest{Harness: harness.Claude}, switchTarget{harness.Claude, "claude-opus-5-5", "", ""}},
+		{"an effort change keeps a named model", state.TaskMeta{Harness: "claude", Model: "claude-sonnet-5", Effort: "high"}, SwitchRequest{Effort: "max"}, switchTarget{harness.Claude, "claude-sonnet-5", "max", ""}},
+		{"an effort change gives an unnamed claude model Opus 5.5", state.TaskMeta{Harness: "claude", Model: "default", Effort: "high"}, SwitchRequest{Effort: "max"}, switchTarget{harness.Claude, "claude-opus-5-5", "max", ""}},
+		{"an account change keeps the harness, model and effort", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high", Account: "one"}, SwitchRequest{Account: "two"}, switchTarget{harness.Claude, "opus", "high", "two"}},
+		{"a model change keeps the account", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high", Account: "one"}, SwitchRequest{Model: "sonnet"}, switchTarget{harness.Claude, "sonnet", "high", "one"}},
+		{"a new harness drops the account", state.TaskMeta{Harness: "claude", Model: "opus", Effort: "high", Account: "one"}, SwitchRequest{Harness: harness.Pi}, switchTarget{harness.Pi, "", "", ""}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := requestedTarget(test.meta, test.request); got != test.want {

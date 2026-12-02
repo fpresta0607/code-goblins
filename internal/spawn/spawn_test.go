@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/crawler"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
@@ -800,6 +801,23 @@ func isolateUserCacheDir(t *testing.T) {
 	}
 }
 
+// standInUserEnvironment stands in for the environment Windows gives a new
+// process of this user: this process's own, without the crawler folders on
+// its PATH. A goblin's terminal puts its home's crawler folder there, which a
+// new process of the user never inherits, so a test run in a goblin's
+// terminal would otherwise hand that folder to every terminal it spawns.
+func standInUserEnvironment() []string {
+	env := os.Environ()
+	for index, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, "PATH") {
+			dirs := slices.DeleteFunc(filepath.SplitList(value), crawler.IsCommandIn)
+			env[index] = name + "=" + strings.Join(dirs, string(os.PathListSeparator))
+		}
+	}
+	return env
+}
+
 // newFixture readies a spawn of task-7 that stops before any terminal starts:
 // its claude adapter's screens are never drawn by anything here, so a test
 // that needs the harness running uses newNativeFixture instead.
@@ -838,7 +856,7 @@ func newFixture(t *testing.T) *fixture {
 		HomeRoot:        root,
 		StateDir:        stateDir,
 		Project:         project,
-		UserEnvironment: func() ([]string, error) { return os.Environ(), nil },
+		UserEnvironment: func() ([]string, error) { return standInUserEnvironment(), nil },
 		Sleep: func(context.Context, time.Duration) error {
 			fixture.events = append(fixture.events, "settle")
 			return nil

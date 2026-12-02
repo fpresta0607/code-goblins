@@ -87,9 +87,13 @@ func TestAGoblinOfEveryHarnessFindsTheCrawlerOnItsTerminalsPath(t *testing.T) {
 
 // A brief that leaves the crawler out with connectors: none gets a terminal
 // that finds no goblin-crawl, and its record keeps the choice, so a switch or
-// a resume of the task leaves it out too.
+// a resume of the task leaves it out too. It holds when the spawn runs in a
+// goblin's own terminal, whose PATH carries its home's crawler folder (#2199).
 func TestABriefThatLeavesTheCrawlerOutGetsATerminalWithoutIt(t *testing.T) {
 	// Arrange
+	callerHome := t.TempDir()
+	setUpCrawler(t, callerHome)
+	t.Setenv("PATH", crawler.BinDir(callerHome)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	f := newQuickFixture(t)
 	setUpCrawler(t, f.service.HomeRoot)
 	briefAsking(t, f.fixture, "credentials: none\nconnectors: none")

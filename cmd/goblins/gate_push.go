@@ -47,7 +47,7 @@ func runGatePrepush(args []string, dir string, stdout, stderr io.Writer, runtime
 	// given back.
 	if !*planOnly {
 		defer func() {
-			tellGoblinRunEnded(context.Background(), runtime, os.Getenv, "goblins gate prepush", dir, "goblins gate prepush", false, exit, time.Since(started), stderr)
+			tellGoblinRunEnded(context.Background(), runtime, os.Getenv, "goblins gate prepush", dir, "goblins gate prepush", false, exit, time.Since(started), "", stderr)
 		}()
 	}
 	project := ""

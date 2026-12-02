@@ -23,6 +23,7 @@ import (
 	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
+	"github.com/fpresta0607/code-goblins/internal/verify"
 	"github.com/fpresta0607/code-goblins/internal/worktree"
 )
 
@@ -447,6 +448,13 @@ func runAuthRequest(args []string, stdout, stderr io.Writer, runtime commandRunt
 	reason := flags.String("reason", "", "why the card is withdrawn")
 	names, err := parseAuthArgs(flags, args)
 	if err != nil {
+		return 2
+	}
+	// A wait on him inside a turn of the heavy line keeps every run in line
+	// waiting on him too: on 2026-11-12 one held the line for 17 idle
+	// minutes while eight runs waited (#2409).
+	if (*isWait || *waitOn != "") && os.Getenv(verify.TurnVariable) != "" {
+		fmt.Fprintln(stderr, "goblins auth request: this runs inside a turn of the heavy line, so a wait on the Overlord here would keep every run in line waiting on him too. File the card and wait on it outside the heavy run, and give only the heavy part a goblins gate turn of its own.")
 		return 2
 	}
 	if card := cmp.Or(*waitOn, *done, *withdraw, *reopen); card != "" {

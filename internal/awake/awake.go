@@ -21,11 +21,11 @@ import (
 // costs the step it falls in, so it lengthens a wait by one step at most.
 const longestStep = 100 * time.Millisecond
 
-// pauseAfter is how much later than it was due a step ends when a pause fell
+// PauseAfter is how much later than it was due a step ends when a pause fell
 // in it. A timer ends within milliseconds of its time even on a loaded
 // machine, where Windows keeps a starved thread running, and the pauses a
 // wait must outlast last seconds.
-const pauseAfter = time.Second
+const PauseAfter = time.Second
 
 // now is time.Now, which a test replaces to move the clock as a pause does.
 // Each timeout reads the one it started with.
@@ -98,13 +98,13 @@ func (c *Context) watch() {
 }
 
 // ran is how much of a step that was to take asked, and took took, the
-// machine ran: all of it, unless it ended more than pauseAfter late. Then a
+// machine ran: all of it, unless it ended more than PauseAfter late. Then a
 // pause fell in it, and none of it counts: some of it ran, before the pause
 // or after it, but how much is unknown, and a wait that counts none of it is
 // one step slower at most, while one that counted it all could end with no
 // time left to what it waits on.
 func ran(asked, took time.Duration) time.Duration {
-	if took > asked+pauseAfter {
+	if took > asked+PauseAfter {
 		return 0
 	}
 	return took
