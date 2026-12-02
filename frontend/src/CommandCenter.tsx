@@ -267,7 +267,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
   // puts it.
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-    if (shouldFocusAnswer) content.current?.querySelector<HTMLTextAreaElement>(".question-card textarea")?.focus({ preventScroll: true });
+    content.current?.querySelector<HTMLElement>(shouldFocusAnswer ? ".question-card textarea" : ".question-card .question-body, .question-card h3")?.focus({ preventScroll: true });
   }, [shownKey, shouldFocusAnswer, changeQuestion?.id]);
   const close = () => {
     if (finishing) setSent((prior) => new Set([...prior, item.key]));
@@ -309,11 +309,12 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
       onSent?.(key, null);
     }
   };
-  const send = (target: Item) => {
+  // A choice pressed on a question's card sends that choice at once.
+  const send = (target: Item, pressed?: string) => {
     const draft = drafts[target.key] || EMPTY_DRAFT;
     if (!isOpen(target)) return;
     if (target.kind === "question") {
-      const chosen = questionSelection(target.question, draft);
+      const chosen = pressed ? { selection: pressed, written: "" } : questionSelection(target.question, draft);
       const payload = questionAnswer(target.question, chosen.selection, chosen.written, draft.attached);
       if (payload) void post(target.key, payload);
     } else if (target.kind === "review" && draft.written.trim()) void post(target.key, { kind: "review_answer", review_id: target.review.id, generation: target.review.identity, text: draft.written });
@@ -548,7 +549,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         : !item ? null
         : gallery !== null && images.length > 0
           ? <ImageGallery images={images} index={Math.min(gallery, images.length - 1)} lavish={item.kind === "question" ? pageFor(item.question)?.url : item.kind === "review" ? item.review.lavish : undefined} onIndex={setGallery} onClose={() => setGallery(null)}
-            onChoose={item.kind === "question" && item.question.status === "pending" ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); } : undefined} />
+            onChoose={item.kind === "question" && item.question.status === "pending" && connected && !draft?.sending && !draft?.adding ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); send(item, "option:" + value); } : undefined} />
           : <div className="card-stage"
             onPointerDown={(event) => { if (event.pointerType !== "mouse") swipe.current = { x: event.clientX, y: event.clientY }; }}
             onPointerUp={(event) => {
@@ -576,7 +577,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
                 label={sending.cleared ? sending.heading !== "Cleared" ? "It moves to your history." : "" : mark?.label !== sending.heading ? mark?.label || "" : ""} pager={pager} />
               : item.kind === "question"
               ? <QuestionCard key={shownKey} question={item.question} snapshot={snapshot} connected={connected} now={now} draft={drafts[item.key] || EMPTY_DRAFT} review={pageFor(item.question)}
-                onDraft={(changes) => update(item.key, changes)} onSend={() => send(item)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
+                onDraft={(changes) => update(item.key, changes)} onSend={(pressed) => send(item, pressed)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
               : item.kind === "credential"
               ? <CredentialCard key={shownKey} request={item.request} snapshot={snapshot} connected={connected} now={now} pager={pager} />
               : item.kind === "browser-signin"

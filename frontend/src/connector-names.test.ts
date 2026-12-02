@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectorName, toolWords, withoutPrefix } from "./connector-names.ts";
+import { connectorName, itemName, toolWords, withoutPrefix } from "./connector-names.ts";
 
 // The Overlord, 2026-11-10: "Strip prefixes like claude_ai_, mcp__ and
 // plugin_ from every connector name", and the name reads in proper case.
@@ -29,3 +29,14 @@ test("a tool reads in words, its acronyms in capitals and its connector's own na
   ];
   for (const [tool, connector, want] of cases) assert.equal(toolWords(tool, connector), want, tool);
 });
+
+// The Overlord, #3021: "not all proper case".
+for (const [kind, name, want] of [
+  ["cli", "gh", "GitHub CLI"], ["cli", "gcloud", "Google Cloud CLI"], ["cli", "mytool", "Mytool CLI"], ["harness", "claude", "Claude Code"], ["harness", "codex", "Codex"],
+  ["harness", "goose", "Goose"], ["credential", "ACME_API_KEY", "ACME_API_KEY"], ["mcp", "context7", "Context7"], ["service", "openrouter", "OpenRouter"],
+  ["connector", "claude-in-chrome", "Claude in Chrome"], ["service", "the-docs-of-acme", "The Docs of Acme"],
+] as const) {
+  test(`a ${kind} named "${name}" reads "${want}"`, () => {
+    assert.equal(itemName({ kind, name }), want);
+  });
+}

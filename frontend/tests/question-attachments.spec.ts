@@ -89,7 +89,7 @@ for (const { label, viewport, isTouch } of [
       const kept = await keepFiles(page);
       await page.goto("/tests/fixtures/question-input.html");
       await openItem(page, "Which layout should the page use?");
-      await page.getByRole("dialog").getByRole("radio", { name: /^Other/ }).check();
+      await page.getByRole("dialog").getByRole("button", { name: /^Other/ }).click();
       await answerBox(page).fill("Like this screenshot");
 
       // Act
@@ -148,7 +148,7 @@ for (const { label, viewport, isTouch } of [
       const kept = await keepFiles(page);
       await page.goto("/tests/fixtures/question-input.html");
       await openItem(page, "Which layout should the page use?");
-      await page.getByRole("dialog").getByRole("radio", { name: /^Other/ }).check();
+      await page.getByRole("dialog").getByRole("button", { name: /^Other/ }).click();
       await page.evaluate(async (png) => {
         const picture = `<img data-conversation-picture src="data:image/png;base64,${png}" alt="">`;
         await navigator.clipboard.write([new ClipboardItem({

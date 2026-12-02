@@ -178,7 +178,7 @@ for (const target of ["ceo", "goblin", "answer"] as const) {
     if (target === "answer") {
       await page.goto("/tests/fixtures/answer-dictation.html");
       await openItem(page, "Should Corey and Densie work with the numbers alone?");
-      await page.getByRole("radio", { name: /^Other/ }).check();
+      await page.getByRole("button", { name: /^Other/ }).click();
     }
     const probe = () => page.evaluate(() => {
       const { starts, isRecording } = (window as unknown as { phoneDictation: { starts: number; isRecording: boolean } }).phoneDictation;
