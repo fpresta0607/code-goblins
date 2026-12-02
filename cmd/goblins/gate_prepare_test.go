@@ -525,13 +525,20 @@ func TestGatePrepareFailsWhenTheRerunOfAnOutlivedInstallCanTakeNoTurn(t *testing
 		"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
 	}, map[string]string{"frontend/board.ts": "changed\n"})
 	t.Chdir(dir)
-	holdHeavyTurn(t, filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots"))
 	runtime := standIn()
 	runtime.prepareLight = lightInstall{Memory: 1 << 30, Limit: 100 * time.Millisecond}
 	runtime.gateWaitLimit = 500 * time.Millisecond
+	var isInstalled atomic.Bool
+	runtime.availableMemory = func() (supervisor.Memory, error) {
+		if isInstalled.Load() {
+			return supervisor.Memory{Available: 512 << 20, CommitAvailable: 16 << 30}, nil
+		}
+		return plenty()
+	}
 	installs := 0
 	runtime.prepareRun = func(ctx context.Context, _ []string, _ string, _ []string, _, _ io.Writer) (int, error) {
 		installs++
+		isInstalled.Store(true)
 		if installs > 1 {
 			return 0, nil
 		}
