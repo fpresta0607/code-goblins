@@ -370,7 +370,11 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// After an update to a build that pins a newer speech model, the board
 	// replaces the earlier one now rather than at the first dictation.
 	handler.ReplaceDictation()
-	server := &http.Server{Handler: remoteaccess.NewGate(ctx, remote, handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
+	if remoteSetting != nil {
+		serveLink(ctx, h, remote, handler, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
+	}
+	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		select {
 		case <-ctx.Done():

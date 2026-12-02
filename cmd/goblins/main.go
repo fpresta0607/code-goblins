@@ -304,6 +304,12 @@ type commandRuntime struct {
 	repositoryOf func(ctx context.Context, checkout string) (string, error)
 	// github runs gh and git for goblins issue file; nil runs the machine's.
 	github execx.Runner
+	// tailscale runs Tailscale's CLI for goblins link and join; nil runs the
+	// machine's.
+	tailscale execx.Runner
+	// linkCaller reaches the board goblins join pairs with; nil calls it
+	// directly.
+	linkCaller *http.Client
 	// githubAPI reads and writes GitHub's API for every command and the
 	// board: one client, so a process asks gh for a token at most once.
 	githubAPI *githubapi.Client
@@ -720,6 +726,10 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServe(args[1:], stdout, stderr, runtime)
 	case "remote":
 		return runRemote(args[1:], stdout, stderr, runtime)
+	case "link":
+		return runLink(args[1:], stdout, stderr, runtime)
+	case "join":
+		return runJoin(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":
