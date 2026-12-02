@@ -91,6 +91,9 @@ func Gather(h home.Home, resolve Resolver, now time.Time) (items, dropped []Item
 				continue
 			}
 			item, err := rowItem(h, resolve, section.source, row, now)
+			if err == nil && row.Problem != "" {
+				err = errors.New(row.Problem)
+			}
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("row %s is not read: %v", row.ID, err))
 				dropped = append(dropped, item)

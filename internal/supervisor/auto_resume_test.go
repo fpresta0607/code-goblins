@@ -368,8 +368,8 @@ func TestAllowancePauseResumesAtItsResetAndTaskPauseRequiresDelivery(t *testing.
 // never by the one it paused on.
 func TestPausedGoblinResumesByTheAllowanceOfItsResumeChoice(t *testing.T) {
 	for _, testCase := range []struct {
-		name, reason, until, harness, chosen, chosenModel, choiceGeneration, lowProvider string
-		shouldResume                                                                     bool
+		name, reason, until, harness, chosen, chosenModel, choiceGeneration, lowProvider, account string
+		shouldResume                                                                              bool
 	}{
 		{name: "chosen harness at its floor", reason: "dependency", until: "date:2000-01-01T00:00:00Z", harness: "claude", chosen: "codex", lowProvider: "codex"},
 		{name: "paused harness at its floor", reason: "dependency", until: "date:2000-01-01T00:00:00Z", harness: "codex", chosen: "claude", lowProvider: "codex", shouldResume: true},
@@ -377,6 +377,8 @@ func TestPausedGoblinResumesByTheAllowanceOfItsResumeChoice(t *testing.T) {
 		{name: "allowance pause kept on the same harness", reason: "allowance", until: "2999-01-01T00:00:00Z", harness: "claude", chosen: "claude"},
 		{name: "allowance pause kept on another model of the same harness", reason: "allowance", until: "2999-01-01T00:00:00Z", harness: "claude", chosen: "claude", chosenModel: "claude-other-model"},
 		{name: "choice of an earlier session", reason: "dependency", until: "date:2000-01-01T00:00:00Z", harness: "claude", chosen: "codex", choiceGeneration: "earlier-generation", lowProvider: "codex", shouldResume: true},
+		{name: "its Claude account clear while the environment's sign-in is at its floor", reason: "dependency", until: "date:2000-01-01T00:00:00Z", harness: "claude", chosen: "claude", account: "one", lowProvider: "claude", shouldResume: true},
+		{name: "its Claude account at its floor", reason: "dependency", until: "date:2000-01-01T00:00:00Z", harness: "claude", chosen: "claude", account: "one", lowProvider: "claude:one"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -384,7 +386,7 @@ func TestPausedGoblinResumesByTheAllowanceOfItsResumeChoice(t *testing.T) {
 			handler, h := startBoard(t, 8*gigabyte, spawner)
 			now := time.Now().UTC().Truncate(time.Second)
 			meta := pausedGoblin(t, h, "chosen-task", testCase.reason, testCase.until, now.Add(-time.Hour))
-			meta.Harness, meta.Model = testCase.harness, testCase.harness+"-model"
+			meta.Harness, meta.Model, meta.Account = testCase.harness, testCase.harness+"-model", testCase.account
 			if err := state.WriteTaskMeta(h.State, meta); err != nil {
 				t.Fatal(err)
 			}
