@@ -111,33 +111,72 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 		fmt.Fprintln(stdout, "goblins gate prepare: no frontend change; no dependencies installed")
 		return 0
 	}
-	// The locked install is as heavy as the tests after it, so it waits for
-	// its turn and the memory floor as they do (#2367).
+	// From a warm cache the locked install takes seconds, so it takes a light
+	// turn beside the slots, bounded in memory and time, and waits behind no
+	// long run that holds them (#3064). From a cold cache it outlives that
+	// bound and runs again in a full turn, which waits for its turn and the
+	// memory floor as the tests after it do (#2367).
 	const label = "goblins gate prepare"
 	task, _ := gateTask(changes.Root, runtime)
 	who := fmt.Sprintf("preparation at %.8s in %s", changes.Commit, changes.Root)
 	if task != "" {
 		who += ", task " + taskLabel(task, runtime)
 	}
-	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, false, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
-	if err != nil {
-		return 1
-	}
-	defer turn.Release()
-	start := time.Now()
-	fmt.Fprintln(stdout, "goblins gate prepare: npm ci in this worktree's frontend")
+	priority := taskPriority(label, task, stderr, runtime)
+	lineLimit := gateLineLimit(runtime, os.Getenv, false)
 	command := []string{"npm", "ci"}
 	if goruntime.GOOS == "windows" {
 		command = []string{"cmd.exe", "/d", "/c", "npm", "ci"}
 	}
-	exit, err := runtime.gateRun(command, filepath.Join(changes.Root, "frontend"), gatetest.Environment(os.Environ()), stdout, stderr)
-	fmt.Fprintf(stdout, "goblins gate prepare: locked install finished in %s\n", time.Since(start).Round(time.Millisecond))
+	frontend, environment := filepath.Join(changes.Root, "frontend"), gatetest.Environment(os.Environ())
+	light := runtime.prepareLight
+	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, task, false, light.Limit, runtime.gateWaitLimit, lineLimit, 0, light)
+	if err != nil {
+		return 1
+	}
+	start := time.Now()
+	fmt.Fprintf(stdout, "goblins gate prepare: npm ci in this worktree's frontend, in a light turn bounded at %s\n", light.Limit)
+	bounded, stop := context.WithTimeout(context.Background(), light.Limit)
+	exit, err := runtime.prepareRun(bounded, command, frontend, environment, stdout, stderr)
+	installed := time.Since(start)
+	isOutlived := bounded.Err() != nil && (err != nil || exit != 0)
+	stop()
+	turn.Release()
+	if isOutlived {
+		fmt.Fprintf(stdout, "goblins gate prepare: the light install outlived its bound of %s, so it runs again in a full turn\n", light.Limit)
+		turn, err = takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, task, false, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, lineLimit, turn.Waited, lightInstall{})
+		if err != nil {
+			return 1
+		}
+		defer turn.Release()
+		start = time.Now()
+		exit, err = runtime.prepareRun(context.Background(), command, frontend, environment, stdout, stderr)
+		installed += time.Since(start)
+	}
+	fmt.Fprintf(stdout, "goblins gate prepare: locked install finished in %s\n", installed.Round(time.Millisecond))
 	if err != nil || exit != 0 {
 		fmt.Fprintf(stderr, "goblins gate prepare: npm ci: exit %d: %v\n", exit, err)
 		return 1
 	}
 	return 0
 }
+
+// lightInstall bounds a light turn: the memory its run is expected to use,
+// and the time it is ended at.
+type lightInstall struct {
+	Memory uint64
+	Limit  time.Duration
+}
+
+// gatePrepareLight is the light turn goblins gate prepare's locked install
+// takes first (#3064). In 18 gate runs' Test step logs of 2026-11-26 to
+// 2026-12-01, an install from a warm cache took 2.5 to 12 s, yet waited up to
+// 50 minutes for its turn behind long suites, and one from a cold cache took
+// 1m46s and 3m27s. The line's execution records show npm ci commit at most
+// about 430 MiB. So the light run is expected to use 1 GiB and is ended at a
+// minute, five times the slowest warm install, and a cold install that it
+// ends runs again in a full turn.
+var gatePrepareLight = lightInstall{Memory: 1 << 30, Limit: time.Minute}
 
 // approvedHeads are the heads of earlier tests-kept parks a person approved
 // or skipped, read from the gate's database, where each park's summary keeps
@@ -162,7 +201,8 @@ func approvedHeads(ctx context.Context) ([]string, error) {
 // and leaves a report only for the test step. With no --level or --focused,
 // test runs fast, or changed when its environment says the project's hosted
 // CI is its test evidence (testEvidenceVariable), as goblins gate turn tells a
-// gate's Test step of such a project; lint vets at the required level. CI
+// gate's Test step of such a project; lint vets at the required level, or
+// takes a goblins gate test run's matching vet pass in its place (testVetPass). CI
 // checks the level the
 // change requires: the changed packages, the packages that
 // import them directly or transitively and the packages a contract of the
@@ -382,7 +422,7 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		if report.Status == "passed" {
 			budget := runtime.gateBudget(plan.Level)
 			lineWaited := time.Duration(report.QueueSeconds * float64(time.Second))
-			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, isTestStep, budget, runtime.gateWaitLimit, lineLimit, lineWaited)
+			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, isTestStep, budget, runtime.gateWaitLimit, lineLimit, lineWaited, lightInstall{})
 			report.QueueSeconds += turn.Waited.Seconds()
 			if admissionErr != nil {
 				report.Status, report.QueueNote = "failed", admissionErr.Error()
@@ -620,8 +660,10 @@ func agentLeftLine(limit time.Duration) string {
 // for none. Budget expiry never displaces custody. Its card names task, the
 // one its caller resolved, since a gate's step runs in the gate daemon's
 // environment, which can name another goblin's (#2808). isTestStep stands the
-// run in line as a gate's Test step.
-func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, isTestStep bool, budget, limit, lineLimit, lineWaited time.Duration) (verify.Turn, error) {
+// run in line as a gate's Test step. A light that names a limit has the run
+// take a light turn beside the slots instead, expected to use its memory and
+// ended by its caller at its limit, and the zero light a turn in the line.
+func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, isTestStep bool, budget, limit, lineLimit, lineWaited time.Duration, light lightInstall) (verify.Turn, error) {
 	store, err := verify.AdmissionDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: this run takes no turn: %v\n", label, err)
@@ -643,7 +685,7 @@ func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, ava
 	if lineLimit > 0 {
 		lineLeft = max(lineLimit-lineWaited, time.Nanosecond)
 	}
-	turn, err := verify.Admission{
+	admission := verify.Admission{
 		Dir:        store,
 		Floor:      floor,
 		Available:  pairedAvailable,
@@ -658,7 +700,11 @@ func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, ava
 		Waiting: func(waited time.Duration, why string) {
 			fmt.Fprintf(says, "%s: waiting for its turn (%s so far): %s\n", label, waited.Round(time.Second), why)
 		},
-	}.Wait(ctx)
+	}
+	if light.Limit > 0 {
+		admission.IsLight, admission.Estimate, admission.Budget = true, light.Memory, light.Limit
+	}
+	turn, err := admission.Wait(ctx)
 	switch {
 	case errors.Is(err, context.Canceled):
 		err = errors.New("it was interrupted while it waited")

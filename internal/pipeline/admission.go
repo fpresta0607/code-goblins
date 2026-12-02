@@ -37,6 +37,7 @@ type admission struct {
 		ReviewCycles int    `json:"review_cycles"`
 	} `json:"controller_policy"`
 	LaunchAssertion              json.RawMessage   `json:"launch_assertion"`
+	PredecessorLaunchAssertion   json.RawMessage   `json:"predecessor_launch_assertion,omitempty"`
 	HistoricalSourceCompleteness string            `json:"historical_source_completeness"`
 	Reason                       string            `json:"reason"`
 	TerminalGeneration           string            `json:"terminal_generation,omitempty"`

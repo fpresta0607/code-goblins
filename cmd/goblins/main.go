@@ -78,6 +78,7 @@ commands:
   attach    show a native terminal in this console, the CEO's unless one is named; --state <dir> names the fleet's state folder; Ctrl-] leaves it running
   status    whether the supervisor runs: its board, what the fleet is doing, naming each task handed off to a cloud session with the pull request its packet is in, and its pid; exits 1 when none runs
   stop      ask the supervisor to stop and wait until it has, or with --force end its process tree instead, and leave every goblin running
+  quit      quit Code Goblins from a terminal of your own: each working goblin saves its place, then every process the fleet started ends, and it says what ended and how much memory came back. Opening Code Goblins again brings each goblin back where it stopped
   setup     as goblins setup: run the quick start again and choose the agent the CEO starts as
   resume    with no task named, as goblins resume: restart a running CEO in its terminal on its conversation, or bring a closed one back, then bring back every goblin whose terminal ended. goblins resume --harness <claude|codex|pi> starts fresh when the harness changes and remembers the choice. Run outside the CEO's own terminal. goblins resume <id> resumes a paused task
   update    run as the home's own build: update the home from the newest published release, checked against its SHA256SUMS (--check only says how this build stands; --to <tag> refuses a newer one published since); run by a verified candidate build: install it as this home's bin\goblins.exe, restart only the supervisor on it, and put the previous build back and restart that instead if anything fails; bin keeps the current build alone, the previous one kept in state\update for the rollback; --recover finishes an update that stopped part way by putting the previous build back
@@ -350,6 +351,9 @@ type commandRuntime struct {
 	// log a decision made under it; nil is the supervisor's pipe.
 	switchAFK func(h home.Home, on bool, asked string) error
 	logAFK    func(h home.Home, entry afk.Entry) error
+	// requestQuit asks the supervisor to quit Code Goblins, over the
+	// supervisor's pipe when it is nil.
+	requestQuit func(h home.Home) error
 	// checkRunCommand checks with its shell a command the Overlord runs,
 	// for goblins afk log --run; nil is supervisor.CheckRunCommand.
 	checkRunCommand func(shell, command string) error
@@ -381,6 +385,11 @@ type commandRuntime struct {
 	gateRun       func(command []string, dir string, env []string, stdout, stderr io.Writer) (int, error)
 	gateProgress  time.Duration
 	gatePlanLimit time.Duration
+	// prepareRun runs goblins gate prepare's locked install in dir and returns
+	// its exit code, ending it with everything it started when its context
+	// ends, and prepareLight bounds the light turn the install takes first.
+	prepareRun   func(ctx context.Context, command []string, dir string, env []string, stdout, stderr io.Writer) (int, error)
+	prepareLight lightInstall
 	// gateReadSource reads the source a gate check runs on, with its turn
 	// held, as the check starts and once it has ended.
 	gateReadSource func(ctx context.Context, dir string) (verify.Source, error)
@@ -666,6 +675,8 @@ func defaultCommandRuntime() commandRuntime {
 		gateReadSource: func(ctx context.Context, dir string) (verify.Source, error) {
 			return verify.ReadSource(ctx, execx.OSRunner{}, dir)
 		},
+		prepareRun:     runPushCommand,
+		prepareLight:   gatePrepareLight,
 		pushRun:        runPushCommand,
 		pushMemoryPoll: 2 * time.Second,
 		pushAgain:      5 * time.Minute,
@@ -749,6 +760,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runStatus(args[1:], stdout, stderr, runtime)
 	case "stop":
 		return runStop(args[1:], stdout, stderr, runtime)
+	case "quit":
+		return runQuit(args[1:], stdout, stderr, runtime)
 	case "serve":
 		return runServe(args[1:], stdout, stderr, runtime)
 	case "remote":

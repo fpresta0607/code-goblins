@@ -19,14 +19,37 @@ import (
 )
 
 // launchSelectionArgs gives a version 6 gate run its own agents. It writes the
-// task's launch selection, which names for each gate role the harness the task
-// runs on with that role's model and effort, the lane its spawn chose for the
-// role or else the task's own, and then the fallback the operator named when
-// that one is signed in, and returns the arguments under which no-mistakes
+// task's launch selection and returns the arguments under which no-mistakes
 // applies it to this run alone and proves it at the trusted commit before any
 // agent starts. One shared daemon so serves tasks on different harnesses at
 // once, and no gate starts a harness nobody named.
 func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, out io.Writer) ([]string, error) {
+	data, err := gateLaunchSelection(ctx, commands, root, meta, selection, trusted, out)
+	if err != nil {
+		return nil, err
+	}
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return nil, err
+	}
+	launch := hex.EncodeToString(random)
+	// Each start writes a file of its own, which no-mistakes reads once as the
+	// run starts, so no later start can replace it under an earlier one.
+	path := filepath.Join(meta.TaskTmp, "launch-selection-"+launch+".json")
+	if err := fsx.AtomicWriteFile(path, data); err != nil {
+		return nil, err
+	}
+	// The nonce binds this launch to its own run, and the generation to the
+	// policy the task is frozen at.
+	return []string{"--launch-nonce", "ceo-" + launch, "--validation-generation", selection.Hash, "--launch-assertion", path}, nil
+}
+
+// gateLaunchSelection is the task's launch selection at the trusted commit,
+// said on out: for each gate role the harness the task runs on with that
+// role's model and effort, the lane its spawn chose for the role or else the
+// task's own, and then the fallback the operator named when that one is
+// signed in.
+func gateLaunchSelection(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, out io.Writer) ([]byte, error) {
 	own, err := gateAgent(root, meta, meta.Model, meta.Effort)
 	if err != nil {
 		return nil, err
@@ -59,17 +82,6 @@ func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string
 	}
 	data, err := pipeline.LaunchSelection(trusted, roles)
 	if err != nil {
-		return nil, err
-	}
-	random := make([]byte, 16)
-	if _, err := rand.Read(random); err != nil {
-		return nil, err
-	}
-	launch := hex.EncodeToString(random)
-	// Each start writes a file of its own, which no-mistakes reads once as the
-	// run starts, so no later start can replace it under an earlier one.
-	path := filepath.Join(meta.TaskTmp, "launch-selection-"+launch+".json")
-	if err := fsx.AtomicWriteFile(path, data); err != nil {
 		return nil, err
 	}
 	fallback := selection.Policy.Fallback
@@ -105,9 +117,7 @@ func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string
 		}
 		fmt.Fprintln(out, line)
 	}
-	// The nonce binds this launch to its own run, and the generation to the
-	// policy the task is frozen at.
-	return []string{"--launch-nonce", "ceo-" + launch, "--validation-generation", selection.Hash, "--launch-assertion", path}, nil
+	return data, nil
 }
 
 // gateAgent is the harness a task runs on with a model and effort its gate

@@ -12,6 +12,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
@@ -363,11 +364,20 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	if err := s.stillThere(ctx, git, meta.ID, project, worktreePath); err != nil {
 		return SwitchResult{}, err
 	}
-	// The release cooldown is read before the old harness stops, so a
-	// worktree git cannot list leaves the task running as it was.
+	// The release cooldown and the brief's skills are read before the old
+	// harness stops, so a worktree git cannot list, or a skills line that
+	// names no skill, leaves the task running as it was.
 	cooldown, _, err := s.Worktrees.Cooldown(ctx, worktreePath, time.Now())
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("switch: %w", err)
+	}
+	brief, err := fsx.ReadFile(briefPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return SwitchResult{}, fmt.Errorf("switch: read the brief: %w; task %s was left running as it was", err, req.ID)
+	}
+	skills, err := fleet.BriefSkills(string(brief))
+	if err != nil {
+		return SwitchResult{}, fmt.Errorf("switch: %w; task %s was left running as it was", err, req.ID)
 	}
 	// A native terminal ends with its harness, and its job ends what the
 	// harness started in it, so nothing is left to wait on.
@@ -462,7 +472,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	}
 	launchMeta.SpawnGen = meta.SpawnGen
 	resumed, gone := resumesConversation(launchMeta, target, adapter, worktreePath, req)
-	handoff, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, dirty, req.ID, namedTests, manifest.Env, cooldown, preflight, userEnv, mcp.Held, req, resumed, endTurn)
+	handoff, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, string(brief), dirty, req.ID, namedTests, manifest.Env, cooldown, preflight, userEnv, mcp.Held, skills, req, resumed, endTurn)
 	if err != nil {
 		// The failure may have come after the new harness was already
 		// running, so the terminal is checked again before it is described.
@@ -614,9 +624,9 @@ func resumesConversation(meta state.TaskMeta, target switchTarget, adapter harne
 // the stop is resolved by Switch and handed in: the built launch, what a new
 // conversation is told of the project's CI (namedTests), the project's
 // redirects, the release cooldown, its credentials, the user's environment,
-// the MCP servers withheld from the task and whether it resumes its
-// conversation in place.
-func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, dirty, id, namedTests string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld []string, request SwitchRequest, resumed bool, endTurn func() error) (handoff string, nativeHost host.Record, packNote string, err error) {
+// the MCP servers withheld from the task, its brief and the skills it names,
+// and whether it resumes its conversation in place.
+func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, brief, dirty, id, namedTests string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld, skills []string, request SwitchRequest, resumed bool, endTurn func() error) (handoff string, nativeHost host.Record, packNote string, err error) {
 	launch.Dir = worktreePath
 	// The launch is rebuilt from scratch, so the project's declared
 	// environment redirects have to be re-applied or the new harness runs
@@ -654,18 +664,14 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 		}
 		launch.Instruction = handoffInstruction(handoff, briefPath, meta) + namedTests + cooldownInstruction(cooldown)
 	}
-	brief, err := fsx.ReadFile(briefPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return handoff, host.Record{}, "", fmt.Errorf("spawn: read the brief for the context pack: %w", err)
-	}
-	packInstruction, recordPack, err := s.writeContextPack(ctx, meta, string(brief), resumed)
+	packInstruction, recordPack, err := s.writeContextPack(ctx, meta, brief, resumed)
 	if err != nil {
 		return handoff, host.Record{}, "", err
 	}
 	launch.Instruction += packInstruction
 	// What the task carries is said before any note the relaunch is given,
 	// so the note stays the instruction's last word.
-	launch.Instruction += credentialsInstruction(meta.Project, preflight.Grant) + mcpInstruction(mcpHeld) + sandboxInstruction(meta)
+	launch.Instruction += credentialsInstruction(meta.Project, preflight.Grant) + mcpInstruction(mcpHeld) + sandboxInstruction(meta) + skillsInstruction(skills)
 	launch.Instruction += launch.SubagentInstruction
 	if request.IsResume {
 		launch.Lead = harness.RESUME_LEAD

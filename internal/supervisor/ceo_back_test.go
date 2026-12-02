@@ -234,6 +234,39 @@ func TestACEOOfTheFleetThatEndedIsTheComebacksUnlessItRanWhenTheComebackPlanned(
 	}
 }
 
+// A quit and the PC's restart end the CEO's terminal on purpose, so the
+// supervisor does not bring it back while either stops the fleet.
+func TestACEOIsNotBroughtBackWhileTheFleetStops(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		quit      *Quit
+		pcRestart *PCRestart
+	}{
+		{name: "a quit", quit: &Quit{State: "quitting"}},
+		{name: "the PC's restart", pcRestart: &PCRestart{State: "stopping"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			service, h, recorder := ceoBackBoard(t)
+			started := thisSignIn.Add(time.Hour)
+			registerCEO(t, h, 999999, started, "")
+			ceoEnded(t, h, 999999, started, started.Add(time.Hour), 1, false)
+			service.quit, service.pcRestart = c.quit, c.pcRestart
+
+			// Act
+			err := service.bringEndedCEOBack(t.Context(), thisSignIn.Add(4*time.Hour))
+
+			// Assert
+			if err != nil {
+				t.Fatalf("bringEndedCEOBack: %v", err)
+			}
+			if told := recorder.told(); len(told) != 0 {
+				t.Errorf("the CEO came back told %q while %s stopped the fleet", told, c.name)
+			}
+		})
+	}
+}
+
 // Each end brings the CEO back once, however many looks find it ended, so a
 // comeback that did not bring it back is not tried again in a loop; the
 // reason it did not is kept.

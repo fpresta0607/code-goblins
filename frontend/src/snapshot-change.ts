@@ -17,14 +17,14 @@ export function applyChange(held: unknown, change: unknown): unknown {
     for (const [key, value] of Object.entries(each.keys == null ? {} : object(each.keys))) after[key] = applyChange(before[key], value);
     return after;
   }
-  if (!Array.isArray(held)) throw new Error("Invalid snapshot change");
+  if (!Array.isArray(held)) throw new Error("Invalid board update");
   const byID = new Map(held.map((item) => [string(object(item).id), item]));
   const items = each.items == null ? {} : object(each.items);
   const removed = new Set(array(each.removed).map(string));
   const order = [...(each.order == null ? [...byID.keys()] : array(each.order).map(string)).filter((id) => !removed.has(id)), ...array(each.appended).map(string)];
   return order.map((id) => {
     if (Object.hasOwn(items, id)) return applyChange(byID.get(id), items[id]);
-    if (!byID.has(id)) throw new Error("Invalid snapshot change");
+    if (!byID.has(id)) throw new Error("Invalid board update");
     return byID.get(id);
   });
 }

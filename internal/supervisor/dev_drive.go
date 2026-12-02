@@ -316,14 +316,14 @@ var devDriveLeft = map[devdrive.Step]string{
 	devdrive.StepAttach: "Attaching it again",
 	devdrive.StepTask:   "Renewing its startup task, which attaches it at every boot,",
 	devdrive.StepTrust:  "Trusting it, which turns on Defender's performance mode there,",
-	devdrive.StepMove:   "Moving the worktrees and caches onto it",
+	devdrive.StepMove:   "Moving the working copies and caches onto it",
 }
 
 // devDriveDone says in one sentence how far the Dev Drive is, for the row.
 func devDriveDone(report devdrive.Report, m devdrive.Machine, h home.Home) string {
 	switch report.State {
 	case devdrive.StateOn:
-		return "The worktrees and caches are on " + h.DevDrive + "."
+		return "The working copies and caches are on " + h.DevDrive + "."
 	case devdrive.StateMissing:
 		return filepath.VolumeName(h.DevDrive) + " is not attached, so no goblin starts."
 	case devdrive.StatePresent:

@@ -174,7 +174,8 @@ func TestDevToolsRefusesASecondWindowsUserOnAnIsolatedCIRunner(t *testing.T) {
 // of a second user is not a refusal of everyone. A fresh profile's Chrome
 // took up to 13.4 s to answer its first Storage.setCookies alone on a hosted
 // runner, 2 of 590 timed past 10 s, the bound this had when it failed by
-// chance (#1038), so it has the minute a Chrome's DevTools have to answer.
+// chance (#1038), and a later one took 27.2 s (#2213), so it has the minute a
+// Chrome's DevTools have to answer.
 func writeAndReadCookie(t *testing.T, process Process) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), devToolsWait)
@@ -210,14 +211,13 @@ var (
 	ntResumeProcess  = ntdll.NewProc("NtResumeProcess")
 )
 
-// Chrome's wait for its first cookie is inside its cookie store, which its
-// network service holds, so holding that service past the slowest first
-// Storage.setCookies timed on a hosted runner, 13.4 s, gives the cookie
-// check that wait on any machine.
-func TestAChromeSlowToAnswerItsFirstCookieStillAnswersItsOwner(t *testing.T) {
-	// Arrange
-	const hold = 14 * time.Second
-	process, _ := startChrome(t, []string{"localhost"})
+// holdNetworkService suspends process's network service for hold and returns
+// when it began. The service resumes when the hold runs out, and the test's
+// cleanup waits for that resume and checks it. Chrome's wait for its first cookie or page load is inside its
+// cookie store, which its network service holds, so a hold gives that wait on
+// any machine.
+func holdNetworkService(t *testing.T, process Process, hold time.Duration) time.Time {
+	t.Helper()
 	// Chrome answers its DevTools before it has started its network service.
 	network := -1
 	for deadline := time.Now().Add(devToolsWait); network == -1 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
@@ -244,12 +244,29 @@ func TestAChromeSlowToAnswerItsFirstCookieStillAnswersItsOwner(t *testing.T) {
 	}
 	held := time.Now()
 	resumed := make(chan uintptr, 1)
-	// stall-accepted: the test means this hold to run out, and the check after it reads the same clock.
 	time.AfterFunc(hold, func() {
 		status, _, _ := ntResumeProcess.Call(uintptr(service))
 		windows.CloseHandle(service)
 		resumed <- status
 	})
+	t.Cleanup(func() {
+		if status := <-resumed; status != 0 {
+			t.Errorf("resume chrome's network service %d: status %#x", network, status)
+		}
+	})
+	return held
+}
+
+// Chrome's wait for its first cookie is inside its cookie store, which its
+// network service holds, so holding that service past the slowest of the 590
+// first Storage.setCookies timed on a hosted runner for #1038, 13.4 s, gives
+// the cookie check that wait on any machine.
+func TestAChromeSlowToAnswerItsFirstCookieStillAnswersItsOwner(t *testing.T) {
+	// Arrange
+	const hold = 14 * time.Second
+	process, _ := startChrome(t, []string{"localhost"})
+	// stall-accepted: the test means this hold to run out, and the check after it reads the same clock.
+	held := holdNetworkService(t, process, hold)
 
 	// Act
 	writeAndReadCookie(t, process)
@@ -257,9 +274,6 @@ func TestAChromeSlowToAnswerItsFirstCookieStillAnswersItsOwner(t *testing.T) {
 	// Assert
 	if waited := time.Since(held); waited < hold {
 		t.Fatalf("the cookie check finished %s into the network service's %s hold, so the hold never reached the cookie store", waited, hold)
-	}
-	if status := <-resumed; status != 0 {
-		t.Fatalf("resume chrome's network service %d: status %#x", network, status)
 	}
 }
 

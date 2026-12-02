@@ -200,7 +200,7 @@ test("the pools' bar puts the line at its middle and its tip names each pool and
   assert.deepEqual(scale, { fill: 73.06666666666666, line: 50 });
   assert.equal(poolScale({ ...pools, paged_pool: 30 * GB }).fill, 100, "pools far past the line fill the bar");
   assert.equal(tip, "Paged 7.6 GB, nonpaged 3.4 GB. Red mark: 7.5 GB, past which free memory cannot hold the fleet and the CEO's panel offers Restart PC. Grew most since sign-in: Toke 3.2 GB paged, Mdl 40 MB nonpaged.");
-  assert.equal(poolState(pools).text, "The kernel's pools hold 11.0 GB, past the 7.5 GB line: Restart PC in the CEO's panel frees them.");
+  assert.equal(poolState(pools).text, "Windows holds 11.0 GB of memory for itself, past the 7.5 GB line: Restart PC in the CEO's panel frees it.");
   assert.doesNotMatch(poolMarks(memory(7)), /Grew most/, "nothing grew, nothing named");
 });
 
@@ -233,6 +233,24 @@ test("the snapshot carries the restart of the PC, and none until one began", () 
   assert.deepEqual(parsed, stopped);
   assert.equal(none, null);
   assert.throws(() => parseSnapshot({ healthy: true, pc_restart: { state: "rebooting" } }), /Invalid restart state/);
+});
+
+// The board shows the quit his Quit began, and what it did once it ended,
+// and offers Quit only on a board that owns a fleet.
+test("the snapshot carries the quit and whether the board can quit, and neither until there is one", () => {
+  // Arrange
+  const ended = { state: "ended", at: "2026-12-01T17:30:00Z", report: "Ended 3 processes: 2 goblins.exe and 1 claude.exe. Free memory went from 3.0 GB to 19.6 GB, so 16.6 GB came back." };
+
+  // Act
+  const parsed = parseSnapshot({ healthy: true, quit: ended, quittable: true });
+  const none = parseSnapshot({ healthy: true });
+
+  // Assert
+  assert.deepEqual(parsed.quit, ended);
+  assert.equal(parsed.quittable, true);
+  assert.equal(none.quit, null);
+  assert.equal(none.quittable, false);
+  assert.throws(() => parseSnapshot({ healthy: true, quit: { state: "leaving" } }), /Invalid quit state/);
 });
 
 test("an accepted Start opens its goblin once its session is up, stops on a failure of this start, and otherwise waits", () => {

@@ -91,6 +91,10 @@ func TestBriefReadinessRequiresAuthoredRequirementsAndFinalLaunchChoices(t *test
 		{name: "a sandbox that is no choice", content: strings.ReplaceAll(authoredBrief, "mcp: none\n", "mcp: none\nsandbox: maybe\n")},
 		{name: "a goblin title given", content: strings.ReplaceAll(authoredBrief, "ready: true", "goblin title: Estimate Elf\nready: true"), isReady: true},
 		{name: "a goblin title past the rule", content: strings.ReplaceAll(authoredBrief, "ready: true", "goblin title: The Cost Estimate Elf Squad\nready: true")},
+		{name: "skills named", content: strings.ReplaceAll(authoredBrief, "ready: true", "skills: superpowers:test-driven-development, frontend-design\nready: true"), isReady: true},
+		{name: "skills: none", content: strings.ReplaceAll(authoredBrief, "ready: true", "skills: none\nready: true"), isReady: true},
+		{name: "a skills line that names no skill", content: strings.ReplaceAll(authoredBrief, "ready: true", "skills: {the table's row}\nready: true")},
+		{name: "two skills lines", content: strings.ReplaceAll(authoredBrief, "ready: true", "skills: lavish\nskills: none\nready: true")},
 		{name: "task text is not metadata", content: strings.ReplaceAll(authoredBrief, "Build the requested change.", "Explain ready: false."), isReady: true},
 		{name: "quoted issue example is not a placeholder", content: strings.ReplaceAll(authoredBrief, "Build the requested change.", "Fix the issue reporting this example:\n> {TASK - describe work}"), isReady: true},
 	}
