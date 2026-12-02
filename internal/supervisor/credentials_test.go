@@ -349,6 +349,45 @@ func TestCredentialRequestClosesOverAKeyStoredAfterItWasFiled(t *testing.T) {
 	}
 }
 
+// A card whose every key was stored outside it after filing, on a board that
+// had not looked since, closes as saved once a save shows the board so: the
+// save is refused, his Cancel of the Replace it would ask for sends nothing,
+// and no open card is left with nothing to act on, to expire later as if
+// nobody pressed Done.
+func TestCredentialRequestClosesOnceTheBoardFindsEveryKeyStoredOutsideIt(t *testing.T) {
+	// Arrange
+	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"STRIPE_SECRET_KEY": newCanary(t), "STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)} {
+		if err := store.Set(auth.Key{Project: "throwaway", Name: name}, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_SECRET_KEY": newCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+	expireErr := b.service.expireCredentials(time.Now().Add(25 * time.Hour))
+
+	// Assert
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "stored now, so it closed") {
+		t.Fatalf("save = %d %s, want it refused naming the card closed", response.Code, response.Body)
+	}
+	if request := b.stored(); expireErr != nil || request.State != "saved" || request.ClosedAt == nil || len(request.Saved) != 0 || len(request.Replaced) != 0 {
+		t.Fatalf("request = %+v (%v), want it closed as saved with nothing saved or replaced by it", request, expireErr)
+	}
+	pending, err := wake.Pending(b.home.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || !strings.Contains(pending[0].Detail, "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET stored for throwaway outside its card") || strings.Contains(pending[0].Detail, "still asks") {
+		t.Fatalf("wakes = %+v, want one telling the CEO both keys were stored outside the card and nothing expired", pending)
+	}
+}
+
 // Only the board's own page on this machine, through its own token and
 // origin, can save a value, and only names its open request asks for. Each
 // refusal stores nothing and leaves the request open: the same board then
@@ -607,15 +646,9 @@ func TestCredentialExpiryWaitsForASaveInFlight(t *testing.T) {
 // save says so, which the card asks the Overlord first.
 func TestCredentialSaveReplacesAStoredValueOnlyWhenConfirmed(t *testing.T) {
 	// Arrange
-	b := newCredentialBoard(t, "STRIPE_SECRET_KEY")
-	old, replacement := newCanary(t), newCanary(t)
-	store, err := auth.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_SECRET_KEY"}, old); err != nil {
-		t.Fatal(err)
-	}
+	b := newCredentialBoardHolding(t, []string{"STRIPE_SECRET_KEY"}, "STRIPE_SECRET_KEY")
+	old, _ := b.vaultValue("STRIPE_SECRET_KEY")
+	replacement := newCanary(t)
 
 	// Act
 	unconfirmed := b.post(b.handler, b.body(map[string]string{"STRIPE_SECRET_KEY": replacement}), nil)

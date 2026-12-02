@@ -783,6 +783,9 @@ func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, erro
 		if store, existing, err = s.confirmReplacing(request, names, input.Replace); err != nil {
 			return credentialOutcome{}, err
 		}
+		// The goblin's notice reads what the card still asks for from the
+		// listing just taken, not the one the board last kept.
+		request.Existing = existing
 		for _, name := range names {
 			if err := store.Set(auth.Key{Project: request.Project, Name: name}, input.Values[name]); err != nil {
 				failure = fmt.Errorf("%s could not be stored: %s", name, bounded(err.Error(), 300))
@@ -934,7 +937,9 @@ func unconfirmedReplacing(request CredentialRequest, names []string) credentialR
 
 // heldNames reads which of a request's names its scope holds from the
 // store's listing, records them on the request for its card, and returns the
-// store and those names.
+// store and those names. A listing that leaves the card asking for nothing,
+// each name saved or stored after filing, closes it as saved, as a save
+// would, and refuses the action that looked.
 func (s *Service) heldNames(request CredentialRequest) (auth.Store, []string, error) {
 	store, err := s.Options.Credentials()
 	if err != nil {
@@ -945,10 +950,25 @@ func (s *Service) heldNames(request CredentialRequest) (auth.Store, []string, er
 		return nil, nil, credentialRefusal{status: http.StatusServiceUnavailable, Message: "The credential store cannot be listed: " + bounded(err.Error(), 300)}
 	}
 	if !slices.Equal(existing, request.Existing) {
-		if _, err := s.Store.updateCredential(request.ID, func(r *CredentialRequest) { r.Existing = existing }); err != nil {
+		now := time.Now().UTC()
+		updated, err := s.Store.updateCredential(request.ID, func(r *CredentialRequest) {
+			r.Existing = existing
+			if r.State == "open" && len(stillAsked(*r)) == 0 {
+				r.State, r.ClosedAt = "saved", &now
+			}
+		})
+		if err != nil {
 			return nil, nil, err
 		}
 		s.notify()
+		if updated.State == "saved" {
+			if err := s.Store.closeWaitsForCard(updated, "overlord"); err != nil {
+				s.publish(err)
+			}
+			outside := slices.DeleteFunc(slices.Clone(updated.Names), func(name string) bool { return slices.Contains(updated.Saved, name) })
+			s.credentialNotice(updated, strings.Join(outside, ", ")+" stored for "+updated.Project+" outside its card ("+updated.ID+"), so the card asks for nothing more and closed as saved")
+			return nil, nil, credentialRefusal{status: http.StatusConflict, Message: "Every key this card asks for is stored now, so it closed."}
+		}
 	}
 	return store, existing, nil
 }
@@ -1073,9 +1093,10 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 		return
 	}
 	var stored []string
+	var listErr error
 	store, storeErr := s.Options.Credentials()
 	if storeErr == nil {
-		stored, _ = storedNames(store, request.Project, r.CredentialNames)
+		stored, listErr = storedNames(store, request.Project, request.Names)
 	}
 	finished := code != nil && *code == 0
 	var typed []string
@@ -1087,6 +1108,12 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 	if len(typed) == 0 {
 		s.credentialNotice(request, "the terminal for "+strings.Join(r.CredentialNames, ", ")+" in "+request.Project+" ended with nothing stored ("+request.ID+"); the card still asks for them")
 		return
+	}
+	// The listing just taken is what the scope holds now: the card's close and
+	// the goblin's notice read what is still asked from it.
+	isListed := storeErr == nil && listErr == nil
+	if isListed {
+		request.Existing = stored
 	}
 	// The terminal stored its values in the scope; those for an env file
 	// are read back from there.
@@ -1125,6 +1152,9 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 		}
 		if grantReason != "" {
 			c.Reason = strings.TrimSpace(c.Reason + " " + grantReason)
+		}
+		if isListed {
+			c.Existing = slices.Clone(stored)
 		}
 		if len(stillAsked(*c)) == 0 {
 			c.State, c.ClosedAt = "saved", &now

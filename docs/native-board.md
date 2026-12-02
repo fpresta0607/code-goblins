@@ -2933,6 +2933,7 @@ Each name takes one save: a save of a name the request already stored is refused
 A request closes as saved only once it has saved every name it asks for, or the scope came to hold that name after the card was filed, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
 A name the scope held before the card was filed is one the asker wants replaced, so it keeps the card open until its new value is saved: a two-key card whose other key was stored before stays open after the first key's save (#3029).
 A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
+When a save or a terminal's open finds every name the card asks for stored, it closes the card then as saved, as a save would, ends its goblin's wait, tells the CEO the names stored outside it, and is refused saying the card closed, so no open card is left with nothing to ask.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.

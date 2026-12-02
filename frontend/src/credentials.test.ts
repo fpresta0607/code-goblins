@@ -43,6 +43,8 @@ test("a settled request says which names were saved for which project, or why it
   assert.equal(credentialSettled(request({ state: "saved", saved: ["STRIPE_SECRET_KEY", "DATABASE_URL"] })), "Saved STRIPE_SECRET_KEY and DATABASE_URL for precisiondocs");
   assert.equal(credentialSettled(request({ state: "saved", saved: ["STRIPE_SECRET_KEY"] })), "Saved STRIPE_SECRET_KEY for precisiondocs");
   assert.equal(credentialSettled(request({ state: "expired", reason: "Nobody saved it within 24 hours." })), "Nobody saved it within 24 hours.");
+  const outside = request({ state: "saved", existing: ["STRIPE_SECRET_KEY", "DATABASE_URL"] });
+  assert.deepEqual(credentialFinish(outside), { heading: "Stored", label: "Stored STRIPE_SECRET_KEY and DATABASE_URL for precisiondocs outside the card" });
 });
 
 test("the card asks only for the names not saved yet", () => {

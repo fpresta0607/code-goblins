@@ -142,6 +142,52 @@ func TestTaskCredentialGrantNoticeNamesEachKeySavedAndEachStillAsked(t *testing.
 	}
 }
 
+// A goblin's two-key card whose other key was stored outside it after filing
+// tells the goblin, on the save that closes it, that nothing is still asked:
+// its notice reads the listing that save took, not the one the board kept.
+func TestTaskCredentialGrantNoticeCountsAKeyStoredOutsideTheCard(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	previousSender := typeIntoGoblin
+	var notices []string
+	typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, line string, _, _, _ bool) error {
+		notices = append(notices, line)
+		return nil
+	}
+	t.Cleanup(func() { s.credentialWork.Wait(); typeIntoGoblin = previousSender })
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Key{Project: "work", Name: "OTHER_TOKEN"}, newCanary(t)); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{"SAMPLE_TOKEN": newCanary(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+	s.credentialWork.Wait()
+
+	// Assert
+	if closed, _ := s.Store.credential(card.ID); code != http.StatusOK || closed.State != "saved" {
+		t.Fatalf("save = %d %s, card %s, want it taken and the card closed", code, response, closed.State)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "SAMPLE_TOKEN saved on card "+card.ID) || strings.Contains(notices[0], "still asks") {
+		t.Fatalf("notices = %q, want one naming the key saved and nothing still asked", notices)
+	}
+}
+
 func TestTaskCredentialSaveRequiresTheOverlordsOwnBoard(t *testing.T) {
 	// Arrange
 	s, stateDir, _ := grantBoard(t)
