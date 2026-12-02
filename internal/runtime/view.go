@@ -463,6 +463,14 @@ func renderStorage(out *writer, report Report) {
 		out.line("Some of the gate's home could not be read, so it holds at least the size shown.")
 		out.line("")
 	}
+	if sweep != nil {
+		for _, harness := range sortedKeys(sweep.Buckets.Harnesses) {
+			if sweep.Buckets.Harnesses[harness].IsIncomplete {
+				out.line("Some of " + text(harness) + "'s data could not be read, so it, and the fleet's conversations among it, hold at least the size shown.")
+				out.line("")
+			}
+		}
+	}
 	if filing := report.Filing; filing == nil {
 		out.line("The home's data has not been filed yet; the supervisor files a laid-out home's data every ten minutes.")
 	} else {

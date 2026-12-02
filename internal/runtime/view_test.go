@@ -416,6 +416,33 @@ func TestRenderMarkdownNamesTheGateHomesPartsTheHarnessesDataAndWhatWasFreed(t *
 	}
 }
 
+// A harness's data folder the janitor could not read all of holds at least
+// the size it shows, as the gate's home does, and one read whole is shown as
+// it is.
+func TestRenderMarkdownSaysAHarnessesDataPartlyReadHoldsAtLeastItsSize(t *testing.T) {
+	const note = "Some of pi's data could not be read, so it, and the fleet's conversations among it, hold at least the size shown."
+	for name, isIncomplete := range map[string]bool{"partly read": true, "read whole": false} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			report := Build(systemPath(`C:\dev\code-goblins`), reportFixture())
+			report.Janitor = &janitor.Record{
+				Time: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC),
+				Buckets: janitor.Buckets{Harnesses: map[string]janitor.HarnessData{
+					"pi": {Folder: systemPath(`C:\Users\o\.pi\agent`), Bytes: 1 << 30, Conversations: 1 << 29, IsIncomplete: isIncomplete},
+				}},
+			}
+
+			// Act
+			out := render(t, report)
+
+			// Assert
+			if hasNote := strings.Contains(out, note); hasNote != isIncomplete {
+				t.Errorf("note shown = %v, want %v\n%s", hasNote, isIncomplete, out)
+			}
+		})
+	}
+}
+
 // The janitor's sweep of processes is read here: what it ended as a
 // terminal's own, and each process it left for the CEO with its pid, when it
 // started, the memory of its tree and its command.

@@ -31,6 +31,10 @@ type HarnessData struct {
 	Folder        string `json:"folder"`
 	Bytes         int64  `json:"bytes"`
 	Conversations int64  `json:"conversations"`
+	// IsIncomplete is a folder holding an entry the sweep could not read,
+	// whose bytes, and the conversations' among them, are then what it could
+	// count.
+	IsIncomplete bool `json:"incomplete,omitempty"`
 }
 
 // codexMetaLimit bounds the first line of a Codex rollout the sweep reads for
@@ -74,19 +78,17 @@ func (cfg Config) sweepConversations(record *Record) map[string]HarnessData {
 	data := map[string]HarnessData{}
 	for _, harness := range cfg.Harnesses {
 		var held int64
+		isHeldWhole := true
 		switch harness.Harness {
 		case "claude":
-			held = sweep.folders(filepath.Join(harness.Path, "projects"), "Claude Code", fleettree.ClaudeProjectFolder, err == nil, record)
+			held, isHeldWhole = sweep.folders(filepath.Join(harness.Path, "projects"), "Claude Code", fleettree.ClaudeProjectFolder, err == nil, record)
 		case "pi":
-			held = sweep.folders(filepath.Join(harness.Path, "sessions"), "pi", piFolder, err == nil, record)
+			held, isHeldWhole = sweep.folders(filepath.Join(harness.Path, "sessions"), "pi", piFolder, err == nil, record)
 		case "codex":
-			held = sweep.rollouts(harness.Path, err == nil, record)
+			held, isHeldWhole = sweep.rollouts(harness.Path, err == nil, record)
 		}
 		bytes, isWhole := sizeOf(harness.Path)
-		if !isWhole {
-			record.Notes = append(record.Notes, harness.Harness+"'s data folder "+harness.Path+" could not all be read, so its size is only what could be counted")
-		}
-		data[harness.Harness] = HarnessData{Folder: harness.Path, Bytes: bytes, Conversations: held}
+		data[harness.Harness] = HarnessData{Folder: harness.Path, Bytes: bytes, Conversations: held, IsIncomplete: !isWhole || !isHeldWhole}
 	}
 	return data
 }
@@ -191,22 +193,26 @@ func namesFolder(name, folder string, nameOf func(string) string) bool {
 
 // folders sweeps a harness that keeps one folder of conversations for each
 // working folder, named by nameOf, in dir: Claude Code's projects and pi's
-// sessions. It returns the bytes of the fleet's conversations it kept.
-func (sweep conversationSweep) folders(dir, harness string, nameOf func(string) string, isSweepable bool, record *Record) int64 {
+// sessions. It returns the bytes of the fleet's conversations it kept, and
+// whether it could read them all.
+func (sweep conversationSweep) folders(dir, harness string, nameOf func(string) string, isSweepable bool, record *Record) (int64, bool) {
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, true
+	}
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			record.Notes = append(record.Notes, harness+"'s conversations in "+dir+" could not be read: "+err.Error())
-		}
-		return 0
+		record.Notes = append(record.Notes, harness+"'s conversations in "+dir+" could not be read: "+err.Error())
+		return 0, false
 	}
 	var held int64
+	isWhole := true
 	for _, entry := range entries {
 		if !entry.IsDir() || !sweep.isFleets(entry.Name(), nameOf) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
 		newest, bytes, err := newestWrite(path)
+		isWhole = isWhole && err == nil
 		if err != nil || !isSweepable || !newest.Before(sweep.before) || sweep.keeps(path, entry.Name(), nameOf) {
 			held += bytes
 			continue
@@ -218,7 +224,7 @@ func (sweep conversationSweep) folders(dir, harness string, nameOf func(string) 
 		}
 		record.Removed = append(record.Removed, Item{Kind: "conversation", Path: path, Bytes: bytes, Detail: fmt.Sprintf("%s's conversations of a working folder of the fleet's that no live or paused task holds, nothing written in them for %d days", harness, sweep.days)})
 	}
-	return held
+	return held, isWhole
 }
 
 // isFleets reports whether name is a harness's folder for a working folder
@@ -259,14 +265,16 @@ func (sweep conversationSweep) keeps(path, name string, nameOf func(string) stri
 
 // rollouts sweeps Codex, which keeps one rollout file for each session, by
 // date, and names in its first line the working folder it was held in. It
-// returns the bytes of the fleet's rollouts it kept.
-func (sweep conversationSweep) rollouts(home string, isSweepable bool, record *Record) int64 {
-	var held, freed int64
-	removed := 0
+// returns the bytes of the fleet's rollouts it kept, and whether it could
+// read them all.
+func (sweep conversationSweep) rollouts(home string, isSweepable bool, record *Record) (int64, bool) {
+	var held int64
+	isWhole := true
 	for _, dir := range []string{filepath.Join(home, "sessions"), filepath.Join(home, "archived_sessions")} {
 		_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
+					isWhole = false
 					record.Notes = append(record.Notes, "Codex's conversations in "+dir+" could not all be read: "+err.Error())
 				}
 				return nil
@@ -281,6 +289,7 @@ func (sweep conversationSweep) rollouts(home string, isSweepable bool, record *R
 			}
 			info, err := entry.Info()
 			if err != nil {
+				isWhole = false
 				return nil
 			}
 			if !isSweepable || !info.ModTime().Before(sweep.before) || sweep.sessions[strings.ToLower(session)] || sweep.isKeptFolder(cwd) {
@@ -289,17 +298,14 @@ func (sweep conversationSweep) rollouts(home string, isSweepable bool, record *R
 			}
 			if err := fsx.Remove(path); err != nil {
 				held += info.Size()
+				record.Kept = append(record.Kept, Item{Kind: "conversation", Path: path, Bytes: info.Size(), Detail: "something still holds it open: " + err.Error()})
 				return nil
 			}
-			removed++
-			freed += info.Size()
+			record.Removed = append(record.Removed, Item{Kind: "conversation", Path: path, Bytes: info.Size(), Detail: fmt.Sprintf("a Codex rollout held in a working folder of the fleet's that no live or paused task holds, nothing written in it for %d days", sweep.days)})
 			return nil
 		})
 	}
-	if removed > 0 {
-		record.Removed = append(record.Removed, Item{Kind: "conversation", Path: filepath.Join(home, "sessions"), Bytes: freed, Detail: fmt.Sprintf("%d Codex rollout(s) held in working folders of the fleet's that no live or paused task holds, nothing written in them for %d days", removed, sweep.days)})
-	}
-	return held
+	return held, isWhole
 }
 
 // rolloutMeta reads the working folder and session a Codex rollout names in
