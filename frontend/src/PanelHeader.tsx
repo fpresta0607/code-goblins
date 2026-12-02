@@ -129,6 +129,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
     {owner && task.phase === "queued" && <TaskAdjustment key={task.id} task={task} snapshot={snapshot} />}
     {goblinTask && <p className="panel-whole-name">{title} · {goblinTask}</p>}
     {engine && <p className="muted">{engine}</p>}
+    {owner && task.route_reason && <p className="muted">Why this model: {task.route_reason}</p>}
     {projectLine}{helper}{partOf}
     {!ceo && <p className={"panel-status plain-status phase-" + phase}><span className="status-dot" />{status}{awaitedLink}</p>}
     {evidence && <p className="muted">{evidence}</p>}
