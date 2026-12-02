@@ -11,7 +11,7 @@ owner account. No personal hostname, account or key is included in the build.
    use owner-only access. Tailnet access rules must allow the phone to reach the
    PC on TCP port 4311.
 2. Open Code Goblins on the PC. Open **Settings** with the cog in the top bar,
-   find **Remote access** under **Devices**, and turn the **Tailscale** switch on. The board finds
+   open its **Devices** tab to **Remote access**, and turn the **Tailscale** switch on. The board finds
    Tailscale by itself and offers the switch once Tailscale is installed and
    signed in on the PC; until then a few words under it say what is missing,
    such as Not installed or Signed out. It reads Tailscale again whenever
@@ -30,7 +30,7 @@ owner account. No personal hostname, account or key is included in the build.
    To keep the board beside your apps, use Safari's **Share → Add to
    Home Screen** on an iPhone, or Chrome's menu **→ Add to Home screen** on
    Android: it becomes a Code Goblins app with the goblin icon. In that app,
-   open **Settings**, turn **App badge** on under **General** and allow its notifications: while
+   open **Settings**, turn **App badge** on in its **General** tab and allow its notifications: while
    the app is closed each new item shows as a notification and adds to the count
    on its icon, which the app corrects when you open it.
 

@@ -69,7 +69,7 @@ async function open(page: Page, first: Status, { fail = false, origin = "", slow
     await servePages(page.context(), origin);
     await page.goto(origin + "/");
   } else await page.goto("/");
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "Devices");
   const push = (snapshot: Status) => page.evaluate((data) => (window as unknown as { pushSnapshot: (data: string) => void }).pushSnapshot(data), JSON.stringify({ ...BOARD, ...snapshot }));
   return { actions, reads, push, pushes, panel: settings.getByRole("region", { name: "Remote access" }), setStatus: (next: Status) => { status = next; } };
 }
@@ -504,6 +504,8 @@ async function installedApp(page: Page, { answer = "granted", isSubscribed = fal
   }, { answer, isSubscribed, app: APP, heldKey, isRevoked });
 }
 
+// The App badge is in Settings' General tab, where the Devices tab is not.
+const showGeneral = (page: Page) => page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "General", exact: true }).click();
 const badgeCalls = (page: Page) => page.evaluate(() => (window as unknown as { badgeCalls: string[] }).badgeCalls);
 
 // CEO decision 1008918: the app's badge counts each new item while the app is
@@ -513,6 +515,7 @@ test("in the Home Screen app, the App badge asks for notifications only when he 
   // Arrange
   await installedApp(page);
   const { panel, pushes } = await open(page, ON, { origin: URL });
+  await showGeneral(page);
   const badge = page.getByRole("switch", { name: "App badge", exact: true });
   await expect(badge).toHaveAttribute("aria-checked", "false");
   expect(await badgeCalls(page)).toEqual([]);
@@ -530,6 +533,7 @@ test("in the Home Screen app, the App badge asks for notifications only when he 
   await expect(badge).toHaveAttribute("aria-checked", "false");
   expect(pushes).toEqual([{ subscribe: APP }, { unsubscribe: APP.endpoint }]);
   expect(await badgeCalls(page)).toContain("unsubscribe");
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Devices", exact: true }).click();
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
 });
 
@@ -537,6 +541,7 @@ test("an app whose notifications he refuses keeps the badge off and says where t
   // Arrange
   await installedApp(page, { answer: "denied" });
   const { pushes } = await open(page, ON, { origin: URL });
+  await showGeneral(page);
   const badge = page.getByRole("switch", { name: "App badge", exact: true });
 
   // Act
@@ -562,6 +567,7 @@ for (const [name, options, told, calls, isOn] of [
     // Arrange and act
     await installedApp(page, { isSubscribed: true, ...options });
     const { pushes } = await open(page, ON, { origin: URL });
+    await showGeneral(page);
 
     // Assert
     await expect.poll(() => pushes).toEqual(told);
@@ -594,6 +600,7 @@ test("an app added to the PC's own board has no App badge", async ({ page }) => 
 
   // Assert
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await showGeneral(page);
   await expect(page.getByRole("switch", { name: "App badge" })).toHaveCount(0);
 });
 
@@ -603,5 +610,6 @@ test("the board in a browser tab, not added to a Home Screen, has no App badge",
 
   // Assert
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await showGeneral(page);
   await expect(page.getByRole("switch", { name: "App badge" })).toHaveCount(0);
 });

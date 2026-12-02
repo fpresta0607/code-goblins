@@ -1,16 +1,29 @@
 /* Settings slides in at the window's right edge over the board, the full
    height of the window and as wide as a panel's column, or the whole window
-   on a phone. Its sections stack and scroll inside it. */
+   on a phone. Its tabs run under its title, underlined, so they read apart
+   from the pill switches inside a tab. The Connectors tab widens it so the
+   page keeps its places at its left; the page lays out by its tab's width,
+   and its own frame and title give way to the panel's, its search taking
+   the title's room. */
 .settings-panel { position: fixed; inset: 0 0 0 auto; width: min(440px, 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: auto; border: 0; border-left: 1px solid var(--glass-border-hover); color: #edf4f3; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
+.settings-panel.is-wide { width: min(960px, 100vw); }
 .settings-panel::backdrop { background: #03050aba; }
-.settings-body { display: grid; gap: 22px; padding: 18px 20px 28px; }
+.settings-body { display: grid; gap: 18px; padding: 18px 20px 28px; }
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-head h2 { margin: 0; font: 400 1.375rem/1.2 var(--font-display); }
-.settings-body > section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
-.settings-body > section > .labelled-button { justify-self: start; }
+.settings-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); }
+.settings-tabs button { flex: none; min-height: 0; margin-bottom: -1px; padding: 8px 12px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 600; }
+.settings-tabs button:hover { color: #edf4f3; }
+.settings-tabs button[aria-selected="true"] { border-bottom-color: var(--accent-green); color: #edf4f3; }
+.settings-tab-panel { display: grid; align-content: start; gap: 16px; min-width: 0; container-type: inline-size; }
+.settings-tab-panel > .labelled-button { justify-self: start; }
 .settings-panel .chat-style-setting { margin-top: 0; padding-top: 0; border-top: 0; }
-.settings-panel h3 { margin: 0; color: var(--muted); font: 700 0.8125rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; }
-.settings-panel p { margin: 0; }
-.settings-panel dl { display: grid; gap: 8px; margin: 0; }
-.settings-panel dt { color: var(--muted); font-size: 0.8125rem; }
-.settings-panel dd { margin: 0; overflow-wrap: anywhere; }
+.settings-panel .connectors-page { width: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.settings-panel .connectors-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.settings-panel .connectors-head { grid-template-columns: minmax(0, 1fr) auto; }
+.settings-panel .connectors-search { justify-self: stretch; width: auto; }
+.settings-panel .connectors-status { grid-column: 1 / -1; }
+.settings-tab-panel > p { margin: 0; }
+.settings-tab-panel > dl { display: grid; gap: 8px; margin: 0; }
+.settings-tab-panel > dl dt { color: var(--muted); font-size: 0.8125rem; }
+.settings-tab-panel > dl dd { margin: 0; overflow-wrap: anywhere; }

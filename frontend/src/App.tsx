@@ -7,7 +7,6 @@ import { useItemState } from "./use-item-state";
 import { useTaskClicks } from "./use-task-clicks";
 import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
-import { ConnectorsPage } from "./connectors-page";
 import { CommandCenterMenu } from "./command-center-menu";
 import type { CommandFocus } from "./CommandCenter";
 import { ComebackBanner } from "./ComebackBanner";
@@ -26,6 +25,7 @@ import { CEO_KEY, MAXIMIZED_KEYS, ceoView, firstOpen, maximizedFor, maximizedVie
 import { useSwitchKeys } from "./useSwitchKeys";
 import { missingPageAction, unsentComment, updateAction } from "./boardUpdate";
 import { boardPage, usePageMissing } from "./board-page";
+import type { SettingsTab } from "./settings-panel";
 import { useWindowMove } from "./useWindowMove";
 import { useAppBadgeRenewal } from "./use-app-badge-renewal";
 import { updateSucceededRecently } from "./update-progress";
@@ -118,7 +118,7 @@ export function App() {
   const clicks = useTaskClicks();
   const snapshot = useMemo(() => held && withClicks(held, clicks), [held, clicks]);
   const afkToggle = useAfkToggle(snapshot?.instance ?? "");
-  const [view, setView] = useState<"Board" | "Orchestration" | "Connectors">("Board");
+  const [view, setView] = useState<"Board" | "Orchestration">("Board");
   const [boardLayout, setBoardLayout] = useState<BoardLayout>(() => stored(BOARD_LAYOUT_KEY) === "stacked" ? "stacked" : "kanban");
   const nextLayout: BoardLayout = boardLayout === "kanban" ? "stacked" : "kanban";
   const [commandFocus, setCommandFocus] = useState<CommandFocus | null>(null);
@@ -167,7 +167,9 @@ export function App() {
     if (tourDue) store(VOICE_HINT_KEY, "dismissed");
   }, [tourDue]);
   const [touring, setTouring] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The Settings tab shown, from the cog or a goblin's Connectors link, while
+  // Settings is open.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   // awaitingStart is the Start the Overlord made, until its task is up or a
   // snapshot of it shows it failed.
   const [awaitingStart, setAwaitingStart] = useState<AcceptedStart | null>(null);
@@ -475,8 +477,6 @@ export function App() {
   if ((terminalShown || messagesShown) && !terminalOpened) setTerminalOpened(true);
   if (boxOnScreen && messagesSource && messagesSource !== messagesOpened) setMessagesOpened(messagesSource);
   useSwitchKeys(snapshot ? switchOrder(snapshot.tasks) : [], ceoShown ? CEO_KEY : task?.id || "", switchTo);
-  // The panel beside the Connectors page keeps the choices it has beside the
-  // Board.
   const paneBeside = view === "Orchestration" ? "Orchestration" : "Board";
   const maximizeView = maximizedView(paneBeside, shownView);
   const maximized = maximizedFor(maximizedChoice[maximizeView]);
@@ -519,17 +519,7 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  // The Connectors page, from Settings or from a goblin's task panel. A
-  // panel that covers the canvas, maximized or filling a phone, is closed so
-  // the page shows.
-  const openConnectors = () => {
-    setView("Connectors");
-    if (panelWide || fillsPhone) setPaneOpen(false);
-  };
-  // The Connectors page has no task to choose, so the placeholder that asks
-  // for one is not drawn beside it: the page keeps the canvas whole until a
-  // panel has something to show.
-  const paneShown = paneOpen && (view !== "Connectors" || showsPanel);
+  const paneShown = paneOpen;
   const divided = paneShown && !panelWide && !compact;
   const layout: CSSProperties | undefined = panelWide ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -599,7 +589,7 @@ export function App() {
         {/* The cog opens Settings, which holds the tour and Connectors
             (#3041). A small screen has no room for the layout's button,
             since a board that narrow is always stacked. */}
-        {snapshot && !firstRun && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="settings" /></button>}
+        {snapshot && !firstRun && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -615,7 +605,7 @@ export function App() {
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
-        {!paneOpen && !compact && (view !== "Connectors" || !!task || !!train || ceoOpen) && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
+        {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
       </div>
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}
@@ -628,7 +618,6 @@ export function App() {
     </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
-          : view === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={(key) => setCommandFocus({ key, at: Date.now() })} />
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
             : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
               : <Orchestration afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} connected={connected}
@@ -645,7 +634,7 @@ export function App() {
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={openConnectors} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>
@@ -673,8 +662,10 @@ export function App() {
       </aside>
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
-    {settingsOpen && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact}
-      onClose={() => setSettingsOpen(false)} onTour={() => { setSettingsOpen(false); startTour(); }} onConnectors={() => { setSettingsOpen(false); openConnectors(); }} /></Suspense>}
+    {/* A repair that starts a run shows its card in the Command Center,
+        which Settings would cover, so Settings closes for it. */}
+    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact} tab={settingsTab} onTab={setSettingsTab}
+      onClose={() => setSettingsTab(null)} onTour={() => { setSettingsTab(null); startTour(); }} onRepair={(key) => { setSettingsTab(null); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;
 }

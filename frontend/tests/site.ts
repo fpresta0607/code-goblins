@@ -106,16 +106,18 @@ export async function openChat(page: Page) {
   await expect(taskList(page)).toBeHidden();
 }
 
-// openSettings opens Settings from the top bar's cog (#3041), where the
-// CEO's workspace, Dev Drive, harness with Restart, Remote access and the
-// chat style are, and returns its dialog. A panel that fills a phone puts the
-// top bar away, so there it steps back to the board first.
-export async function openSettings(page: Page): Promise<Locator> {
+// openSettings opens Settings from the top bar's cog (#3041) on its tab:
+// General with the tour and the chat style, Connectors, CEO with the CEO's
+// workspace, Dev Drive and harness with Restart, or Devices with Remote
+// access. It returns the dialog. A panel that fills a phone puts the top bar
+// away, so there it steps back to the board first.
+export async function openSettings(page: Page, tab: "General" | "Connectors" | "CEO" | "Devices" = "General"): Promise<Locator> {
   const cog = page.getByRole("button", { name: "Settings", exact: true });
   if (!await cog.isVisible()) await page.locator(".context-pane").getByRole("button", { name: /^Back to / }).first().click();
   await cog.click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings).toBeVisible();
+  await settings.getByRole("tab", { name: tab, exact: true }).click();
   return settings;
 }
 

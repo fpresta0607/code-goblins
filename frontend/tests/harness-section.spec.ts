@@ -93,15 +93,17 @@ for (const transition of ["breakpoint", "maximize", "disclosure"] as const) {
   });
 }
 
-// The CEO's selector is in Settings, a modal dialog over the board, so the
-// panel's own transitions never reach it. The window's crossing the phone
-// breakpoint does, as it changes what Settings holds.
-test("the CEO keeps its unsaved harness choice in Settings through the window crossing the phone breakpoint", async ({ page }) => {
+// The CEO's selector is in Settings' CEO tab, a modal dialog over the board,
+// so the panel's own transitions never reach it. The window's crossing the
+// phone breakpoint does, as it changes what Settings' General tab holds, and
+// so does a look at another tab.
+test("the CEO keeps its unsaved harness choice in Settings through the window crossing the phone breakpoint and a look at another tab", async ({ page }) => {
   // Arrange
   const posts = await open(page, []);
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "CEO");
   await settings.getByRole("button", { name: "Harness: Codex" }).click();
   await page.getByRole("menuitemradio", { name: "Claude Code", exact: true }).click();
+  await settings.getByRole("tab", { name: "General", exact: true }).click();
   await expect(settings.getByRole("button", { name: "Replay the tour" })).toBeVisible();
 
   // Act
@@ -109,6 +111,7 @@ test("the CEO keeps its unsaved harness choice in Settings through the window cr
   await expect(settings.getByRole("button", { name: "Replay the tour" })).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1200 });
   await expect(settings.getByRole("button", { name: "Replay the tour" })).toBeVisible();
+  await settings.getByRole("tab", { name: "CEO", exact: true }).click();
 
   // Assert
   await expect(settings.getByRole("button", { name: "Harness: Claude Code" })).toBeVisible();
@@ -212,7 +215,7 @@ test("a paused task's harness chosen away and back again drafts that harness's f
 test("Settings holds the CEO's Restart and its harness, and no model or effort of its own", async ({ page }) => {
   // Arrange: a CEO whose engine record names its model and effort.
   const posts = await open(page, [], { ceo_engine: { harness: "codex", model: "next-model", effort: "low", pending: false, problem: "", waiting: "" } });
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "CEO");
 
   // Act
   await settings.getByRole("button", { name: "Restart the CEO" }).click();
@@ -235,7 +238,7 @@ test("the CEO's Restart and harness are in Settings, not in its panel or its hea
   await expect(harness(page)).toHaveCount(0);
 
   // Act
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "CEO");
   await settings.getByRole("button", { name: "Restart the CEO" }).click();
 
   // Assert

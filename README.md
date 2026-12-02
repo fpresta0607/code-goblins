@@ -154,12 +154,12 @@ See the [handoff command reference](docs/commands/handoff.md).
 
 ### Connectors
 
-**Connectors** opens from **Settings**, the cog in the top bar, and shows what the fleet can reach, laid out as a plugins page: each connector is one row with its logo, its name and one quiet line of its status.
+**Connectors** is a tab of **Settings**, the cog in the top bar, and shows what the fleet can reach, laid out as a plugins page: each connector is one row with its logo, its name and one quiet line of its status.
 A list of places sits at its left: **Needs a look**, which gathers only what failed or is out of place with the action that fixes it, then this PC, your own Claude and Codex, each project with the goblins working in it, and **Discover**, where **Add** puts a well-known service or another project's connector into a project.
 A switch narrows the page to one harness or account, Claude, Codex, Pi or OpenRouter, search looks through every place, and the page shows names and states, never a secret's value.
 
 <p align="center">
-  <img src="docs/images/connectors.webp" alt="Example Connectors page with its places at the left, Needs a look, All, this PC, your own Claude and Codex, the projects with their goblins and Discover, beside the rows of Needs a look" width="1000" />
+  <img src="docs/images/connectors.webp" alt="Example Settings panel on its Connectors tab, with the places at the left, Needs a look, All, this PC, your own Claude and Codex, the projects with their goblins and Discover, beside the rows of every connector" width="1000" />
   <br />
   <sub>Example workspace: see where each connector lives and who gets it before a goblin needs it.</sub>
 </p>
@@ -184,7 +184,7 @@ See the [board and review guide](docs/native-board.md) and the [review-surface s
 ### Your phone
 
 1. Connect [Tailscale](https://tailscale.com/download) on the Windows PC and phone using the same personal account.
-2. On the PC, open **Settings** (the cog in the top bar), find **Remote access** under **Devices**, and turn on **Tailscale**.
+2. On the PC, open **Settings** (the cog in the top bar), open its **Devices** tab to **Remote access**, and turn on **Tailscale**.
 3. Open the private HTTPS link shown there on your phone while Tailscale is connected.
 4. To open review pages too, enable the separate **Scrawl reviews** switch on the PC.
    On iPhone, Safari's **Share → Add to Home Screen** keeps the board beside your apps.

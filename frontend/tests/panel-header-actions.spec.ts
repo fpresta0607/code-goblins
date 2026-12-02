@@ -80,7 +80,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect.soft(panel.locator(".chat-style-setting")).toHaveCount(0);
 
       // Act
-      const settings = await openSettings(page);
+      const settings = await openSettings(page, "CEO");
       await page.screenshot({ path: testInfo.outputPath(`ceo-settings-${size}.png`) });
 
       // Assert
@@ -88,7 +88,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect.soft(settings.getByText("Dev Drive", { exact: true })).toHaveCount(0, { timeout: 1000 });
       await expect.soft(settings.locator(".dev-drive-setting")).toHaveCount(0, { timeout: 1000 });
       expect(await pageScroll(page)).toBe(0);
-      await expect(settings.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
+      await settings.getByRole("tab", { name: "Devices", exact: true }).click();
       await expect(settings.getByRole("region", { name: "Remote access" })).toBeVisible();
     });
 
@@ -116,7 +116,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect(page.locator(".goblin-panel").getByRole("button", { name: /Restart the CEO|^Harness:/ })).toHaveCount(0);
 
       // Act
-      const settings = await openSettings(page);
+      const settings = await openSettings(page, "CEO");
       const restart = settings.getByRole("button", { name: "Restart the CEO" });
       const selector = settings.getByRole("button", { name: "Harness: Claude Code" });
       await settings.screenshot({ path: testInfo.outputPath(`ceo-harness-${size}.png`) });
@@ -140,7 +140,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       const asked: { method: string; body: string | null }[] = [];
       await open(page, snapshot());
       await page.route("**/api/ceo/restart", (route) => { asked.push({ method: route.request().method(), body: route.request().postData() }); return route.fulfill({ json: {} }); });
-      const settings = await openSettings(page);
+      const settings = await openSettings(page, "CEO");
       const selector = settings.getByRole("button", { name: "Harness: Claude Code" });
 
       // Act
@@ -185,7 +185,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect(page.getByText("Choose a goblin to check its connections.", { exact: true })).toHaveCount(0);
 
       // Act
-      const settings = await openSettings(page);
+      const settings = await openSettings(page, "CEO");
 
       // Assert
       await expect(settings.getByText("CEO project root", { exact: true })).toBeVisible();
@@ -212,7 +212,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
           requests.push({ token: await route.request().headerValue("X-CEO-Token"), body: route.request().postData() });
           await route.fulfill({ json: { wanted: true } });
         });
-        const row = (await openSettings(page)).locator(".dev-drive-setting");
+        const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
         const button = row.getByRole("button", { name: label, exact: true });
         await expect(row.locator("p")).toHaveText([status]);
         await expect(row).not.toContainText(NOTE);
@@ -238,7 +238,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
     ] as const) {
       test(`Dev Drive says what it waits on with nothing to press: ${name}`, async ({ page }) => {
         await open(page, snapshot({ dev_drive: drive({ action: "", ...fields }) }));
-        const row = (await openSettings(page)).locator(".dev-drive-setting");
+        const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
         await expect(row.getByRole("status")).toHaveText(fields.status);
         await expect(row.getByRole("button")).toHaveCount(0);
         await expect(row).not.toContainText(NOTE);
@@ -249,7 +249,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
     test("Dev Drive keeps failed request feedback and allows retry", async ({ page }) => {
       await open(page, snapshot({ dev_drive: drive({ action: "try-again" }) }));
       await page.route("**/api/dev-drive", (route) => route.fulfill({ status: 409, json: { error: "Dev Drive setup is busy" } }));
-      const row = (await openSettings(page)).locator(".dev-drive-setting");
+      const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
       await row.getByRole("button", { name: "Try again", exact: true }).click();
       await expect(row.locator(".notice")).toHaveText("Dev Drive setup is busy.");
       await expect(row.getByRole("button", { name: "Try again", exact: true })).toBeEnabled();

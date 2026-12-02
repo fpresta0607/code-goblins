@@ -1,11 +1,14 @@
 import { CEO_DOOR, expect, openTaskList, taskList, test, type Page } from "./site";
+import { fleet, play } from "./connectors-supervisor";
 import { card, NAME, open, snapshot } from "./session-board";
 
 // Settings (#3041): the top bar's cog, where the tour's question mark was,
-// opens one side panel that holds the board's settings, each one press
-// further, and arrives the first time it opens. The settings it holds have
-// left their old places in the CEO's and a goblin's panel. The supervisor is
-// played by tests/session-board.ts, and the panel's own reads here.
+// opens one side panel that holds the board's settings in tabs, each setting
+// one press further, and arrives the first time it opens. Its Connectors tab
+// is the Connectors page itself, for which it widens. The settings it holds
+// have left their old places in the CEO's and a goblin's panel. The
+// supervisor is played by tests/session-board.ts, and the panel's own reads
+// here.
 const WORKSPACE = { project: "", repository: "code-goblins", root: "C:\\work\\code-goblins", branch: "main", harness: "claude", notes: [] };
 
 async function serveSettings(page: Page) {
@@ -17,10 +20,12 @@ async function serveSettings(page: Page) {
 
 const cog = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
+const tab = (page: Page, name: string) => settings(page).getByRole("tab", { name, exact: true });
+const shown = (page: Page) => settings(page).getByRole("tabpanel");
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
 for (const width of [1440, 390]) {
-  test(`the cog opens Settings with each setting one press further, its code arriving only then, and Escape hands the keyboard back to the cog, at ${width}px`, async ({ page }, testInfo) => {
+  test(`the cog opens Settings on its tabs with each setting one press further, its code arriving only then, and Escape hands the keyboard back to the cog, at ${width}px`, async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     const loaded: string[] = [];
@@ -32,18 +37,32 @@ for (const width of [1440, 390]) {
     // Act
     await cog(page).click();
 
-    // Assert: its sections, and in them the settings from the CEO's panel.
-    await expect(settings(page).getByRole("heading", { level: 3 })).toHaveText(["General", "Connectors", "CEO", "Devices"]);
-    await expect(settings(page).getByRole("radiogroup", { name: "Chat style" })).toBeVisible();
-    await expect(settings(page).getByRole("button", { name: "Open Connectors" })).toBeVisible();
-    await expect(settings(page).getByText("C:\\work\\code-goblins", { exact: true })).toBeVisible();
-    await expect(settings(page).getByRole("button", { name: "Restart the CEO" })).toBeVisible();
-    await expect(settings(page).getByRole("region", { name: "Remote access" })).toBeVisible();
+    // Assert: its tabs, on General.
+    await expect(settings(page).getByRole("tab")).toHaveText(["General", "Connectors", "CEO", "Devices"]);
+    await expect(tab(page, "General")).toHaveAttribute("aria-selected", "true");
+    await expect(shown(page).getByRole("radiogroup", { name: "Chat style" })).toBeVisible();
     // A small screen keeps the tour off, as its top bar did.
-    await expect(settings(page).getByRole("button", { name: "Replay the tour" })).toHaveCount(width === 1440 ? 1 : 0);
+    await expect(shown(page).getByRole("button", { name: "Replay the tour" })).toHaveCount(width === 1440 ? 1 : 0);
     expect(loaded.length).toBeGreaterThan(0);
     expect(await sidewaysScroll(page)).toBe(false);
     await page.screenshot({ path: testInfo.outputPath(`settings-${width}.png`) });
+
+    // Act: the arrow keys walk the tabs, as a tab row's do.
+    await tab(page, "General").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+
+    // Assert: the CEO tab, with the settings from the CEO's panel.
+    await expect(tab(page, "CEO")).toBeFocused();
+    await expect(shown(page).getByText("C:\\work\\code-goblins", { exact: true })).toBeVisible();
+    await expect(shown(page).getByRole("button", { name: "Restart the CEO" })).toBeVisible();
+
+    // Act
+    await page.keyboard.press("ArrowRight");
+
+    // Assert: Devices, with Remote access.
+    await expect(shown(page).getByRole("region", { name: "Remote access" })).toBeVisible();
+    expect(await sidewaysScroll(page)).toBe(false);
 
     // Act
     await page.keyboard.press("Escape");
@@ -54,21 +73,37 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("Open Connectors in Settings shows the Connectors page, which the top bar no longer offers", async ({ page }) => {
-  // Arrange
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, snapshot());
-  await serveSettings(page);
-  await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button")).toHaveText(["Home", "Board", "Orchestration"]);
+for (const width of [1440, 390]) {
+  test(`the Connectors tab is the Connectors page, which the top bar no longer offers, with Settings widened to keep its places at its left, at ${width}px`, async ({ page }, testInfo) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, snapshot());
+    await play(page, fleet());
+    await serveSettings(page);
+    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button")).toHaveText(width === 1440 ? ["Home", "Board", "Orchestration"] : ["Board", "Orchestration"]);
+    await cog(page).click();
+    const narrow = (await settings(page).boundingBox())!.width;
 
-  // Act
-  await cog(page).click();
-  await settings(page).getByRole("button", { name: "Open Connectors" }).click();
+    // Act
+    await tab(page, "Connectors").click();
 
-  // Assert
-  await expect(settings(page)).toHaveCount(0);
-  await expect(page.getByRole("main", { name: "Connectors" })).toBeVisible();
-});
+    // Assert: the page, with its search, and its places at its left where
+    // the window has the room, in a wider panel.
+    await expect(shown(page).getByRole("searchbox", { name: "Search connectors" })).toBeVisible();
+    await expect(shown(page).getByRole("region", { name: "Needs a look", exact: true })).toBeVisible();
+    await expect(shown(page).getByRole("navigation", { name: "Where connectors live" })).toBeVisible({ visible: width === 1440 });
+    expect(narrow).toBe(Math.min(440, width));
+    await expect.poll(async () => (await settings(page).boundingBox())!.width).toBe(Math.min(960, width));
+    expect(await sidewaysScroll(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath(`settings-connectors-${width}.png`) });
+
+    // Act
+    await tab(page, "General").click();
+
+    // Assert: narrow again.
+    await expect.poll(async () => (await settings(page).boundingBox())!.width).toBe(Math.min(440, width));
+  });
+}
 
 test("Replay the tour in Settings closes it and starts the tour", async ({ page }) => {
   // Arrange

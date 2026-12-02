@@ -1,21 +1,31 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AppBadgeSetting } from "./app-badge-setting";
 import { CeoSettings } from "./ceo-settings";
 import { ChatStyleSetting } from "./chat-style-setting";
+import { ConnectorsPage } from "./connectors-page";
 import { Icon } from "./Icon";
 import { RemoteAccessSetting } from "./remote-access-setting";
 import type { Snapshot } from "./types";
 import { WorkerMachines } from "./worker-machines";
 import "./settings-panel.css";
 
+export type SettingsTab = "General" | "Connectors" | "CEO" | "Devices";
+
 // Settings (#3041): the board's settings in one side panel that the top bar's
-// cog opens, each one press further. Each control works as it did where it
-// came from, and Connectors opens its page as the top bar's tab did. The
-// panel arrives the first time it opens, never with Home. It is a modal
-// dialog, so X, Escape or a press beside it closes it, and the keyboard goes
-// back to the cog.
-export function SettingsPanel({ snapshot, connected, canTour, onClose, onTour, onConnectors }: {
-  snapshot: Snapshot; connected: boolean; canTour: boolean; onClose: () => void; onTour: () => void; onConnectors: () => void;
+// cog opens, in tabs, each setting one press further. Each control works as
+// it did where it came from, and the Connectors tab is the Connectors page
+// itself, for which the panel widens so its places stay at its left (the
+// Overlord, 2026-12-02: "connectors will just be apart of the settings" and
+// "clean settings tbss"). The panel arrives the first time it opens, never
+// with Home. A tab is drawn the first time it is shown and kept while
+// Settings is open, so a choice not yet saved, as the CEO's harness, outlasts
+// a look at another tab. It is a modal dialog, so X, Escape or a press beside
+// it closes it, and the keyboard goes back to what opened it. A question a tab
+// asks, as Connectors' Add, is a dialog over it whose Escape React hands up to
+// Settings too, so Settings closes only on its own.
+export function SettingsPanel({ snapshot, connected, canTour, tab, onTab, onClose, onTour, onRepair }: {
+  snapshot: Snapshot; connected: boolean; canTour: boolean; tab: SettingsTab; onTab: (tab: SettingsTab) => void;
+  onClose: () => void; onTour: () => void; onRepair: (key: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -24,35 +34,41 @@ export function SettingsPanel({ snapshot, connected, canTour, onClose, onTour, o
     element?.showModal();
     return () => { element?.close(); if (source instanceof HTMLElement && source.isConnected) source.focus(); };
   }, []);
-  return <dialog ref={dialog} className="settings-panel" aria-labelledby="settings-title"
+  const [drawn, setDrawn] = useState<SettingsTab[]>([tab]);
+  if (!drawn.includes(tab)) setDrawn([...drawn, tab]);
+  const tabs: SettingsTab[] = snapshot.example ? ["General", "Connectors", "CEO"] : ["General", "Connectors", "CEO", "Devices"];
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const next = tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
+    onTab(next);
+    document.getElementById("settings-tab-" + next)?.focus();
+  };
+  return <dialog ref={dialog} className={"settings-panel" + (tab === "Connectors" ? " is-wide" : "")} aria-labelledby="settings-title"
     onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onCancel={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); onClose(); }}
     onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="settings-body">
       <header className="settings-head">
         <h2 id="settings-title">Settings</h2>
         <button className="icon-button" aria-label="Close settings" onClick={onClose}><Icon name="close" /></button>
       </header>
-      <section aria-labelledby="settings-general">
-        <h3 id="settings-general">General</h3>
-        {canTour && <button className="labelled-button" onClick={onTour}><Icon name="question" />Replay the tour</button>}
-        <ChatStyleSetting />
-        {!snapshot.example && <AppBadgeSetting instance={snapshot.instance} />}
-      </section>
-      <section aria-labelledby="settings-connectors">
-        <h3 id="settings-connectors">Connectors</h3>
-        <p className="muted">What the fleet can reach, where each connector lives, and what needs a look.</p>
-        <button className="labelled-button" onClick={onConnectors}><Icon name="plug" />Open Connectors<Icon name="next" /></button>
-      </section>
-      <section aria-labelledby="settings-ceo">
-        <h3 id="settings-ceo">CEO</h3>
-        <CeoSettings snapshot={snapshot} />
-      </section>
-      {!snapshot.example && <section aria-labelledby="settings-devices">
-        <h3 id="settings-devices">Devices</h3>
-        <RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
-        <WorkerMachines />
-      </section>}
+      <div className="settings-tabs" role="tablist" aria-label="Settings" onKeyDown={move}>
+        {tabs.map((each) => <button key={each} type="button" role="tab" id={"settings-tab-" + each} aria-selected={each === tab} aria-controls={"settings-tab-panel-" + each} tabIndex={each === tab ? 0 : -1} onClick={() => onTab(each)}>{each}</button>)}
+      </div>
+      {drawn.map((each) => <div key={each} className="settings-tab-panel" role="tabpanel" id={"settings-tab-panel-" + each} aria-labelledby={"settings-tab-" + each} hidden={each !== tab}>
+        {each === "General" ? <>
+          {canTour && <button className="labelled-button" onClick={onTour}><Icon name="question" />Replay the tour</button>}
+          <ChatStyleSetting />
+          {!snapshot.example && <AppBadgeSetting instance={snapshot.instance} />}
+        </> : each === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={onRepair} />
+        : each === "CEO" ? <CeoSettings snapshot={snapshot} />
+        : <>
+          <RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
+          <WorkerMachines />
+        </>}
+      </div>)}
     </div>
   </dialog>;
 }

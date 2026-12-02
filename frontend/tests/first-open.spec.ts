@@ -155,7 +155,7 @@ test("reopening with the saved CEO running keeps the board and its Restart contr
 
   // Act
   await page.reload();
-  const settings = await openSettings(page);
+  const settings = await openSettings(page, "CEO");
 
   // Assert
   await expect(board(page)).toBeVisible();
