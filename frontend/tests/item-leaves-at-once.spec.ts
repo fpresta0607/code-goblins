@@ -118,7 +118,7 @@ async function expectGone(page: Page, says: string) {
 }
 
 const WAYS = [
-  { name: "a question he answers", item: { questions: [question] }, says: ASKS, pick: "Merge it", open: "", press: "dialog.question-modal .send-decision", kind: "ceo_answer", heading: "Sending" },
+  { name: "a question he answers", item: { questions: [question] }, says: ASKS, pick: "", open: "", press: "dialog.question-modal button.question-choice.primary", kind: "ceo_answer", heading: "Sending" },
   { name: "a question he dismisses", item: { questions: [question] }, says: ASKS, pick: "", open: "", press: 'dialog.question-modal [aria-label="Skip this card"]', kind: "question_clear", heading: "Dismissed" },
   { name: "a goblin's wait he dismisses", item: { reviews: [wait] }, says: WAITS, pick: "", open: "", press: 'dialog.question-modal [aria-label="Skip this card"]', kind: "review_clear", heading: "Cleared" },
   { name: "a review he clears", item: { reviews: [proof] }, says: "Do the proof screenshots read well?", pick: "", open: "", press: 'dialog.question-modal [aria-label="Skip this card"]', kind: "review_clear", heading: "Cleared" },
@@ -133,11 +133,10 @@ test("an answer waiting for the Codex composer reads Queued with its reason", as
   await boardAsked(page, { questions: [question] }, ASKS);
   await send(page, "snapshot", { ...asking({ questions: [question] }), ceo_harness: "codex", revision: 3 });
   await openCard(page, ASKS);
-  await card(page).getByText("Merge it", { exact: true }).click();
   await recordDoneCards(page);
 
   // Act
-  await card(page).locator(".send-decision").click();
+  await card(page).getByText("Merge it", { exact: true }).click();
 
   // Assert
   await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^Queued/));
@@ -230,11 +229,10 @@ test.describe("in the desktop window's size, with the CEO's panel open", () => {
     await expect(badge(page)).toHaveAccessibleName("Command Center, 1 waiting on you");
     await expect(toasts(page)).toHaveCount(0);
     await openCard(page, ASKS);
-    await card(page).getByText("Merge it", { exact: true }).click();
     await testInfo.attach("the question, before he answers", { body: await page.screenshot(), contentType: "image/png" });
 
     // Act
-    const shown = await clickAndLook(page, "dialog.question-modal .send-decision");
+    const shown = await clickAndLook(page, "dialog.question-modal button.question-choice.primary");
 
     // Assert
     expect(shown).toEqual({ painted: false, toasts: 0, badge: "Command Center", bar: expect.stringContaining("All quiet"), command: "", card: "Sending" });
@@ -251,8 +249,7 @@ test("a snapshot taken before his answer and arriving after it does not bring th
   const supervisor = await actions(context);
   await boardAsked(page, { questions: [question] }, ASKS);
   await openCard(page, ASKS);
-  await card(page).getByText("Merge it", { exact: true }).click();
-  await clickAndLook(page, "dialog.question-modal .send-decision");
+  await clickAndLook(page, "dialog.question-modal button.question-choice.primary");
   supervisor.accept();
   await expect(card(page)).toBeHidden();
 
@@ -273,8 +270,7 @@ test("an ID published again after its item closed shows its count and its CEO ba
   const supervisor = await actions(context);
   await boardAsked(page, { questions: [question] }, ASKS);
   await openCard(page, ASKS);
-  await card(page).getByText("Merge it", { exact: true }).click();
-  await clickAndLook(page, "dialog.question-modal .send-decision");
+  await clickAndLook(page, "dialog.question-modal button.question-choice.primary");
   supervisor.accept();
   await expect(card(page)).toBeHidden();
   await send(page, "snapshot", asking({ questions: [{ ...question, status: "succeeded", answer: "Merge it", answer_kind: "option", answered_option: "Merge it", answered_by: "overlord", answered_at: "2026-10-02T11:05:00Z" }] }, 3));
@@ -386,7 +382,6 @@ test("a late refusal for an old publication does not mark the reused question's 
   await boardAsked(page, { questions: [question] }, ASKS);
   await openCard(page, ASKS);
   await card(page).getByText("Merge it", { exact: true }).click();
-  await card(page).getByRole("button", { name: "Send decision" }).click();
   await expect.poll(() => supervisor.posted.length).toBe(1);
   await card(page).getByRole("button", { name: "Close the Command Center" }).click();
   const again = "May I merge the next release train?";
@@ -413,8 +408,7 @@ test("a send the board refuses puts the item back, with a few words of why", asy
   const supervisor = await actions(context);
   await boardAsked(page, { questions: [question] }, ASKS);
   await openCard(page, ASKS);
-  await card(page).getByText("Merge it", { exact: true }).click();
-  await clickAndLook(page, "dialog.question-modal .send-decision");
+  await clickAndLook(page, "dialog.question-modal button.question-choice.primary");
   await expectGone(page, ASKS);
 
   // Act
@@ -465,10 +459,9 @@ test("a second board drops the item he answered on the first before any snapshot
   await openCard(other, ASKS);
   await recordDoneCards(other);
   await openCard(page, ASKS);
-  await card(page).getByText("Merge it", { exact: true }).click();
 
   // Act: he answers on the first board; no snapshot reaches either.
-  await clickAndLook(page, "dialog.question-modal .send-decision");
+  await clickAndLook(page, "dialog.question-modal button.question-choice.primary");
 
   // Assert
   await expect.poll(() => doneCards(other)).toContainEqual(expect.stringMatching(/^Answered/));
@@ -522,7 +515,6 @@ test("the CEO's bar names only a goblin's question his Command Center shows him,
   await testInfo.attach("the bar and the question it names", { body: await page.screenshot(), contentType: "image/png" });
   await openCard(page, RING);
   await card(page).getByText("Shrink to 1,000 m", { exact: true }).click();
-  await card(page).locator(".send-decision").click();
   await expect(card(page)).toBeVisible();
   await expect(card(page)).toContainText("Sending");
   supervisor.accept();

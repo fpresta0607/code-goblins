@@ -1075,8 +1075,8 @@ func (s Service) goblinProgram(kind harness.Kind, launch harness.Launch, userEnv
 // usersHome is the home the user's environment userEnv names, as goblins
 // resolves one: GOBLINS_HOME, by its old name where a release before the
 // rename set that, or else the per-user home it names (home.DefaultRootIn),
-// under LOCALAPPDATA on Windows and XDG_DATA_HOME or HOME on Linux. It is
-// empty when userEnv names neither.
+// under LOCALAPPDATA on Windows and XDG_DATA_HOME or HOME on Linux and macOS.
+// It is empty when userEnv names neither.
 func usersHome(userEnv []string) string {
 	if root := cutover.SettingIn(userEnv, "GOBLINS_HOME"); root != "" {
 		return root
