@@ -59,7 +59,7 @@ async function expectHisChoices(page: Page) {
   await expect(card.locator(".question-body")).toContainText(DECISION);
   await expect(card.locator(".question-choice .question-option > span:first-child")).toHaveText([RECOMMENDED, CHOICES[0], CHOICES[2], "Other"]);
   await expect(card.locator(".question-choice").filter({ has: page.locator(".recommendation") })).toHaveText(RECOMMENDED + "Recommended");
-  await expect(card.getByRole("radio")).toHaveCount(CHOICES.length + 1);
+  await expect(card.locator("button.question-choice")).toHaveCount(CHOICES.length + 1);
 }
 
 test("a his step logged with choices offers them and Other in the Command Center", async ({ page }) => {

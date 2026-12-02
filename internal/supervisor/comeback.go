@@ -28,6 +28,11 @@ import (
 type Comeback struct {
 	// SignedIn is when this Windows sign-in began.
 	SignedIn func() (time.Time, error)
+	// FleetEnded is when the fleet before this supervisor's had ended with
+	// every process in it, as Task Manager's End task or a crash of its
+	// supervisor ends it, and zero where it had not. Like a restart, that
+	// ended every terminal of the fleet, so what it ended comes back.
+	FleetEnded time.Time
 	// CEO brings the CEO back in its terminal after a restart or sign-out, on
 	// its own conversation where that is small enough and on a new one where
 	// not, and says why it did not come back.
@@ -37,7 +42,7 @@ type Comeback struct {
 	// message he sent it while none ran, and says why it did not come back.
 	CEOEnded func(ctx context.Context, why string) error
 	// Goblin brings one goblin back in place, in its own session, and tells
-	// it the machine restarted.
+	// it the machine restarted or Code Goblins ended.
 	Goblin func(ctx context.Context, id string) GoblinComeback
 	// GoblinForMessage brings one goblin back in place, in its own session,
 	// for a message he sent it while its terminal did not run, and tells it
@@ -140,18 +145,37 @@ func (s *Service) launchRoom(memory Memory, harness string) error {
 	return CheckLaunch(memory, room, harness, disk)
 }
 
+// comebackSince is where the comeback's sign-in before ends: when this
+// sign-in began, or the latest end of a fleet with every process in it since,
+// which this supervisor found (Comeback.FleetEnded) or one before it in this
+// sign-in recorded as its comeback's start. The caller holds s.comeback.
+func (s *Service) comebackSince() (time.Time, error) {
+	since, err := s.signInBegan()
+	if err != nil {
+		return time.Time{}, err
+	}
+	if fleetEnded := s.Options.Comeback.FleetEnded; fleetEnded.After(since) {
+		since = fleetEnded
+	}
+	if prior, err := state.ReadComeback(s.Store.Home.State); err == nil && prior.SignedIn.After(since) {
+		since = prior.SignedIn
+	}
+	return since, nil
+}
+
 // planComeback returns the comeback for this sign-in, planned and recorded
 // the first time a supervisor asks in it. A home with no record has none from
 // the sign-in before, so its first comeback brings nothing back and only
 // marks where this sign-in began. The caller holds s.comeback.
 func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 	directory := s.Store.Home.State
-	if _, err := s.signInBegan(); err != nil {
+	since, err := s.comebackSince()
+	if err != nil {
 		return state.Comeback{}, false, fmt.Errorf("nothing comes back after a restart: %w", err)
 	}
 	prior, err := state.ReadComeback(directory)
 	switch {
-	case err == nil && prior.SignedIn.Equal(s.signedIn):
+	case err == nil && prior.SignedIn.Equal(since):
 		isChanged := false
 		for index := range prior.Goblins {
 			entry := &prior.Goblins[index]
@@ -168,17 +192,25 @@ func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 		}
 		return prior, false, err
 	case errors.Is(err, os.ErrNotExist):
-		record := state.Comeback{SignedIn: s.signedIn, Planned: now}
+		record := state.Comeback{SignedIn: since, SignInBegan: s.signedIn, Planned: now}
 		return record, true, state.WriteComeback(directory, record)
 	case err != nil:
 		return state.Comeback{}, false, fmt.Errorf("nothing comes back after a restart: %w", err)
 	}
-	record := state.Comeback{SignedIn: s.signedIn, Planned: now}
+	record := state.Comeback{SignedIn: since, SignInBegan: s.signedIn, Planned: now}
 	// What ran in the sign-in before this one says so in two places that do
 	// not outlast each other: its host's record, which the host removes when
 	// its terminal's program ends first, as a restart can end it, and the
-	// registration of the CEO's program, which stays.
-	isSignInBefore := func(at time.Time) bool { return !at.Before(prior.SignedIn) && at.Before(s.signedIn) }
+	// registration of the CEO's program, which stays. The sign-in before
+	// began when the prior record's sign-in did, not at an end of the fleet
+	// that record was planned for, since a CEO that outlived that end ran in
+	// that sign-in from before it. A record an earlier build wrote has no
+	// SignInBegan, and its SignedIn is when its sign-in began.
+	signInBeforeBegan := prior.SignInBegan
+	if signInBeforeBegan.IsZero() {
+		signInBeforeBegan = prior.SignedIn
+	}
+	isSignInBefore := func(at time.Time) bool { return !at.Before(signInBeforeBegan) && at.Before(since) }
 	if primary, _, err := readPrimary(directory); err == nil && !CEORuns(directory) {
 		terminal, recordErr := host.ReadRecord(directory, NativeCEOTerminal)
 		isEnded := prior.CEO != nil && prior.CEO.State == state.ComebackWaiting || recordErr == nil && isSignInBefore(terminal.Started) || primary.Host != "" && isSignInBefore(primary.Process.Start)
@@ -215,7 +247,7 @@ func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 		if lifecycle, err := state.ReadLifecycle(directory, meta.ID); err == nil && !lifecycle.LeavesRunning(directory, meta) {
 			continue
 		}
-		if terminal, err := host.ReadRecord(directory, meta.ID); err == nil && !terminal.Started.Before(s.signedIn) || NativeTerminalRuns(directory, meta.ID) {
+		if terminal, err := host.ReadRecord(directory, meta.ID); err == nil && !terminal.Started.Before(since) || NativeTerminalRuns(directory, meta.ID) {
 			continue
 		}
 		entry := state.ComebackEntry{ID: meta.ID, Generation: meta.SpawnGen, State: state.ComebackWaiting}

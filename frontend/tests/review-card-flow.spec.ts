@@ -198,7 +198,6 @@ for (const decision of [
     await expect(card(page).getByRole("form", { name: decision.question.text })).toBeVisible();
     await expect(card(page).locator(".stack-count")).toHaveCount(0);
     await card(page).getByText("Build all but the site plan editor", { exact: true }).click();
-    await card(page).locator(".send-decision").click();
     await expect.poll(() => posted.map((body) => body.kind)).toEqual([decision.kind]);
     // The supervisor records his answer and closes the wait that followed it
     // in the same change.

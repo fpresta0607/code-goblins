@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -48,7 +49,11 @@ const buildMarker = "\x00CEO-TEST-BUILD:"
 //     state/test-tampered-ran behind if it ever runs.
 //
 // A supervisor started with GOBLINS_TEST_SERVE_DEAF never honours a stop request,
-// as one busy with work of its own does not, so whoever stops it ends it.
+// as one busy with work of its own does not, so whoever stops it ends it. One
+// started with serveFleetVariable owns the home's fleet as goblins serve does
+// (serveFleet), lets it go when it honours a stop request, and says in
+// fleetAfterEndFile whether the fleet before it had ended with every process
+// in it.
 func standInBuild() (string, bool) {
 	program, err := os.Executable()
 	if err != nil {
@@ -181,6 +186,13 @@ func standInServe(build string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	if os.Getenv(serveFleetVariable) != "" {
+		fleetEnded, leave := serveFleet(context.Background(), standInHome(), os.Stderr)
+		defer leave()
+		if err := os.WriteFile(filepath.Join(stateDir, fleetAfterEndFile+strconv.Itoa(os.Getpid())), []byte(strconv.FormatBool(!fleetEnded.IsZero())), 0o600); err != nil {
+			return 1
+		}
+	}
 	if err := writeBoardRecord(stateDir, boardRecord{PID: os.Getpid(), URL: "http://" + listener.Addr().String()}); err != nil {
 		return 1
 	}
@@ -221,6 +233,14 @@ func standInServe(build string) int {
 const (
 	servedUntilFile = "test-serve-stopped"
 	heldUntilFile   = "test-held-released"
+)
+
+// serveFleetVariable has a stand-in supervisor own the home's fleet, and
+// fleetAfterEndFile, with its pid after it, under the home's state is where it
+// says whether the fleet before it had ended with every process in it.
+const (
+	serveFleetVariable = "GOBLINS_TEST_SERVE_FLEET"
+	fleetAfterEndFile  = "test-fleet-after-end-"
 )
 
 // stamp writes the time now to path.

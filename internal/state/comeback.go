@@ -18,16 +18,22 @@ const (
 	ComebackStopped = "stopped"
 )
 
-// Comeback is what the supervisor brings back after the restart or sign-out
-// that ended the sign-in before SignedIn: the CEO first, then each goblin that
-// was working, in state/comeback.json. A record for the sign-in under way
-// says the comeback was planned, so a supervisor that starts again in it,
-// as an update restarts it, carries on rather than plans again.
+// Comeback is what the supervisor brings back after what ended every terminal
+// before SignedIn, the restart or sign-out that ended the sign-in before or
+// an end of the fleet with every process in it: the CEO first, then each
+// goblin that was working, in state/comeback.json. A record for the sign-in
+// under way says the comeback was planned, so a supervisor that starts again
+// in it, as an update restarts it, carries on rather than plans again.
 type Comeback struct {
-	SignedIn time.Time       `json:"signed_in"`
-	Planned  time.Time       `json:"planned"`
-	CEO      *ComebackEntry  `json:"ceo,omitempty"`
-	Goblins  []ComebackEntry `json:"goblins,omitempty"`
+	SignedIn time.Time `json:"signed_in"`
+	// SignInBegan is when the Windows sign-in the record was planned in
+	// began, which is before SignedIn when the fleet ended within it. A
+	// record an earlier build wrote has none, and its SignedIn is when its
+	// sign-in began.
+	SignInBegan time.Time       `json:"sign_in_began,omitzero"`
+	Planned     time.Time       `json:"planned"`
+	CEO         *ComebackEntry  `json:"ceo,omitempty"`
+	Goblins     []ComebackEntry `json:"goblins,omitempty"`
 }
 
 // ComebackEntry is the CEO or one goblin: for a goblin, its id and the spawn
