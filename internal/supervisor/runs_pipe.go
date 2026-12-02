@@ -66,12 +66,14 @@ func (s *Service) answerRunRequest(ctx context.Context, pid int, identified erro
 	var reply pipeReply
 	var req runPipeRequest
 	switch {
-	case identified != nil:
-		reply.Error = "the supervisor could not tell which process sent the request: " + identified.Error()
 	case readErr != nil:
 		reply.Error = "the run request was incomplete or over its size limit"
 	case json.Unmarshal(line, &req) != nil:
 		reply.Error = "the run request is not valid JSON"
+	// A report's sender hangs up once it is sent, after which macOS no
+	// longer names it (#3170), and a look needs no sender.
+	case identified != nil && req.Kind != "reported":
+		reply.Error = "the supervisor could not tell which process sent the request: " + identified.Error()
 	default:
 		var err error
 		ctx, cancel := context.WithTimeout(ctx, requestTimeout(req))
