@@ -103,8 +103,8 @@ export function isPastPoolLine(memory: Memory | null): boolean {
 // The pools' meter under the memory meter: red past the line.
 export function poolState(memory: Memory): { tone: "ready" | "under"; text: string } {
   return isPastPoolLine(memory)
-    ? { tone: "under", text: `The kernel's pools hold ${held(kernelPools(memory))} GB, past the ${held(memory.pool_line)} GB line: Restart PC in the CEO's panel frees them.` }
-    : { tone: "ready", text: `The kernel's pools hold ${held(kernelPools(memory))} GB, under the ${held(memory.pool_line)} GB line.` };
+    ? { tone: "under", text: `Windows holds ${held(kernelPools(memory))} GB of memory for itself, past the ${held(memory.pool_line)} GB line: Restart PC in the CEO's panel frees it.` }
+    : { tone: "ready", text: `Windows holds ${held(kernelPools(memory))} GB of memory for itself, under the ${held(memory.pool_line)} GB line.` };
 }
 
 // The pools' bar spans twice the line, so the line sits at its middle: the

@@ -249,7 +249,7 @@ The board reads none of it: whatever the scheduler did, no text sits under a met
 It also carries the kernel's paged and nonpaged pool sizes, read with `GetPerformanceInfo`, since a pool that keeps growing is a driver leaking memory, `pool_line`, the line past which the PC is better restarted, `pool_growth`, the pool tags that grew most since the Windows sign-in began, and, while commit is the tighter of the two, `holders`: the three apps holding the most commit, each counting its first process and every process it started, so the Codex app's MCP servers count as its program rather than as python, read from one system process list.
 It also carries `handle_holder`, the process holding the most handles open, by its pid, program, start and count, read from the same kind of system process list, which opens no process, with its command line only when it holds a million or more.
 The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free (memory plus page file)" when it is commit and followed by one line naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
-Under it, **Kernel pools** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
+Under it, **Held by Windows** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
 The pools are memory Windows holds for drivers that no goblin can use and that only a restart of the PC frees once a driver leaks it.
 
 The supervisor's minute memory reading keeps a record of the pools for each Windows sign-in in `state/kernel-pools.json`: once every 15 minutes a sample of both pools' sizes, two weeks of them at most, and in the sign-in's first and last sample what each pool tag holding a megabyte or more held, read with `NtQuerySystemInformation`'s pool tag list, which needs no administrator rights.
@@ -267,7 +267,7 @@ The line is 10.96 less 3.3, 7.66 GB, kept at 7.5 so the board offers the restart
 Past the line **Restart PC** shows on the line under the CEO panel's header row, before Update, on the board on this PC only: a board at any other address, his private board included, never shows it, as it never turns AFK mode on.
 His press asks once, in a question that lists what the restart does, with Cancel focused, and his Restart PC sends `POST /api/pc/restart`.
 Past the token and origin checks the supervisor takes it only from a board it proves the Overlord's own on this PC, as it proves one for AFK mode's on, refusing a press through his private board, through a proxy or from a browser an agent started with one short sentence under the button while the CEO is told what it found.
-It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart runs.
+It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart or a [quit](#quitting) runs.
 Then, in order, it:
 
 1. Tells the CEO first, with a `memory` wake keyed `restart`: what the pools hold, what happens next, and to start, resume and merge nothing and end its turn.
@@ -2271,8 +2271,8 @@ If `goblins` exits 0 without naming both the board and state folder, as an older
 Sixteen lines hold all that `goblins` says about a supervisor that did not start: what to do, where `serve.log` is, and the end of that log.
 For installation from source with `.\install.cmd -Dev`, see [To work on it](https://github.com/fpresta0607/code-goblins/blob/main/docs/install.md#to-work-on-it).
 The one-line install puts it in the home from a release whose `SHA256SUMS` lists it, as releases from v0.4.0 on do, and `goblins update` carries one that sits beside the candidate into the home once the candidate serves.
-It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, and `/api/announce`, where it claims each of those before it notifies it.
-It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu ends it.
+It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, `/api/announce`, where it claims each of those before it notifies it, and `state\quit.json`, which it also reads every 3 seconds for a quit that ended after it started.
+It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu or a [quit of Code Goblins](#quitting) ends it.
 It follows the supervisor to a new address, loads the board again when a supervisor that was down answers, and opens in the default browser every way off the board the page takes: a link that opens a new tab, a link that opens in the same tab and a script that sets the page's location alike, so the window always shows the board.
 A link it cannot open, such as an address of another scheme or one the window could not hand to the default browser, is said in the board with its address to copy, until it is closed.
 A PDF preview's browser-local `blob:` address opens only inside the board's page, so the window refuses it without a word, and the card's Download PDF stays the way to the file.
@@ -2349,6 +2349,42 @@ The snapshot's `comeback` carries the record for the board's line, and each wait
 A goblin that still waits has no running session, so it reads `Paused: comes back when memory frees` and its card is drawn as a paused one, with no running clock: it keeps its place in In progress, and the CEO's bar does not count it as at work.
 An example board brings nothing back.
 
+<a id="quitting"></a>
+
+### Quitting
+
+The board's **Quit**, on the line under the CEO's header row, and `goblins quit` end every process the fleet started, and nothing else (#3050).
+Quit shows only on a board on this PC whose supervisor owns a fleet ([The fleet's job](#the-fleets-job)), asks once, with Cancel focused, and his Quit sends `POST /api/quit`.
+Only a board or a terminal of the Overlord's own quits, proven as AFK mode's switch is, so a goblin, a gate agent or his private board cannot.
+A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
+
+A quit runs in this order, and first tells the CEO.
+It waits up to 2 minutes for a start or a change of a goblin under way to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
+Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
+A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
+The runs in the machine's heavy line end, and then the CEO's turn, for up to 3 minutes.
+The gate daemon and every agent and run under it end, by the pid its home records and the processes under that pid, unless a move of the gate's home holds it, or the process with that pid started after its pid file was written, so it is a program Windows gave the pid to after the daemon ended.
+The daemon serves every home on the machine, so the runs another home has in it end too.
+Each WSL distribution that only the fleet's own `wsl.exe` ran in, one in the fleet's job or under a goblin's host the quit ends by its record, stops with `wsl --terminate`.
+One that a program outside Code Goblins runs in too is left running.
+So is one while a program outside Code Goblins runs from the package WSL records for it, as its own launcher, such as `ubuntu.exe` opened from the Start menu, does without a `wsl.exe`.
+Docker Desktop's own distributions are never stopped, and none is when the fleet's or the machine's processes, what a `wsl.exe` runs in, what package a program of the Overlord's account runs from, WSL's record of its distributions or the default distribution cannot be read.
+A program whose process or token his account may not read, as Windows audio's, runs as another account, and WSL keeps each account's distributions apart, so it runs from none of his packages.
+A service a distribution runs by itself, with no `wsl.exe` on Windows, cannot be told apart, so it stops with a distribution only the fleet's `wsl.exe` ran in.
+Then every other process in the fleet's job ends, the CEO's terminal among them.
+Last, each goblin's host that runs outside the fleet's job, as one a stopped supervisor left running, ends with every process under it, by its host record.
+A goblin that does not pause does not hold the quit up: its terminal ends all the same, the quit names it, and the comeback brings it back.
+Each process ends by pid, as the fleet's job, the gate daemon's recorded tree or a host's record proves it the fleet's, never by its name.
+
+The quit says how many processes ended, of which programs, what it left running and why, and the free memory before and after, such as "Ended 41 processes: 22 goblins.exe, 12 claude.exe and 7 node.exe. Free memory went from 3.1 GB to 19.7 GB, so 16.6 GB came back."
+The board's line shows it, `goblins quit` prints it, the home keeps it in `state\quit.json`, and the desktop window shows it in a message and then closes.
+The snapshot's `quittable` says the board owns a fleet it can quit, and its `quit` says `quitting` while the fleet stops and `ended`, with its `report`, once it has.
+A few seconds later the supervisor ends without letting go of the fleet's job.
+A stop or Ctrl-C while a quit runs lets the fleet go, as any stop does, so what the quit had not yet ended runs on.
+
+When Code Goblins opens again, its supervisor started after the one that quit, so the scheduler resumes each goblin the quit paused, one at a time as memory allows, through its handoff.
+The quit ended the fleet without letting it go, so the comeback brings back the CEO, and any goblin the quit could not pause, as after a restart.
+
 <a id="the-fleets-job"></a>
 
 ### The fleet's job
@@ -2377,10 +2413,11 @@ A stop, an update and the first start of a home bring nothing back early.
 
 Some processes stay outside the job:
 
-- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end leaves it and its agents running (#3060).
-- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends.
-- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end leaves them running until they end or the machine restarts.
-- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it.
+- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end in Task Manager leaves it and its agents running (#3060). A quit ends them by the pid its home records.
+- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends. A quit stops each distribution only the fleet's `wsl.exe` ran in.
+- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end in Task Manager leaves them running. A quit ends them by their host records.
+- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it, a quit included (#3075).
+- A machine service a goblin started, as Docker Desktop, runs in the fleet's job and ends with it, a quit included, though it serves the whole machine.
 
 Only Windows keeps a fleet, so elsewhere the board's end leaves every goblin running, as before.
 

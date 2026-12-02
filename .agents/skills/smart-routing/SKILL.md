@@ -1,6 +1,6 @@
 ---
 name: smart-routing
-description: Use when the CEO selects or revisits a worker's model and reasoning effort before dispatch, after failed verification or new complexity, or for an independent helper assignment, in any supported CEO harness.
+description: Use when the CEO selects or revisits a worker's model, reasoning effort and the skills its brief names before dispatch, after failed verification or new complexity, or for an independent helper assignment, in any supported CEO harness.
 ---
 
 # Smart routing
@@ -56,6 +56,25 @@ These are starting judgments, not claims of measured speed; use only supported e
 Do not lower effort to compensate for an incapable model.
 Reassess on new complexity or failed verification before spending another attempt; retain the task's existing repair budget.
 A handed-back Test failure already moves the task's implement worker up one tier of the table's `tiers` by rule, recorded as a `role-escalated:` status line, so reassess the lead's own lane rather than the worker's.
+
+## Name the task's skills
+
+A worker left to choose loads every skill whose description seems to fit, and several repeat each other or the repository's own rules.
+Write the skills its task type loads on the brief's Delivery `skills:` line, separated by commas, or `none`: the spawn tells the worker to load those before it starts and no other that repeats them.
+
+| Task type | Load | Skip |
+| --- | --- | --- |
+| Documentation only | None, or `lavish` when a page is asked for | Every coding and testing skill |
+| Board frontend | `frontend-design` for a visual change, `chrome-devtools-axi` for a live look | `e2e-testing`, `ui-styling`, `ui-ux-pro-max` and the Vercel skills, which repeat the repository's own Playwright set-up |
+| Go code | `superpowers:systematic-debugging` for a bug, `superpowers:test-driven-development` for its regression test | `golang-testing` and `golang-patterns`, which repeat CONTRIBUTING.md |
+| Gate engine (no-mistakes) | As Go code | `no-mistakes`, which drives a gate and is not needed to change one |
+| Python service | `python-testing` only when the task writes new fixtures | |
+| Rust | `rust-testing` only when the task writes new tests | |
+| iOS | None | |
+| Scout | `lavish` for its page, `reverse-engineer-site` for a site inventory | Every coding and testing skill |
+
+Name each skill as its harness lists it.
+A task of two types loads both rows' skills, and one of no row loads none.
 
 ## Express and verify the decision
 

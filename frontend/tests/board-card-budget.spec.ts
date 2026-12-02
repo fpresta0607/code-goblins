@@ -87,5 +87,5 @@ test("at 390 by 844 the first queued card appears before machine meters on the f
   expect(cardBox.y).toBeGreaterThanOrEqual(0);
   expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(844);
   expect(meters.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height);
-  for (const name of ["Memory", "Kernel pools", "Disk", "CPU", "GPU"]) await expect(column.getByRole("group", { name, exact: true })).toBeVisible();
+  for (const name of ["Memory", "Held by Windows", "Disk", "CPU", "GPU"]) await expect(column.getByRole("group", { name, exact: true })).toBeVisible();
 });

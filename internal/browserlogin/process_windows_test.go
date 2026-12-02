@@ -77,10 +77,11 @@ func startChrome(t *testing.T, hosts []string) (Process, string) {
 }
 
 // navigate opens url in the browser's first page and returns the error text
-// Chrome gave for it, empty when it loaded, and the page's text.
+// Chrome gave for it, empty when it loaded, and the page's text. It waits as
+// long as setSignInCookie does, for the same reason (#2213).
 func navigate(t *testing.T, address, url string) (string, string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), devToolsWait)
 	defer cancel()
 	response, err := http.Get(address + "/json/list")
 	if err != nil {
@@ -452,10 +453,12 @@ func busyBeside(t *testing.T, process Process) {
 }
 
 // setSignInCookie signs process in with a cookie its profile keeps for a
-// day.
+// day. It waits up to devToolsWait because a fresh profile's Chrome answers
+// its first cookie or page load only once its network service has opened the
+// profile's cookie store, which took 27.2 s on a hosted runner (#2213).
 func setSignInCookie(t *testing.T, process Process) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), devToolsWait)
 	defer cancel()
 	socket, err := browserSocket(ctx, process.URL)
 	if err != nil {
@@ -473,10 +476,11 @@ func setSignInCookie(t *testing.T, process Process) {
 }
 
 // hasSignInCookie reports whether process holds the cookie setSignInCookie
-// gave its profile.
+// gave its profile. It waits as long as setSignInCookie does, for the same
+// reason.
 func hasSignInCookie(t *testing.T, process Process) bool {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), devToolsWait)
 	defer cancel()
 	socket, err := browserSocket(ctx, process.URL)
 	if err != nil {
@@ -495,6 +499,49 @@ func hasSignInCookie(t *testing.T, process Process) bool {
 	}
 	return slices.ContainsFunc(result.Cookies, func(cookie struct{ Name, Value string }) bool {
 		return cookie.Name == "standin-login" && cookie.Value == "accepted"
+	})
+}
+
+// A fresh profile's Chrome answers its first call that reaches its network
+// service, a cookie or a page load, only once that service has opened the
+// profile's cookie store. A hosted runner timed that first cookie at 27.2 s
+// alone, and the 30 s the helpers had then ran out in the Arrange of two
+// tests (#2213 and #2214). Holding the network service past those 30 s gives
+// the helpers that wait on any machine.
+func TestAFreshChromeSlowToOpenItsCookieStoreIsStillSignedInAndNavigated(t *testing.T) {
+	// Arrange
+	const hold = 32 * time.Second
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "the key page") }))
+	// The subtests run once this function has returned, so the page closes
+	// with the test's cleanup, not a defer.
+	t.Cleanup(page.Close)
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(page.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	process, _ := startChrome(t, []string{"localhost"})
+	held := holdNetworkService(t, process, hold)
+
+	// Act and Assert
+	t.Run("sign-in", func(t *testing.T) {
+		t.Parallel()
+		setSignInCookie(t, process)
+		if !hasSignInCookie(t, process) {
+			t.Fatal("the sign-in was not kept")
+		}
+		if waited := time.Since(held); waited < hold {
+			t.Fatalf("the sign-in finished %s into the network service's %s hold, so the hold never reached the cookie store", waited, hold)
+		}
+	})
+	t.Run("navigation", func(t *testing.T) {
+		t.Parallel()
+		failed, text := navigate(t, process.URL, "http://localhost:"+port+"/")
+		if failed != "" || text != "the key page" {
+			t.Fatalf("the recipe's host: error %q, text %q, want the page", failed, text)
+		}
+		if waited := time.Since(held); waited < hold {
+			t.Fatalf("the page loaded %s into the network service's %s hold, so the hold never reached the network service", waited, hold)
+		}
 	})
 }
 

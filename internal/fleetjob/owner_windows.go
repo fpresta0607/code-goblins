@@ -1,8 +1,10 @@
 package fleetjob
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -92,6 +94,18 @@ func (o *Owner) take(isMade bool) error {
 // terminal of it runs. A fleet an update took over, one after a stop that
 // let it go, and the first fleet of a home are not.
 func (o *Owner) IsAfterEnd() bool { return o.isAfterEnd }
+
+// Members are the live processes in the fleet's job, the owner among them,
+// sorted by pid.
+func (o *Owner) Members() ([]proc.Entry, error) {
+	return proc.JobMembers(o.job)
+}
+
+// EndOthers ends every process in the fleet's job but the owner, until none
+// is left or ctx ends, and returns those it ended (proc.EndJobBut).
+func (o *Owner) EndOthers(ctx context.Context) ([]proc.Entry, error) {
+	return proc.EndJobBut(ctx, o.job, os.Getpid())
+}
 
 // Release leaves every process in the fleet's job running when the owner
 // ends, for a supervisor that stops, as goblins stop and an update stop it:

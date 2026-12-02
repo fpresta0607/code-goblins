@@ -18,7 +18,7 @@ import (
 )
 
 func TestAdmissionBindsControllerSourceWithoutEditingHistory(t *testing.T) {
-	for _, scenario := range []string{"authored", "terminal", "wrong project", "missing predecessor", "wrong repository", "wrong branch", "foreign caller", "wrong head", "wrong tree", "abbreviated candidate", "dirty tracked", "dirty untracked", "dirty submodule", "git read fails", "wrong policy hash", "wrong policy class", "renewed review budget", "claims historical completeness", "missing terminal acceptance", "reused terminal generation", "wrong command", "unknown field", "trailing JSON", "non UTF-8", "oversized", "unreadable", "native refusal", "native unavailable"} {
+	for _, scenario := range []string{"authored", "authored new selection with proof", "terminal", "wrong project", "missing predecessor", "wrong repository", "wrong branch", "foreign caller", "wrong head", "wrong tree", "abbreviated candidate", "dirty tracked", "dirty untracked", "dirty submodule", "git read fails", "wrong policy hash", "wrong policy class", "renewed review budget", "claims historical completeness", "missing terminal acceptance", "reused terminal generation", "wrong command", "unknown field", "trailing JSON", "non UTF-8", "oversized", "unreadable", "native refusal", "native unavailable"} {
 		t.Run(scenario, func(t *testing.T) {
 			// Arrange. This persisted fixture is independent of the driver's query.
 			root, worktree := t.TempDir(), t.TempDir()
@@ -96,6 +96,8 @@ func TestAdmissionBindsControllerSourceWithoutEditingHistory(t *testing.T) {
 				payload["terminal_generation"] = "original-generation"
 			case "wrong command":
 				payload["terminal_generation"] = "independent-generation"
+			case "authored new selection with proof":
+				payload["predecessor_launch_assertion"] = map[string]interface{}{"trusted_sha": strings.Repeat("f", 40), "apply": true}
 			case "unknown field":
 				payload["repairs"] = 1
 			}
@@ -165,7 +167,7 @@ func TestAdmissionBindsControllerSourceWithoutEditingHistory(t *testing.T) {
 			result, digest, err := reader.Admit(t.Context(), project, caller, "fix/admission", operation, path, selection, []string{"NM_HOME=" + root})
 
 			// Assert
-			shouldInvoke := scenario == "authored" || scenario == "terminal" || scenario == "native refusal" || scenario == "native unavailable"
+			shouldInvoke := scenario == "authored" || scenario == "authored new selection with proof" || scenario == "terminal" || scenario == "native refusal" || scenario == "native unavailable"
 			if shouldInvoke {
 				if nativeCalls != 1 || len(digest) != 64 {
 					t.Fatalf("calls=%d digest length=%d err=%v", nativeCalls, len(digest), err)

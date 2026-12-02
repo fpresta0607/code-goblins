@@ -280,6 +280,61 @@ func TestAProcessJoinsTheFleetOnlyWhenItStartedWhenItWasRead(t *testing.T) {
 	}
 }
 
+// A goblin a stopped supervisor left running stays in the job that
+// supervisor held, which no later fleet can take in, so a quit ends it by its
+// host's record: the host and what its harness runs. A host of the fleet
+// that runs now, a process no host record names and a process the fleet did
+// not start are left to the rest of the quit, or running. A host whose
+// record cannot be read is named as one that may still run.
+func TestAQuitEndsTheGoblinsAStoppedSupervisorLeftRunningByTheirRecords(t *testing.T) {
+	// Arrange
+	stateDir := filepath.Join(t.TempDir(), "state")
+	owner, folder, stopped := startFleet(t, stateDir)
+	releaseFleet(t, folder)
+	end(owner.Process.Pid)
+	_, _, running := startFleet(t, stateDir)
+	outsider := startOutsider(t, stateDir)
+	if err := os.WriteFile(filepath.Join(stateDir, "hosts", "unreadable.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act: the quit reads the hosts outside the fleet, then ends each.
+	trees, left, err := OutsideFleet(stateDir)
+	var ended []proc.Entry
+	for _, tree := range trees {
+		treeEnded, treeErr := proc.EndTree(tree)
+		ended = append(ended, treeEnded...)
+		err = errors.Join(err, treeErr)
+	}
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || !strings.HasPrefix(left[0], "The goblin host unreadable may still run, since its record could not be read: ") {
+		t.Errorf("the quit says it left %q, want the host whose record could not be read", left)
+	}
+	awaitEnded(t, stopped, "owner", "gate-daemon", "gate-agent")
+	for _, role := range []string{"host", "harness", "test"} {
+		if !slices.ContainsFunc(ended, func(process proc.Entry) bool { return process.PID == stopped[role].PID }) {
+			t.Errorf("the stopped fleet's %s (pid %d) is not among those ended: %+v", role, stopped[role].PID, ended)
+		}
+	}
+	for _, role := range []string{"gate-daemon", "gate-agent"} {
+		if !stopped[role].isRunning() {
+			t.Errorf("the stopped fleet's %s, which no host record names, ended", role)
+		}
+	}
+	for role, member := range running {
+		if !member.isRunning() {
+			t.Errorf("the running fleet's %s (pid %d) ended", role, member.PID)
+		}
+	}
+	if !outsider.isRunning() {
+		t.Error("the process the fleet did not start ended")
+	}
+}
+
 // releaseFleet tells the owner of the stand-in fleet in folder to let it go,
 // as a supervisor that stops does, and waits until it has.
 func releaseFleet(t *testing.T, folder string) {

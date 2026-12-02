@@ -155,7 +155,7 @@ const afkWhat = "AFK mode is the Supreme Overlord's switch"
 
 // reopenTheWindow opens what a board in his desktop window tells the Overlord
 // when the supervisor refuses that window.
-const reopenTheWindow = "Quit Code Goblins from its tray icon, open it again from the Start menu, then "
+const reopenTheWindow = "Quit the window from its tray icon, open Code Goblins again from the Start menu, then "
 
 // askingCommand asks for AFK mode's switch from a terminal.
 var askingCommand = asker{
@@ -192,9 +192,10 @@ var (
 )
 
 // overlordsTerminal proves the process pid, which was running at connected,
-// runs in a terminal of the Overlord's own, and says which.
-func (s *Service) overlordsTerminal(pid int, connected time.Time) (string, error) {
-	ancestry, _, err := s.unmarked(pid, connected, askingCommand)
+// runs in a terminal of the Overlord's own, and says which. A refusal is in
+// who's words.
+func (s *Service) overlordsTerminal(pid int, connected time.Time, who asker) (string, error) {
+	ancestry, _, err := s.unmarked(pid, connected, who)
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +204,7 @@ func (s *Service) overlordsTerminal(pid int, connected time.Time) (string, error
 	// stop short of the desktop prove nothing, and Git Bash cuts the
 	// Overlord's own the same way, so the refusal says what to do.
 	if fromDesktop(ancestry) < 0 {
-		return "", errors.New(askingCommand.unproven)
+		return "", errors.New(who.unproven)
 	}
 	// The command itself is the first entry; the shell it was typed in is
 	// the next.
@@ -359,7 +360,7 @@ func (s *Service) ceoAtHisAsk(ctx context.Context, pid int, connected time.Time)
 // proven to be the registered CEO's.
 func (s *Service) switchAFK(ctx context.Context, pid int, connected time.Time, on bool, asked string) error {
 	if asked == "" {
-		from, err := s.overlordsTerminal(pid, connected)
+		from, err := s.overlordsTerminal(pid, connected, askingCommand)
 		if err != nil {
 			return err
 		}

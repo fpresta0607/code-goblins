@@ -153,6 +153,13 @@ func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 	if comeback == nil || comeback.CEOEnded == nil || s.Options.Example {
 		return nil
 	}
+	// A quit and the PC's restart end the CEO's terminal on purpose.
+	s.starts.Lock()
+	isStopping := s.isStoppingFleet()
+	s.starts.Unlock()
+	if isStopping {
+		return nil
+	}
 	stateDir := s.Store.Home.State
 	ceo := readCEOState(stateDir)
 	if ceo.registered {
@@ -216,7 +223,7 @@ func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 		return s.leaveCEOStopped(what, "This CEO came back another way: find why it ends, from its last transcript and its terminal's end in state\\hosts\\ceo.end, before it ends again.", now)
 	}
 	s.starts.Lock()
-	if s.isCEOComingBack {
+	if s.isCEOComingBack || s.isStoppingFleet() {
 		s.starts.Unlock()
 		return nil
 	}
