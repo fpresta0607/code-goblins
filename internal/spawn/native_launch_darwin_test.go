@@ -6,6 +6,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -186,5 +187,44 @@ func TestUserEnvironmentIsThisUsersAccountTemporaryFolderLocaleAndAgent(t *testi
 		if !slices.Contains(env, want) {
 			t.Errorf("environment %q lacks %s", env, want)
 		}
+	}
+}
+
+func TestUserEnvironmentTakesTheLocaleFromTheUsersPreferenceAlone(t *testing.T) {
+	// The runner's own bash profile exports LANG, so this login's shell reads
+	// no profile: what it prints of the locale is only what the seed gave it.
+	// Oracle: /usr/share/locale on every Mac holds en_US.UTF-8 and no en_DE.
+	tests := []struct {
+		name, locale string
+		want         []string
+	}{
+		{"a locale macOS has", "en_US@rg=gbzzzz", []string{"LANG=en_US.UTF-8"}},
+		{"a language and region macOS has no locale for", "en_DE", []string{"LC_CTYPE=UTF-8"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			login := fakeShell(t, "zsh", "")
+			bin := standInCommands(t, "echo /var/folders/xy/abc/T/", "echo "+test.locale, "")
+			record := "name: " + login.Name + "\ndir: " + login.Home + "\nshell: " + login.Shell + "\n"
+			writeFileWithFolders(t, filepath.Join(bin, "dscacheutil"), "#!/bin/sh\nprintf '%s' '"+record+"'\n", 0o755)
+
+			// Act
+			env, err := UserEnvironment()
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			var locale []string
+			for _, entry := range env {
+				if strings.HasPrefix(entry, "LANG=") || strings.HasPrefix(entry, "LC_") {
+					locale = append(locale, entry)
+				}
+			}
+			if !slices.Equal(locale, test.want) {
+				t.Errorf("the locale of environment %q is %q, want %q", env, locale, test.want)
+			}
+		})
 	}
 }
