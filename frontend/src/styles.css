@@ -481,6 +481,9 @@ html:has(.question-modal[open]) { overflow: hidden; overscroll-behavior: none; }
 .question-choice.dimmed { opacity: .5; cursor: default; }
 .question-choice.chosen { cursor: default; }
 .choice-mark { display: grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--mint); }
+button.question-choice { width: 100%; text-align: left; }
+.choice-key { color: inherit; font-weight: 700; opacity: .8; }
+.choice-key::before { content: attr(data-key); }
 .answered-by { color: var(--muted); font-size: .9375rem; }
 .answered-by .answer-mark, .answered-by .answer-mark .goblin-avatar { width: 30px; height: 30px; }
 .answered-by .answer-mark .away-badge { width: 16px; height: 16px; right: -5px; bottom: -5px; }

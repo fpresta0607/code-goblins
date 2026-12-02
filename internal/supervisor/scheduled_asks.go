@@ -40,7 +40,7 @@ func (s *Service) checkScheduledAsks(w *fleetWakes, now time.Time) error {
 	rules, err := schedule.Read(s.Store.Home.Root)
 	defer func() {
 		s.mu.Lock()
-		s.scheduledAsks, s.scheduledAsksErr = scheduledAskList(rules, w.Scheduled, now, zone), err
+		s.scheduledAsks, s.scheduledAsksErr = scheduledAskList(rules, w.Scheduled, zone), err
 		s.mu.Unlock()
 	}()
 	if err != nil {
@@ -78,13 +78,13 @@ func (s *Service) checkScheduledAsks(w *fleetWakes, now time.Time) error {
 }
 
 // scheduledAskDetail is the wake of count runs of rule due, the newest at
-// newest.
+// newest. It names where to read the ask rather than carrying it.
 func scheduledAskDetail(rule schedule.Rule, count int, newest time.Time, zone *time.Location) string {
 	when := "Its run at " + newest.In(zone).Format("Mon 2 Jan 15:04") + " is due."
 	if count > 1 {
 		when = fmt.Sprintf("%d of its runs are due, missed while the supervisor was off, the newest at %s. Run it once.", count, newest.In(zone).Format("Mon 2 Jan 15:04"))
 	}
-	return fmt.Sprintf("scheduled_ask: %s (%s, project %s) asks: %s\n%s %s", rule.Name, rule.Words(), rule.Project, rule.Ask, when, scheduledAskAuthority)
+	return fmt.Sprintf("scheduled_ask: %s (%s, project %s)\n%s Read its ask with: goblins schedule list. %s", rule.Name, rule.Words(), rule.Project, when, scheduledAskAuthority)
 }
 
 // ScheduledAsk is a rule as the board and goblins schedule list show it: the
@@ -100,20 +100,21 @@ type ScheduledAsk struct {
 }
 
 // ScheduledAsks reads the rules of h and what the supervisor kept of each
-// one's last run, in name order, with each running rule's next run after
-// now in zone. A paused rule has no next run.
-func ScheduledAsks(h home.Home, now time.Time, zone *time.Location) ([]ScheduledAsk, error) {
+// one's last run, in name order, with each running rule's next run to ask in
+// zone. A paused rule has no next run.
+func ScheduledAsks(h home.Home, zone *time.Location) ([]ScheduledAsk, error) {
 	rules, err := schedule.Read(h.Root)
 	if err != nil {
 		return nil, err
 	}
 	watched, err := readFleetWakes(h.State)
-	return scheduledAskList(rules, watched.Scheduled, now, zone), err
+	return scheduledAskList(rules, watched.Scheduled, zone), err
 }
 
 // scheduledAskList is rules as the board shows them, with each one's last
-// run among runs.
-func scheduledAskList(rules []schedule.Rule, runs map[string]ScheduledRun, now time.Time, zone *time.Location) []ScheduledAsk {
+// run among runs. A running rule's next run is the first one after the last
+// it asked, so a run the queue refused is next until it is asked.
+func scheduledAskList(rules []schedule.Rule, runs map[string]ScheduledRun, zone *time.Location) []ScheduledAsk {
 	asks := make([]ScheduledAsk, 0, len(rules))
 	for _, rule := range rules {
 		ask := ScheduledAsk{Name: rule.Name, Project: rule.Project, Ask: rule.Ask, Schedule: rule.Words(), IsPaused: rule.IsPaused}
@@ -122,11 +123,7 @@ func scheduledAskList(rules []schedule.Rule, runs map[string]ScheduledRun, now t
 			ask.Last = &last
 		}
 		if !rule.IsPaused {
-			after := now
-			if last.Planned.After(after) {
-				after = last.Planned
-			}
-			ask.Next = rule.Next(after, zone)
+			ask.Next = rule.Next(last.Planned, zone)
 		}
 		asks = append(asks, ask)
 	}

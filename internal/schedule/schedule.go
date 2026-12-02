@@ -21,7 +21,7 @@ const (
 	schema = "schedules.v1"
 	// MinInterval is the shortest interval a rule may run at.
 	MinInterval = 15 * time.Minute
-	// maxAsk bounds an ask's words, which go into the CEO's wake whole.
+	// maxAsk bounds an ask's words, which goblins schedule list shows whole.
 	maxAsk = 2000
 )
 

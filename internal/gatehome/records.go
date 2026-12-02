@@ -26,43 +26,45 @@ type edit struct {
 // target: every text value in its database, its config.yaml, and the hooks
 // path each gated repository pins in its config. A repository a move by hand
 // put on the Dev Drive is the old home's as well until the switch, and its
-// new hooks path is as good for the old home as for the new one. It returns
-// the files it changed, the database among them.
-func pointRecords(ctx context.Context, old, target string) ([]edit, error) {
-	var edits []edit
-	database, err := pointDatabase(ctx, filepath.Join(target, "state.sqlite"), old, target)
-	if database != nil {
-		edits = append(edits, *database)
-	}
-	if err != nil {
-		return edits, err
+// new hooks path is as good for the old home as for the new one. keep is told
+// each file as it was before it may change, the database among them, and
+// report each file it works on.
+func pointRecords(ctx context.Context, old, target string, keep func(edit), report func(path string)) error {
+	database := filepath.Join(target, "state.sqlite")
+	report(database)
+	if err := pointDatabase(ctx, database, old, target, keep, func(table string) { report(database + " " + table) }); err != nil {
+		return err
 	}
 	files := []string{filepath.Join(target, "config.yaml")}
 	repositories, err := filepath.Glob(filepath.Join(target, "repos", "*.git"))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, repository := range repositories {
 		files = append(files, filepath.Join(repository, "config"), filepath.Join(repository, "config.worktree"))
 	}
 	for _, path := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		report(path)
 		original, err := fsx.ReadFile(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return edits, err
+			return err
 		}
 		pointed := repoint(string(original), old, target)
 		if pointed == string(original) {
 			continue
 		}
+		keep(edit{path: path, original: original})
 		if err := fsx.AtomicWriteFile(path, []byte(pointed)); err != nil {
-			return edits, err
+			return err
 		}
-		edits = append(edits, edit{path: path, original: original})
 	}
-	return edits, nil
+	return nil
 }
 
 // restoreEdits puts back what pointRecords changed in a file the copy did not
@@ -81,46 +83,67 @@ func restoreEdits(edits []edit) error {
 // pointDatabase rewrites every text value of every table in the database at
 // path that names a place in old to name the same place in target, in one
 // transaction, and proves none is left. It knows no table of the gate's own:
-// a column no-mistakes adds later is carried too. It returns the database's
-// file as it was, its log checkpointed into it, once it may have changed it.
-func pointDatabase(ctx context.Context, path, old, target string) (*edit, error) {
+// a column no-mistakes adds later is carried too. keep is told the database's
+// file as it was, its log checkpointed into it, before it may change, and
+// report each table it works on.
+//
+// The gate's triggers, such as the one that refuses any change to a terminal
+// predecessor's run (#2933), are set aside in the same transaction and made
+// again from their own words before it commits: the move names the same
+// files in their new place and changes no record's meaning, which those
+// triggers guard against the daemon.
+func pointDatabase(ctx context.Context, path, old, target string, keep func(edit), report func(table string)) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	db, err := sql.Open("sqlite", databaseURL(path, ""))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	if _, err := db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		return nil, err
+		return err
 	}
 	original, err := fsx.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	before := &edit{path: path, original: original}
+	keep(edit{path: path, original: original})
 	transaction, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if err := pointTables(ctx, transaction, old, target); err != nil {
-		return nil, errors.Join(err, transaction.Rollback())
+	if err := pointTables(ctx, transaction, old, target, report); err != nil {
+		return errors.Join(err, transaction.Rollback())
 	}
 	if err := transaction.Commit(); err != nil {
-		return before, err
+		return err
 	}
 	_, err = db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
-	return before, err
+	return err
 }
 
-func pointTables(ctx context.Context, transaction *sql.Tx, old, target string) error {
+func pointTables(ctx context.Context, transaction *sql.Tx, old, target string, report func(table string)) error {
+	triggers, err := queryStrings(ctx, transaction, "SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY rowid")
+	if err != nil {
+		return err
+	}
+	words, err := queryStrings(ctx, transaction, "SELECT sql FROM sqlite_master WHERE type = 'trigger' ORDER BY rowid")
+	if err != nil {
+		return err
+	}
+	for _, trigger := range triggers {
+		if _, err := transaction.ExecContext(ctx, "DROP TRIGGER "+quote(trigger)); err != nil {
+			return err
+		}
+	}
 	tables, err := queryStrings(ctx, transaction, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'")
 	if err != nil {
 		return err
 	}
 	for _, table := range tables {
+		report(table)
 		columns, err := queryStrings(ctx, transaction, "SELECT name FROM pragma_table_info(?)", table)
 		if err != nil {
 			return err
@@ -129,6 +152,11 @@ func pointTables(ctx context.Context, transaction *sql.Tx, old, target string) e
 			if err := pointColumn(ctx, transaction, table, column, old, target); err != nil {
 				return fmt.Errorf("%s.%s: %w", table, column, err)
 			}
+		}
+	}
+	for _, made := range words {
+		if _, err := transaction.ExecContext(ctx, made); err != nil {
+			return fmt.Errorf("a trigger of the gate's database could not be made again: %w", err)
 		}
 	}
 	return nil

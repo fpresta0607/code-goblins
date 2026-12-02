@@ -245,8 +245,9 @@ const FAILED_ACTIONS: Record<string, { status: string; phase: string }> = {
 };
 const actionFailed = (task: Task) => task.lifecycle?.phase === "failed" && !["pausing", "resuming", "stopping"].includes(task.phase) ? FAILED_ACTIONS[task.lifecycle.action] : undefined;
 
-// isStartFailed says a queued task's last start failed and no new one is
-// under way: it waits for Start, and the CEO was told why.
+// isStartFailed says a queued task's last start failed, or its record cannot
+// be read, and no new start is under way: it waits for Start, and start_error
+// says why.
 const isStartFailed = (task: Task) => task.phase === "queued" && !!task.start_error && !task.starting;
 
 // isMergedUnverified says a live goblin whose done report is in, or that

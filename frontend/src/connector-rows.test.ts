@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allRows, goblinRows, groupByGroup, groupByLevel, needsLook, oldestCheck, projectRows, searchRows } from "./connector-rows.ts";
+import { accountChoices, allRows, goblinRows, groupByGroup, groupByScope, inAccount, needsLook, oldestCheck, projectRows, searchRows } from "./connector-rows.ts";
 import { isAnyChecking, parseConnectorSnapshot } from "./connector-snapshot.ts";
 
 const AT = "2026-11-25T10:00:00Z";
@@ -35,7 +35,7 @@ const snapshot = () => parseConnectorSnapshot({
 });
 const nameOf = (task: string) => ({ "t-1": "Zeke - Touch Wrangler", "t-2": "Ivy - Window Painter" })[task] ?? task;
 
-test("every row carries the level its item is of, and a project's or goblin's row carries where it is from", () => {
+test("every row carries the level its item is of, its name in proper case, and where it is from", () => {
   // Arrange
   const rows = allRows(snapshot(), nameOf);
 
@@ -44,7 +44,7 @@ test("every row carries the level its item is of, and a project's or goblin's ro
 
   // Assert
   assert.deepEqual(found, [
-    ["pc", "gh", "", "", ""], ["pc", "gcloud", "", "", ""], ["pc", "ACME_API_KEY", "", "", ""], ["account", "Supabase", "", "", ""],
+    ["pc", "GitHub CLI", "", "", "This PC"], ["pc", "Google Cloud CLI", "", "", "This PC"], ["pc", "ACME_API_KEY", "", "", "This PC"], ["account", "Supabase", "", "", "Your Claude and Codex"],
     ["project", "Supabase", "acme", "", "acme"], ["project", "Supabase", "acme", "", "acme"], ["project", "Supabase", "globex", "", "globex"],
     ["goblin", "Acme Docs", "acme", "t-1", "Zeke - Touch Wrangler in acme"], ["goblin", "GitHub", "acme", "t-1", "Zeke - Touch Wrangler in acme"], ["goblin", "Acme Search", "acme", "t-1", "Zeke - Touch Wrangler in acme"],
   ]);
@@ -75,19 +75,19 @@ test("two goblins of one project that carry the same item are two rows with thei
   assert.equal(new Set(rows.map((row) => row.key)).size, 2);
 });
 
-test("a search finds items at every level, the words in any order, and groups them by level", () => {
+test("a search finds items at every level, the words in any order, and groups them by where they live", () => {
   // Arrange
   const rows = allRows(snapshot(), nameOf);
 
   // Act
-  const byName = groupByLevel(searchRows(rows, "supabase"));
+  const byName = groupByScope(searchRows(rows, "supabase"));
   const byProjectAndTarget = searchRows(rows, "K3TV supabase");
   const byGoblin = searchRows(rows, "zeke");
   const byCredential = searchRows(rows, "supabase_key");
   const byTool = searchRows(rows, "search_pages");
 
   // Assert
-  assert.deepEqual(byName.map(({ level, rows: found }) => [level, found.map((row) => row.project)]), [["account", [""]], ["project", ["acme", "acme", "globex"]]]);
+  assert.deepEqual(byName.map(({ title, rows: found }) => [title, found.map((row) => row.project)]), [["Your Claude and Codex", [""]], ["Projects", ["acme", "acme", "globex"]]]);
   assert.deepEqual(byProjectAndTarget.map((row) => [row.group, row.project]), [["service", "acme"], ["mcp", "acme"]]);
   assert.deepEqual(byGoblin.map((row) => row.name), ["Acme Docs", "GitHub", "Acme Search"]);
   assert.deepEqual(byCredential.map((row) => row.project), ["acme"]);
@@ -104,7 +104,7 @@ test("Needs a look holds the items in trouble from every level, a check that did
   const trouble = needsLook(rows).map((row) => [row.level, row.name, row.word]);
 
   // Assert
-  assert.deepEqual(trouble, [["pc", "gcloud", "Not checked"], ["pc", "ACME_API_KEY", "Every goblin has it"], ["project", "Supabase", "Missing"], ["goblin", "Acme Docs", "Failed to load"]]);
+  assert.deepEqual(trouble, [["pc", "Google Cloud CLI", "Not checked"], ["pc", "ACME_API_KEY", "Every goblin has it"], ["project", "Supabase", "Missing"], ["goblin", "Acme Docs", "Failed to load"]]);
 });
 
 test("rows are grouped in the order given, any group it does not name last", () => {
@@ -128,7 +128,7 @@ test("every row says the scope it lives in: this PC's and the harness's Global, 
 
   // Assert
   assert.deepEqual(scopes, [
-    ["gh", "global"], ["gcloud", "global"], ["ACME_API_KEY", "global"], ["Supabase", "yours"], ["claude", "global"],
+    ["GitHub CLI", "global"], ["Google Cloud CLI", "global"], ["ACME_API_KEY", "global"], ["Supabase", "yours"], ["Claude Code", "global"],
     ["Supabase", "local"], ["Supabase", "local"], ["Supabase", "local"],
     ["Acme Docs", "goblin"], ["GitHub", "goblin"], ["Acme Search", "goblin"],
   ]);
@@ -140,17 +140,17 @@ test("the projects and goblins lists say how much each holds, what needs a look 
 
   // Act
   const projects = projectRows(view).map((row) => [row.name, row.about, row.word, row.tone, row.isChecking]);
-  const goblins = goblinRows(view, nameOf).map((row) => [row.name, row.about, row.word, row.tone]);
+  const goblins = goblinRows(view, nameOf, (task) => task === "t-1" ? "builder" : "tester").map((row) => [row.name, row.about, row.word, row.tone, row.persona]);
 
   // Assert
   assert.deepEqual(projects, [
-    ["acme", "1 service · 1 MCP server · 1 goblin", "Checked", "quiet", false],
-    ["globex", "1 service · 1 goblin", "1 to look at", "trouble", false],
-    ["initech", "0 services · no goblin running", "Not checked yet", "quiet", true],
+    ["acme", "2 connectors · 1 goblin", "", "quiet", false],
+    ["globex", "1 connector · 1 goblin", "1 to look at", "trouble", false],
+    ["initech", "0 connectors", "Not checked yet", "quiet", true],
   ]);
   assert.deepEqual(goblins, [
-    ["Zeke - Touch Wrangler", "acme · claude", "1 server failed to load", "trouble"],
-    ["Ivy - Window Painter", "globex · codex · not confirmed by its session", "As its project", "quiet"],
+    ["Zeke - Touch Wrangler", "Carries 1 · Claude", "1 server failed to load", "trouble", "builder"],
+    ["Ivy - Window Painter", "Carries none · Codex · Not confirmed by its session", "", "quiet", "tester"],
   ]);
 });
 
@@ -162,7 +162,7 @@ test("the snapshot says whether any level is being checked and when its oldest c
   assert.equal(isAnyChecking(view), true);
   assert.equal(oldestCheck(view), AT);
   assert.equal(isAnyChecking({ ...view, projects: view.projects.map((project) => ({ ...project, isChecking: false })) }), false);
-  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [] }), "");
+  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], catalog: [] }), "");
 });
 
 test("a snapshot with a level that is not one of the four is refused rather than drawn", () => {
@@ -171,4 +171,35 @@ test("a snapshot with a level that is not one of the four is refused rather than
 
   // Act and Assert
   assert.throws(() => parseConnectorSnapshot(broken), /Invalid connector level/);
+});
+
+test("each row belongs to the harness or account it comes from, and to OpenRouter where it names an OpenRouter key", () => {
+  // Arrange
+  const view = parseConnectorSnapshot({
+    machine: { checked_at: AT, items: [
+      item("account", "harness", "harness", "claude", "verified"), item("account", "harness", "harness", "codex", "set"), item("account", "harness", "harness", "pi", "set"),
+      item("pc", "built_in", "mcp", "claude-in-chrome", "set", { source: "Claude" }),
+      item("account", "account_connector", "connector", "claude.ai Gmail", "not_given", { source: "~/.claude.json" }),
+      item("account", "user_config", "mcp", "notes", "set", { source: "~/.codex/config.toml" }),
+      item("pc", "environment", "credential", "OPENROUTER_API_KEY", "everywhere", { source: "this PC's user environment" }),
+      item("pc", "cli", "cli", "gh", "verified", { source: "PATH" }),
+    ] },
+    projects: [{ name: "acme", path: "C:/work/acme", checked_at: AT, items: [
+      item("project", "service", "service", "openrouter", "set", { credentials: [{ name: "OPENROUTER_API_KEY", is_resolved: true }] }),
+    ] }],
+    goblins: [{ task: "t-2", generation: "g-2", project: "acme", harness: "codex", is_confirmed: false, checked_at: AT, items: [item("goblin", "carried", "service", "openrouter", "set")] }],
+  });
+  const rows = allRows(view, nameOf);
+
+  // Act
+  const accounts = rows.map((row) => [row.name, row.accounts]);
+
+  // Assert
+  assert.deepEqual(accounts, [
+    ["Claude Code", ["claude"]], ["Codex", ["codex"]], ["Pi", ["pi"]], ["Claude in Chrome", ["claude"]], ["Gmail", ["claude"]], ["Notes", ["codex"]],
+    ["OPENROUTER_API_KEY", ["openrouter"]], ["GitHub CLI", []], ["OpenRouter", ["openrouter"]], ["OpenRouter", ["codex", "openrouter"]],
+  ]);
+  assert.deepEqual(accountChoices(rows), ["claude", "codex", "pi", "openrouter"]);
+  assert.deepEqual(inAccount(rows, "openrouter").map((row) => row.origin), ["This PC", "acme", "Ivy - Window Painter in acme"]);
+  assert.equal(inAccount(rows, "").length, rows.length);
 });
