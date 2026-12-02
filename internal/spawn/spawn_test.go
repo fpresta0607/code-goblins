@@ -558,6 +558,33 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 	}
 }
 
+// Only a no-mistakes goblin of a project whose CI runs every test is kept to
+// named tests: a direct-PR goblin runs goblins verify before each push, and a
+// local-only one has no CI to leave its suites to (#3066).
+func TestNamedTestsInstructionKeepsOnlyANoMistakesGoblinOfACIProjectToNamedTests(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		mode            string
+		isEveryTestInCI bool
+		isTold          bool
+	}{
+		{name: "no-mistakes on a project whose CI runs every test", mode: "no-mistakes", isEveryTestInCI: true, isTold: true},
+		{name: "direct-PR on a project whose CI runs every test", mode: "direct-PR", isEveryTestInCI: true},
+		{name: "local-only on a project whose CI runs every test", mode: "local-only", isEveryTestInCI: true},
+		{name: "no-mistakes on a project whose record says nothing of CI", mode: "no-mistakes"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			instruction := namedTestsInstruction(test.isEveryTestInCI, test.mode)
+
+			// Assert
+			if isTold := strings.Contains(instruction, "Run the named tests of your change"); isTold != test.isTold {
+				t.Errorf("instruction %q keeps the goblin to named tests = %t, want %t", instruction, isTold, test.isTold)
+			}
+		})
+	}
+}
+
 func TestNotifyInstructionTeachesWorkingAndWaitingReports(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

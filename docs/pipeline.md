@@ -866,7 +866,7 @@ On 2026-11-02 two review fixers each spent their whole hour in line behind six h
 
 **What it prints.**
 Every line of its own goes to standard error and starts with `goblins gate turn: `.
-With the turn free and memory above the floor it writes no line at all.
+With the turn free and memory above the floor it writes no line at all, but for the one [its page](commands/gate/turn.md) names for a goblin whose project's CI runs every test.
 As it starts to wait, whenever its place in line changes and once a minute, it says which run holds the turn and for how long, or what memory the machine is short of, and where it stands:
 
 ```text
