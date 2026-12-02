@@ -924,9 +924,18 @@ func gateWait(command []string) string {
 }
 
 // browserSuites are the words that start a browser suite, with each program's
-// folder and .exe left out. A spec or a -g or --grep filter after them in the
-// same command narrows the suite to named tests.
+// folder and .exe left out. A test file, an argument with a folder in it or
+// one of testFileExtensions, or a -g or --grep filter after them in the same
+// command narrows the suite to named tests, but the value of an option in
+// browserSuiteValueOptions never does.
 var browserSuites = []string{"playwright test", "run test:browser"}
+
+// testFileExtensions end the name of a browser suite's test file.
+var testFileExtensions = []string{".ts", ".tsx", ".js", ".mjs"}
+
+// browserSuiteValueOptions are the Playwright options whose value can follow
+// them as an argument of its own.
+var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--project", "--reporter", "--retries", "--repeat-each", "--timeout", "--global-timeout", "--shard", "--output", "--max-failures", "--trace", "--browser", "--tsconfig"}
 
 // sayEveryTestInCI tells a no-mistakes goblin of a project whose record says
 // its CI runs every test, once as its own run of goblins gate test or a whole
@@ -950,9 +959,19 @@ func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime command
 			case strings.HasSuffix(said, " goblins gate test"):
 				isWholeSuite = true
 			case slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.HasSuffix(said, " "+suite) }):
-				isWholeSuite = isWholeSuite || !slices.ContainsFunc(arguments[at+1:], func(after string) bool {
-					return !strings.HasPrefix(after, "-") || strings.HasPrefix(after, "-g") || strings.HasPrefix(after, "--grep")
-				})
+				isNamed := false
+				for next := at + 1; next < len(arguments); next++ {
+					after := arguments[next]
+					switch {
+					case strings.HasPrefix(after, "-g") || strings.HasPrefix(after, "--grep"):
+						isNamed = true
+					case slices.Contains(browserSuiteValueOptions, after):
+						next++
+					case !strings.HasPrefix(after, "-") && (strings.ContainsAny(after, `/\`) || slices.Contains(testFileExtensions, strings.ToLower(filepath.Ext(after)))):
+						isNamed = true
+					}
+				}
+				isWholeSuite = isWholeSuite || !isNamed
 			}
 		}
 	}

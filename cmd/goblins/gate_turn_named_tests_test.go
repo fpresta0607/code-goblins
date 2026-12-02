@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,10 +61,12 @@ func ciTask(t *testing.T, mode, parentMode, record string) {
 // A no-mistakes goblin of a project whose CI runs every test is told so once
 // as its own run of goblins gate test or a whole browser suite starts, and
 // that the named tests of its change need no turn, and the run goes on as
-// asked, and so is a helper of such a goblin. A named test, a browser suite
-// given a spec or a filter, a gate's run, another mode and a project whose
-// record says nothing of it are told nothing, and a record that cannot be
-// read is said to a goblin it could have told (#3066).
+// asked, and so is a helper of such a goblin. A browser suite given only
+// options, their values or a redirect is the whole suite. A named test, a
+// browser suite given a test file or a -g or --grep filter, a gate's run,
+// another mode and a project whose record says nothing of it are told
+// nothing, and a record that cannot be read is said to a goblin it could
+// have told (#3066).
 func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *testing.T) {
 	const unreadableRecord = `{"project": "code-goblins", "verification": {"ci_runs_every_test": "yes"}}`
 	for _, test := range []struct {
@@ -78,8 +82,16 @@ func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *test
 		{name: "the browser suite in a shell", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "cd frontend; npx playwright test"}, want: everyTestInCI},
 		{name: "the browser suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser"}, want: everyTestInCI},
 		{name: "the browser suite with options before another command", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "npx playwright test --reporter=line; echo done"}, want: everyTestInCI},
+		{name: "the browser suite of one project", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--project", "chromium"}, want: everyTestInCI},
+		{name: "the browser suite on one worker", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--workers", "1"}, want: everyTestInCI},
+		{name: "the browser suite with a reporter", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--reporter", "list"}, want: everyTestInCI},
+		{name: "the browser suite with a config file", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "-c", "e2e/playwright.config.ts"}, want: everyTestInCI},
+		{name: "the browser suite's script of one project", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "--project", "board"}, want: everyTestInCI},
+		{name: "the browser suite with its errors redirected", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "npx playwright test 2>&1 | Select-Object -Last 40"}, want: everyTestInCI},
 		{name: "a named test", mode: "no-mistakes", record: ciRecord, command: []string{"go", "test", "-run", "TestGateLint", "./cmd/goblins"}},
 		{name: "a named browser spec", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "tests/afk.spec.ts"}},
+		{name: "a named browser spec after an option", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--headed", "tests/afk.spec.ts"}},
+		{name: "a browser spec named by its file alone", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "afk.spec.ts"}},
 		{name: "a named browser spec through the suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "tests/afk.spec.ts"}},
 		{name: "a browser suite filtered with -g", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "-g", "the afk card"}},
 		{name: "a browser suite filtered with --grep=", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--grep=afk"}},
@@ -103,7 +115,8 @@ func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *test
 			exit := gateTurn(turnRuntime(), &stdout, &stderr, append([]string{"--", os.Args[0], gateTurnTestArguments}, test.command...)...)
 
 			// Assert
-			if exit != 0 || !strings.Contains(stdout.String(), strconv.Quote(test.command[len(test.command)-1])) {
+			var ran []string
+			if err := json.Unmarshal([]byte(stdout.String()), &ran); exit != 0 || err != nil || !slices.Equal(ran, test.command) {
 				t.Errorf("exit = %d, stdout = %q; want 0 after the command ran as asked", exit, stdout.String())
 			}
 			if test.want == "" && stderr.String() != "" || test.want != "" && strings.Count(stderr.String(), test.want) != 1 {

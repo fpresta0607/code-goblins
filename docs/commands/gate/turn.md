@@ -15,7 +15,8 @@ A command that waits on a no-mistakes gate (`no-mistakes axi run`, `respond` or 
 A script the command runs is not read.
 A command that takes turns itself, as `goblins gate test` and `goblins gate prepush` do, runs inside the turn its wrapper holds, which `GOBLINS_VERIFY_TURN` names to it.
 A no-mistakes goblin's own run of `goblins gate test` or of a whole browser suite (`playwright test` or `npm run test:browser`), named directly or in a shell's command string, in a project whose `project.json` sets `verification.ci_runs_every_test`, says once as it starts that CI runs every test on each pull request and that the named tests of the change need no turn, and then runs as asked (#3066).
-A browser suite followed in its command by a spec or a filter, any argument that is not an option or is `-g` or `--grep`, runs named tests and is told nothing.
+A browser suite followed in its command by a test file, an argument with a folder in it or ending in `.ts`, `.tsx`, `.js` or `.mjs`, or by a `-g` or `--grep` filter, runs named tests and is told nothing.
+The value of an option, as `chromium` in `--project chromium`, and the digit a redirect such as `2>&1` leaves are no test file, so a suite run with them is told.
 A helper is told as its parent would be, since its work reaches CI on its parent's pull request.
 A detached run says it once, from the `goblins gate turn` that started it, and a gate's run, a direct-PR or local-only goblin's and a project with no record are told nothing.
 A no-mistakes goblin whose project's record cannot be read is told so instead.
