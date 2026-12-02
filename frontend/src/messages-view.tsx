@@ -17,7 +17,7 @@ import { copiedHtml, copySelected, picturesIn } from "./selection-copy";
 import { changeMessages, conversationHead, conversationRows, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, writtenBlocks, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
 import { attachZoomGesture } from "./terminal-zoom";
 import { object, parseAction, string, type Action, type KeySpend, type SubscriptionUsage, type Task, type TreeNode } from "./types";
-import { useStoppingTurn } from "./stopping-turns";
+import { stoppedTurn, useStoppingTurn } from "./stopping-turns";
 import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
@@ -136,6 +136,13 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // however far up he reads, so no Stop shows for a turn that ended, whatever
   // ended it (#2292).
   const isTurnRunning = report?.state === "running" || phase === "live" && isCompacting;
+  // A turn the box no longer shows running holds no Stop, so one that ended
+  // while he was at another goblin, where no box saw it end, gives Stop back
+  // with the stream's first word as he comes back (stopping-turns.ts), while
+  // a compaction the box still shows keeps it. Before that word the view
+  // knows nothing of the turn, so a Stop still being pressed stays held.
+  const hasTurnStopped = !!report && !isTurnRunning;
+  useEffect(() => { if (hasTurnStopped) stoppedTurn(terminal); }, [hasTurnStopped, terminal]);
   const [isReconnecting, setReconnecting] = useState(false);
   const [closedWhy, setClosedWhy] = useState("");
   const [attempt, setAttempt] = useState(0);
