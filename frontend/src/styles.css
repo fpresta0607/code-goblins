@@ -478,6 +478,9 @@ html:has(.question-modal[open]) { overflow: hidden; overscroll-behavior: none; }
 .question-choice.dimmed { opacity: .5; cursor: default; }
 .question-choice.chosen { cursor: default; }
 .choice-mark { display: grid; place-items: center; width: 24px; height: 24px; flex: none; color: var(--mint); }
+button.question-choice { width: 100%; text-align: left; }
+.choice-key { color: inherit; font-weight: 700; opacity: .8; }
+.choice-key::before { content: attr(data-key); }
 .answered-by { color: var(--muted); font-size: .9375rem; }
 .answered-by .answer-mark, .answered-by .answer-mark .goblin-avatar { width: 30px; height: 30px; }
 .answered-by .answer-mark .away-badge { width: 16px; height: 16px; right: -5px; bottom: -5px; }
@@ -1101,7 +1104,7 @@ button.dialogue-portrait:hover::before { background: #12202a; }
 /* A question is read, not scanned: body type at a readable line length, with
    only what its asker marked in bold. */
 .question-body { max-width: 72ch; color: #e3ecef; font: 400 1.1875rem/1.6 var(--font-body); white-space: pre-line; overflow-wrap: anywhere; outline: none; }
-.question-body p, .question-body ul, .question-body .message-code { margin: 0 0 10px; }
+.question-body p, .question-body ul, .question-body .message-code, .question-body .question-title { margin: 0 0 10px; }
 .question-body > :last-child { margin-bottom: 0; }
 .question-body ul { padding-left: 22px; }
 .question-body li + li { margin-top: 4px; }
@@ -1120,6 +1123,7 @@ button.dialogue-portrait:hover::before { background: #12202a; }
 :is(.question-decision, .question-evidence) :is(p, li) code { font-size: .875em; }
 :is(.question-decision, .question-evidence) :is(p, li) .copy-value .icon-button { margin-block: -9px; }
 .inbox-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inbox-summary.whole { display: block; }
 .count-pill { flex: none; padding: 2px 12px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--ghost-bg); color: #dfe9ef; font-weight: 800; white-space: nowrap; }
 .card-stage { position: relative; }
 .question-card { position: relative; display: grid; gap: 16px; padding: 22px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg); box-shadow: var(--glass-shadow); font-size: 1.0625rem; touch-action: pan-y; animation: card-in .18s ease-out; }

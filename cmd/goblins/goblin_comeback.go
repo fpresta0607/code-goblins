@@ -29,8 +29,9 @@ type goblinComeback struct {
 }
 
 // restartNote is the line a goblin the supervisor brings back after a
-// restart is told, after the instruction a resumed session gets.
-const restartNote = "The machine restarted, which ended your terminal; this is your own session brought back, so continue where you left off."
+// restart, or after the fleet ended with its supervisor, is told, after the
+// instruction a resumed session gets.
+const restartNote = "The machine restarted or Code Goblins ended, which ended your terminal. This is your own session brought back, so continue where you left off."
 
 // messageNote is the line a goblin the supervisor brings back for a message
 // the Overlord sent it while its terminal did not run is told, after the
@@ -124,7 +125,7 @@ func bringGoblinBack(ctx context.Context, h home.Home, runtime commandRuntime, i
 	// switch would leave it reading resuming. A failed pause his message
 	// wakes ends the same way, or it would go on reading failed.
 	if err == nil && (record.Phase == "resuming" || isFailedPause) {
-		reason, said := "the machine restarted", "back, with the resume the restart cut short finished"
+		reason, said := "the machine restarted or Code Goblins ended", "back, with the resume the restart cut short finished"
 		if isFailedPause {
 			reason, said = "the Overlord sent it a message", "back for his message, from the pause that failed"
 		}

@@ -129,6 +129,82 @@ func TestTheGateMarksOnlyWhatItAdmittedAsTheOwners(t *testing.T) {
 	}
 }
 
+// Another home of the owner's that works for this board calls the link
+// through his private connection with no browser between (#3031): only such
+// a call reaches the link, and never the board. A page in his browser, a
+// call of another account, one asking to become a socket, one on Scrawl's
+// route and one on the board's own address on this PC never reach it, nor
+// any call while remote access is off.
+func TestGateHandsOnlyAnOwnersHomeCallToTheLink(t *testing.T) {
+	home := func() *http.Request {
+		r := remoteRequest("POST", LinkPath+"beat")
+		r.Header.Del("Origin")
+		return r
+	}
+	for _, tc := range []struct {
+		name    string
+		request func() *http.Request
+		config  func(c *Config)
+		want    string
+	}{
+		{"his other home's call", home, nil, "link"},
+		{"a page in his browser", func() *http.Request { return remoteRequest("POST", LinkPath+"beat") }, nil, ""},
+		{"his browser opening a link", func() *http.Request {
+			r := home()
+			r.Method = "GET"
+			r.Header.Set("Sec-Fetch-Site", "none")
+			return r
+		}, nil, ""},
+		{"another account's machine", func() *http.Request {
+			r := home()
+			r.Header.Set("Tailscale-User-Login", "guest@example.com")
+			return r
+		}, nil, ""},
+		{"his other home's call asking to become a socket", func() *http.Request {
+			r := home()
+			r.Header.Set("Upgrade", "websocket")
+			return r
+		}, nil, ""},
+		{"his other home's call on Scrawl's route", func() *http.Request {
+			r := home()
+			r.Host = strings.TrimPrefix(testConfig().scrawlRoute().Origin, "https://")
+			return r
+		}, func(c *Config) { c.Scrawl, c.ScrawlTarget, c.ScrawlState = true, "http://127.0.0.1:4387", t.TempDir() }, ""},
+		{"the board's own address on this PC", func() *http.Request {
+			r := httptest.NewRequest("POST", testConfig().Target+LinkPath+"beat", nil)
+			r.RemoteAddr = "127.0.0.1:52345"
+			return r
+		}, nil, "board"},
+		{"his other home's call while remote access is off", home, func(c *Config) { c.Enabled = false }, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			reached := ""
+			g, m := testGate(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = "board" }))
+			g.Link = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = "link" })
+			if tc.config != nil {
+				c := testConfig()
+				tc.config(&c)
+				if err := write(m.State, c); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := httptest.NewRecorder()
+
+			// Act
+			g.ServeHTTP(w, tc.request())
+
+			// Assert
+			if reached != tc.want {
+				t.Errorf("reached %q, want %q", reached, tc.want)
+			}
+			if tc.want == "" && w.Code != http.StatusForbidden {
+				t.Errorf("status %d, want 403", w.Code)
+			}
+		})
+	}
+}
+
 func TestGateKeepsMutationTokensAndRechecksPersistentRevocation(t *testing.T) {
 	g, m := testGate(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The real board still performs this check after translation.

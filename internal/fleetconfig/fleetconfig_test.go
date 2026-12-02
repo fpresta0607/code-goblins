@@ -2,6 +2,7 @@ package fleetconfig
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,9 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "a Claude account name with capitals", settings: `{"claude_accounts":[{"name":"Two","folder":"relative"}]}`},
 		{name: "a Claude account with no name", settings: `{"claude_accounts":[{"name":"","folder":"relative"}]}`},
 		{name: "a Claude account folder that is no full path", settings: `{"claude_accounts":[{"name":"two","folder":"relative"}]}`},
+		{name: "an OpenRouter cap of nothing", settings: `{"openrouter_cap":{"monthly_usd":0,"task_usd":0}}`},
+		{name: "an OpenRouter cap with no task stop", settings: `{"openrouter_cap":{"monthly_usd":50}}`},
+		{name: "an OpenRouter task stop past the monthly cap", settings: `{"openrouter_cap":{"monthly_usd":5,"task_usd":10}}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -421,5 +425,27 @@ func TestAddClaudeAccountRefusesASharedNameOrFolderAndWritesNothing(t *testing.T
 				t.Fatalf("err=%v, file %s (%v); want a refusal and the file untouched", err, data, readErr)
 			}
 		})
+	}
+}
+
+func TestSetOpenRouterCapSetsAndTakesOutTheCapKeepingEveryOtherSetting(t *testing.T) {
+	// Arrange
+	root := writeSettings(t, `{"disk_floor_gb":20}`)
+
+	// Act
+	setErr := SetOpenRouterCap(root, &OpenRouterCap{MonthlyUSD: 50, TaskUSD: 5})
+	set, readErr := Read(root)
+	offErr := SetOpenRouterCap(root, nil)
+	off, offReadErr := Read(root)
+
+	// Assert
+	if err := errors.Join(setErr, readErr, offErr, offReadErr); err != nil {
+		t.Fatal(err)
+	}
+	if set.OpenRouterCap == nil || *set.OpenRouterCap != (OpenRouterCap{MonthlyUSD: 50, TaskUSD: 5}) || set.DiskFloorGB != 20 {
+		t.Fatalf("set gave %+v, want the cap and the disk floor kept", set)
+	}
+	if off.OpenRouterCap != nil || off.DiskFloorGB != 20 {
+		t.Fatalf("off gave %+v, want no cap and the disk floor kept", off)
 	}
 }

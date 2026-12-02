@@ -74,7 +74,7 @@ func TestTellGoblinRunEndedReadsWhetherItsGoblinIsIdleFromItsHost(t *testing.T) 
 			var stderr strings.Builder
 
 			// Act
-			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", worktree, "npm test", c.isDetached, 3, 95*time.Second, &stderr)
+			tellGoblinRunEnded(context.Background(), runtime, func(name string) string { return environment[name] }, "goblins gate turn", worktree, "npm test", c.isDetached, 3, 95*time.Second, "", &stderr)
 
 			// Assert
 			want := []string(nil)

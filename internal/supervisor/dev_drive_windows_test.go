@@ -30,7 +30,7 @@ func TestTheNoteSaysHowMuchOfTheSystemDriveTheDevDriveFileHolds(t *testing.T) {
 	s.keepDevDrive(context.Background())
 
 	// Assert
-	want := `The worktrees and caches are on D:\CodeGoblins. C:\DevDrives\CodeGoblins.vhdx holds 14.2 GB of C:, and stays that size when goblins free space on D:.`
+	want := `The working copies and caches are on D:\CodeGoblins. C:\DevDrives\CodeGoblins.vhdx holds 14.2 GB of C:, and stays that size when goblins free space on D:.`
 	if view := s.devDriveViewNow(); view == nil || view.State != "on" || view.Note != want {
 		t.Errorf("view = %+v, want on with the note %q", view, want)
 	}
@@ -384,7 +384,7 @@ func TestTheDevDriveRowSaysWhatIsDoneAndWhatIsLeft(t *testing.T) {
 		{name: "the create item waits", asks: true, ends: -1, wantStatus: "No Dev Drive is set up yet. Creating the drive waits for you in the Command Center."},
 		{name: "the create item failed", asks: true, ends: 1, wantAction: devDriveTryAgain, wantStatus: "No Dev Drive is set up yet. Creating the drive is left: its Command Center item did not finish."},
 		{name: "the trust item waits", volumes: []devdrive.Volume{untrusted}, asks: true, ends: -1, wantStatus: "D: is a Dev Drive, not used yet. Trusting it, which turns on Defender's performance mode there, waits for you in the Command Center."},
-		{name: "the move item waits", volumes: []devdrive.Volume{dev}, asks: true, ends: -1, wantStatus: "D: is a Dev Drive, not used yet. Moving the worktrees and caches onto it waits for you in the Command Center."},
+		{name: "the move item waits", volumes: []devdrive.Volume{dev}, asks: true, ends: -1, wantStatus: "D: is a Dev Drive, not used yet. Moving the working copies and caches onto it waits for you in the Command Center."},
 		{name: "the attach item waits", config: moved, ends: -1, wantStatus: "D: is not attached, so no goblin starts. Attaching it again waits for you in the Command Center."},
 		{name: "the attach item failed", config: moved, ends: 1, wantAction: devDriveAttach, wantStatus: "D: is not attached, so no goblin starts."},
 		{name: "everything is on the drive", volumes: []devdrive.Volume{dev}, config: moved, asks: true, ends: -1},
@@ -500,4 +500,4 @@ func (g *gateStep) end(t *testing.T, err error) {
 	}
 }
 
-const gateStepDone = `The worktrees and caches are on D:\CodeGoblins. The gate's home is not there yet.`
+const gateStepDone = `The working copies and caches are on D:\CodeGoblins. The gate's home is not there yet.`

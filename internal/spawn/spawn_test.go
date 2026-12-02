@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/crawler"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
@@ -557,6 +558,33 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 	}
 }
 
+// Only a no-mistakes goblin of a project whose CI runs every test is kept to
+// named tests: a direct-PR goblin runs goblins verify before each push, and a
+// local-only one has no CI to leave its suites to (#3066).
+func TestNamedTestsInstructionKeepsOnlyANoMistakesGoblinOfACIProjectToNamedTests(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		mode            string
+		isEveryTestInCI bool
+		isTold          bool
+	}{
+		{name: "no-mistakes on a project whose CI runs every test", mode: "no-mistakes", isEveryTestInCI: true, isTold: true},
+		{name: "direct-PR on a project whose CI runs every test", mode: "direct-PR", isEveryTestInCI: true},
+		{name: "local-only on a project whose CI runs every test", mode: "local-only", isEveryTestInCI: true},
+		{name: "no-mistakes on a project whose record says nothing of CI", mode: "no-mistakes"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			instruction := namedTestsInstruction(test.isEveryTestInCI, test.mode)
+
+			// Assert
+			if isTold := strings.Contains(instruction, "Run the named tests of your change"); isTold != test.isTold {
+				t.Errorf("instruction %q keeps the goblin to named tests = %t, want %t", instruction, isTold, test.isTold)
+			}
+		})
+	}
+}
+
 func TestNotifyInstructionTeachesWorkingAndWaitingReports(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -773,6 +801,23 @@ func isolateUserCacheDir(t *testing.T) {
 	}
 }
 
+// standInUserEnvironment stands in for the environment Windows gives a new
+// process of this user: this process's own, without the crawler folders on
+// its PATH. A goblin's terminal puts its home's crawler folder there, which a
+// new process of the user never inherits, so a test run in a goblin's
+// terminal would otherwise hand that folder to every terminal it spawns.
+func standInUserEnvironment() []string {
+	env := os.Environ()
+	for index, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		if strings.EqualFold(name, "PATH") {
+			dirs := slices.DeleteFunc(filepath.SplitList(value), crawler.IsCommandIn)
+			env[index] = name + "=" + strings.Join(dirs, string(os.PathListSeparator))
+		}
+	}
+	return env
+}
+
 // newFixture readies a spawn of task-7 that stops before any terminal starts:
 // its claude adapter's screens are never drawn by anything here, so a test
 // that needs the harness running uses newNativeFixture instead.
@@ -811,7 +856,7 @@ func newFixture(t *testing.T) *fixture {
 		HomeRoot:        root,
 		StateDir:        stateDir,
 		Project:         project,
-		UserEnvironment: func() ([]string, error) { return os.Environ(), nil },
+		UserEnvironment: func() ([]string, error) { return standInUserEnvironment(), nil },
 		Sleep: func(context.Context, time.Duration) error {
 			fixture.events = append(fixture.events, "settle")
 			return nil

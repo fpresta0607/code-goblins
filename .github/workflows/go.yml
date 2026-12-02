@@ -82,7 +82,7 @@ env:
   JOBS: |
     {
       "frontend": {
-        "paths": ["frontend/**", "connectors/**", "THIRD_PARTY_NOTICES", "internal/conpty/openconsole/LICENSE"],
+        "paths": ["frontend/**", "connectors/**", "THIRD_PARTY_NOTICES", "internal/conpty/openconsole/LICENSE", "docs/plain-words.md"],
         "packages": ["./internal/boardweb", "./tools/notices"]
       },
       "browser": {
@@ -740,6 +740,7 @@ jobs:
             TestGateTurnDetachKeepsItsLowPriority
             TestGateTurnDetachKeepsItsWait
             TestGateTurnDetachStartsTheRunHiddenWithItsPidAndLog
+            TestGateTurnDetachTellsAGoblinWhoseProjectsCIRunsEveryTestOnce
             TestGateTurnExecutionLimitEndsAStalledCommand
             TestGateTurnRunsASandboxTasksTestStepInItsContainer
             TestHostCommandsTrustTheWalkASandboxRunEndedWith
@@ -813,34 +814,26 @@ jobs:
           "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" -timeout 20m $packages
         env:
           # The packages whose tests wait on a later layer of the port, as
-          # the linux job's do, and internal/gatetest, whose test selection
-          # compares git's folders, with every link resolved, with go list's
-          # as given: macOS's temporary folder is under /var, a link to
-          # /private/var, so it waits on 4, path comparison.
+          # the linux job's do, and cmd/goblins and internal/supervisor, which
+          # come off it as they came off the linux job's, after spawn
+          # launching a terminal on macOS, each with the tests that wait on a
+          # later layer skipped by name.
           EXCEPT: >-
             ./cmd/goblins
             ./internal/cleanup
-            ./internal/codexguard
             ./internal/connections
             ./internal/digest
             ./internal/doctor
             ./internal/fleet
             ./internal/fleettree
             ./internal/fsx
-            ./internal/gatetest
             ./internal/harnessmap
-            ./internal/home
-            ./internal/homemove
             ./internal/install
             ./internal/layout
             ./internal/memory
-            ./internal/monitor
             ./internal/pathguard
             ./internal/pipeline
-            ./internal/reap
-            ./internal/runtime
             ./internal/sandbox
-            ./internal/spawn
             ./internal/startwatch
             ./internal/supervisor
             ./internal/update

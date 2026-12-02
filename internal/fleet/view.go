@@ -93,6 +93,16 @@ func RenderMarkdown(w io.Writer, snapshot Snapshot) error {
 			}
 		}
 	}
+	if len(snapshot.Issues) > 0 {
+		if err := writeLine(w, "\n## Issues\n"); err != nil {
+			return err
+		}
+		for _, issue := range snapshot.Issues {
+			if err := writeLine(w, "- "+issue); err != nil {
+				return err
+			}
+		}
+	}
 	if err := writeLine(w, ""); err != nil {
 		return err
 	}

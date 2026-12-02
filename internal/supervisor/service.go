@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -26,6 +27,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubapi"
@@ -61,9 +63,18 @@ type ProgressReader interface {
 type Options struct {
 	// HoldsWatchLock says the caller took the watcher lock with
 	// AcquireWatchLock, as serve does before it listens. Start then keeps it
-	// and lets it go as its own.
+	// and lets it go as its own, and a Start that fails leaves it to the
+	// caller.
 	HoldsWatchLock bool
-	RemoteAccess   *remoteaccess.Manager
+	// LeaveFleet leaves the fleet the caller owns running as the supervisor
+	// ends, before it lets the watcher lock go, so a supervisor that takes
+	// the lock after it owns the fleet alone; without it there is none.
+	LeaveFleet   func()
+	RemoteAccess *remoteaccess.Manager
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists and places tasks on;
+	// nil lists none and places nothing.
+	Link *fleetlink.Board
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -231,11 +242,17 @@ type Options struct {
 	// (pc_restart.go).
 	RestartWindows func() error
 	EndHeavyRuns   func() ([]string, error)
+	// Fleet is the fleet this supervisor owns, which the board's Quit and
+	// goblins quit end. Without it neither quits (quit.go).
+	Fleet *Fleet
 	// Clocks reads the machine's two clocks at once, which time a fleet
 	// reading: the wall clock, which runs on while the machine sleeps, and
 	// how long the machine has been awake, which its sleep does not move;
 	// nil reads the machine's (machineClocks).
 	Clocks func() (wall time.Time, awake time.Duration)
+	// Zone is the owner's time zone, which a scheduled ask's time of day is
+	// in. nil runs no scheduled asks, as in an example home.
+	Zone *time.Location
 }
 
 type Service struct {
@@ -251,6 +268,15 @@ type Service struct {
 	// on rather than reading the harness again for itself.
 	sessionStreamsMu sync.Mutex
 	sessionStreams   map[string]*heldStream
+	// repeatedCalls holds, by task, what the fleet wakes' reading counted of
+	// each live goblin's failing calls (repeated_calls.go). Only that reading
+	// touches it.
+	repeatedCalls map[string]*callWatch
+	// scheduledAsks is the rules of goblins schedule as the fleet wakes'
+	// last reading found them, and scheduledAsksErr why it could not read
+	// them, which the board shows (scheduled_asks.go).
+	scheduledAsks    []ScheduledAsk
+	scheduledAsksErr error
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -410,6 +436,9 @@ type Service struct {
 	// while it stops the fleet and after it stopped short; starts guards it
 	// (pc_restart.go).
 	pcRestart *PCRestart
+	// quit is the quit the Overlord's Quit or goblins quit began, guarded by
+	// starts (quit.go).
+	quit *Quit
 	// poolsKept is when the record of the kernel's pools last kept a
 	// sample, and poolGrowth the tags that grew most since the sign-in
 	// began as of that sample; mu guards both (kernel_pools.go).
@@ -528,12 +557,16 @@ func Start(ctx context.Context, h home.Home, options Options) (*Service, error) 
 	clearStopRequest(h.State)
 	store, err := Open(h)
 	if err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -893,8 +926,12 @@ func (s *Service) watchForStop(ctx context.Context) {
 // letGoOfWatchLock gives the watcher lock up as the supervisor ends: to the
 // successor its stop request named, an update or an install restarting it,
 // which is handed the lock so that it is never free in between, or else by
-// releasing it. A successor that no longer runs is handed nothing.
+// releasing it. A successor that no longer runs is handed nothing. It leaves
+// the fleet running first (Options.LeaveFleet), unless a quit ended it.
 func (s *Service) letGoOfWatchLock() {
+	if s.Options.LeaveFleet != nil && !s.hasQuit() {
+		s.Options.LeaveFleet()
+	}
 	if successor := int(s.successor.Load()); successor != 0 {
 		if lock.HandOverExclusiveNamed(s.Store.Home.State, watchLock, successor) == nil {
 			return
@@ -1680,6 +1717,10 @@ type Task struct {
 	Runtime RuntimeEvidence `json:"runtime"`
 	// Parent is the goblin a helper works for; empty for every other task.
 	Parent string `json:"parent,omitempty"`
+	// Machine is the machine that works for this board a task is placed
+	// on, which starts it with its own goblins spawn; empty for a task of
+	// this PC.
+	Machine string `json:"machine,omitempty"`
 	// GoblinName and GoblinTitle are the goblin's fun name and title, which
 	// the board shows in place of its id.
 	GoblinName  string `json:"goblin_name,omitempty"`
@@ -1871,6 +1912,10 @@ type Snapshot struct {
 	// PCRestart is the restart of the PC the Overlord's Restart PC began,
 	// absent when none runs or stopped short.
 	PCRestart *PCRestart `json:"pc_restart,omitempty"`
+	// Quit is the quit the Overlord began, and Quittable says this board
+	// owns a fleet it can quit.
+	Quit      *Quit `json:"quit,omitempty"`
+	Quittable bool  `json:"quittable,omitempty"`
 	// Scheduling is what the scheduler started, resumed or found waiting at
 	// its last reading with memory free, for the meter's line; absent while
 	// memory is short or nothing schedules.
@@ -1895,6 +1940,9 @@ type Snapshot struct {
 	// AFK is AFK mode, the Overlord's switch for running the fleet while he
 	// is away, as the board shows it.
 	AFK AFKView `json:"afk"`
+	// ScheduledAsks are the rules goblins schedule keeps, each with its next
+	// run and its last.
+	ScheduledAsks []ScheduledAsk `json:"scheduled_asks,omitempty"`
 	// Projects names each live GitHub project's repository on the board and
 	// the people active there.
 	Projects []ProjectPeople `json:"projects"`
@@ -1934,6 +1982,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
 	}
+	out.ScheduledAsks = s.scheduledAsks
+	if s.scheduledAsksErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.scheduledAsksErr.Error())
+	}
 	history := append([]Task(nil), s.history...)
 	checked, checkedIdentity := s.registration, s.registrationIdentity
 	for i := range d.Activity {
@@ -1967,6 +2019,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Comeback = s.comebackView()
 	out.Crossing = s.crossingView()
 	out.PCRestart = s.pcRestartView()
+	out.Quit = s.quitView()
+	out.Quittable = s.Options.Fleet != nil && !s.Options.Example
 	if view, issue := s.startAtLoginView(); issue != "" {
 		out.Issues = append(slices.Clone(out.Issues), issue)
 	} else {
@@ -2197,6 +2251,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
+	unreadable := map[string]string{}
 	for _, row := range backlog.Queued {
 		if !row.Structured {
 			continue
@@ -2215,7 +2270,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			if _, err := s.queuedTask(row.ID); errors.Is(err, fleet.ErrNotQueued) {
 				continue
 			} else if err != nil {
-				return out, err
+				unreadable[row.ID] = "The queued task " + row.ID + " cannot be read: " + err.Error()
+				out.Issues = append(slices.Clone(out.Issues), unreadable[row.ID])
 			}
 			out.Tasks = append(out.Tasks, Task{ID: row.ID, Title: row.Title, Project: row.Repo, Since: s.created(filepath.Join(s.Store.Home.Data, row.ID, "brief.md")), Evaluation: Evaluation{Phase: "queued", Reason: row.BlockedReason}})
 		}
@@ -2226,6 +2282,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == brief.ID }) {
 			out.Tasks = append(out.Tasks, brief)
+		}
+	}
+	if placed, err := s.placedTasks(); err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
+	} else {
+		for _, task := range placed {
+			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+				out.Tasks = append(out.Tasks, task)
+			}
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {
@@ -2267,7 +2332,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			}
 			_, briefErr := s.reads.look(filepath.Join(s.Store.Home.Data, task.ID, "brief.md"))
 			task.Brief = briefErr == nil
-			task.StartError = startErrors[task.ID]
+			task.StartError = cmp.Or(startErrors[task.ID], unreadable[task.ID])
 			task.Finished = s.finishedCard(finished, task.ID)
 		}
 		record, lifecycleErr := s.lifecycle(task.ID)

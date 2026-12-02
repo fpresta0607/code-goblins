@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -128,6 +129,73 @@ func TestAStopRequestNamingASuccessorHandsItTheWatcherLock(t *testing.T) {
 	holder, err := lock.ReadNamed(h.State, watchLock)
 	if err != nil || holder.PID != successor.Process.Pid || !holder.Alive() {
 		t.Fatalf("the watcher lock names %+v (%v), want it handed to the successor pid %d", holder, err, successor.Process.Pid)
+	}
+}
+
+// A supervisor that stops leaves its fleet running before it lets the
+// watcher lock go, however it stops: goblins stop asks it, an update's
+// request names the update as its successor, and Ctrl-C cancels it. A
+// supervisor that took the lock first and owned the fleet would otherwise
+// have it let go by the one still stopping, and ending that new board in
+// Task Manager would end nothing. A supervisor a quit ends leaves nothing, so
+// what the quit left ends with it and the next supervisor finds it ended.
+func TestAStoppingSupervisorLeavesItsFleetBeforeItLetsTheWatcherLockGo(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		stop       func(t *testing.T, stateDir string, cancel context.CancelFunc)
+		hasQuit    bool
+		wantLeaves []bool
+	}{
+		{name: "goblins stop", stop: func(t *testing.T, stateDir string, _ context.CancelFunc) {
+			if err := RequestStop(stateDir, os.Getpid()); err != nil {
+				t.Fatal(err)
+			}
+		}, wantLeaves: []bool{true}},
+		{name: "an update's stop naming its successor", stop: func(t *testing.T, stateDir string, _ context.CancelFunc) {
+			successor := lastingProgram(30)
+			if err := successor.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = successor.Process.Kill(); _ = successor.Wait() })
+			if err := RequestStopFor(stateDir, os.Getpid(), successor.Process.Pid); err != nil {
+				t.Fatal(err)
+			}
+		}, wantLeaves: []bool{true}},
+		{name: "Ctrl-C", stop: func(_ *testing.T, _ string, cancel context.CancelFunc) { cancel() }, wantLeaves: []bool{true}},
+		{name: "a quit that ended the fleet", stop: func(_ *testing.T, _ string, cancel context.CancelFunc) { cancel() }, hasQuit: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			_, h := testStore(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var isLockHeldAtEachLeave []bool
+			s, err := Start(ctx, h, Options{LeaveFleet: func() {
+				isLockHeldAtEachLeave = append(isLockHeldAtEachLeave, lock.HeldByNamed(h.State, watchLock, os.Getpid()))
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if c.hasQuit {
+				s.starts.Lock()
+				s.quit = &Quit{State: "ended", At: time.Now().UTC()}
+				s.starts.Unlock()
+			}
+
+			// Act
+			c.stop(t, h.State, cancel)
+
+			// Assert
+			select {
+			case <-s.Done():
+			case <-time.After(time.Minute):
+				t.Fatal("the supervisor did not stop")
+			}
+			if !slices.Equal(isLockHeldAtEachLeave, c.wantLeaves) {
+				t.Fatalf("the supervisor left its fleet with the watcher lock held at each leave %v, want %v", isLockHeldAtEachLeave, c.wantLeaves)
+			}
+		})
 	}
 }
 

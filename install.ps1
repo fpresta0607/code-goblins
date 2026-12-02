@@ -159,6 +159,20 @@
         return
     }
 
+    # Get-UserEnvironment returns the user-scope variable $Name. Where
+    # GOBLINS_USER_ENV_FILE is set it reads that file, which stands in for the
+    # user-scope environment as it does for Add-UserPath and goblins install, so a
+    # test's install never reads the machine's own user environment.
+    function Get-UserEnvironment([string]$Name) {
+        if (-not $env:GOBLINS_USER_ENV_FILE) {
+            return [Environment]::GetEnvironmentVariable($Name, "User")
+        }
+        if (-not (Test-Path -LiteralPath $env:GOBLINS_USER_ENV_FILE)) {
+            return $null
+        }
+        return (Get-Content -Raw -LiteralPath $env:GOBLINS_USER_ENV_FILE | ConvertFrom-Json).$Name
+    }
+
     # The uninstall leaves the tools this install fetches, unless the person
     # chooses to remove them, and removes them only by this install's record
     # of what it fetched, never by a guess. So the places the tools keep
@@ -175,6 +189,12 @@
         $toolPlaces += Join-Path $env:APPDATA "npm"
     }
     $placesBefore = @($toolPlaces | Where-Object { Test-Path -LiteralPath $_ })
+    # no-mistakes keeps its home where the user's NM_HOME names it, such as
+    # the home's Dev Drive, where goblins install places it, else in
+    # ~\.no-mistakes. One that was there before is the person's, wherever it
+    # moves to.
+    $gateHomeBefore = Get-UserEnvironment "NM_HOME"
+    $hadGateHome = (Test-Path -LiteralPath (Join-Path $env:USERPROFILE ".no-mistakes")) -or ($gateHomeBefore -and (Test-Path -LiteralPath $gateHomeBefore))
     $fetchedTools = New-Object System.Collections.Generic.List[object]
     $addedPath = New-Object System.Collections.Generic.List[string]
     $addedSkills = New-Object System.Collections.Generic.List[string]
@@ -319,20 +339,6 @@
         }
         Move-Item -LiteralPath $Download -Destination (Join-Path (Split-Path -Parent $Download) $Name) -Force
         Write-Detail "Verified $Name against the release's SHA256SUMS ($actual)$signed."
-    }
-
-    # Get-UserEnvironment returns the user-scope variable $Name. Where
-    # GOBLINS_USER_ENV_FILE is set it reads that file, which stands in for the
-    # user-scope environment as it does for Add-UserPath and goblins install, so a
-    # test's install never reads the machine's own user environment.
-    function Get-UserEnvironment([string]$Name) {
-        if (-not $env:GOBLINS_USER_ENV_FILE) {
-            return [Environment]::GetEnvironmentVariable($Name, "User")
-        }
-        if (-not (Test-Path -LiteralPath $env:GOBLINS_USER_ENV_FILE)) {
-            return $null
-        }
-        return (Get-Content -Raw -LiteralPath $env:GOBLINS_USER_ENV_FILE | ConvertFrom-Json).$Name
     }
 
     # Install-Home runs goblins install from $Program, which picks the home itself:
@@ -587,9 +593,9 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     # publishes it beside them, and the install takes it from there, so no
     # unsigned program reaches a machine and moving the pin moves every
     # machine the next release installs.
-    $noMistakesVersion = "1.110.0-567-gc4383b9"
+    $noMistakesVersion = "1.110.0-821-g8e8f25f"
     $noMistakesRepository = "fpresta0607/no-mistakes"
-    $noMistakesCommit = "c4383b9728110729aa387af1a4890d1d4ba9ad78"
+    $noMistakesCommit = "8e8f25f8c0c50a2aef7959c578792ec7a2f12a36"
     # Every package this install fetches from npm, the skills CLI among
     # them, is pinned to an exact version, so a release upstream reaches
     # users only when it is pinned here. On 2026-10-06 the skills CLI 1.7.1
@@ -1213,6 +1219,13 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     $record.skills = @(@($record.skills) + @($addedSkills) | Select-Object -Unique)
     $record.path = @(@($record.path) + @($addedPath) | Select-Object -Unique)
     $madePlaces = @($toolPlaces | Where-Object { (Test-Path -LiteralPath $_) -and -not ($placesBefore -contains $_) })
+    # A gate home NM_HOME names, which goblins install names only now, is the
+    # install's when the no-mistakes it serves is and no gate home was there
+    # before.
+    $gateHomeAfter = Get-UserEnvironment "NM_HOME"
+    if ($gateHomeAfter -and -not $hadGateHome -and @($record.tools | Where-Object { $_.name -eq "no-mistakes" -and $_.kind -eq "release" }) -and (Test-Path -LiteralPath $gateHomeAfter)) {
+        $madePlaces += $gateHomeAfter
+    }
     $record.places = @(@($record.places) + $madePlaces | Select-Object -Unique)
     try {
         [IO.File]::WriteAllText($fetchedFile, (ConvertTo-Json -InputObject $record -Depth 4))

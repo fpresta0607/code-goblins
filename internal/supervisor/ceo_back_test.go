@@ -17,6 +17,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/proc"
+	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -156,18 +157,21 @@ func TestACEOWhoseTerminalEndedUnaskedComesBackToldWhy(t *testing.T) {
 // in the sign-in before is the comeback's to bring back after a restart.
 func TestACEOThatWasStoppedStaysStopped(t *testing.T) {
 	for _, testCase := range []struct {
-		name     string
-		started  time.Time
-		code     uint32
-		isClosed bool
+		name       string
+		started    time.Time
+		code       uint32
+		isClosed   bool
+		fleetEnded time.Time
 	}{
 		{name: "closed by a viewer", started: thisSignIn.Add(time.Hour), code: 1, isClosed: true},
 		{name: "its own exit", started: thisSignIn.Add(time.Hour)},
 		{name: "of the sign-in before", started: lastSignIn.Add(time.Hour), code: 1},
+		{name: "of the fleet that ended before this supervisor's, which the comeback brings back", started: thisSignIn.Add(time.Hour), code: 1, fleetEnded: thisSignIn.Add(3 * time.Hour)},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
 			service, h, recorder := ceoBackBoard(t)
+			service.Options.Comeback.FleetEnded = testCase.fleetEnded
 			registerCEO(t, h, 999999, testCase.started, "")
 			ceoEnded(t, h, 999999, testCase.started, testCase.started.Add(time.Hour), testCase.code, testCase.isClosed)
 
@@ -180,6 +184,84 @@ func TestACEOThatWasStoppedStaysStopped(t *testing.T) {
 			}
 			if told := recorder.told(); len(told) != 0 {
 				t.Errorf("the CEO came back told %q, want it left stopped", told)
+			}
+		})
+	}
+}
+
+// The end of the fleet before this supervisor's ended the CEO it ended, and
+// the comeback brings that CEO back, so the supervisor leaves it to the
+// comeback, and waits for the comeback to plan before it looks at a CEO of
+// that fleet. A CEO that outlived the end, as one a stopped supervisor's job
+// held does, ran when the comeback planned, which then took no CEO: when its
+// terminal ends unasked later, the supervisor brings it back as it brings
+// back any CEO, since nothing else would.
+func TestACEOOfTheFleetThatEndedIsTheComebacksUnlessItRanWhenTheComebackPlanned(t *testing.T) {
+	fleetEnded := thisSignIn.Add(2 * time.Hour)
+	started := thisSignIn.Add(time.Hour)
+	for _, c := range []struct {
+		name    string
+		planned state.Comeback
+		ended   time.Time
+		want    []string
+	}{
+		{name: "a CEO the comeback brings back", planned: state.Comeback{SignedIn: fleetEnded, CEO: &state.ComebackEntry{ID: NativeCEOTerminal, State: state.ComebackWaiting}}, ended: fleetEnded},
+		{name: "a CEO of the fleet before the comeback planned", planned: state.Comeback{SignedIn: thisSignIn}, ended: fleetEnded},
+		{name: "a CEO that ran when the comeback planned", planned: state.Comeback{SignedIn: fleetEnded}, ended: fleetEnded.Add(time.Hour), want: []string{"its terminal ended with exit code 1"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			service, h, recorder := ceoBackBoard(t)
+			service.Options.Comeback.FleetEnded = fleetEnded
+			c.planned.Planned = c.planned.SignedIn.Add(time.Minute)
+			if err := state.WriteComeback(h.State, c.planned); err != nil {
+				t.Fatal(err)
+			}
+			registerCEO(t, h, 999999, started, "")
+			ceoEnded(t, h, 999999, started, c.ended, 1, false)
+
+			// Act
+			err := service.bringEndedCEOBack(t.Context(), c.ended.Add(time.Minute))
+
+			// Assert
+			if err != nil {
+				t.Fatalf("bringEndedCEOBack: %v", err)
+			}
+			if told := recorder.told(); !slices.Equal(told, c.want) {
+				t.Errorf("the CEO came back told %q, want %q", told, c.want)
+			}
+		})
+	}
+}
+
+// A quit and the PC's restart end the CEO's terminal on purpose, so the
+// supervisor does not bring it back while either stops the fleet.
+func TestACEOIsNotBroughtBackWhileTheFleetStops(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		quit      *Quit
+		pcRestart *PCRestart
+	}{
+		{name: "a quit", quit: &Quit{State: "quitting"}},
+		{name: "the PC's restart", pcRestart: &PCRestart{State: "stopping"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			service, h, recorder := ceoBackBoard(t)
+			started := thisSignIn.Add(time.Hour)
+			registerCEO(t, h, 999999, started, "")
+			ceoEnded(t, h, 999999, started, started.Add(time.Hour), 1, false)
+			service.quit, service.pcRestart = c.quit, c.pcRestart
+
+			// Act
+			err := service.bringEndedCEOBack(t.Context(), thisSignIn.Add(4*time.Hour))
+
+			// Assert
+			if err != nil {
+				t.Fatalf("bringEndedCEOBack: %v", err)
+			}
+			if told := recorder.told(); len(told) != 0 {
+				t.Errorf("the CEO came back told %q while %s stopped the fleet", told, c.name)
 			}
 		})
 	}

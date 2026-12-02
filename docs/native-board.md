@@ -249,7 +249,7 @@ The board reads none of it: whatever the scheduler did, no text sits under a met
 It also carries the kernel's paged and nonpaged pool sizes, read with `GetPerformanceInfo`, since a pool that keeps growing is a driver leaking memory, `pool_line`, the line past which the PC is better restarted, `pool_growth`, the pool tags that grew most since the Windows sign-in began, and, while commit is the tighter of the two, `holders`: the three apps holding the most commit, each counting its first process and every process it started, so the Codex app's MCP servers count as its program rather than as python, read from one system process list.
 It also carries `handle_holder`, the process holding the most handles open, by its pid, program, start and count, read from the same kind of system process list, which opens no process, with its command line only when it holds a million or more.
 The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free (memory plus page file)" when it is commit and followed by one line naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
-Under it, **Kernel pools** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
+Under it, **Held by Windows** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
 The pools are memory Windows holds for drivers that no goblin can use and that only a restart of the PC frees once a driver leaks it.
 
 The supervisor's minute memory reading keeps a record of the pools for each Windows sign-in in `state/kernel-pools.json`: once every 15 minutes a sample of both pools' sizes, two weeks of them at most, and in the sign-in's first and last sample what each pool tag holding a megabyte or more held, read with `NtQuerySystemInformation`'s pool tag list, which needs no administrator rights.
@@ -267,7 +267,7 @@ The line is 10.96 less 3.3, 7.66 GB, kept at 7.5 so the board offers the restart
 Past the line **Restart PC** shows on the line under the CEO panel's header row, before Update, on the board on this PC only: a board at any other address, his private board included, never shows it, as it never turns AFK mode on.
 His press asks once, in a question that lists what the restart does, with Cancel focused, and his Restart PC sends `POST /api/pc/restart`.
 Past the token and origin checks the supervisor takes it only from a board it proves the Overlord's own on this PC, as it proves one for AFK mode's on, refusing a press through his private board, through a proxy or from a browser an agent started with one short sentence under the button while the CEO is told what it found.
-It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart runs.
+It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart or a [quit](#quitting) runs.
 Then, in order, it:
 
 1. Tells the CEO first, with a `memory` wake keyed `restart`: what the pools hold, what happens next, and to start, resume and merge nothing and end its turn.
@@ -416,8 +416,9 @@ After a resume or switch, the board and fleet read lifecycle health from the cur
 The supervisor waits for `goblins spawn` to end, which confirms the goblin works before it returns, and never cuts it short, since a killed spawn strands its task.
 From the moment the supervisor starts a task, a Start's or its scheduler's own, the snapshot marks it `starting` and not `asked` and is published at once, whatever the snapshot's `scheduling` says, and the board takes the task out of Tasks into In progress, where the supervisor puts it once `goblins spawn` ends, at the top for the Overlord's own Start, which the snapshot marks `overlord_start`, and at the bottom for the scheduler's own: it reads Starting at a working dot on its card, its panel, its terminal pane and its canvas node until the supervisor has evidence of what its goblin does, which can follow the end of `goblins spawn` by some seconds, or for two minutes from its session's start at most.
 While a start or a resume runs, the supervisor looks for its task record and terminal host every 250 milliseconds and publishes a change the moment either is written, so the board opens the new terminal at once rather than at the next snapshot.
-Then it tells the CEO through the wake queue, as `goblins notify` does, with a notify keyed by the task: `started: the Overlord started this from the board, ...` after which the task goes to the top of the attention order, or `started: the supervisor started the next queued task ...` after which it joins the bottom of the attention order, under every goblin In progress lists, or a refusal handled under the [dispatch contract](contract/dispatch.md#the-fleet-never-idles); none of these notifies is a question.
+Then it tells the CEO through the wake queue, as `goblins notify` does, with a notify keyed by the task: `started: the Overlord started this from the board, ...` after which the task goes to the top of the attention order, or `started: the supervisor started the next queued task ...` after which it joins the bottom of the attention order, under every goblin In progress lists, or, for a task sent to [another machine](remote-access.md#another-machine-works-for-this-board), `placed: sent to <machine> ...` in place of either, or a refusal handled under the [dispatch contract](contract/dispatch.md#the-fleet-never-idles); none of these notifies is a question.
 For a start failure, the snapshot's `start_error` carries the last line `goblins spawn` printed, and for one the network failed when the scheduler [tries it again](contract/dispatch.md#the-fleet-never-idles): the task stays in Tasks and reads Start failed at a red dot, never a yellow one, on its card and its panel, with that line behind its panel's Details.
+A queued task whose record cannot be read carries that problem in `start_error` instead, unless a start failure is there, and in the snapshot's `issues`, so its card reads Start failed the same way with the problem behind Details, though no start was tried (#2990).
 An accepted Start answers 202 with the revision from which every snapshot shows it, and the board opens the new goblin's panel once the snapshot shows its session; an older snapshot that still carries the last Start's failure neither shows that failure on the card nor stops the wait.
 Completed lists verified delivery, and within the last week the newest 20 entries of history: tasks cleanup finished, from a status log left without its record or one the archive holds, and pull requests merged into a fleet repository, read from merge commits on origin's default branch of this home and each checkout under the projects root, locally.
 History is rebuilt away from the supervisor's loop, so it never delays native events, the heartbeat or a snapshot: at start, within 10 seconds of a task record being removed, a gate seeing its task merge or a goblin reporting done, and otherwise every minute.
@@ -1165,7 +1166,7 @@ Ctrl+Alt+Up and Ctrl+Alt+Down step through the terminals, the CEO first and then
 A key typed with AltGr, which Windows reports as Ctrl+Alt, stays the terminal's, so a layout that types a brace or bracket with AltGr and a digit keeps it.
 A divider between the board and the panel sizes the panel, keeping at least 360 px for the panel and 280 px for the board, and a maximize button gives the panel the whole window; every panel opens beside the board until it is maximized, a Board panel with a terminal or messages and one with its task list alone each keeping the last choice, and the Orchestration view following the latter's so its graph stays beside the panel, and the width and both choices are saved in the browser, a width saved on a wider window is held to the same bounds, and on a narrow window the board and the panel stack and the divider is hidden, the panel filling the screen on its own once opened on a small screen (below).
 The divider's handle is always drawn, not only under the pointer, so the panel's edge shows it can be dragged (the Overlord, 2026-10-29: "more drag based").
-The first open of the board in a browser, which is one that records no first open (`ceo-first-open` in its local storage) and keeps neither a panel width nor a maximize choice, arranges the panel once: with a CEO running it shows the Board with the CEO selected, its panel on the view it opens on beside the board at the default width, not maximized, and the keyboard in that view: a Claude Code CEO's message box, or else its terminal.
+The first open of the board in a browser, which is one that records no first open (`ceo-first-open` in its local storage) and keeps neither a panel width nor a maximize choice, arranges the panel once: with a CEO running it shows the Board with the CEO selected, its panel on the view it opens on beside the board at the default width, not maximized, and the keyboard in that view: the CEO's message box, or else its terminal.
 With no CEO running in a home that has not chosen one, the first-run page comes first, and Start lands on the same view.
 On a small screen (40rem or less) an open panel fills the screen, so the first open there opens no panel and shows the board alone, with the keyboard and the scroll left where they are; between that and 1410 px the two sit side by side with the board stacked, since its three columns need 961 px beside the panel.
 The record is written as the board first shows, so nothing arranged later is undone, and a browser that kept a layout before the record existed counts as having had its first open.
@@ -1564,21 +1565,32 @@ pi writes a session's file only when its first reply ends and exits on a `--sess
 The panel keeps its live values while the switch runs, then shows the resulting session and any failure reason.
 The CEO receives one digest line in the notify wake queue, never a prompt, for each saved queued or Resume choice, each switch that completed or failed, and each pending choice removed because its session changed or its selection became unavailable.
 Completed outcomes record the last harness, model and effort, while older outcomes without those fields say Engine not recorded.
-Connectors, the header's third view, shows what the fleet can reach as a tree of where each connector lives, the widest scope first (`frontend/src/connectors-page.tsx`, `frontend/src/connector-tree.tsx`, `internal/connections`, #2902, #3010).
-The tree holds Needs a look, which lists every item of any scope whose status is a trouble, then four scopes, each with one tag colour wherever it shows: on the tree, on a scope's page, on its rows and on Needs a look's cards.
-This PC, tagged Global, is what every goblin on this PC gets with no grant: its command line tools, its harness sign-ins, the credential names of its user environment and what is built in to every goblin.
-Projects, tagged Local, lists each project, one git repository, with what it keeps private and what its repository declares, and the goblins running in it under it, tagged Goblin, each with how many services it carries; a project or goblin with something to look at has an amber dot.
+Connectors, the header's third view, shows what the fleet can reach, laid out as the connector pages of Claude, Cursor and Codex are (`frontend/src/connectors-page.tsx`, `frontend/src/connector-row.tsx`, `internal/connections`, #2902, #3010, #3021).
+Its head holds a search box, Add, which opens Discover, and when the oldest level was checked.
+Each connector is one row: its logo, or its initial where it has none, its name in proper case, and one quiet line of its status in a word and what it is, or where it lives where the list mixes places.
+A program reads by its maker's name, such as GitHub CLI or Claude Code, a connector or server in proper case, such as GitHub, Context7 or OpenRouter, and a credential by its own name.
+No row carries a tag or a pill: only Verified has a green dot, Missing, Unauthorized, Expired, Wrong target, Unreachable, Failed, Everywhere and Not checked an amber one, and every other status none.
+A row's menu holds Refresh and Remove; everything else opens from the row.
+Where the page is wide, the places connectors live stay in a plain list at its left (`frontend/src/connector-tree.tsx`): Needs a look, only while something needs a look, All, This PC, Your Claude and Codex, the projects with their goblins under them, and Discover.
+On a phone the list is the home and each place opens as its own page, with one button back to where it was opened from.
+Each goblin, in that list, in its project's list and in a detail view's Goblins, wears its picture from the board in place of an initial.
+A switch above the list narrows the page to one harness or account the snapshot holds, as Claude's All, Connectors and Skills does: All, then Claude, Codex, Pi and OpenRouter, each shown only when something belongs to it.
+A row belongs to the harness whose sign-in it is, to Claude or Codex when it was read from `~/.claude.json`, from what is built in to Claude or from `~/.codex/config.toml`, to the harness of the goblin whose session holds it, and to OpenRouter when its name, target or a credential name names an OpenRouter key.
+The switch narrows every list and the counts and amber dots of the places list; the places themselves stay.
+Narrowed, the home lists that harness's or account's rows grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, as a search does.
+The home lists Needs a look, four rows, and This PC and Your Claude and Codex, three rows each, every list with Show all, and on a phone the projects too.
+A list past what it shows ends in one line naming the first three it folds and how many more, which unfolds them.
+This PC is what every goblin on this PC gets with no grant: its command line tools, its harness sign-ins, the credential names of its user environment and what is built in to every goblin.
+Your Claude and Codex is the connectors of the user's Claude account and the servers of his Claude and Codex user config, which the user's own sessions load and goblins start without.
 The tree lists every project with a goblin running, and at least four, those with a goblin first; the rest are one line that opens the Projects page.
-Your Claude and Codex, tagged Yours only, is last: the connectors of the user's Claude account and the servers of his Claude and Codex user config, which the user's own sessions load and goblins start without.
-Where the page is wide the tree stays at its left and the place it opens shows beside it, Needs a look at the home; on a phone the tree is the home and each place opens as its own page with its breadcrumb back.
-A project's page puts the MCP servers its repository declares in `.mcp.json`, shared with everyone who clones it and changed through a pull request, apart from the services Code Goblins keeps private to this PC in its auth manifest, whose values stay in the vault.
-Each part lists what needs a look first, and the private services past the first six that need no look are folded.
-Each service says which of the project's goblins carry it, and a name declared in both parts says so in each.
-One line says what this PC gives every goblin, the same for every project.
-A goblin's page reads from the widest scope down: what this PC gives every goblin, the services of its project it is granted, each with Disconnect, and those it is not, folded, each with Connect, the same for the MCP servers of its project's `.mcp.json` when the project declares any, and the servers its own session loaded, failed to load or is still starting, failures first.
-The tree's Needs a look is amber only while something needs a look.
-Needs a look shows each item as a card, two to a line where the page is wide and one on a phone, every card with the same parts in the same places whatever its level and kind (`frontend/src/connector-look-card.tsx`, #3002).
-A card holds its logo, its name and where it is from, and its scope's tag; its status in a word with the reason; where it is read from and when it was checked; the credential names it declares, when it declares any; and one row of actions at its foot: Sign in or CLI sign-in, Store a key, which opens the list of variables to store from the clipboard, Refresh, and Remove last.
+A project's page lists its connectors, what needs a look first: the services Code Goblins keeps private to this PC in its auth manifest, whose values stay in the vault, and the MCP servers its repository declares in `.mcp.json`, shared with everyone who clones it and changed through a pull request.
+Then its browser logins and its goblins, each goblin saying how many connections it carries.
+A goblin's page lists what its session holds, failures first, what it was given from its project, and what it was not.
+
+A row opens its connector's detail view (`frontend/src/connector-detail-view.tsx`), as Claude's does for a plugin: its logo, name and quiet line, its repairs, such as Sign in, CLI sign-in or Store a key from the clipboard, and Refresh, then its status with the reason.
+Its details say where it was read from, who gets it, what it points at, with a connector URL to copy, and when it was checked, Stale when its check is older than its level's life; then the credential names it declares, each Set or Not set, and its tools.
+A project's service or server lists the project's goblins with Connect or Disconnect for each.
+Remove sits at its foot when Code Goblins declares the item or the item needs a look.
 Remove asks first, naming exactly what it will change, and Cancel, the default, changes nothing.
 A removal that lands takes the item out of the list at once; a refusal is said in full in the same question, and nothing changes.
 What Remove does depends on what the item is, and it edits only the one declaration it names:
@@ -1597,9 +1609,22 @@ What Remove does depends on what the item is, and it edits only the one declarat
   To undo it, Connect gives it back.
 - Anything else, which Code Goblins does not declare, such as a command line tool, a harness sign-in, an account connector, a server of the user's own Claude or Codex configuration or the crawler, says where it lives, offers only Close and posts nothing.
 
-Search covers the whole snapshot in the browser, groups its results by level and opens each result at its place; services of different projects that share a name show their project and what each points at.
-Every row says its scope, its status in a word and when it was checked, Stale when its check is older than its level's life, and Rechecking while its level is being checked again.
-Only Verified is green; Missing, Unauthorized, Expired, Wrong target, Unreachable, Failed and Everywhere are amber; every other status is quiet.
+Search covers the whole snapshot in the browser as it is typed: a connector's name, the name it was declared by, its status, what it is, where it lives, its target, its credential names and its tools.
+Its results are grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, so services of different projects that share a name stay apart.
+When nothing matches it says so and offers to search Discover instead, which keeps the words.
+
+Discover lists the connectors a project can add (`frontend/src/connector-discover-view.tsx`, `internal/connections/catalog.go`), split into All, Services and MCP servers and narrowed by the same search box.
+They come from two places: a catalog of well-known services and MCP servers the supervisor keeps, and the services and servers one project declares that another lacks, each once by name.
+A connector every listed project already has is not offered.
+Each row is its logo, its name and one quiet line of what it is and the projects that have it, or for a catalog server where it runs, with a plus button.
+The plus button asks first, with the project it goes in, among those that lack it, and what Add will change; Cancel, the default, changes nothing, and a refusal is said in full in the same question.
+The page sends only the project, the connection and the project it copies from, so the supervisor writes only what its catalog or another project's auth manifest already holds (`POST /api/connectors/add`).
+What Add does depends on what the connector is:
+
+- A service is declared in the project's auth manifest, `data/projects/<project>/auth.json`, made when the project has none: from the catalog by its name, its credential names and the page its key is made on, or copied word for word from the other project's manifest.
+  No value is stored or copied; its row then offers to store each credential from the clipboard.
+  The project's level is checked again, and the CEO is told.
+- An MCP server goes in the project's own `.mcp.json`, a file of its repository changed through a pull request, as Remove says too, so Add writes nothing and asks the CEO to add it there, with the catalog's URL or the project to copy its entry from; it never puts an entry's values in the request.
 
 The supervisor checks three levels, each reading different facts from where they are true.
 The machine, which holds This PC and Your Claude and Codex, is checked once, however many projects and goblins there are.
@@ -1640,7 +1665,7 @@ A check the time limit ended keeps the items it showed before and says it did no
 A file that cannot be written is reported to the CEO as the board's errors are.
 The supervisor deletes the `state/connection-checks.json` an earlier build kept, once, when it starts.
 
-`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use.
+`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use, and `catalog`, the connectors Discover offers (`internal/connections/catalog.go`): well-known services with their credential names only, and MCP servers with their remote URL, each with an `id` of `service:<name>` or `mcp:<name>`.
 `POST /api/connectors/refresh` takes a `level` of `machine`, `project` or `goblin` and the project's name or the task's ID as `scope`, queues one background recheck of that level only, marks it Checking and answers at once with the snapshots.
 An unknown level is refused as 400, and a project or goblin that is not listed as 404.
 The page polls `GET /api/connectors` every two seconds only while a level says it is checking.
@@ -1659,6 +1684,12 @@ A stored token does not change an already running native process's environment, 
 `POST /api/connectors/remove` takes a `level`, a `project`, a `task`, its spawn `generation` and a `connection` and nothing else, and does what Remove does above.
 Past the token and origin checks it takes only a board proven to be the Overlord's own, as Connect does.
 A removal takes the item out of its level's snapshot at once, tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots; a refusal is 409 with its reason and changes nothing.
+`POST /api/connectors/add` takes a `project`, a `connection` of `service:<name>` or `mcp:<name>` and a `from`, empty for the catalog or a listed project to copy from, and nothing else; a request with any other field, or a malformed one, is refused as 400.
+Past the token and origin checks it takes only a board proven to be the Overlord's own, as Remove does, and answers any other as 403.
+A service is declared in the project's `data/projects/<project>/auth.json`, which is made when it is missing: from the catalog, by its credential names and its key page, or copied word for word from the source project's entry, and the project is then checked again.
+An MCP server writes nothing, since a project's `.mcp.json` is a file of its repository: the CEO is woken to add it through a pull request, given the catalog's URL or the project to copy its entry from, never the entry itself.
+Each addition tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots.
+A refusal is 409 with its reason and changes nothing: a project that is not listed, a connector Discover does not offer, one the project already declares, or a source that no longer declares it.
 Credential values, full process environments, dotenv, auth scripts, MCP commands, headers and the fields of the user's own configuration are never read into, kept in or returned by any of it.
 
 ### A session read as messages
@@ -1784,7 +1815,7 @@ The CEO's own panel shows the indicator at its reply's end while it works, as a 
 ### The Messages view
 
 A Claude Code, Codex or pi session's panel offers Modern messages and the Classic native terminal in the same conversation area.
-Classic is what a browser that saved no choice draws, for the CEO and every goblin, until Modern Chat is ready to be the default (the Overlord, 2026-10-28: "the classic terminal worked well ... It should be the default for now"); a saved choice of either is kept in this browser as `ceo-chat-style` (`frontend/src/chat-style.ts`).
+Modern is what a browser that saved no choice draws, for the CEO and every goblin (the Overlord, 2026-10-29: "Modern chat looks better", and on 2026-12-01 to making it the default: "Yes, build it"; #3036); a saved choice of either is kept in this browser as `ceo-chat-style` (`frontend/src/chat-style.ts`), so a browser that chose Classic keeps it.
 Classic draws the session's terminal alone, as the board drew it before Modern Chat: no message box under it, while it is held, busy or reconnecting included, and no Copy terminal text beside it, so a held terminal says Typing is paused and the terminal's own microphone shows.
 A box with work of its own stays under Classic's terminal as [The message box](#the-message-box) describes.
 The session's picture in the panel's header opens the choice of style, Modern chat or Terminal, with the style shown checked (#1987).
@@ -1812,7 +1843,9 @@ The conversation carries no speaker line: no sender name and no harness icon abo
 What says who spoke is the side and the bubble it already has.
 The conversation is one centred column of a readable width, about 48 times its text size, however wide the panel is, with the message box centred under it.
 A prompt sits on the right in a quiet bubble, and a notice is a quiet line with no bubble.
-An answer he gave on the Command Center or on a session's Scrawl page reads as his own message with one small line under it, Answered on the board or Answered on the page, so it is told apart from one he typed in the chat.
+An answer he gave on the Command Center or on a session's Scrawl page reads as a small tile on his side for each answer it holds, with what was asked as the question's first sentence up to its question mark (the board types each answer on one line), the option he chose under a check and, for a changed answer, the one it replaced, over one small line, Answered on the board or Answered on the page, so it is told apart from one he typed in the chat (#3036, `frontend/src/answer-tile.tsx`).
+Its Copy keeps the whole of what the board typed, and words of another shape, such as the CEO's own relay of an answer, keep his bubble (`answeredItems` in `frontend/src/answer-tiles.ts`).
+The board types each answer to the CEO behind the Overlord's stamp, as it types every line there, and the session's record still reads it as his answer without the stamp (`promptSource` in `internal/fleettree/messages.go`), so the CEO's conversation draws its tiles as a goblin's does.
 Each message of his that the session's record holds, a slash or `!` command he typed as much as his words, has no label under its bubble, and its date, time and Copy are in the line that shows on a hover or a tap, as any of his messages has (the Overlord, 2026-10-30: "we dont need read 8:26 only and th copy tomestamp hover line").
 A slash or `!` command shows as typed with what it printed under it, a long line of the print scrolling sideways inside its own box.
 Harness queue entries appear at the conversation's end with the delivery labels described under [The message box](#the-message-box) (#2103).
@@ -1851,10 +1884,13 @@ A plan call that failed, was denied or was interrupted stays its row with its ou
 Newer Claude Code builds keep their checklist with TaskCreate, which adds one task, and TaskUpdate, which changes or deletes one by its ID, so the supervisor builds the list as those calls run and shows it as the same card at the latest task call that ran; each earlier task call is a row, Added a task or Updated a task, with its task's subject, and one that failed, was denied or was interrupted, or a TaskUpdate Claude Code refused with success false, changes nothing and reads its outcome, Failed, Denied or Interrupted.
 A list the conversation cannot know shows no card: the page served from a long conversation's tail, until the whole conversation is read, and a conversation whose task call names a task no call in it made, or whose TaskCreate result names no task.
 Each run of calls made one after another is one quiet stack of rows, and calls that finished as asked, two or more in a row, fold into one row, as Claude's own app shows them (#2191).
+A run goes on across messages: a reply that opens with a call rather than with words, as the CEO's model sends each call in a message of its own, is drawn in the row of the reply before it, so the calls between two of its texts fold into one row however many messages brought them (#3036, `conversationRows` in `frontend/src/session-messages.ts`).
+A reply that began a row keeps beginning one as older messages are read in above it, so reading back never moves what is on screen, and a run an older page split stays two folds.
+Thinking before a call is a step of its run: folded with the call it came before, or a line above a call that stays its own row, so it never splits a fold, and a fold's row counts its calls alone; thinking before words or at a reply's end stays a line of its own.
 That row has a list's icon and counts what the calls did by kind with their verbs, such as Ran 5 commands or Read 2 files, ran 3 commands, and a tap or Enter opens it to each call's own row (`frontend/src/message-calls.tsx`, `callRuns` in `frontend/src/session-messages.ts`, `callTally` in `frontend/src/call-words.ts`).
 A call still running stays one live row with its running verb beside the fold, and a failed, denied or interrupted call, a question, a plan and a baby goblin are never folded, so they split the run they stand in.
 Reply text breaks a run.
-What is open is kept by call, by its call_id or else its place in the reply, never by fold, and a fold is open while any call in it was open, so a row he opened stays open in the fold it joins and a fold he opened stays open as a call on either side finishes and joins it (`frontend/tests/folded-tool-calls.spec.ts`).
+What is open is kept by step, a call by its call_id or else its place in its row and a thought by its place, never by fold, and a fold is open while any step in it was open, so a row he opened stays open in the fold it joins and a fold he opened stays open as a call on either side finishes and joins it, or as the next message's call does (`frontend/tests/folded-tool-calls.spec.ts`).
 A call's row is one line: its tool's icon, the verb it is told by, as Read, Edited, Ran, Searched or Updated the plan for Claude Code's, Codex's and pi's tools (`frontend/src/call-words.ts`), what it was called on cut with an ellipsis, and at its end an edit's added and removed lines and the mark of its outcome, with Running, Failed, Denied or Interrupted for a screen reader.
 A connector's call, an MCP tool's, wears that connector's logo in place of an icon, or its initial on a tile where the board bundles none, and reads as the connector's name and its tool in words with no harness's prefix: `mcp__claude_ai_Supabase__execute_sql` is Supabase · Execute SQL (the Overlord, 2026-11-10: "the UI for connector should actually use the logo"; #2302, `frontend/src/connector-names.ts`).
 A tool search wears a wrench and says how many tools it loaded ("for tool search the icon should be the wrench tool"), and a fold of one connector's calls counts them by its name, as Used Supabase 3 times.
@@ -1903,12 +1939,13 @@ A notice and a compaction keep Copy too, which copies the notice's whole text, b
 Exact fleet wake markers, session-lock and wake-queue digests, and stamped background-run and helper notices draw as service lines.
 A genuine message that merely begins with `goblins`, such as `goblins drain please`, remains the user's message.
 The list scrolls as a page does, with the wheel, the page keys, and Shift with Page Up and Page Down as in a terminal.
-The page holds only the messages within 1,200 px of what he reads, each measured as it lays out and the rest kept as room above and below (`frontend/src/message-window.ts`), so a session of thousands of messages costs what a screenful does, a scroll draws again only when it changes which messages the page holds, and a reply that grows as it streams changes its own message and at most the rows its growth pushes off the window's far edge, with the room kept above them, never every line (`frontend/tests/conversation-window.spec.ts`).
+The page holds only the rows within 1,200 px of what he reads, each measured as it lays out and the rest kept as room above and below (`frontend/src/message-window.ts`), so a session of thousands of messages costs what a screenful does, a scroll draws again only when it changes which rows the page holds, and a reply that grows as it streams changes its own row and at most the rows its growth pushes off the window's far edge, with the room kept above them, never every line (`frontend/tests/conversation-window.spec.ts`).
 What a call folds under its row, and a thought under its line, is in the page only while it is open.
 At its end it follows what arrives, and while he reads further up nothing moves or draws again the history in view (#1771): messages that arrive or change meanwhile are held back, only the latest state of each kept, and drawn below him once his scroll down brings the end he left within a screen, or at once when Jump to latest is pressed, and an older page read in above leaves the message he reads where it was (`frontend/tests/conversation-window.spec.ts`, `frontend/tests/conversation-scroll-race.spec.ts`).
 Any scroll of his up from the end leaves it at once, a trackpad's slow drag or a flick's first frames included, so a streamed line never pulls him back down, and a scroll back down to within 24 px of the end follows it again once what was held back lies within a screen of it; from further off he reads on down to the newest line, and follows from there (#2007).
 Rows leaving the window go from the page before those taking their place arrive, and WebKit can lay the list out between the two, so `.conversation-floor` holds the list's height through the swap: near the end the list would otherwise pull his scroll up to what is left, and keep it there (#2001, #2007).
-While his scroll runs the list writes no scroll position, which Chromium drops while it carries a smooth key, wheel or scrollbar scroll on: what moves above him, a row drawn in above at a height other than its estimate included, is taken up by the room above the rows drawn, as far as that room reaches (#2031), and an older page waits until his scroll rests, 250 ms with no scroll and nothing held down on the list, when the scroll position takes what moved in one frame (`frontend/tests/conversation-scroll-race.spec.ts`, `frontend/tests/iphone-conversation-scroll-race.spec.ts`).
+While his scroll runs the list writes no scroll position, which Chromium drops while it carries a smooth key, wheel or scrollbar scroll on: what moves above him, a row drawn in above at a height other than its estimate included, is taken up by the room above the rows drawn, and what that room cannot take holds the rows drawn as far above the list's top, out of his reach (#2031); that and an older page wait until his scroll rests, 250 ms with no scroll and nothing held down on the list, when the scroll position takes what moved in one frame (`frontend/tests/conversation-scroll-race.spec.ts`, `frontend/tests/iphone-conversation-scroll-race.spec.ts`).
+The one exception is the conversation's own top: with no row left above the room and the room at or above nothing, the scroll position still takes what moves while his scroll runs.
 A finger counts as held down until the last one lifts, though the browser cancels its pointer once it takes the pan, and a mouse or pen only by its main button, and only until a context menu opens or the window loses its focus, either of which takes its release (`frontend/tests/conversation-scroll-race.spec.ts`).
 The message box keeps to the session as it is meanwhile: its model and effort follow the session's record, and its usage and what Up brings back follow the stream, while the history stays still (`frontend/tests/conversation-publication.spec.ts`).
 Jump to latest, at the list's foot while he reads up, returns to the latest message and follows the end again; pressed during a momentum or smooth scroll, on a desktop or in an iPhone's WebKit, it settles there, and no scroll or resize queued before it pulls it back (`frontend/tests/conversation-window.spec.ts`, `frontend/tests/iphone-conversation.spec.ts`).
@@ -1964,6 +2001,7 @@ It clears only this box: text already in the native terminal's input is edited t
 Like every control in the box it shows no tip; its accessible description says it clears only this message field.
 It is disabled while sending, or when the field is empty with no app dictation pending.
 While a turn runs and the box is empty, the send button is Stop, which presses Escape in its terminal, as Esc in the box does; a conversation's box reads the turn from the fleet's stream, as the working indicator does, and a box with no conversation from the board's snapshot and its terminal's screen; with the box's own pane, Speech history or its add menu open, Escape closes that instead and reaches neither the harness nor its screen.
+From his press until the session says the turn ended, Stop reads Stopping, held, and the conversation's working row Stopping alone, so a second click presses nothing more, as Claude Code takes a second Escape as its rewind, while Esc in the box still presses Escape as the terminal's own does; a turn its harness has not stopped within four seconds of the last press gives Stop back, and so does a turn that ended while he was at another goblin, with the session's first word as he comes back (#3030, `frontend/src/stopping-turns.ts`).
 Busy and held sends, and those to a terminal that is not live, connecting, reconnecting or closed, go through the durable board queue for CEO and goblins, so no draft is stranded in the box (2026-11-04); a message refused before typing stays there until the native composer returns.
 A message that starts with `!` is shell mode, and while it does the box's outer edge is the board's danger red (#2051).
 Send hands it to the board as a `message` action, never typed into the terminal, and the supervisor keeps the rest of the message as `state/shell-commands/<digest>.ps1`, written as a run item's script is, records it in `state/runs.audit` once, and types `! <Windows PowerShell 5.1> -NoProfile -ExecutionPolicy Bypass -File <that script>` in its place (`internal/supervisor/shell_messages.go`).
@@ -2096,13 +2134,18 @@ One that lands while the board is trying the message, typing it or finding a mom
 Only a try still under way after that says `The board is trying it with the CEO right now. Press again in a moment.`
 A goblin's message has Send now from the moment the board takes it, before its first try, so a press in a running turn is kept rather than refused with `It cannot be typed into its session now.`
 A press the supervisor refuses is said over the box and goes no further; only one that never had its answer also goes to the CEO through `POST /api/ceo/report`.
+Send now and Cancel show what they do in the frame he presses them, before the supervisor answers, wherever the message shows, since that answer can wait out a try for ten seconds and a take-back key by key, and the snapshot after it longer (the Overlord, 2026-12-01: "send now and delete/close of queed message is supper choppy and slow", #3030, `frontend/src/queued-presses.ts`).
+Cancel takes the message away at once, and Send now reads Sending, solid, with Send now pressed and Edit and Cancel held until the supervisor answers.
+A press the supervisor refuses puts the message back as it was, with its controls, and says why over the box, so no message is lost; a Cancel it took never brings the message back, not even in a snapshot or a session record read before it.
+A Send now it took reads Sending until the message leaves the queue, or, for one its harness still holds two seconds after the answer once the board's copy has changed, Queued again with Send now, since that harness's key did not have it taken.
+A message the board holds that he sent now reads Sending on every board, from its action's `sent_now`.
 A goblin's message goes into its turn at once; one waiting behind a command held for the turn reaches it sooner only by Send now, which presses the harness's send-now key itself once the message is in the harness's queue, and reads sent now only once that key has gone; one whose key never went, as when a screen of the harness's own stayed up, says the goblin takes it at its next tool call.
 A command, a line starting with `/` or `!`, that its harness would not run at once beside a turn (`harness.RunsBesideTurn`) waits for its turn to end.
 It has its Send now once a try finds it held for that turn, and each press of it tries once to run the command at once with the harness's send-now key (#1915).
 One queued behind a message he may send now has Send now from the moment the board takes it, as his words to the CEO do in their undo window, and its press is the try that finds whether its harness runs it at once (#2759).
 A line starting with `$` is words for the session, like any other.
 The reason is the bubble's description for a screen reader, not a line of words or a tip, and the box's queue control is a quiet count that reveals the entry rather than a second copy.
-Each act goes once however often he presses it (the Overlord, 2026-10-28: "lack of indmepotent click on teh queue"): Send now on one the board holds stays pressed until the message leaves the queue, and a second Send now of a message already sent now is no error, even once it has gone on its way; Edit or Up takes a message back once; and a Cancel taken takes the actions away, its request ID the message's own, so a Cancel sent again from another screen withdraws nothing twice.
+Each act goes once however often he presses it (the Overlord, 2026-10-28: "lack of indmepotent click on teh queue"): Send now on one the board holds stays pressed until the message leaves the queue, and a second Send now of a message already sent now is no error, even once it has gone on its way; Edit or Up takes a message back once; and a Cancel goes once, its request ID the message's own, so a Cancel sent again from another screen withdraws nothing twice.
 The entry shows the moment he presses Enter, before the board answers, at the bottom of the conversation (`frontend/src/pending-sends.ts`), and a send the board refuses takes it back and returns his words to the box as he wrote them.
 It becomes an ordinary message in its place once the session's record shows his words as he typed them, a command with its `!`, in a row of his own, never one the CEO or the fleet wrote, whichever of the record and the board's own answer arrives first, and the queue control in the message box offers the same entry and the same three actions.
 Each row is one message, the oldest of the same words the board took before the row was written, whether that one is already read or still waits, so a second message of the same words waits for its own row.
@@ -2228,8 +2271,8 @@ If `goblins` exits 0 without naming both the board and state folder, as an older
 Sixteen lines hold all that `goblins` says about a supervisor that did not start: what to do, where `serve.log` is, and the end of that log.
 For installation from source with `.\install.cmd -Dev`, see [To work on it](https://github.com/fpresta0607/code-goblins/blob/main/docs/install.md#to-work-on-it).
 The one-line install puts it in the home from a release whose `SHA256SUMS` lists it, as releases from v0.4.0 on do, and `goblins update` carries one that sits beside the candidate into the home once the candidate serves.
-It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, and `/api/announce`, where it claims each of those before it notifies it.
-It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu ends it.
+It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, `/api/announce`, where it claims each of those before it notifies it, and `state\quit.json`, which it also reads every 3 seconds for a quit that ended after it started.
+It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu or a [quit of Code Goblins](#quitting) ends it.
 It follows the supervisor to a new address, loads the board again when a supervisor that was down answers, and opens in the default browser every way off the board the page takes: a link that opens a new tab, a link that opens in the same tab and a script that sets the page's location alike, so the window always shows the board.
 A link it cannot open, such as an address of another scheme or one the window could not hand to the default browser, is said in the board with its address to copy, until it is closed.
 A PDF preview's browser-local `blob:` address opens only inside the board's page, so the window refuses it without a word, and the card's Download PDF stays the way to the file.
@@ -2277,6 +2320,7 @@ Above it, a start or a resume of a goblin on a harness is admitted only while fr
 - A services start that waits for memory or is starting holds its stack's cost, which `goblins services up` records in `state/services.json` under `admitting` while its process lives, so no start or resume takes the memory that start was admitted with, and goblins paused for memory stay paused until its stack is up or its start has ended (#2695).
 
 The same rule, `CheckLaunch`, admits the scheduler's starts and resumes, the Overlord's Start and Resume, `goblins spawn`, `goblins resume`, a helper and a goblin coming back after a restart, and a goblin paused for memory resumes at the first reading that admits it.
+A task whose project runs on another machine is admitted by that machine's own check instead, never this PC's ([another machine works for this board](remote-access.md#another-machine-works-for-this-board)).
 The snapshot's `memory.next` is that mark for the costliest harness, and while the floor, `state/start-costs.json` or `state/services.json` cannot be read the snapshot has no `memory`, so the board shows no memory meter rather than marks of zero.
 
 ### Restarts
@@ -2295,15 +2339,87 @@ A home with no comeback record has no sign-in before to compare with, so its fir
 Each memory reading, once a minute, takes the comeback's next step: the CEO at the first reading at or above the memory floor, then the next goblin once memory and commit both read at the next-start mark twice in a row, memory and commit less the about 1 GB its session takes still meet the floor the machine's heavy line keeps for its next test run, as for a start the scheduler makes, and a launch has room as a spawn's does (`CheckLaunch`: [admission](#the-memory-floor-and-admission) for its harness and the disk; no count of goblins), one at a time.
 While anything waits to come back nothing else starts by itself: the scheduler's queued starts, paused goblins' automatic resumes and `memory_ready` wait.
 A Start or Resume the Overlord presses on the board, or a `goblins spawn` the CEO chooses, is still allowed.
-The CEO comes back as `goblins` brings back a closed one, under `.ceo-launch.lock`, by the rule Restart the CEO keeps: on its registered conversation, and on a new one where it has none to resume, its context is past 400K tokens or its resumed terminal does not hold, with its startup dialogs answered and a first instruction that says the machine restarted, so nobody types into it.
+The CEO comes back as `goblins` brings back a closed one, under `.ceo-launch.lock`, by the rule Restart the CEO keeps: on its registered conversation, and on a new one where it has none to resume, its context is past 400K tokens or its resumed terminal does not hold, with its startup dialogs answered and a first instruction that says the machine restarted or Code Goblins ended, so nobody types into it.
 One that does not come back is left closed with the reason, which the board's line names, and Reopen on its bar tries again.
 The CEO that comes back holds the home whichever session starts first after the restart: another Claude Code session, such as one the desktop app reopens, takes no lock and gets no wake, and one that holds the lock from an older build loses it to the CEO at the CEO's next hook ([The CEO's own session](contract/supervision.md#the-ceos-own-session)).
-Each goblin comes back as `goblins resume` brings one back, through the in-place switch on its own conversation where the board's record or the conversation its running harness proved (kept in `state\conversations\<id>.json` for its generation) proves it its own and from a handoff where neither does, with one more line in its instruction: that the machine restarted, which ended its terminal, and to continue where it left off.
+Each goblin comes back as `goblins resume` brings one back, through the in-place switch on its own conversation where the board's record or the conversation its running harness proved (kept in `state\conversations\<id>.json` for its generation) proves it its own and from a handoff where neither does, with one more line in its instruction: that the machine restarted or Code Goblins ended, which ended its terminal, and to continue where it left off.
 One whose resume the restart cut short comes back through that resume, finished as its card's Resume would, so its record reads running again, with the same line.
 One that cannot come back is recorded stopped with the reason on its card, as its action error, and raises a `check` wake keyed by its id that names `goblins switch <id> --harness <its harness>`; the next goblin's turn comes at the next reading either way.
 The snapshot's `comeback` carries the record for the board's line, and each waiting or stopped goblin's card carries its own entry; the monitor's wake for a terminal with no host says the supervisor brings it back rather than naming `goblins resume`, whatever the goblin last reported, and for one the comeback does not hold whose latest report is `done` with a pull request, or with the issue it closed or the report it kept in place of one, it says that a restart leaves it down unless a prompt reached it since, and that `goblins switch <id> --harness <its harness>` brings it back if it has more work.
 A goblin that still waits has no running session, so it reads `Paused: comes back when memory frees` and its card is drawn as a paused one, with no running clock: it keeps its place in In progress, and the CEO's bar does not count it as at work.
 An example board brings nothing back.
+
+<a id="quitting"></a>
+
+### Quitting
+
+The board's **Quit**, on the line under the CEO's header row, and `goblins quit` end every process the fleet started, and nothing else (#3050).
+Quit shows only on a board on this PC whose supervisor owns a fleet ([The fleet's job](#the-fleets-job)), asks once, with Cancel focused, and his Quit sends `POST /api/quit`.
+Only a board or a terminal of the Overlord's own quits, proven as AFK mode's switch is, so a goblin, a gate agent or his private board cannot.
+A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
+
+A quit runs in this order, and first tells the CEO.
+It waits up to 2 minutes for a start or a change of a goblin under way to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
+Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
+A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
+The runs in the machine's heavy line end, and then the CEO's turn, for up to 3 minutes.
+The gate daemon and every agent and run under it end, by the pid its home records and the processes under that pid, unless a move of the gate's home holds it, or the process with that pid started after its pid file was written, so it is a program Windows gave the pid to after the daemon ended.
+The daemon serves every home on the machine, so the runs another home has in it end too.
+Each WSL distribution that only the fleet's own `wsl.exe` ran in, one in the fleet's job or under a goblin's host the quit ends by its record, stops with `wsl --terminate`.
+One that a program outside Code Goblins runs in too is left running.
+So is one while a program outside Code Goblins runs from the package WSL records for it, as its own launcher, such as `ubuntu.exe` opened from the Start menu, does without a `wsl.exe`.
+Docker Desktop's own distributions are never stopped, and none is when the fleet's or the machine's processes, what a `wsl.exe` runs in, what package a program of the Overlord's account runs from, WSL's record of its distributions or the default distribution cannot be read.
+A program whose process or token his account may not read, as Windows audio's, runs as another account, and WSL keeps each account's distributions apart, so it runs from none of his packages.
+A service a distribution runs by itself, with no `wsl.exe` on Windows, cannot be told apart, so it stops with a distribution only the fleet's `wsl.exe` ran in.
+Then every other process in the fleet's job ends, the CEO's terminal among them.
+Last, each goblin's host that runs outside the fleet's job, as one a stopped supervisor left running, ends with every process under it, by its host record.
+A goblin that does not pause does not hold the quit up: its terminal ends all the same, the quit names it, and the comeback brings it back.
+Each process ends by pid, as the fleet's job, the gate daemon's recorded tree or a host's record proves it the fleet's, never by its name.
+
+The quit says how many processes ended, of which programs, what it left running and why, and the free memory before and after, such as "Ended 41 processes: 22 goblins.exe, 12 claude.exe and 7 node.exe. Free memory went from 3.1 GB to 19.7 GB, so 16.6 GB came back."
+The board's line shows it, `goblins quit` prints it, the home keeps it in `state\quit.json`, and the desktop window shows it in a message and then closes.
+The snapshot's `quittable` says the board owns a fleet it can quit, and its `quit` says `quitting` while the fleet stops and `ended`, with its `report`, once it has.
+A few seconds later the supervisor ends without letting go of the fleet's job.
+A stop or Ctrl-C while a quit runs lets the fleet go, as any stop does, so what the quit had not yet ended runs on.
+
+When Code Goblins opens again, its supervisor started after the one that quit, so the scheduler resumes each goblin the quit paused, one at a time as memory allows, through its handoff.
+The quit ended the fleet without letting it go, so the comeback brings back the CEO, and any goblin the quit could not pause, as after a restart.
+
+<a id="the-fleets-job"></a>
+
+### The fleet's job
+
+On Windows the supervisor holds every process the fleet starts in one Windows job object for its home, `Local\goblins-fleet-<hash of the state folder>` (`internal/fleetjob`), so a scratch home's fleet is never the home's.
+The job ends every process in it when the supervisor ends without letting go of it first, as Task Manager's End task on the supervisor or a crash ends it.
+So nothing the fleet started outlives the board: each goblin's terminal host, its harness and what the harness runs, a heavy run a goblin starts detached, and what the supervisor starts, with their test and build children.
+The job forbids breaking away, and the supervisor runs in an inner job of its own that allows it.
+A process that asks to leave the job it was started in, as a goblin's host asks to leave the terminal that launched it and the MSYS runtime asks for what Git Bash runs, leaves only that inner job and stays in the fleet's.
+A host launched from outside the fleet, as the CEO's from the Overlord's own terminal, starts suspended and joins the fleet's job before it runs.
+One that cannot join, held in a job of the Overlord's own terminal that forbids breaking away, says why in its log and runs outside the fleet, as every host ran before there was one.
+A host an earlier build started, with what its terminal ran in the background, is put in the job when the supervisor starts and once a minute after, by the host's record and the processes under it, each checked by its pid and its start.
+
+`goblins stop`, Ctrl-C in the terminal that runs `goblins serve`, and `goblins stop --force` let go of the job first, so every goblin runs on, as before there was a fleet.
+A supervisor that stops lets go of the job before it lets go of the watcher lock, so a supervisor that starts after it owns the fleet alone.
+A forced end that fails after the job was let go sets the job to end with the supervisor again while the supervisor still runs.
+One that ended the supervisor but not everything it ran leaves the fleet running.
+`goblins update` holds the job open while it restarts the supervisor, so the new supervisor takes the same fleet over and nothing ends.
+A forced stop, or an update whose supervisor does not stop when asked, that cannot hold the job or let it go leaves the supervisor running and says why, rather than end it with every goblin.
+Closing the console window of a `goblins serve` started in a terminal ends it as End task does, and so ends the fleet.
+
+The supervisor records in `state\fleet.json` whether it let the fleet go.
+A supervisor that starts after one that ended without letting go knows every terminal of that fleet ended.
+The comeback then takes the time it started as the start of the sign-in, so within the same Windows sign-in it brings back the CEO and each goblin left meant to run whose terminal started before then and no longer runs, by the rules of [Restarts](#restarts).
+A stop, an update and the first start of a home bring nothing back early.
+
+Some processes stay outside the job:
+
+- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end in Task Manager leaves it and its agents running (#3060). A quit ends them by the pid its home records.
+- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends. A quit stops each distribution only the fleet's `wsl.exe` ran in.
+- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end in Task Manager leaves them running. A quit ends them by their host records.
+- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it, a quit included (#3075).
+- A machine service a goblin started, as Docker Desktop, runs in the fleet's job and ends with it, a quit included, though it serves the whole machine.
+
+Only Windows keeps a fleet, so elsewhere the board's end leaves every goblin running, as before.
 
 <a id="a-ceo-whose-terminal-ended"></a>
 
@@ -2314,6 +2430,7 @@ On 2026-10-16 and again on 2026-10-17 the CEO's Claude Code ended with exit code
 Every host records how its terminal's program ended in `state\hosts\<id>.end`, beside its record and outlasting it until the terminal's next program ends: the host by pid, the program by pid and creation time, when, its exit code, and whether a viewer closed the terminal.
 A launch waits for its host's record, and a host whose program ends at once can serve and remove its record between two of the launch's looks, as the CI stand-in harness of `TestANativeCEOStartsTheHarnessTheLauncherFindsNotTheOneOnTheUsersPath` did by chance (#1243): an end that names the host the launch started says it served, so the launch succeeds as it would have a moment sooner, and a host that ended without one fails the launch with its exit status and the end of `state\hosts\<id>.log`.
 Every ten seconds the supervisor looks at a closed CEO (registered, its process ended, no terminal up) whose program started in this sign-in, since one of the sign-in before is the comeback's.
+So is one of a fleet that ended with its supervisor (see [The fleet's job](#the-fleets-job)), unless it still ran when the comeback planned, as one a stopped supervisor's job held does, which the supervisor then brings back as any other.
 An end somebody asked for stays: a terminal closed through its host, as Restart the CEO, its Update, a harness switch and the uninstall close it (the uninstall stops the supervisor before the terminals in any case), and a harness that exited with code 0, as the Overlord's own exit does.
 Any other end brings the CEO back: a non-zero exit code, and a host that ended with its program without recording how, which a killed host does.
 A CEO whose terminal a host from before this build ran has no end record, so its own exit right after the update that installs this build brings it back once, since its host recorded nothing of how it ended.
@@ -2420,13 +2537,15 @@ goblins question --id layout-choice-001 --text "Which layout should I use?" --op
 Omit `--option` when the question needs a written answer.
 `--recommend` must exactly match a supplied option, which the modal shows first with its real recommendation; omit the flag when no option is recommended.
 `--for <task>` names the goblin whose decision the question puts to him, which the fleet must know: while the question waits, that goblin's waits on him must declare whether they are this decision, and one it declares with `goblins notify --follows <this question's ID>` is hidden while the question waits and closed by its answer, never a card of its own.
-The Supreme Overlord Command Center labels supplied choices A/B/C and always offers Other for a written answer.
+The Supreme Overlord Command Center shows each supplied choice as a button, the recommended one first as the lantern button, and always offers Other for a written answer.
+One press of a choice sends it, and keys 1 to 4 send the first four choices of the card in view, each shown beside its choice, except while he types in a box (#3042).
+Other opens the box for his own words, with dictation and its own Send decision, and a send that fails shows Retry there.
 The box for a written answer has a microphone at its bottom right corner, and Ctrl+Shift+Space held anywhere in its card, as on the Other just chosen, dictates into the box and puts the caret there: until 15 October 2026 only the box itself heard the keys, and choosing Other leaves the keyboard on the choice, so a dictation held there was never typed.
 On a pending question the box also takes a picture pasted into it, a file dropped on it and one picked with Add files at its bottom left corner, which on a touch screen opens Paste a picture and Photos or files, as the message box does (#2206).
 Each is kept through `POST /api/composer/file` in the asking goblin's `composer-files` folder, or the state folder's for the CEO, and shows above his words with a Remove button.
 Send waits while a file is still being kept, and the answer is his words, then each kept file's path on a line of its own, which the asker reads the file from.
 A selection copied from a conversation and pasted into that box or the Something else? window adds each picture it holds, in their order, as the message box does, and keeps its words as words, never as a pasted text (#2543).
-A question, the CEO's or a goblin's, is shown as body text at a readable line length rather than as a heading: a blank line starts a paragraph, a line that starts with `- ` is a bullet, text between `**two asterisks**` is bold, an http or https address, or a Markdown link to one, is a link as [The Messages view](#the-messages-view) describes (punctuation ending its sentence is not part of it), and everything else but a block it fences, markup included, is shown exactly as written; no HTML is ever interpreted.
+A question, the CEO's or a goblin's, leads with its title, its first line, which its card draws as its heading (#3035), and the rest is shown as body text at a readable line length: a blank line starts a paragraph, a line that starts with `- ` is a bullet, text between `**two asterisks**` is bold, an http or https address, or a Markdown link to one, is a link as [The Messages view](#the-messages-view) describes (punctuation ending its sentence is not part of it), and everything else but a block it fences, markup included, is shown exactly as written; no HTML is ever interpreted.
 So a question leads with one short sentence that is the actual question, puts its details on `- ` lines and bolds only the verdict or the blocking item.
 What follows a line that reads only `Details:` is its evidence, such as run IDs, finding codes and receipts: the card shows the decision above it and folds the evidence under a Technical details disclosure, which opens with a click, a tap, Enter or Space, tells a screen reader whether it is open, mounts its content only while open, and stays open or closed across board refreshes, while the stored question, the CEO's wake and History keep the whole text.
 A question without that line, or with nothing on one side of it, shows whole as its asker wrote it; nothing guesses where its evidence starts.
@@ -2434,8 +2553,10 @@ A block a question fences between lines of three backticks reads as terminal tex
 One whose fence names a shell, `powershell`, `pwsh`, `cmd`, `bash`, `sh` or `zsh` in any case, is a command under that shell's name, and any other, such as what a command printed or the prompt it stopped at, is output.
 A local path in either is a link to the whole path, as one in the question's words is, drawn in its line's own type with its underline and folder and wrapping after its separators as the block's words do.
 `--message-file <file>`, on `goblins question` or a goblin's `--blocked` question with choices, gives the question a message he sends himself, such as an email, which the question holds as `mail` and its card shows under its text as a [step card](#step-cards) does.
-The inbox and history list each question on at most two lines, with the marks dropped.
-No choice is preselected and written text is sent only when Other is selected.
+The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
+A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
+The [decisions procedure](contract/decisions.md#user-decisions-on-the-board) sets how long a title and the words before `Details:` may be, and which questions are refused for going over.
+No choice is preselected and written text is sent only from Other, by its Send decision.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
 The publisher walks up to 32 process ancestors and verifies the registered CEO PID, creation time and live native identity; a worker cannot escalate on the CEO's behalf.
 For a CEO in a native terminal, a publisher whose chain of parents stops short of the CEO is proven instead by the terminal's proof value, as for a goblin's question.
@@ -2555,10 +2676,11 @@ A question's first choice that ends with `(Recommended)` is shown first and mark
 A question that writes `options:` more than once, such as in a detail, or has fewer than two choices after it on its line, is refused before anything is recorded, since no reader could tell its choices from its words.
 The same question sent again while its notify still waits unanswered wakes the CEO once: the goblin is told it already asked it, and once it is answered the same words are a new ask.
 Every reader takes the choices after the last marker, so one named in a detail of a notify recorded before that refusal stays part of its question.
-The card shows the choices as a plain list of radio buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
+The card shows the choices as a plain list of buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
+Only the History change card, where he changes an answer already given, keeps them as radio buttons.
 `goblins notify` and `goblins question` refuse, recording nothing, a choice that is only a letter or number, such as `a`, `B)`, `(c)` or `2`, and say to write the answer itself as the choice.
 When every choice starts with the goblin's own letter in order, such as `A) `, `b. `, `(c) ` or `D: `, the card drops those letters from what it shows; the answer is still the goblin's choice word for word.
-A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button for that image's choice.
+A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that sends that image's choice at once, as one press of the choice does, and shows only while the card could send it.
 While the gallery is open it replaces the card, so a strip of the question's thumbnails under the image jumps straight to any other image.
 When the asking goblin has a review page live, the card and its gallery offer it with Open review; [Review items](#review-items) says which page.
 An image must be a PNG, JPEG, GIF or WebP of at most 10 MiB inside the task's worktree, task scratch or data directory, reached without a symlink or junction, and `goblins notify` refuses a wrong count or a bad image before anything is recorded.
@@ -2600,7 +2722,7 @@ When the asking goblin's pull request already merged, the card says in one line 
 An answer the Overlord gave somewhere else, such as in chat, closes its card once the registered CEO records it with `goblins answer <question-id> --option <choice> --record-only --in <where>`: the question reads `answered_by: overlord` and `answered_in` naming where, an open card finishes with the Answered check and "You answered in chat · recorded by the CEO", and nothing is sent to anyone.
 The CEO's own question takes only this form, since only the Overlord answers it, and `--in` is a few plain words.
 A question that closed without an answer, because its goblin restarted or ended, stays listed with its reason until the Overlord clears it (`question_clear`), or until 128 questions are held and it is the oldest superseded one, which makes room for a new question; a pending question is never dropped, so an unanswered decision is never hidden.
-The Overlord dismisses a pending question he answered elsewhere or no longer needs with the close icon beside Send decision, named Skip this card, the same `question_clear`: it closes as dismissed, the card finishes with Dismissed, and the CEO is told, since it asked the question or holds the goblin's notify that did, which still waits for it; a question whose answer is on its way cannot be dismissed.
+The Overlord dismisses a pending question he answered elsewhere or no longer needs with the close icon at the foot of its card, named Skip this card, the same `question_clear`: it closes as dismissed, the card finishes with Dismissed, and the CEO is told, since it asked the question or holds the goblin's notify that did, which still waits for it; a question whose answer is on its way cannot be dismissed.
 
 ## Working and waiting reports
 
@@ -2930,7 +3052,10 @@ Each value must also have the shape of the credential its name names, the check 
 The kinds a name says are Stripe secret and restricted keys (`sk_` or `rk_`, with `test_` or `live_` when the name says TEST or LIVE), Stripe publishable keys (`pk_`), Stripe webhook secrets (`whsec_`), GitHub tokens (`ghp_`, `github_pat_`, `gho_`, `ghu_` or `ghs_`), and OpenRouter (`sk-or-`), Anthropic (`sk-ant-`), OpenAI (`sk-`) and Resend (`re_`) keys.
 A refusal names the name and why, never any of the value, and ends `Nothing was stored.`: the Overlord's `STRIPE_TEST_SECRET_KEY` once arrived as the single Ctrl+V character a paste with nothing to paste types into a terminal, and still showed stored.
 Each name takes one save: a save of a name the request already stored is refused.
-A request closes as saved once every name it asks for is in the scope, stored by its saves or held before, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
+A request closes as saved only once it has saved every name it asks for, or the scope came to hold that name after the card was filed, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
+A name the scope held before the card was filed is one the asker wants replaced, so it keeps the card open until its new value is saved: a two-key card whose other key was stored before stays open after the first key's save (#3029).
+A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
+When a save or a terminal's open finds every name the card asks for stored, it closes the card then as saved, as a save would, ends its goblin's wait, tells the CEO the names stored outside it, and is refused saying the card closed, so no open card is left with nothing to ask.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.
@@ -2939,6 +3064,7 @@ The board holds at most 64 requests, never drops an open one to make room, and p
 A taken save goes straight into the project's scope of the credential store through the same store `goblins auth store` writes, Windows Credential Manager or the file store.
 For a card naming a task, a secret saved on the board or typed in its terminal also grants the service that declares that name to the card's recorded task generation, through the same grant path as `goblins auth grant`.
 Each saved name must identify exactly one service, unchanged since filing, and the task must still belong to the card's project and generation; otherwise the value stays in the vault and the card's reason and CEO notice say why no grant was made.
+The goblin's re-source notice names each key that save stored and each the card still asks for, so it never reads a value held from before as the new one.
 These task saves and terminal opens require the Overlord's own board, as connector grants do, and an automated key fetch grants nothing.
 No other task gains a service.
 The request closes before the board answers, and then the board runs `goblins auth store`'s own refresh: each live goblin of the project gets its `auth.ps1` regenerated from the store, for the services its task carries and no other, and the one-line re-source notice, and the CEO gets a `review` wake naming the names stored, the project and the goblins told.
@@ -2963,7 +3089,7 @@ A value `goblins auth store` refuses is asked for again, three times at most, an
 His keys travel from the board's own page on this PC through the supervisor to that terminal, as they do into every terminal the board draws, and are stored nowhere: `goblins auth store` does not show them, so the screen the item keeps when it ends holds none of them.
 It takes the save's checks (this machine only, the open request and its generation), its terminal's view opens only on the board's own page on this PC, and it opens one terminal at a time per request; with nothing left to type but names the scope holds, it is refused naming them to confirm.
 When the terminal finishes, the board checks each row it provably stored, a name the scope did not hold before and holds now, or every name it ran for when it finished cleanly, and tells the CEO the names; `goblins auth store` refreshed the project's goblins itself.
-A clean finish closes the request as saved, like a save; a terminal that failed or was stopped leaves it open with what it stored recorded, unless every name is stored.
+The request closes as saved, like a save, only once every name is saved: a terminal that failed or was stopped, or that skipped a name the scope held because he did not confirm replacing it, leaves it open with what it stored recorded.
 
 On the board each open request is a card in the Command Center, counted under Open Command Center and eligible for a Windows notification only while the tab is hidden or the window is minimized.
 The card says who asks, and its header says what the values are for and how to get them: the page to open, then each step, numbered in order, each starting with a capital.
@@ -2981,6 +3107,7 @@ Nothing blocks pasting into a field, and its value is in neither the field nor t
 A paste stores its row at once, and a typed value stores when he presses Enter or the row's lock: the card sends it once from its memory, in a save of that one name.
 A row's field empties once its save is answered, taken or refused, except while the card asks **Replace a stored credential?** about a name the scope holds: **Cancel** sends nothing and keeps the pasted value, and **Replace and save** sends the same value with that name confirmed.
 A refused value's reason shows under its row, which stays open with no check.
+Enter saves its own row alone, and finishes the card only when that row is the last one still needed: once some rows are in, a line under the table says **Still needed:** with the rest, a stored-before key among them until its new value is saved.
 A value that does not start the way its format hint expects, or starts the way a hint warns about, shows the hint's words under its field, muted, after a warning icon: a paste of it waits for his Enter or the lock instead of storing at once, and either still stores it.
 Below the table the exact `goblins auth store` lines have **Copy** and **Run**: Run opens the terminal for the names the scope does not hold, and asks the same question before a terminal that would type a stored one; while that terminal is open it runs on the card, where he types each value, and Save and Run wait for it to end.
 A board opened from anywhere but 127.0.0.1, localhost or ::1, such as through `tailscale serve`, shows the card read-only: no field, no Save and no Run, only the commands to copy, which a page without the clipboard selects for Ctrl+C.
@@ -3144,6 +3271,7 @@ A fetch that carries on and stops wakes the CEO with why.
 ### Fetch it for me
 
 A request of a goblin whose link a recipe reads offers **Fetch it for me** above its paste fields, saying what it reads, from which page, with which login.
+A fetch never replaces a key the scope holds, so the offer hides once the only keys still needed are ones the scope held when the card was filed, which he pastes and confirms with Replace.
 His click on the board on this PC starts the same fetch for the request's goblin and shows it running.
 Keys stored close the card as a save does, and a sign-in needed brings his sign-in card, after which the card shows the fetch carrying on.
 A fetch that stopped, from his click or after his sign-in, wakes the CEO with why and shows **Fetch stopped** with the reason in muted words beside it.

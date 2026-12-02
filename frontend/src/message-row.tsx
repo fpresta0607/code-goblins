@@ -1,4 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
+import { AnswerTile } from "./answer-tile";
+import { answeredItems } from "./answer-tiles";
 import { promptPictures } from "./conversation-pictures";
 import { Disclosure } from "./Disclosure";
 import { HarnessMark } from "./harness-mark";
@@ -9,15 +11,11 @@ import { MessageCalls } from "./message-calls";
 import { MessageCopy } from "./message-copy";
 import { MessagePictures } from "./message-pictures";
 import { MessageText } from "./message-text";
-import { inlineElements, isLongText, linkedText, literalLinks } from "./messageText";
+import { MessageThinking } from "./message-thinking";
+import { isLongText, linkedText, literalLinks } from "./messageText";
 import { PastedTexts } from "./pasted-texts";
-import { copyText, replyParts, type SessionMessage } from "./session-messages";
+import { blockOf, copyText, replyParts, type ConversationRow } from "./session-messages";
 import type { Task, TreeNode } from "./types";
-
-// What Claude Code's note of a Stop hook's feedback says on the board: the
-// feedback itself the transcript keeps in a system reminder the board never
-// shows, so the note has no words worth a Copy.
-const HOOK_FEEDBACK = "Stop hook feedback";
 
 // When a message was sent, short: its date and time of day.
 function sentAt(at: string): string {
@@ -26,11 +24,13 @@ function sentAt(at: string): string {
   return time.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-// One message of a session as the Messages view draws it: a prompt in a
+// One row of a session's conversation as the Messages view draws it, a
+// message or the replies joined into one (conversationRows): a prompt in a
 // quiet bubble on the right, a slash or ! command as typed with what it
 // printed; a reply as plain prose with its thinking folded to one line that
-// opens, and each run of its calls as one quiet stack of rows, those that
-// finished folded into one row (MessageCalls); a compaction
+// opens, and each run of its calls as one quiet stack of rows with the
+// thinking before them, those that finished folded into one row
+// (MessageCalls); a compaction
 // folded to its summary; an interrupt as a plain Interrupted row. What says who spoke is the side and the bubble, never a
 // speaker line (the Overlord, 2026-10-26).
 // A long message of his, and a long print of a command, shows its first
@@ -54,15 +54,20 @@ function sentAt(at: string): string {
 // reply had no copy button on a phone).
 // A long paste the box kept as text shows above his words as the chip that
 // opens to it (PastedTexts), read back as a kept picture is (keptFile).
-// openFolds are the folds of this message he opened, kept by the view so
-// they stay open when the row leaves the window and comes back, and onFold is
-// told of each one he opens or closes.
-// onRun, given for a reply whose words are written, runs a PowerShell block
-// of its text by the reply, the text block and the block's place in it.
-export const MessageRow = memo(function MessageRow({ message, task, harness, picture, keptFile, onChild, openFolds, onFold, isTurnEnd, onRun }: {
-  message: SessionMessage; task?: Task; harness: string; picture: (id: string) => string; keptFile: (path: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
+// An answer he gave on the Command Center or a Scrawl page shows as a small
+// tile for each answer its words hold, with what was asked and the option he
+// chose (AnswerTile, #3036), over the line that says where he answered; words
+// of another shape keep their bubble.
+// openFolds are the folds of this row he opened, kept by the view so they
+// stay open when the row leaves the window and comes back, and onFold is told
+// of each one he opens or closes.
+// onRun runs a PowerShell block of a text among the row's first written
+// blocks, those whose words are written whole, by the message the text came
+// in, the text's place there and the block's place in it.
+export const MessageRow = memo(function MessageRow({ message, task, harness, picture, keptFile, onChild, openFolds, onFold, isTurnEnd, onRun, written }: {
+  message: ConversationRow; task?: Task; harness: string; picture: (id: string) => string; keptFile: (path: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
   openFolds: ReadonlySet<string>; onFold: (message: string, fold: string, isOpen: boolean) => void; isTurnEnd: boolean;
-  onRun?: (message: string, block: number, fence: number) => Promise<void>;
+  onRun: (message: string, block: number, fence: number) => Promise<void>; written: number;
 }) {
   const fold = (key: string) => ({ open: openFolds.has(key), onOpenChange: (isOpen: boolean) => onFold(message.id, key, isOpen) });
   const [isActionsOpen, setActionsOpen] = useState(false);
@@ -87,16 +92,19 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
     const parts = replyParts(message.blocks);
     const last = parts.at(-1);
     const lastText = last?.kind === "text" ? last.text : "";
+    const run = (at: number) => {
+      if (at >= written) return undefined;
+      const source = blockOf(message, at);
+      return (fence: number) => onRun(source.message, source.block, fence);
+    };
     return <article className="message message-reply" data-message={message.id}>
-      {parts.map((part) => part.kind === "calls"
-        ? <MessageCalls key={part.at} calls={part.calls} at={part.at} task={task} picture={picture} onChild={onChild} fold={fold} />
+      {parts.map((part) => part.kind === "steps"
+        ? <MessageCalls key={part.at} steps={part.steps} task={task} picture={picture} onChild={onChild} fold={fold} />
         : part.kind === "text" ? <Fragment key={part.at}>
-          <MessageText text={part.text} onRun={onRun && ((fence) => onRun(message.id, part.at, fence))} />
+          <MessageText text={part.text} onRun={run(part.at)} />
           {(part !== last || !isTurnEnd) && <div className="message-reply-actions"><MessageCopy text={part.text} /></div>}
         </Fragment>
-          : <Disclosure key={part.at} {...fold("thinking:" + part.at)} kind="disclosure-line message-thinking" title={<><span className="thinking-label">Thinking</span><span className="thinking-preview">{inlineElements(part.text.trim().split("\n")[0])}</span></>}>
-            <MessageText text={part.text} isThinking />
-          </Disclosure>)}
+          : <MessageThinking key={part.at} text={part.text} {...fold("thinking:" + part.at)} />)}
       {isTurnEnd && (lastText || when) && <div className="message-reply-actions">
         {when && <time dateTime={message.at}>{when}</time>}
         {lastText && <MessageCopy text={lastText} />}
@@ -104,8 +112,12 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
       </div>}
     </article>;
   }
-  if (message.source === "notice") return <p className="message-notice" data-message={message.id}>{message.text !== HOOK_FEEDBACK && copy}{linkedText(message.text)}</p>;
+  // Claude Code's note of a Stop hook's feedback: the feedback itself the
+  // transcript keeps in a system reminder the board never shows, so the note
+  // has no words worth a Copy.
+  if (message.source === "notice") return <p className="message-notice" data-message={message.id}>{message.text !== "Stop hook feedback" && copy}{linkedText(message.text)}</p>;
   const command = message.source === "slash" || message.source === "shell";
+  const answered = message.source === "answer" || message.source === "page" ? answeredItems(message.text) : [];
   const printed = [message.output, message.errors].filter(Boolean).join("\n");
   const pasted = command ? { text: message.text, pastes: [] } : pastedTexts(message.text);
   const kept = command ? { text: message.text, paths: [] } : keptPictures(pasted.text);
@@ -114,9 +126,10 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
     onClick={() => { if (!window.getSelection()?.toString()) setActionsOpen((prior) => !prior); }}>
     <MessagePictures sources={pictures} />
     <PastedTexts pastes={pasted.pastes} source={keptFile} />
-    {kept.text && <div className="message-bubble"><LongText isLong={isLongText(kept.text)} {...fold("more")}>
-      {command ? <code>{literalLinks((message.source === "shell" ? "!" : "") + kept.text)}</code> : <MessageText text={kept.text} />}
-    </LongText></div>}
+    {answered.length ? answered.map((each, at) => <AnswerTile key={at} answered={each} {...fold("more:" + at)} />)
+      : kept.text && <div className="message-bubble"><LongText isLong={isLongText(kept.text)} {...fold("more")}>
+        {command ? <code>{literalLinks((message.source === "shell" ? "!" : "") + kept.text)}</code> : <MessageText text={kept.text} />}
+      </LongText></div>}
     {message.source === "answer" && <p className="message-origin">Answered on the board</p>}
     {message.source === "page" && <p className="message-origin">Answered on the page</p>}
     {printed && <LongText isLong={isLongText(printed)} {...fold("output")}><pre className="message-output">{literalLinks(printed)}</pre></LongText>}

@@ -206,7 +206,7 @@ for (const action of ["save", "run"] as const) {
     test(`credential ${action} confirmation stays modal across ${width}px to ${1800 - width}px`, async ({ page }) => {
       const { relay, posts } = await preparePanel(page, "goblin", { credentials: [{
         id: "cred-review", generation: "credential-generation", identity: "credential-identity", by: "goblin", task: GOBLIN.id,
-        project: GOBLIN.project, names: ["REVIEW_VALUE"], existing: ["REVIEW_VALUE"], state: "open", created_at: at,
+        project: GOBLIN.project, names: ["REVIEW_VALUE"], existing: ["REVIEW_VALUE"], held: ["REVIEW_VALUE"], state: "open", created_at: at,
       }] });
       await resizePanel(page, width);
       if (width === 800) await openChat(page);

@@ -1,0 +1,384 @@
+package fleetlink
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/auth"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/state"
+)
+
+// boardFile is, in a home that works for a board, that board: its private
+// address on the tailnet, its name and its key, which each of its answers
+// is checked against, and this machine's name as the board knows it.
+const boardFile = "board.json"
+
+// beatEvery is how often a home that works for a board tells it how it
+// stands.
+const beatEvery = 10 * time.Second
+
+// Paired is the board this home works for.
+type Paired struct {
+	Origin  string `json:"origin"`
+	Name    string `json:"name"`
+	Key     []byte `json:"key"`
+	Machine string `json:"machine"`
+}
+
+// client calls the board directly: a proxy in the environment reaches no
+// tailnet address, and would learn the board's name.
+var client = &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+// Join pairs this home, self on the tailnet, with the board whose link
+// goblins link printed, and keeps the board's key once it matches the one
+// the link names. The board must be one of the owner's own machines on the
+// tailnet. A nil caller calls the board directly.
+func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller *http.Client) (Paired, error) {
+	origin, host, token, print, err := parseLink(link)
+	if err != nil {
+		return Paired{}, err
+	}
+	if !slices.Contains(self.Peers, host) {
+		return Paired{}, errors.New("the board in this link is not one of your own machines online on this machine's tailnet; sign both in to Tailscale with the same account")
+	}
+	key, err := deviceKey(dir)
+	if err != nil {
+		return Paired{}, err
+	}
+	call := joinCall{Token: token, Host: self.Host, Key: key.Public().(ed25519.PublicKey), Proof: sign(key, "goblins-join", token, self.Host)}
+	body, err := json.Marshal(call)
+	if err != nil {
+		return Paired{}, err
+	}
+	data, signature, err := post(ctx, caller, origin+remoteaccess.LinkPath+"join", nil, body)
+	if err != nil {
+		return Paired{}, err
+	}
+	var joined joinAnswer
+	if json.Unmarshal(data, &joined) != nil || fingerprint(joined.Key) != print || joined.Host != host || !signedBy(joined.Key, signature, "goblins-answer", call.Proof, bodyHash(data)) {
+		return Paired{}, errors.New("the board answered with another key than its link names, so this machine kept nothing; run goblins link remove " + shortName(self.Host) + " on the board's PC")
+	}
+	paired := Paired{Origin: origin, Name: joined.Name, Key: joined.Key, Machine: shortName(self.Host)}
+	data, err = json.Marshal(paired)
+	if err != nil {
+		return Paired{}, err
+	}
+	return paired, fsx.AtomicWriteFile(filepath.Join(dir, boardFile), data)
+}
+
+// Worker is a home's side of its link with the board it works for. Read
+// says how this home stands, Admit is this home's own start check, which
+// says why it has no room for another goblin, "" when it has, or an error
+// when it cannot tell, which leaves the task's own start to say why, and
+// Spawn runs this home's own goblins with args, as its supervisor starts a
+// queued task, for a task placed on it, whose brief it keeps under DataDir
+// and whose record StateDir holds.
+type Worker struct {
+	Dir      string
+	DataDir  string
+	StateDir string
+	Read     func() Reading
+	Admit    func() (string, error)
+	Spawn    func(ctx context.Context, args []string) (string, error)
+	Now      func() time.Time
+	Caller   *http.Client
+	mu       sync.Mutex
+	answer   beatAnswer
+	running  string
+}
+
+// Run beats now and every beatEvery until ctx ends, while this home works
+// for a board, so it joins without a restart. It says each new failure
+// once, and when the board hears it again.
+func (w *Worker) Run(ctx context.Context, say func(string)) {
+	tick := time.NewTicker(beatEvery)
+	defer tick.Stop()
+	last := ""
+	for {
+		problem := ""
+		if err := w.Beat(ctx); err != nil {
+			problem = err.Error()
+		}
+		switch {
+		case problem != "" && problem != last:
+			say("link: the board did not hear this machine: " + problem)
+		case problem == "" && last != "":
+			say("link: the board hears this machine again")
+		}
+		last = problem
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// Beat tells the board this home works for how it stands, takes the next
+// task waiting for it once it starts no other, and starts the task it took.
+// A home that works for no board does nothing.
+func (w *Worker) Beat(ctx context.Context) error {
+	data, err := fsx.ReadFile(filepath.Join(w.Dir, boardFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var paired Paired
+	if err := json.Unmarshal(data, &paired); err != nil {
+		return fmt.Errorf("the board this machine works for cannot be read; run goblins join with a new link: %w", err)
+	}
+	call, err := w.beatCall()
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(call)
+	if err != nil {
+		return err
+	}
+	data, err = w.call(ctx, paired, "beat", body)
+	if err != nil {
+		return err
+	}
+	var answer beatAnswer
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return fmt.Errorf("the board's answer cannot be read: %w", err)
+	}
+	for _, placement := range answer.Taken {
+		if state.ValidTaskID(placement.ID) != nil || !auth.ValidProjectName(placement.Project) || strings.HasPrefix(placement.Project, "-") {
+			return fmt.Errorf("the board's answer names the task %q of the project %q, which this machine cannot take", placement.ID, placement.Project)
+		}
+	}
+	for _, id := range answer.Waiting {
+		if state.ValidTaskID(id) != nil {
+			return fmt.Errorf("the board's answer names %q, which is not a task's name", id)
+		}
+	}
+	w.mu.Lock()
+	w.answer = answer
+	w.mu.Unlock()
+	return w.startTaken()
+}
+
+// beatCall is how this home stands, the waiting task it takes when it
+// starts no other and its start check finds room, and how the starts of the
+// tasks the board last said it took went. A start check that finds no room
+// takes nothing, so the task waits on the board for room here rather than
+// fails.
+func (w *Worker) beatCall() (beatCall, error) {
+	call := beatCall{Reading: w.Read()}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	isBusy := w.running != ""
+	for _, placement := range w.answer.Taken {
+		record, err := w.took(placement)
+		if err != nil {
+			return beatCall{}, err
+		}
+		switch {
+		case record == nil || !record.IsDone:
+			isBusy = true
+		default:
+			call.Results = append(call.Results, Result{ID: placement.ID, PlacedAt: placement.PlacedAt, Error: record.Error})
+		}
+	}
+	if !isBusy && len(w.answer.Waiting) > 0 {
+		if short, err := w.Admit(); short != "" && err == nil {
+			call.IsFull = true
+		} else {
+			call.Take = w.answer.Waiting[:1]
+		}
+	}
+	return call, nil
+}
+
+// tookDir holds, in a home that works for a board, one record for each task
+// placed on it that it took, so it starts each once.
+const tookDir = "took"
+
+// tookRecord is how the start of a task this home took went.
+type tookRecord struct {
+	PlacedAt time.Time `json:"placed_at"`
+	IsDone   bool      `json:"done"`
+	Error    string    `json:"error,omitempty"`
+}
+
+// took is this home's record of placement, or nil before it took it.
+func (w *Worker) took(placement Placement) (*tookRecord, error) {
+	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, placement.ID+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var record tookRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, err
+	}
+	if !record.PlacedAt.Equal(placement.PlacedAt) {
+		return nil, nil
+	}
+	return &record, nil
+}
+
+// startTaken starts the task the board says this home took, once: a start
+// a stop of this home cut short counts as started when the task's record
+// is here, and failed otherwise.
+func (w *Worker) startTaken() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, placement := range w.answer.Taken {
+		record, err := w.took(placement)
+		if err != nil {
+			return err
+		}
+		switch {
+		case record != nil && record.IsDone:
+		case record != nil && w.running != placement.ID:
+			result := tookRecord{PlacedAt: placement.PlacedAt, IsDone: true}
+			if _, err := os.Stat(state.TaskMetaPath(w.StateDir, placement.ID)); err != nil {
+				result.Error = "Code Goblins on this machine stopped while it started the task"
+			}
+			if err := w.keep(placement.ID, result); err != nil {
+				return err
+			}
+		case record == nil && w.running == "":
+			if err := w.keep(placement.ID, tookRecord{PlacedAt: placement.PlacedAt}); err != nil {
+				return err
+			}
+			w.running = placement.ID
+			go w.start(placement)
+		}
+	}
+	return nil
+}
+
+// start runs this home's own goblins spawn for placement to its end, which
+// confirms the goblin works before it returns, so it is never cut short.
+func (w *Worker) start(placement Placement) {
+	result := tookRecord{PlacedAt: placement.PlacedAt, IsDone: true}
+	if output, err := w.spawn(placement); err != nil {
+		result.Error = bounded(output + "\n" + err.Error())
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.running = ""
+	// A record that cannot be written leaves the start to count as cut
+	// short, by the task's record, at the next beat.
+	_ = w.keep(placement.ID, result)
+}
+
+// spawn keeps placement's brief in this home and runs its goblins spawn.
+func (w *Worker) spawn(placement Placement) (string, error) {
+	if _, err := os.Stat(state.TaskMetaPath(w.StateDir, placement.ID)); err == nil {
+		return "", fmt.Errorf("this machine has a task named %s already", placement.ID)
+	}
+	brief := filepath.Join(w.DataDir, placement.ID, "brief.md")
+	if err := os.MkdirAll(filepath.Dir(brief), 0o755); err != nil {
+		return "", err
+	}
+	if err := fsx.AtomicWriteFile(brief, []byte(placement.Brief)); err != nil {
+		return "", err
+	}
+	args := []string{"spawn", placement.ID, "--project", placement.Project, "--brief", brief}
+	for _, flag := range [][2]string{{"title", placement.Title}, {"harness", placement.Harness}, {"model", placement.Model}, {"effort", placement.Effort}, {"class", placement.Class}, {"mode", placement.Mode}, {"overlap-ok", placement.OverlapOK}} {
+		if flag[1] != "" {
+			args = append(args, "--"+flag[0]+"="+flag[1])
+		}
+	}
+	if placement.IsYolo {
+		args = append(args, "--yolo")
+	}
+	return w.Spawn(context.Background(), args)
+}
+
+// keep writes this home's record of the task id it took.
+func (w *Worker) keep(id string, record tookRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(w.Dir, tookDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(filepath.Join(dir, id+".json"), data)
+}
+
+// call sends body to the board's name call, signed with this home's key,
+// and returns the board's answer once the board's key signed it.
+func (w *Worker) call(ctx context.Context, paired Paired, name string, body []byte) ([]byte, error) {
+	key, err := deviceKey(w.Dir)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now
+	if w.Now != nil {
+		now = w.Now
+	}
+	path := remoteaccess.LinkPath + name
+	at := strconv.FormatInt(now().Unix(), 10)
+	signature := sign(key, "goblins-call", "POST", path, at, bodyHash(body))
+	headers := map[string]string{machineHeader: paired.Machine, signedAtHeader: at, signatureHeader: signature}
+	data, answered, err := post(ctx, w.Caller, paired.Origin+path, headers, body)
+	if err != nil {
+		return nil, err
+	}
+	if !signedBy(paired.Key, answered, "goblins-answer", signature, bodyHash(data)) {
+		return nil, errors.New("the board's answer was not signed with its key")
+	}
+	return data, nil
+}
+
+// post sends body to url and returns the answer and its signature, or the
+// board's refusal in its own words.
+func post(ctx context.Context, caller *http.Client, url string, headers map[string]string, body []byte) ([]byte, string, error) {
+	if caller == nil {
+		caller = client
+	}
+	request, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	if err != nil {
+		return nil, "", err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response, err := caller.Do(request)
+	if err != nil {
+		return nil, "", fmt.Errorf("the board is out of reach: %w", err)
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > maxBody {
+		return nil, "", errors.New("the board's answer is too large")
+	}
+	if response.StatusCode != http.StatusOK {
+		said := strings.TrimSpace(string(data))
+		if len(said) > 300 || said == "" {
+			said = response.Status
+		}
+		return nil, "", errors.New(said)
+	}
+	return data, response.Header.Get(signatureHeader), nil
+}

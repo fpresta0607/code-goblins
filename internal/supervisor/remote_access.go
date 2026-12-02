@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 )
 
@@ -100,6 +101,22 @@ func (h *HTTP) remoteMachines(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, struct {
 		Machines []remoteaccess.Machine `json:"machines"`
 	}{manager.Machines(r.Context())})
+}
+
+// linkedMachines serves the owner's other machines paired to work for this
+// board, each with how it stands.
+func (h *HTTP) linkedMachines(w http.ResponseWriter, r *http.Request) {
+	machines := []fleetlink.MachineState{}
+	if link := h.Service.Options.Link; link != nil {
+		var err error
+		if machines, err = link.Machines(); err != nil {
+			apiError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	respond(w, http.StatusOK, struct {
+		Machines []fleetlink.MachineState `json:"machines"`
+	}{machines})
 }
 
 func (h *HTTP) remoteScrawlLink(w http.ResponseWriter, r *http.Request) {

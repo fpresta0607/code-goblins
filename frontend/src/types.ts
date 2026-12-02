@@ -45,6 +45,9 @@ export interface Task extends Evaluation {
   branch: string;
   // parent is the goblin a helper works for, empty for every other task.
   parent: string;
+  // machine is the machine that works for this board a task is placed on,
+  // which starts it with its own goblins spawn; absent for this PC's.
+  machine?: string;
   runtime?: RuntimeEvidence;
   id: string;
   title: string;
@@ -105,7 +108,7 @@ export interface Task extends Evaluation {
   since: string;
   // brief says queued work has its brief, which Start needs; starting that
   // its Start runs goblins spawn now or waits its turn, start_error why its last
-  // Start failed, and finished why it never starts again by itself: what
+  // Start failed or why its record cannot be read, and finished why it never starts again by itself: what
   // says it already finished. asked says a Start or Resume the Overlord
   // clicked waits its turn behind another start or resume, or for memory or
   // disk. overlord_start says the start under way is the Overlord's own,
@@ -316,6 +319,10 @@ export interface PoolGrowth { tag: string; pool: string; grown: number; holds: n
 // fleet stops, restarting once Windows was asked to, and stopped when it
 // stopped short, with the problem.
 export interface PCRestart { state: "stopping" | "restarting" | "stopped"; problem: string; at: string }
+// Quit is the quit his Quit or goblins quit began: quitting while the fleet
+// stops, and ended once it has, with what it did and how much memory came
+// back in its report.
+export interface Quit { state: "quitting" | "ended"; at: string; report: string }
 // CIUsual is how long a repository's finished CI runs or deploys of one kind
 // took, the median of those measured.
 export interface CIUsual { repository: string; kind: string; seconds: number }
@@ -384,6 +391,8 @@ export interface Action {
   // and send_now_why says why not when it is off.
   can_send_now: boolean;
   send_now_why: string;
+  // sent_now: he asked for the queued message now, so it goes at once.
+  sent_now: boolean;
   text: string;
   file: string;
   line: number;
@@ -465,8 +474,31 @@ export interface ActionsSpend {
   problem?: { kind: string; action: string; account: string; credential: string };
   recovery?: { run_id: string; state: string };
 }
+export interface ScheduledRun {
+  planned: string;
+  count: number;
+  at: string;
+  result: string;
+}
+export interface ScheduledAsk {
+  name: string;
+  project: string;
+  ask: string;
+  schedule: string;
+  paused: boolean;
+  next: string;
+  last?: ScheduledRun;
+}
+export function parseScheduledAsk(value: unknown): ScheduledAsk {
+  const ask = object(value);
+  return {
+    name: string(ask.name), project: string(ask.project), ask: string(ask.ask), schedule: string(ask.schedule), paused: ask.paused === true, next: string(ask.next),
+    ...(ask.last == null ? {} : { last: ((last) => ({ planned: string(last.planned), count: number(last.count), at: string(last.at), result: string(last.result) }))(object(ask.last)) }),
+  };
+}
 export interface Snapshot {
   actions_spend?: ActionsSpend;
+  scheduled_asks?: ScheduledAsk[];
   subscriptions?: SubscriptionUsage[];
   key_spend?: KeySpend[];
   activity?: BoardActivity[];
@@ -546,6 +578,10 @@ export interface Snapshot {
   memory: Memory | null;
   // pc_restart is absent until the Overlord's Restart PC began one.
   pc_restart: PCRestart | null;
+  // quit is absent until the Overlord quit, and quittable says the board
+  // owns a fleet it can quit.
+  quit: Quit | null;
+  quittable: boolean;
   ci_usual: CIUsual[];
   // disk is absent on a board that cannot read it.
   disk: Disk | null;
@@ -714,6 +750,9 @@ export interface CredentialRequest {
   received: string[];
   // existing are the names the scope already held when the board last looked.
   existing: string[];
+  // held are the names the scope held when the card was filed, each asked
+  // for until its new value is saved; one it came to hold later is done.
+  held: string[];
   hints: CredentialHint[];
   // services are the auth.json services that read each name.
   services: Record<string, string[]>;
@@ -833,6 +872,11 @@ export function number(value: unknown): number {
     throw new Error("Invalid response number");
   return value;
 }
+function quitState(value: unknown): Quit["state"] {
+  const state = string(value);
+  if (state !== "quitting" && state !== "ended") throw new Error("Invalid quit state");
+  return state;
+}
 function pcRestartState(value: unknown): PCRestart["state"] {
   const state = string(value);
   if (state !== "stopping" && state !== "restarting" && state !== "stopped") throw new Error("Invalid restart state");
@@ -859,6 +903,7 @@ export function parseAction(value: unknown): Action {
     advice: string(v.advice),
     can_send_now: v.can_send_now === true,
     send_now_why: string(v.send_now_why),
+    sent_now: v.sent_now === true,
     text: string(v.text),
     file: string(v.file),
     line: number(v.line),
@@ -891,7 +936,7 @@ function parseCredentialRequest(value: unknown): CredentialRequest {
     task_generation: string(c.task_generation), grant_service: string(c.grant_service),
     project: string(c.project), env_file: string(c.env_file), names: strings(c.names), plain: strings(c.plain), labels, why: string(c.why), link: string(c.link), steps: strings(c.steps),
     window: c.window === undefined ? false : boolean(c.window), window_state: string(c.window_state), received: strings(c.received),
-    existing: strings(c.existing), services,
+    existing: strings(c.existing), held: strings(c.held), services,
     hints: array(c.hints).map((hint) => {
       const h = object(hint);
       return { name: string(h.name), prefixes: strings(h.prefixes), warn: array(h.warn).map((warning) => { const w = object(warning); return { prefix: string(w.prefix), say: string(w.say) }; }) };
@@ -1057,6 +1102,7 @@ export function parseSnapshot(value: unknown): Snapshot {
   const v = object(value);
   return {
     actions_spend: v.actions_spend == null ? undefined : parseActionsSpend(v.actions_spend),
+    scheduled_asks: array(v.scheduled_asks).map(parseScheduledAsk),
     key_spend: array(v.key_spend).flatMap((value) => { const spend = parseKeySpend(value); return spend ? [spend] : []; }),
     subscriptions: array(v.subscriptions).flatMap((value): SubscriptionUsage[] => {
       const usage = object(value);
@@ -1100,6 +1146,8 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_configured: v.ceo_configured === undefined ? false : boolean(v.ceo_configured),
     inbox: number(v.inbox),
     pc_restart: v.pc_restart == null ? null : ((restart) => ({ state: pcRestartState(restart.state), problem: string(restart.problem), at: string(restart.at) }))(object(v.pc_restart)),
+    quit: v.quit == null ? null : ((quit) => ({ state: quitState(quit.state), at: string(quit.at), report: quit.report === undefined ? "" : string(quit.report) }))(object(v.quit)),
+    quittable: v.quittable === undefined ? false : boolean(v.quittable),
     ci_usual: array(v.ci_usual).map((value) => { const d = object(value); return { repository: string(d.repository), kind: string(d.kind), seconds: number(d.seconds) }; }),
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
@@ -1164,6 +1212,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         finished: t.finished === undefined ? "" : string(t.finished),
         priority: t.priority === undefined ? "" : string(t.priority),
         parent: t.parent === undefined ? "" : string(t.parent),
+        ...(t.machine === undefined ? {} : { machine: string(t.machine) }),
         ...(t.progress == null ? {} : { progress: ((progress) => ({ at: string(progress.at), source: string(progress.source) }))(object(t.progress)) }),
         ...(t.ticket == null ? {} : { ticket: ((ticket) => ({ number: number(ticket.number), url: string(ticket.url), state: string(ticket.state) }))(object(t.ticket)) }),
         overlaps: array(t.overlaps).map((value) => { const o = object(value); return { ...parsePerson(o), what: string(o.what), url: string(o.url) }; }),

@@ -19,18 +19,22 @@ While [AFK mode](afk.md#afk-mode) is on `goblins question` refuses: nothing is a
 Write every question to the Overlord, the CEO's `--text` and a goblin's `--blocked` alike, to be read rather than scanned: lead with one short sentence that is the actual question, put the details on lines of their own that start with `- ` (a real line break, such as `` `n `` in PowerShell), and wrap only the verdict or the blocking item in `**two asterisks**`, never the whole question.
 Write it for a person who has not followed the work: those lines give the recommendation and its material reason, what each choice does in practice, and any risk, cost or missing evidence, in plain words without run IDs, finding codes, hashes or command names.
 Put that evidence, with every finding, identifier, receipt and doubt it rests on, after a line that reads only `Details:`: the card folds it under Technical details, and the CEO's wake and History keep the whole text.
+The first line is the card's title and the words of its row in the Command Center, so it holds at most 80 characters.
+Before `Details:` a question holds at most three `- ` lines and 60 words, title included.
+`goblins question`, and `goblins notify --blocked` for a goblin's own question with choices or a page, refuse a longer one before anything is recorded, naming the limit it broke and saying to move the rest under `Details:`.
 
 ```text
 Fix the three review findings in one managed round?
-- **Recommended: fix them now.** One finding is a real bug: the test runner can skip a registered test, so CI could pass without running it.
-- Fix them now: one bounded repair round on four test files, then the gate goes on to CI. No workflow or deploy change.
-- Keep it parked: nothing changes, and the pull request stays held at Review with the bug in it.
+- **Recommended: fix them now.** One is a real bug: CI could pass without running a test.
+- Fix them now: one repair round on four test files, then on to CI.
+- Keep it parked: the pull request stays held at Review with the bug in it.
 Details:
 - registry-parser-divergence | error | tools/select_tests.py:279, run 01M6EASKNZ3NNDFC6PWCBFHY7R on head f77bd7ee.
 ```
 
-The Command Center shows it as body text: a blank line starts a paragraph, a `- ` line is a bullet, `**text**` is bold, and anything else, markup included, is shown exactly as written.
-Other always accepts a written answer, and no answer is selected automatically.
+The Command Center shows its title as the card's heading and the rest as body text: a blank line starts a paragraph, a `- ` line is a bullet, `**text**` is bold, and anything else, markup included, is shown exactly as written.
+One press of a choice on his card sends it, and keys 1 to 4 send the first four.
+Other always accepts a written answer, sent with its own Send, and no answer is selected automatically.
 Run publication from the registered primary session's shell and reuse the same ID/content for an uncertain retry.
 Everything that speaks for the CEO on the board (`goblins question`, `goblins review` without `--task` and its `--withdraw`, `--clear`, `goblins deliver` without `--task`, and `goblins answer`) reaches the supervisor only over its pipe, which proves the sender is the registered CEO process, so it needs `goblins serve` running and fails with `start goblins serve` otherwise; nothing falls back to a file.
 A goblin's own items still go through the inboxes and always show as that goblin's: an item in an inbox that claims to be the CEO's is refused and named on the board, whatever identity it carries.

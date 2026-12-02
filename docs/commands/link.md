@@ -1,0 +1,19 @@
+# goblins link
+
+`goblins link | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>`
+
+Pairs another machine of the owner's with this board, so it works for this board.
+`link` prints a one-use link that pairs one machine within ten minutes, for `goblins join` on that machine.
+It needs remote access on and ready and Code Goblins running on this PC, since the other machine reaches the board through its private route.
+The owner's Tailscale login and the link let a machine in, once.
+The name the machine gives must be one of the owner's own machines online on his tailnet, untagged: that names the machine, but does not prove which one connected.
+`link remove <machine>` cuts a paired machine off: the board refuses its next call.
+The board's CEO Task panel lists each paired machine under Remote access, connected, with its goblins and free memory, or out of reach.
+`link runs-on <project>` says where the project's new tasks run, and with a third word sets it: `this-pc`, the default, `automatic`, or the name of a paired machine.
+`automatic` starts each new task on the machine with the most free memory, this PC or one in reach.
+A task already placed or started stays where it is.
+`link cancel <task>` takes back a task still waiting for its machine, or one whose start failed there, so `goblins spawn` can start it again where its project runs now.
+A task its machine took is refused: started work never moves by itself.
+Once that machine is removed, its tasks can be taken back too.
+All of them are refused in a goblin's or a gate agent's terminal.
+See [another machine works for this board](../remote-access.md#another-machine-works-for-this-board).
