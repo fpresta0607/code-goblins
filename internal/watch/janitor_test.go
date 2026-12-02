@@ -311,6 +311,61 @@ func TestTheJanitorPassMeasuresTheGatesHomeOnBothDrives(t *testing.T) {
 	}
 }
 
+// The watcher's janitor pass sweeps the gate's tmp of NM_HOME and the copy and
+// aside folder earlier moves of the gate's home left in the home's Dev Drive
+// folder, and records each (#3025).
+func TestTheJanitorPassSweepsTheGatesTmpAndAnEarlierMovesCopy(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	h := home.Home{Root: root, State: filepath.Join(root, "state"), Data: filepath.Join(root, "data"), DevDrive: filepath.Join(root, "devdrive")}
+	gate := filepath.Join(root, "profile", ".no-mistakes")
+	leak := filepath.Join(gate, "tmp", "fallow-audit-1")
+	target := filepath.Join(h.DevDrive, "no-mistakes")
+	copied := filepath.Join(target, "state.sqlite")
+	aside := filepath.Join(h.DevDrive, "no-mistakes.left-20261124T144733Z")
+	for _, folder := range []string{h.State, leak, target, aside} {
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{copied, filepath.Join(target, ".ceo-gate-home-move")} {
+		if err := os.WriteFile(file, []byte("a stale copy"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	written := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(leak, written, written); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NM_HOME", gate)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := reap.Inventory{Processes: []reap.Process{{PID: os.Getpid(), CommandLine: `"` + self + `" -test.run=TheJanitorPass`}}}
+
+	// Act
+	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, inventory)
+
+	// Assert
+	swept, err := janitor.ReadRecord(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{leak, copied, aside} {
+		if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s stayed (%v); removed %+v, notes %q", gone, err, swept.Removed, swept.Notes)
+		}
+	}
+	kinds := map[string]bool{}
+	for _, item := range swept.Removed {
+		kinds[item.Kind] = true
+	}
+	if !kinds["temp"] || !kinds["gate-move"] {
+		t.Errorf("removed %+v, want a temp and a gate-move item", swept.Removed)
+	}
+}
+
 // fleetSettings writes the home's config/fleet.json.
 func fleetSettings(t *testing.T, h home.Home, settings string) {
 	t.Helper()

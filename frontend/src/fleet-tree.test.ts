@@ -422,7 +422,7 @@ test("a working helper keeps its card under the CEO while its paused or finished
 });
 
 // A helper no family tree holds hangs under its parent's card while its
-// parent is in progress. A paused parent waits on the Paused bench, so the
+// parent is in progress. A paused parent waits in Tasks, so the
 // helper it waits on, which keeps working, hangs under the CEO.
 test("a helper no family tree holds hangs under its parent's card while its parent is in progress", () => {
   const ceo = { id: "ceo", native_id: "ceo", harness: "claude", role: "ceo", generation: "c1" };

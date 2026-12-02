@@ -28,11 +28,13 @@ const tempAge = 24 * time.Hour
 // patterns name keeps the day, since a test running now can use it unnamed.
 const tightScratchAge = time.Hour
 
-// tempCandidate is a folder the sweep may take for a leak, how long nothing in
-// it must have been written first, and whether it is a finished task's
-// scratch folder.
+// tempCandidate is a folder the sweep may take for a leak, the same folder
+// through the links of the folder holding it when a process may name it so,
+// how long nothing in it must have been written first, and whether it is a
+// finished task's scratch folder.
 type tempCandidate struct {
 	path      string
+	linked    string
 	age       time.Duration
 	isScratch bool
 }
@@ -108,8 +110,8 @@ func names(line, target string) bool {
 }
 
 // removeTempLeaks removes the temporary folders the fleet left behind: in the
-// machine's temporary folder and in the folder every goblin's TMP names,
-// those its settings name; in the home's scratch folder and the older builds'
+// machine's temporary folder, the gate's and the folder every goblin's TMP
+// names, those its settings name; in the home's scratch folder and the older builds'
 // Go temporary folder, a task's whose record is gone. Each goes only once
 // nothing in it was written for a day, or for an hour for a finished task's
 // scratch folder while free disk is under the clean mark, no running process
@@ -122,17 +124,33 @@ func (cfg Config) removeTempLeaks(processes []commandLine, record *Record) {
 		scratchAge = tightScratchAge
 	}
 	var candidates []tempCandidate
-	temps := func(dir string, entries []os.DirEntry) {
+	temps := func(dir, linked string, entries []os.DirEntry) {
 		for _, path := range cfg.fleetTemps(dir, entries) {
-			candidates = append(candidates, tempCandidate{path: path, age: tempAge})
+			candidate := tempCandidate{path: path, age: tempAge}
+			if linked != "" {
+				candidate.linked = filepath.Join(linked, filepath.Base(path))
+			}
+			candidates = append(candidates, candidate)
 		}
 	}
-	if cfg.TempDir != "" {
-		entries, err := os.ReadDir(cfg.TempDir)
+	readTemp := func(dir string) []os.DirEntry {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			record.Notes = append(record.Notes, "the temporary folder could not be read: "+err.Error())
+			record.Notes = append(record.Notes, "the temporary folder "+dir+" could not be read: "+err.Error())
 		}
-		temps(cfg.TempDir, entries)
+		return entries
+	}
+	if cfg.TempDir != "" {
+		temps(cfg.TempDir, "", readTemp(cfg.TempDir))
+	}
+	if cfg.GateTemp != "" {
+		linked, err := fsx.Canonical(cfg.GateTemp)
+		switch {
+		case err == nil:
+			temps(cfg.GateTemp, linked, readTemp(cfg.GateTemp))
+		case !errors.Is(err, fs.ErrNotExist):
+			record.Notes = append(record.Notes, "the gate's temporary folder "+cfg.GateTemp+" could not be followed through its links, so nothing in it was removed: "+err.Error())
+		}
 	}
 	// What asks Windows for the temporary folder in a goblin's terminal, as a
 	// Go program's os.TempDir does, is given the folder every goblin shares,
@@ -145,7 +163,7 @@ func (cfg Config) removeTempLeaks(processes []commandLine, record *Record) {
 		}
 		shared := filepath.Join(root, home.SharedTempDir)
 		entries, _ := os.ReadDir(shared)
-		temps(shared, entries)
+		temps(shared, "", entries)
 	}
 	if len(cfg.Inventory.UnreadableTasks) > 0 {
 		record.Notes = append(record.Notes, "a task record could not be read, so no scratch folder was taken for a finished task's")
@@ -297,7 +315,7 @@ func (cfg Config) isFleetTemp(dir, name string) bool {
 
 func (cfg Config) removeTempLeak(candidate tempCandidate, processes []commandLine, liveTmp func() ([]home.LiveTemp, error), liveText func() (string, error), record *Record) {
 	path := candidate.path
-	if anyNames(processes, path) {
+	if anyNames(processes, path) || candidate.linked != "" && anyNames(processes, candidate.linked) {
 		return
 	}
 	newest, bytes, err := newestWrite(path)

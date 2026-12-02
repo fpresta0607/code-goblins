@@ -290,6 +290,14 @@ func Open(h home.Home) (*Store, error) {
 				card.State, card.Reason = "ready", "The board restarted. Open the sign-in window again."
 			}
 		}
+		// A card filed before the board kept what its scope held at filing
+		// takes what it last found stored, so each such key still asks to be
+		// replaced.
+		for i := range s.db.Credentials {
+			if card := &s.db.Credentials[i]; card.Held == nil {
+				card.Held = append([]string{}, card.Existing...)
+			}
+		}
 		if err := s.save(); err != nil {
 			return nil, err
 		}

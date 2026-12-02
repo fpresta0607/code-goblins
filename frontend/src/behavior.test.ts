@@ -367,7 +367,7 @@ test("a live goblin session with no parent in the tree hangs under the CEO, whoe
 
 // A goblin with no session hangs under the CEO in the lineage list as it does
 // on the canvas, never as a root of its own, and a paused goblin and a queued
-// task are in neither: they wait on the board's Paused bench and in Tasks.
+// task are in neither: they wait in the board's Tasks.
 test("a goblin with no session hangs under the CEO in the lineage list too", () => {
   // Arrange
   const snapshot = parseSnapshot({ healthy: true, tasks: [{ id: "working", phase: "working", generation: "g1", project: "p", verified: false }, { id: "paused", phase: "paused", generation: "g1", project: "p", verified: false }, { id: "brief", phase: "queued", project: "p", verified: false }] });
@@ -537,7 +537,7 @@ test("an ended CEO session is never the tree's root, and leaves with its sub-age
 // marked running, never stands in for it and leaves with its sub-agents,
 // while a goblin in progress whose current session it started, ended or not,
 // hangs under the live CEO, so a goblin in progress keeps its card and a
-// paused one waits on the Paused bench.
+// paused one waits in Tasks.
 // An ended goblin session that is no live task's current one leaves with
 // that CEO, so a finished task leaves no Session ended card behind. With no
 // registration naming a session the newest

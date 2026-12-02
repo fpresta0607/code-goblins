@@ -48,6 +48,11 @@ type Buckets struct {
 type GateHome struct {
 	Folders []string `json:"folders"`
 	Bytes   int64    `json:"bytes"`
+	// Parts are its bytes by what holds them: each folder of the gate's home,
+	// by name, as repos, worktrees, tmp, logs, eval and evidence, and every
+	// file beside them as "files". A name in both of its folders is counted
+	// once for each.
+	Parts map[string]int64 `json:"parts,omitempty"`
 	// IsIncomplete is a folder holding an entry the sweep could not read,
 	// whose bytes are then what it could count.
 	IsIncomplete bool `json:"incomplete,omitempty"`
@@ -59,11 +64,29 @@ type GateHome struct {
 // MeasureGate measures the gate home's folders. Links are not followed, so a
 // folder linked from one to the other counts once.
 func MeasureGate(folders []string) *GateHome {
-	gate := &GateHome{Folders: folders}
+	gate := &GateHome{Folders: folders, Parts: map[string]int64{}}
 	for _, folder := range folders {
-		bytes, isWhole := sizeOf(folder)
-		gate.Bytes += bytes
-		gate.IsIncomplete = gate.IsIncomplete || !isWhole
+		info, err := os.Lstat(folder)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			gate.IsIncomplete = true
+		}
+		if err != nil || info.Mode().Type() != fs.ModeDir {
+			continue
+		}
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			gate.IsIncomplete = true
+		}
+		for _, entry := range entries {
+			part := "files"
+			if entry.IsDir() {
+				part = entry.Name()
+			}
+			bytes, isWhole := sizeOf(filepath.Join(folder, entry.Name()))
+			gate.Parts[part] += bytes
+			gate.Bytes += bytes
+			gate.IsIncomplete = gate.IsIncomplete || !isWhole
+		}
 	}
 	return gate
 }
