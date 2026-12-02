@@ -726,6 +726,7 @@ A gate's Test step, a `--low-priority` run, a run that starts Docker or WSL, and
 When the 2 minutes end it, the run says so on standard error and runs its command again at once in a full turn, whose end and exit code are the run's.
 At capacity two the head of the line weighs what each light run may still use, as it weighs each slot's holder.
 A run started inside a light turn, as `goblins gate test` under its wrapper is, runs inside that turn.
+The locked install of [`goblins gate prepare`](commands/gate/prepare.md) takes a light turn that expects 1 GiB and is bounded at a minute, and runs again at once in a full turn when the minute ends it, as one from a cold cache outlives it (#3064).
 
 While it waits, a run says which run holds the turn, for how long and under what budget, and where it stands in line, as it starts to wait, whenever its place in line changes and once a minute:
 
@@ -1087,7 +1088,7 @@ commands:
   test: "goblins gate test"
 ```
 
-[`goblins gate prepare`](commands/gate/prepare.md) says what it installs, how it takes its own turn in the line, how it fails and what activates it.
+[`goblins gate prepare`](commands/gate/prepare.md) says what it installs, how it takes its own turns, how it fails and what activates it.
 
 An existing verified Python environment can be required by the project's machine-local `data/projects/<checkout folder>/project.json`:
 
