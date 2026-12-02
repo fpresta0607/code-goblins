@@ -129,7 +129,7 @@ func TestAStartForAnotherMachineWaitsForNoRoomOnThisPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler.Service.Options.Link = link
-	queueBriefedTask(t, h, "- **next-task** - Ship it", plainBrief)
+	queueBriefedTask(t, h, "- **next-task** - Ship it", strings.ReplaceAll(plainBrief, "C:\\dev\\code-goblins", filepath.Join(t.TempDir(), "code-goblins")))
 
 	// Act
 	response := postStart(handler, `{"task":"next-task"}`, "board.local", "http://board.local", orderToken)
@@ -161,7 +161,7 @@ func TestTheSupervisorSendsATaskForAnotherMachineWhileThisPCIsShort(t *testing.T
 		t.Fatal(err)
 	}
 	handler.Service.Options.Link = link
-	queueBriefedTask(t, h, "- **next-task** - Ship it (repo: code-goblins)", plainBrief)
+	queueBriefedTask(t, h, "- **next-task** - Ship it (repo: code-goblins)", strings.ReplaceAll(plainBrief, "C:\\dev\\code-goblins", filepath.Join(t.TempDir(), "code-goblins")))
 
 	// Act
 	err := handler.Service.checkFleet(t.Context(), time.Now().UTC())
