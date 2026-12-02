@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 )
 
@@ -289,6 +290,43 @@ func TestPrivateBoardDictatesOnThisPCsEngine(t *testing.T) {
 			}
 			if tc.code == 200 && !strings.Contains(w.Body.String(), "double printing") {
 				t.Fatalf("the words were not answered: %s", w.Body)
+			}
+		})
+	}
+}
+
+// The setting lists the owner's other machines that work for this board,
+// each with how it stands, and a board that pairs none lists none (#3031).
+func TestTheBoardListsTheMachinesThatWorkForIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		paired bool
+		want   string
+	}{
+		"a machine paired, not heard yet": {true, `{"machines":[{"name":"desk","state":"out_of_reach","goblins":0}]}`},
+		"none paired":                     {false, `{"machines":[]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			store, h := testStore(t)
+			link := &fleetlink.Board{Dir: filepath.Join(h.State, "fleetlink")}
+			if c.paired {
+				if err := os.MkdirAll(filepath.Join(link.Dir, "machines"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(link.Dir, "machines", "desk.json"), []byte(`{"name":"desk"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handler := NewHTTP(&Service{Store: store, Instance: "instance"}, "127.0.0.1:4310", nil)
+			handler.Link = link
+			w := httptest.NewRecorder()
+
+			// Act
+			handler.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:4310/api/link/machines", nil))
+
+			// Assert
+			if w.Code != 200 || strings.TrimSpace(w.Body.String()) != c.want {
+				t.Errorf("GET /api/link/machines = %d %s, want %s", w.Code, w.Body, c.want)
 			}
 		})
 	}

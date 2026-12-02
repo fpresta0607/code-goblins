@@ -156,21 +156,43 @@ func ProcessTree(pid int) ([]ServiceProcess, map[int]Service, error) {
 // treeOf is ProcessTree over running, the machine's processes as they were
 // read.
 func treeOf(running []ServiceProcess, pid int) ([]ServiceProcess, map[int]Service, error) {
-	byPID := map[int]ServiceProcess{}
-	children := map[int][]ServiceProcess{}
+	entries := make([]Entry, 0, len(running))
+	byPID := make(map[int]ServiceProcess, len(running))
 	for _, process := range running {
+		entries = append(entries, Entry{PID: process.PID, ParentPID: process.ParentPID, Start: process.Start})
 		byPID[process.PID] = process
 	}
-	for _, process := range running {
+	members, err := Tree(entries, pid)
+	if err != nil {
+		return nil, nil, err
+	}
+	tree := make([]ServiceProcess, 0, len(members))
+	for _, member := range members {
+		tree = append(tree, byPID[member.PID])
+	}
+	return tree, servicesAmong(running, members), nil
+}
+
+// Tree lists pid and every process under it among processes, the machine's
+// as one list read them (Processes), pid first. A recorded parent counts
+// only when it started before the process, since Windows gives an ended
+// parent's ID to the next process.
+func Tree(processes []Entry, pid int) ([]Entry, error) {
+	byPID := map[int]Entry{}
+	children := map[int][]Entry{}
+	for _, process := range processes {
+		byPID[process.PID] = process
+	}
+	for _, process := range processes {
 		if parent, exists := byPID[process.ParentPID]; exists && process.ParentPID != process.PID && !parent.Start.After(process.Start) {
 			children[parent.PID] = append(children[parent.PID], process)
 		}
 	}
 	root, exists := byPID[pid]
 	if !exists {
-		return nil, nil, fmt.Errorf("proc: process %d is not running", pid)
+		return nil, fmt.Errorf("proc: process %d is not running", pid)
 	}
-	tree := []ServiceProcess{root}
+	tree := []Entry{root}
 	seen := map[int]bool{root.PID: true}
 	for index := 0; index < len(tree); index++ {
 		for _, child := range children[tree[index].PID] {
@@ -180,9 +202,5 @@ func treeOf(running []ServiceProcess, pid int) ([]ServiceProcess, map[int]Servic
 			}
 		}
 	}
-	members := make([]Entry, 0, len(tree))
-	for _, process := range tree {
-		members = append(members, Entry{PID: process.PID, Start: process.Start})
-	}
-	return tree, servicesAmong(running, members), nil
+	return tree, nil
 }
