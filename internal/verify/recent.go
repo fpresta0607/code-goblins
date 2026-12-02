@@ -14,9 +14,11 @@ import (
 // RecentRuns is the newest count execution records of command run in the
 // folder root, newest first: the line's own account of how long the command
 // took there and how much memory it used. The folder compares as a path
-// (fsx.EqualPath) and the command word for word. A record that cannot be read
-// or parsed, as one being written or removed cannot, is left out. A store with
-// no executions has none.
+// (fsx.EqualPath) and the command word for word. A record whose command never
+// started, as one refused or interrupted while it waited for its turn, is no
+// run of the command and is left out, as is a record that cannot be read or
+// parsed, as one being written or removed cannot. A store with no executions
+// has none.
 func RecentRuns(root string, command []string, count int) ([]ExecutionRecord, error) {
 	store, err := StoreDir()
 	if err != nil {
@@ -42,7 +44,7 @@ func RecentRuns(root string, command []string, count int) ([]ExecutionRecord, er
 			continue
 		}
 		var record ExecutionRecord
-		if json.Unmarshal(data, &record) != nil || !slices.Equal(record.Command, command) || !fsx.EqualPath(filepath.Clean(record.Root), root) {
+		if json.Unmarshal(data, &record) != nil || record.Status == "not_started" || !slices.Equal(record.Command, command) || !fsx.EqualPath(filepath.Clean(record.Root), root) {
 			continue
 		}
 		runs = append(runs, record)

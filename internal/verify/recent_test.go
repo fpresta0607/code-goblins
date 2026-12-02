@@ -11,7 +11,8 @@ import (
 
 // RecentRuns gives the newest records of a command in a folder, newest first
 // and no more than it was asked for, and leaves out another folder's, another
-// command's, a log and a record that cannot be parsed.
+// command's, one whose command never started, a log and a record that cannot
+// be parsed.
 func TestRecentRunsGivesTheNewestRecordsOfTheCommandInItsFolder(t *testing.T) {
 	// Arrange
 	store := t.TempDir()
@@ -23,8 +24,8 @@ func TestRecentRunsGivesTheNewestRecordsOfTheCommandInItsFolder(t *testing.T) {
 	folder, other := filepath.Join(store, "project"), filepath.Join(store, "other")
 	command := []string{"cargo", "fmt", "--check"}
 	now := time.Now().UTC()
-	keep := func(id, root string, command []string, created time.Time) {
-		data, err := json.Marshal(ExecutionRecord{Version: 1, ID: id, Root: root, Command: command, Created: created})
+	keep := func(id, root string, command []string, created time.Time, status string) {
+		data, err := json.Marshal(ExecutionRecord{Version: 1, ID: id, Root: root, Command: command, Created: created, Status: status})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,11 +33,12 @@ func TestRecentRunsGivesTheNewestRecordsOfTheCommandInItsFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	keep("AAAAAAAAAAAAAAAAAAAAAAAAAA", folder, command, now.Add(-3*time.Hour))
-	keep("BBBBBBBBBBBBBBBBBBBBBBBBBB", folder, command, now.Add(-time.Hour))
-	keep("CCCCCCCCCCCCCCCCCCCCCCCCCC", folder+string(filepath.Separator), command, now.Add(-2*time.Hour))
-	keep("DDDDDDDDDDDDDDDDDDDDDDDDDD", other, command, now)
-	keep("EEEEEEEEEEEEEEEEEEEEEEEEEE", folder, []string{"cargo", "fmt"}, now)
+	keep("AAAAAAAAAAAAAAAAAAAAAAAAAA", folder, command, now.Add(-3*time.Hour), "passed")
+	keep("BBBBBBBBBBBBBBBBBBBBBBBBBB", folder, command, now.Add(-time.Hour), "passed")
+	keep("CCCCCCCCCCCCCCCCCCCCCCCCCC", folder+string(filepath.Separator), command, now.Add(-2*time.Hour), "failed")
+	keep("DDDDDDDDDDDDDDDDDDDDDDDDDD", other, command, now, "passed")
+	keep("EEEEEEEEEEEEEEEEEEEEEEEEEE", folder, []string{"cargo", "fmt"}, now, "passed")
+	keep("GGGGGGGGGGGGGGGGGGGGGGGGGG", folder, command, now, "not_started")
 	for name, content := range map[string]string{"FFFFFFFFFFFFFFFFFFFFFFFFFF.json": "{", "BBBBBBBBBBBBBBBBBBBBBBBBBB.json.stdout.log": "{}"} {
 		if err := os.WriteFile(filepath.Join(executions, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)

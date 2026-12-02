@@ -714,6 +714,7 @@ At its bound it is ended with everything it started, and exits 124 with a last l
 A `goblins gate turn` run whose command the line's records show quick and small runs light without `--light` (#3065).
 The records are the line's own execution records in the report store, of the same command, word for word, in the same working folder.
 Its last three runs there, or as many as there are and at least one, must each have ended by itself with an exit code in under a minute, having committed under 1 GiB.
+A record whose command never started, as one refused or interrupted while it waited for its turn, is no run of the command and is not counted.
 It then runs light, expected to use 1 GiB and bounded at 2 minutes.
 A gate's Test step, a `--low-priority` run, a run that starts Docker or WSL, and one that names more `--memory` than 1 GiB or an `--execution-limit` of 2 minutes or less wait for a slot as before.
 When the 2 minutes end it, the run says so on standard error and runs its command again at once in a full turn, whose end and exit code are the run's.
@@ -888,6 +889,8 @@ A gate shows a step's output only once the step has ended, so while a run waits 
 - Standard input, the working folder and the environment. All inherited, with one variable added, `GOBLINS_VERIFY_TURN`, described below.
 - The exit code. It is the command's own, whatever it is, but for a run its `--execution-limit` or the line's hold ended, which exits 124 even if its command exited zero.
 - The command's limits. `goblins` adds no timeout but the `--execution-limit` its caller gives and the line's hold of a heavy run, as **A turn's hold** above says, and raises none.
+- A light run its records gave. When the 2 minute bound ends a light run its records gave it, the command runs again in a full turn on the same standard output, error and input.
+  So its output can hold the ended run's partial output before the full run's, and a command with side effects runs twice.
 
 **When no command runs.**
 

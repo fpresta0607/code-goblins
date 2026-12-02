@@ -15,18 +15,26 @@ import (
 )
 
 // pastRun is a run of a command the line's records keep: how long ago it
-// was created, how it ended, how long it ran and the most it committed.
+// was created, how it ended, how long it ran and the most it committed, and
+// whether it was refused before its command started.
 type pastRun struct {
-	ago   time.Duration
-	state verify.ExecutionState
-	wall  time.Duration
-	peak  uint64
+	ago       time.Duration
+	state     verify.ExecutionState
+	wall      time.Duration
+	peak      uint64
+	isRefused bool
 }
 
 // quick is a past run that ended by itself in a second having committed
 // 50 MiB, as cargo fmt --check does.
 func quick(ago time.Duration) pastRun {
 	return pastRun{ago: ago, state: verify.Completed, wall: time.Second, peak: 50 << 20}
+}
+
+// refused is a run whose wait for its turn was refused, as one whose --wait
+// ran out or that was interrupted before its command started.
+func refused(ago time.Duration) pastRun {
+	return pastRun{ago: ago, state: verify.Interrupted, isRefused: true}
 }
 
 // keepPastRuns keeps in the store of slots a record of each run, of command
@@ -39,8 +47,12 @@ func keepPastRuns(t *testing.T, slots, dir string, command []string, runs ...pas
 	}
 	for _, run := range runs {
 		exit := 0
+		status, exitCode := "passed", &exit
+		if run.isRefused {
+			status, exitCode = "not_started", nil
+		}
 		id := rand.Text()
-		record := verify.ExecutionRecord{Version: 1, ID: id, Root: dir, Command: command, Created: time.Now().Add(-run.ago).UTC(), Status: "passed", ExitCode: &exit,
+		record := verify.ExecutionRecord{Version: 1, ID: id, Root: dir, Command: command, Created: time.Now().Add(-run.ago).UTC(), Status: status, ExitCode: exitCode,
 			Measurement: verify.Measurement{State: run.state, WallSeconds: run.wall.Seconds(), Usage: execx.TreeUsage{PeakCommitBytes: run.peak}}}
 		data, err := json.Marshal(record)
 		if err != nil {
@@ -54,18 +66,22 @@ func keepPastRuns(t *testing.T, slots, dir string, command []string, runs ...pas
 
 // A command whose last runs in the same folder the line's records show
 // ended by themselves in under a minute and 1 GiB runs light beside a heavy
-// run that holds the line. Any other waits for the slot as before, and given
-// a wait takes no turn (#3065).
+// run that holds the line, whatever waits of it were refused before its
+// command started. Any other waits for the slot as before, and given a wait
+// takes no turn (#3065).
 func TestGateTurnRunsACommandItsRecordsShowQuickAsALightTurn(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		runs          []pastRun
 		isOtherFolder bool
+		isGateRun     bool
+		isWSL         bool
 		args          []string
 		wantLight     bool
 	}{
 		{name: "its last runs here were quick and small", runs: []pastRun{quick(3 * time.Hour), quick(2 * time.Hour), quick(time.Hour)}, wantLight: true},
 		{name: "one quick run here", runs: []pastRun{quick(time.Hour)}, wantLight: true},
+		{name: "a wait refused after its quick runs", runs: []pastRun{quick(3 * time.Hour), quick(2 * time.Hour), refused(time.Hour), refused(time.Minute)}, wantLight: true},
 		{name: "a slow run before its last three", runs: []pastRun{{ago: 4 * time.Hour, state: verify.Completed, wall: 20 * time.Minute, peak: 50 << 20}, quick(3 * time.Hour), quick(2 * time.Hour), quick(time.Hour)}, wantLight: true},
 		{name: "no run in the records"},
 		{name: "its quick runs were in another folder", runs: []pastRun{quick(time.Hour)}, isOtherFolder: true},
@@ -76,13 +92,27 @@ func TestGateTurnRunsACommandItsRecordsShowQuickAsALightTurn(t *testing.T) {
 		{name: "a low-priority run", runs: []pastRun{quick(time.Hour)}, args: []string{"--low-priority"}},
 		{name: "a run that names more memory than the bound", runs: []pastRun{quick(time.Hour)}, args: []string{"--memory", "2GiB"}},
 		{name: "a run whose own execution limit is within the bound", runs: []pastRun{quick(time.Hour)}, args: []string{"--execution-limit", "1m"}},
+		{name: "a run declared to start Docker", runs: []pastRun{quick(time.Hour)}, args: []string{"--docker", "--memory", "1GiB"}},
+		{name: "a run whose command starts WSL", runs: []pastRun{quick(time.Hour)}, isWSL: true},
+		{name: "a gate's Test step", runs: []pastRun{quick(time.Hour)}, isGateRun: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
+			flags := append([]string{"--wait", "2s"}, test.args...)
+			if test.isGateRun {
+				project, gateRoot, worktree := gateTaskFixture(t, "cg-example")
+				comparison := writeGateSource(t, gateRoot, project, worktree, "feature")
+				t.Setenv("NM_HOME", gateRoot)
+				flags = append(flags, "--gate-run", "run", "--test-comparison-sha", comparison)
+			}
 			slots := turnLine(t)
 			holdHeavyTurn(t, slots)
 			dir := commandFolder(t)
 			args := turnCommand(dir, "command", 0, false)
+			if test.isWSL {
+				line := strings.Join(append(args[1:], "||", "wsl"), " ")
+				args = append([]string{"--"}, shellCommand(line, line)...)
+			}
 			folder, err := os.Getwd()
 			if err != nil {
 				t.Fatal(err)
@@ -98,7 +128,7 @@ func TestGateTurnRunsACommandItsRecordsShowQuickAsALightTurn(t *testing.T) {
 			var stdout, stderr lockedBuffer
 
 			// Act
-			exit := gateTurn(turnRuntime(), &stdout, &stderr, append(append([]string{"--wait", "2s"}, test.args...), args...)...)
+			exit := gateTurn(turnRuntime(), &stdout, &stderr, append(flags, args...)...)
 
 			// Assert
 			if exit != wantExit || left(dir, "command", "ended") != test.wantLight {
