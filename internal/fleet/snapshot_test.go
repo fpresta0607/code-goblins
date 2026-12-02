@@ -118,6 +118,59 @@ func TestCompletedFleetOutcomeHasNoRunnableQueueRow(t *testing.T) {
 	}
 }
 
+// Issue 2990: one retired task whose outcome cannot be read blanked the whole
+// snapshot, so no card showed.
+func TestBuildSnapshotNamesAnUnreadableOutcomeAndKeepsTheOtherRows(t *testing.T) {
+	// Arrange
+	h := snapshotHome(t)
+	writeBacklog(t, h.Data, "## Queued\n- [ ] next - Next task\n")
+	writeFileAt(t, filepath.Join(h.State, "outcomes", "broken.json"), "{")
+	if err := state.WriteOutcome(h.State, state.Outcome{ID: "finished", Phase: "stopped", Title: "Finished work"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	snapshot, err := BuildSnapshot(t.Context(), h, &snapshotEndpoint{})
+
+	// Assert
+	if err != nil {
+		t.Fatalf("one unreadable outcome failed the snapshot: %v", err)
+	}
+	if len(snapshot.Backlog.Queued) != 1 || snapshot.Backlog.Queued[0].ID != "next" || len(snapshot.Completed) != 1 || snapshot.Completed[0].ID != "finished" {
+		t.Errorf("the healthy rows are not in the snapshot: %+v", snapshot)
+	}
+	if len(snapshot.Issues) != 1 || !strings.HasPrefix(snapshot.Issues[0], "The outcome of broken cannot be read: ") {
+		t.Errorf("issues = %q, want one naming the outcome of broken", snapshot.Issues)
+	}
+	var output bytes.Buffer
+	if err := RenderMarkdown(&output, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "## Issues\n\n- The outcome of broken cannot be read: ") {
+		t.Errorf("fleet view does not say the issue: %s", output.String())
+	}
+}
+
+// A queued row whose delivery cannot be read is the snapshot's issue as well
+// as its own row's problem.
+func TestBuildSnapshotNamesAQueuedRowWhoseDeliveryCannotBeRead(t *testing.T) {
+	// Arrange
+	h := snapshotHome(t)
+	writeBacklog(t, h.Data, "## Queued\n- [ ] broken - Broken delivery\n- [ ] next - Next task\n")
+	writeFileAt(t, state.AcceptedDeliveryPath(h.State, "broken"), "{")
+
+	// Act
+	snapshot, err := BuildSnapshot(t.Context(), h, &snapshotEndpoint{})
+
+	// Assert
+	if err != nil || len(snapshot.Backlog.Queued) != 2 {
+		t.Fatalf("snapshot = %+v, err = %v; want both queued rows", snapshot.Backlog.Queued, err)
+	}
+	if len(snapshot.Issues) != 1 || snapshot.Issues[0] != snapshot.Backlog.Queued[0].Problem || !strings.HasPrefix(snapshot.Issues[0], "The delivery of broken cannot be read: ") {
+		t.Errorf("issues = %q, want the broken row's problem", snapshot.Issues)
+	}
+}
+
 func TestHerdrEndpointReadsOnlyLiveAgentEvidence(t *testing.T) {
 	runner := &fakeRunner{replies: []runnerReply{
 		jsonReply(`{"result":{"pane":{"pane_id":"pane-7"}}}`),

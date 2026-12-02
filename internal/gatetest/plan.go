@@ -160,12 +160,16 @@ func ReadChanges(ctx context.Context, runner execx.Runner, dir string) (Changes,
 }
 
 func changesSince(ctx context.Context, runner execx.Runner, dir, base string) (Changes, error) {
-	// The top directory can hold spaces, so it is read as a line of its own.
-	where, err := output(ctx, runner, dir, "git", "rev-parse", "--show-toplevel", "HEAD")
+	// The top directory is reached from dir, as go list reaches the folders
+	// of the packages, through any link on the way, so the two compare: the
+	// top directory git names has every link resolved, and macOS's temporary
+	// folder, /var, is a link to /private/var. The way up can hold spaces and
+	// is empty at the top, so it is read as a line of its own.
+	where, err := output(ctx, runner, dir, "git", "rev-parse", "--show-cdup", "HEAD")
 	if err != nil {
 		return Changes{}, err
 	}
-	top, commit, _ := strings.Cut(strings.TrimSpace(where), "\n")
+	up, commit, _ := strings.Cut(where, "\n")
 	diff, err := output(ctx, runner, dir, "git", "diff", "--name-only", "-z", "--no-renames", base)
 	if err != nil {
 		return Changes{}, err
@@ -179,7 +183,7 @@ func changesSince(ctx context.Context, runner execx.Runner, dir, base string) (C
 		return Changes{}, err
 	}
 	return Changes{
-		Root:        fsx.LongPath(filepath.FromSlash(strings.TrimSpace(top))),
+		Root:        fsx.LongPath(filepath.Join(dir, filepath.FromSlash(up))),
 		Commit:      strings.TrimSpace(commit),
 		Changed:     slashed(names(diff + "\x00" + untracked)),
 		Uncommitted: len(names(uncommitted + "\x00" + untracked)),

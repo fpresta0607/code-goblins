@@ -19,11 +19,13 @@ import { cycleMode, MODE_NOT_SENT } from "./mode-cycle";
 import { shortModel } from "./model-name";
 import { isSentAsKeys, parseCommands, sendable, slashOptions } from "./commands";
 import { addPendingSend, removePendingSend, usePendingSends } from "./pending-sends";
+import { settleQueuedPresses, useQueuedPresses } from "./queued-presses";
 import { panelKey } from "./panel-keys";
 import { PopupList } from "./popup-list";
 import { QUEUED_NOTICE, QueuedMessage, TAKE_BACK_MESSAGE } from "./queued-message";
 import { RecentDictations } from "./recent-dictations";
 import { TOUCH_SCREEN } from "./small-screen";
+import { stoppedTurn, stopTurn, useStoppingTurn } from "./stopping-turns";
 import { tellTyped, useTerminalLink, useTypedMessage, watchLink } from "./terminal-link";
 import { readClipboard } from "./terminal-keys";
 import { keepFile } from "./terminal-image";
@@ -176,6 +178,14 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   // The message he last sent the terminal as keys, kept beside its link, so
   // a box drawn again after he visited another goblin holds for it too.
   const typedMessage = useTypedMessage(terminal);
+  // Stop reads Stopping, held, from his press until the turn ends
+  // (stopping-turns.ts).
+  const isStopping = useStoppingTurn(terminal);
+  const workingTerminal = useRef("");
+  useEffect(() => {
+    if (!isWorking && workingTerminal.current === terminal) stoppedTurn(terminal);
+    workingTerminal.current = isWorking ? terminal : "";
+  }, [isWorking, terminal]);
   const draftKey = task?.id || terminal;
   const [draft, setDraft] = useState(() => storedDraft(draftKey));
   useEffect(() => storeDraft(draftKey, draft), [draftKey, draft]);
@@ -506,9 +516,11 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   }), [terminal]);
   // A send the board has shown as its own action is no longer drawn from here.
   const sending = usePendingSends();
+  const presses = useQueuedPresses();
   useEffect(() => {
     for (const send of sending) if (snapshot.actions.some((action) => action.id === send.id)) removePendingSend(send.id);
   }, [sending, snapshot.actions]);
+  useEffect(() => settleQueuedPresses(snapshot.actions), [snapshot.actions]);
   const afterSend = () => {
     setReplacing(false);
     setDraft("");
@@ -787,7 +799,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const sent = messagesTo(snapshot, task?.id || "");
   // A message that still waits is at the conversation's end as its own
   // entry, and the box keeps no second copy of its words.
-  const queued = sent.filter(isPendingMessage);
+  const queued = sent.filter((action) => isPendingMessage(action) && presses.get(action.id)?.kind !== "withdraw");
   // Up in an empty box while the board holds a message of his to this session
   // takes the newest back off the queue and into the box, his words and the
   // files it named, to edit and send again; taken back, it never reaches the
@@ -935,7 +947,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
       return;
     }
     if (!event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && recall(event)) { event.preventDefault(); return; }
-    if (event.key === "Escape" && canStop && !event.shiftKey) { event.preventDefault(); live?.escape(); return; }
+    if (event.key === "Escape" && canStop && !event.shiftKey) { event.preventDefault(); stopTurn(terminal, () => !!live?.escape()); return; }
     if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
       if (!live?.control("\x1b[Z")) refuse(isHeld ? "Typing is paused." : unsentWhy);
@@ -974,7 +986,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   }
   if (isShown && notice.isUnseen) setNotice((prior) => prior.isUnseen ? { ...prior, count: prior.count + 1, isUnseen: false } : prior);
   // Without a conversation, even a Modern panel needs the queue here.
-  const queueRows = (!hasConversation ? sent : sent.filter((action) => action.status === "failed")).slice(-SHOWN);
+  const queueRows = (!hasConversation ? sent : sent.filter((action) => action.status === "failed")).filter((action) => presses.get(action.id)?.kind !== "withdraw").slice(-SHOWN);
   const kept = task?.lifecycle?.kept_messages ?? [];
   const canSend = !isSending && !adding && !!outgoing;
   // While the harness works and the box is empty, the send button is Stop,
@@ -1021,7 +1033,8 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
         <div className="composer-line">
           <textarea ref={field} aria-label={"Message " + name} placeholder={"Message " + name} rows={1} value={draft} disabled={isSending}
             onChange={(event) => { const value = event.target.value; setCaret(event.target.selectionStart); write(() => value); }} onSelect={(event) => setCaret(event.currentTarget.selectionStart)} onKeyDown={keys} onPaste={paste} onKeyUp={(event) => { dictation.key(event.nativeEvent); }} />
-          {canStop ? <button type="button" className="composer-send stop" aria-label="Stop" aria-keyshortcuts="Escape" onClick={() => live?.escape()}><Icon name="stop-circle" /></button>
+          {canStop ? <button type="button" className="composer-send stop" aria-label={isStopping ? "Stopping" : "Stop"} aria-keyshortcuts="Escape" disabled={isStopping}
+            onClick={() => stopTurn(terminal, () => !!live?.escape())}><Icon name="stop-circle" /></button>
             : <button type="button" className="composer-send" aria-label={isSending ? "Sending" : "Send"} aria-keyshortcuts="Enter" data-active={canSend || undefined} disabled={!canSend} onClick={() => void send()}>
               <Icon name={isSending ? "clock" : "send"} />
             </button>}

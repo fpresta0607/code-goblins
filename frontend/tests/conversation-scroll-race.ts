@@ -101,8 +101,9 @@ const watched = (page: Page) => page.evaluate(() => (window as unknown as Watche
 // the rows in view lie, and each scroll position the page writes to the
 // list is noted, apart from the reader's own: how far it moved the list and
 // how long after the list last scrolled. With isStreaming false no reply is
-// in progress until start begins it, and owner CEO opens the CEO's messages.
-async function streamingTalk(page: Page, { isStreaming = true, owner = "goblin" }: { isStreaming?: boolean; owner?: "CEO" | "goblin" } = {}) {
+// in progress until start begins it, owner CEO opens the CEO's messages, and
+// history is the conversation it opens, which ends where HISTORY does.
+async function streamingTalk(page: Page, { isStreaming = true, owner = "goblin", history = HISTORY }: { isStreaming?: boolean; owner?: "CEO" | "goblin"; history?: typeof HISTORY } = {}) {
   await page.addInitScript(() => {
     const frames: Frame[] = [], writes: Written[] = [], rowsDrawn: number[] = [];
     let isWatching = false, scrolled = -Infinity;
@@ -165,7 +166,7 @@ async function streamingTalk(page: Page, { isStreaming = true, owner = "goblin" 
     };
     Object.assign(window, watcher);
   });
-  const relay = await open(page, snapshot(), "", { conversation: "fixture-conversation", messages: HISTORY, more: false });
+  const relay = await open(page, snapshot(), "", { conversation: "fixture-conversation", messages: history, more: false });
   if (owner === "CEO") await page.keyboard.press("Control+Alt+1"); else await openGoblin(page);
   const talk = page.getByRole("log", { name: "Messages of " + (owner === "CEO" ? "CEO" : NAME) });
   await expect(talk.locator('[data-message="m299"]')).toBeVisible();
@@ -197,7 +198,7 @@ async function streamingTalk(page: Page, { isStreaming = true, owner = "goblin" 
     };
     Object.assign(window, stream);
     if (isStreaming) stream.startStream();
-  }, { board: snapshot(), isStreaming, last: HISTORY[HISTORY.length - 1].id });
+  }, { board: snapshot(), isStreaming, last: history[history.length - 1].id });
   const saying = () => setInterval(() => relay.say({ ...WORKING, doing: ["Cogitating", "Brewing", "Pondering"][Math.floor(Date.now() / 300) % 3] }), 300);
   let says = isStreaming ? saying() : undefined;
   await page.waitForTimeout(400);
@@ -346,6 +347,111 @@ export async function readUpWhileStreaming(page: Page, reading: Reading) {
   await page.waitForTimeout(300);
   await expect.poll(() => talk.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1);
   await stop();
+}
+
+// Rows this tall, each with the 18 px gap after it: 222 px is twice the
+// window's estimate, and 126 px a fifth over it.
+const sizedRows = (height: number) => `.conversation-items > [data-message] { height: ${height}px; min-height: ${height}px; box-sizing: border-box; overflow: hidden; } .conversation-items { row-gap: 18px; } .conversation-room { margin-top: -18px; }`;
+
+// readUpPastTheRoom reads up a page of rows twice their estimate in one
+// unbroken scroll, by a wheel spun on or a finger held down, on past where
+// the room above the rows drawn has lent all it holds to the rows drawn into
+// it: the rows in view move only as his scroll moves them, it writes no
+// scroll position, and from where the room ran out the list's height holds,
+// until his scroll rests, when the scroll position takes what was held back,
+// nothing in view moves and nothing is left above the list's top (#2031). The
+// finger then lands far below the rows drawn while they are held, and nothing
+// moves after it. The height is taken from where the room ran out, as the
+// working line at the conversation's end leaves the page once the rows drawn
+// no longer reach the end. With isToFirst the rows are a fifth over their
+// estimate, so few are left above the room when it runs out, and the scroll
+// goes on until the conversation's first message is drawn while the rows are
+// held, where the height is taken.
+export async function readUpPastTheRoom(page: Page, reading: "wheel" | "finger", isToFirst = false) {
+  const history = HISTORY.slice(260);
+  const { talk } = await streamingTalk(page, { isStreaming: false, history });
+  await page.addStyleTag({ content: sizedRows(isToFirst ? 126 : 222) });
+  await settled(talk);
+  await expect.poll(() => distanceToEnd(talk)).toBeLessThanOrEqual(1);
+  // What lies above the first row drawn within the list's padding: the room,
+  // or less than nothing while rows drawn into it are held above the top.
+  const room = () => talk.evaluate((element) => {
+    const first = element.querySelector<HTMLElement>(":scope > .conversation-items > [data-message]")!;
+    return { first: first.dataset.message, room: first.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - parseFloat(getComputedStyle(element).paddingTop), height: element.scrollHeight - element.clientHeight };
+  });
+  const step = async () => {
+    if (reading === "finger") return glide(page, -1200);
+    await page.mouse.wheel(0, -480);
+    await page.waitForTimeout(40);
+  };
+  if (reading === "wheel") await talk.hover(); else await fingerDown(talk);
+  // Once his first step has left the end, the list moves only as he does.
+  await step();
+  await watcher(page);
+  let past = 0, ranOutHeight = 0;
+  for (let steps = 0; steps < 30 && past < 2; steps++) {
+    await step();
+    const left = await room();
+    const isFirstDrawn = left.first === history[0].id;
+    if (past || (isToFirst ? isFirstDrawn && left.room < -1 : left.room <= 1 && !isFirstDrawn)) past++;
+    if (past === 1) ranOutHeight = left.height;
+  }
+  expect(past).toBe(2);
+  if (reading === "finger") {
+    await page.evaluate(() => (window as unknown as Watcher).land(3000));
+    await settled(talk);
+    await fingerUp(page);
+  }
+  await quiet(page);
+  const scrolled = await watched(page);
+  const height = (frame: Frame) => frame.top + frame.end;
+  const rested = scrolled.writes.find((write) => write.sinceScroll >= 200)?.frame ?? scrolled.frames.length;
+  expect({ writes: whileScrolling(scrolled.writes), isStill: moved(scrolled) <= 1, isSameHeight: Math.abs(height(scrolled.frames[rested - 1]) - ranOutHeight) <= 1, isNoneAbove: (await room()).room >= -1 })
+    .toEqual({ writes: [], isStill: true, isSameHeight: true, isNoneAbove: true });
+}
+
+// rowGrowsAboveHeldFinger reads a little way up from the end of a
+// conversation drawn whole by a finger it holds down, while the first message,
+// above him, grows by more than he is from the end, as a picture in it loads:
+// the room takes the growth below nothing, holding the rows above the list's
+// top, with no scroll position written under the finger, and once it lifts
+// and his scroll rests the scroll position takes all of it back, past where
+// the rows held end, with the rows in view still (#2031).
+export async function rowGrowsAboveHeldFinger(page: Page) {
+  const history = HISTORY.slice(294);
+  const { talk } = await streamingTalk(page, { isStreaming: false, history });
+  await page.addStyleTag({ content: sizedRows(222) });
+  await settled(talk);
+  await expect.poll(() => distanceToEnd(talk)).toBeLessThanOrEqual(1);
+  await fingerDown(talk);
+  await glide(page, -150);
+  await settled(talk);
+  // The message at the list's top, and how far below that top it lies.
+  const read = () => talk.evaluate((element) => {
+    const top = element.getBoundingClientRect().top;
+    const row = [...element.querySelectorAll<HTMLElement>("[data-message]")].find((each) => each.getBoundingClientRect().bottom > top)!;
+    return { id: row.dataset.message!, offset: row.getBoundingClientRect().top - top };
+  });
+  const before = await read();
+  const isInPlace = (now: typeof before) => now.id === before.id && Math.abs(now.offset - before.offset) <= 1;
+  const growth = await distanceToEnd(talk) + 200;
+  await watcher(page);
+  const grown = await talk.evaluate((element, growth) => {
+    const first = element.querySelector<HTMLElement>("[data-message]")!;
+    const isAbove = first.getBoundingClientRect().bottom < element.getBoundingClientRect().top;
+    first.style.height = first.offsetHeight + growth + "px";
+    return { id: first.dataset.message, isAbove };
+  }, growth);
+  await settled(talk);
+  const held = await watched(page);
+  expect({ grown, writes: held.writes, isInPlace: isInPlace(await read()) }).toEqual({ grown: { id: history[0].id, isAbove: true }, writes: [], isInPlace: true });
+  await watcher(page);
+  const lifted = await fingerUp(page);
+  await quiet(page);
+  const rested = await watched(page);
+  const given = rested.writes.reduce((sum, write) => sum + write.delta, 0);
+  expect({ isAfterRest: rested.writes.every((write) => write.t - lifted >= 240), isGivenBack: Math.abs(given - growth) <= 1, writes: whileScrolling(rested.writes), isStill: moved(rested) <= 1, isInPlace: isInPlace(await read()) })
+    .toEqual({ isAfterRest: true, isGivenBack: true, writes: [], isStill: true, isInPlace: true });
 }
 
 // leaveEndWhileStreaming moves a few pixels up from the end between two lines
