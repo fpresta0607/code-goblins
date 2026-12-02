@@ -64,8 +64,8 @@ export interface Task extends Evaluation {
   // account is the Claude account the goblin runs on, absent for the sign-in
   // its environment names.
   account?: string;
-  // route_reason is why the goblin got its model, as goblins spawn recorded
-  // it, absent where nothing recorded one.
+  // route_reason is why the goblin got its model, as goblins spawn or a later
+  // engine switch recorded it, absent where nothing recorded one.
   route_reason?: string;
   mode: string;
   generation: string;
