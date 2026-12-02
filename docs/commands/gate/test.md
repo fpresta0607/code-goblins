@@ -22,6 +22,9 @@ A narrowed repair report uses `focused` scope; one that could not narrow uses th
 
 `goblins gate lint [--plan]` uses the same trusted planner's vet selection at the required level, with full-tree vet for unknown changes, module changes or an unreadable policy.
 It runs no tests and prints its vet plan and verdict without writing test reports or logs.
+When a `goblins gate test` run in the same worktree with the same toolchain passed `go vet` of exactly those packages on the source the worktree holds now, lint takes that pass instead of vetting again, takes no turn, and names the report it took.
+The gate's Test step vets what its Lint step would minutes before, so this spares the Lint step a second vet and a second wait in line (#3061).
+A changed source, another package list, another toolchain or a vet that did not pass runs vet as before, and a report or source that cannot be read says why and runs vet.
 
 `goblins gate test` prints what `go test` prints without `-v`, and a run in which a package did not pass ends its tests' output by naming each such package and the tests in it that failed or never finished.
 See [Verification levels](../../pipeline.md#verification-levels) for test reports, logs, recorded source details, admission, budgets and process cleanup.
