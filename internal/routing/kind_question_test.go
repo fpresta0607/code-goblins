@@ -64,3 +64,61 @@ func TestLoadReadsTheDecideBlockAndRefusesOneThatNamesNoKeyVariable(t *testing.T
 		})
 	}
 }
+
+func TestClassifyAskingTakesAnAnswerWithItsRiskAndKeepsTheRulesOtherwise(t *testing.T) {
+	const ordinary = "# Brief x\n\n## Task\n\nAdd a dark-mode toggle to the settings page.\n"
+	const payment = "# Brief x\n\n## Task\n\nAdd Apple Pay to the Stripe checkout flow.\n"
+	for _, test := range []struct {
+		name      string
+		brief     string
+		answer    decide.Answer
+		wantClass TaskClass
+		wantRisk  string
+	}{
+		{name: "an answer of a high-risk class", brief: ordinary, answer: decide.Answer{Outcome: decide.Answered, Value: "security", Proposed: "security", Certainty: 0.9}, wantClass: Security, wantRisk: "high"},
+		{name: "an answer of an ordinary class over the rules' high-risk one", brief: payment, answer: decide.Answer{Outcome: decide.Answered, Value: "implementation", Proposed: "implementation", Certainty: 0.9}, wantClass: Implementation, wantRisk: "normal"},
+		{name: "an abstention", brief: payment, answer: decide.Answer{Outcome: decide.Abstained, Proposed: "implementation", Certainty: 0.4}, wantClass: Security, wantRisk: "high"},
+		{name: "a failure", brief: ordinary, answer: decide.Answer{Outcome: decide.Failed, Reason: "unreachable"}, wantClass: Implementation, wantRisk: "normal"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			var asked []string
+			ask := func(question decide.Question, state string) decide.Answer {
+				asked = append(asked, question.Use+": "+state)
+				return test.answer
+			}
+
+			// Act
+			assessment, answer := ClassifyAsking(test.brief, ask)
+
+			// Assert
+			rules := Classify(test.brief)
+			if assessment.Class != test.wantClass || assessment.Risk != test.wantRisk || answer != test.answer {
+				t.Errorf("assessment = %+v, answer %+v; want %s/%s", assessment, answer, test.wantClass, test.wantRisk)
+			}
+			if assessment.Complexity != rules.Complexity || assessment.IsVerification != rules.IsVerification {
+				t.Errorf("assessment = %+v, want the rules' complexity and verification reading %+v", assessment, rules)
+			}
+			if len(asked) != 1 || asked[0] != "kind: "+AskText(test.brief) {
+				t.Errorf("asked %q, want the kind question once about the brief's ask", asked)
+			}
+		})
+	}
+}
+
+func TestClassifyAskingLetsTheDeliveryKindDecideScoutWithoutAsking(t *testing.T) {
+	// Arrange
+	brief := "# Brief x\n\n## Task\n\nAdd a dark-mode toggle to the settings page.\n\n## Delivery\n\nkind: scout\n"
+	isAsked := false
+
+	// Act
+	assessment, answer := ClassifyAsking(brief, func(decide.Question, string) decide.Answer {
+		isAsked = true
+		return decide.Answer{Outcome: decide.Answered, Value: "implementation"}
+	})
+
+	// Assert
+	if isAsked || assessment.Class != Scout || answer.Outcome != "" {
+		t.Errorf("assessment = %+v, answer %+v, asked %v; want scout with nothing asked", assessment, answer, isAsked)
+	}
+}

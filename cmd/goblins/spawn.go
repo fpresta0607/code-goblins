@@ -209,7 +209,18 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		}
 		return nil
 	}
-	assessment := routing.Classify(string(briefText))
+	routed := *harnessName == ""
+	var inputs supervisor.RouteInputs
+	if routed || *auto {
+		if inputs, err = supervisor.LoadRouteInputs(h.Data, *project); err != nil {
+			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
+			return 1
+		}
+	}
+	assessment, classBy := routing.Classify(string(briefText)), "rules"
+	if routed {
+		assessment, classBy = classifyBrief(h, inputs.Decide, args[0], string(briefText))
+	}
 	assessment.ExplicitModel = *model
 	if *parent != "" && assessment.IsVerification {
 		parentMeta, err := state.ReadTaskMeta(h.State, *parent)
@@ -218,14 +229,6 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			return 1
 		}
 		assessment.CheckedHarness, assessment.CheckedModel = parentMeta.Harness, parentMeta.Model
-	}
-	routed := *harnessName == ""
-	var inputs supervisor.RouteInputs
-	if routed || *auto {
-		if inputs, err = supervisor.LoadRouteInputs(h.Data, *project); err != nil {
-			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
-			return 1
-		}
 	}
 	report, skipped := readQuota(runtime)
 	now := quotaClock(runtime)
@@ -283,7 +286,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			}
 			routeNotice = "Started " + args[0] + " on " + choice.Harness + " " + choice.Model + " in lane " + choice.Name + " instead of " + choice.Wanted + ": " + strings.Join(choice.Notes, ", ")
 		}
-		route = routeLine(choice, assessment, inputs.Table.Source, skipped)
+		route = routeLine(choice, assessment, classBy, inputs.Table.Source, skipped)
 		// The lead hands implementation slices to its lane's implement role,
 		// which ends on the lead itself when none of its lanes can run, and
 		// its gate reviews, verifies and fixes on those roles' lanes.
@@ -601,12 +604,12 @@ func claudeAccount(report quota.Report, settings fleetconfig.Settings, now time.
 // lane that was wanted when quota moved it, the class and risk the brief was
 // classified as, where the table came from, and what the quota check found
 // for each lane it tried or why it was skipped.
-func routeLine(c routing.Choice, a routing.Assessment, source, skipped string) string {
+func routeLine(c routing.Choice, a routing.Assessment, classBy, source, skipped string) string {
 	line := "routed lane=" + c.Name
 	if c.Wanted != c.Name {
 		line += " wanted=" + c.Wanted
 	}
-	line += fmt.Sprintf(" class=%s risk=%s source=%s", a.Class, a.Risk, source)
+	line += fmt.Sprintf(" class=%s class_by=%s risk=%s source=%s", a.Class, classBy, a.Risk, source)
 	switch {
 	case skipped != "":
 		line += " quota=check skipped (" + skipped + ")"

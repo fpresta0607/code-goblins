@@ -21,8 +21,32 @@ func KindQuestion() decide.Question {
 			{Value: string(Architecture), Meaning: "decide or change how parts of the system fit together across modules"},
 			{Value: string(Migration), Meaning: "move data, a schema, a store or a platform to a new form"},
 			{Value: string(Deployment), Meaning: "deploy, release or redeploy a service"},
-			{Value: string(Security), Meaning: "work on secrets, authentication, permissions or a vulnerability"},
+			{Value: string(Security), Meaning: "work on secrets, authentication, permissions, payments or a vulnerability"},
 			{Value: string(Rescue), Meaning: "rescue or salvage stalled, broken or abandoned work"},
 		},
 	}
+}
+
+// ClassifyAsking reads a brief as Classify does and asks which kind of task it
+// is too, with ask, which puts KindQuestion to the small model about AskText
+// of the brief. An answer replaces the rules' class and the risk that goes
+// with it, and no answer, below the floor or on any failure, leaves the
+// rules' reading as it is. The rules' complexity and verification reading
+// stay either way. A Delivery kind of scout decides outright, as in
+// Classify, so nothing is asked and the answer is the zero Answer.
+func ClassifyAsking(brief string, ask func(question decide.Question, state string) decide.Answer) (Assessment, decide.Answer) {
+	assessment := Classify(brief)
+	if deliveryKind(brief) == "scout" {
+		return assessment, decide.Answer{}
+	}
+	answer := ask(KindQuestion(), AskText(brief))
+	if answer.Outcome != decide.Answered {
+		return assessment, answer
+	}
+	assessment.Class, assessment.Risk = TaskClass(answer.Value), "normal"
+	switch assessment.Class {
+	case Security, Migration, Architecture, Rescue:
+		assessment.Risk = "high"
+	}
+	return assessment, answer
 }

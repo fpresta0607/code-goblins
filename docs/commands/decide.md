@@ -6,15 +6,16 @@
 
 Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
-An answer below the floor, 0.6 unless the settings raise it, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, a timeout, an unreachable server, or a reply outside the question's answers.
+An answer below the floor, 0.6 unless the settings raise it, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, no answer within 10 seconds, an unreachable server, or a reply outside the question's answers.
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
+While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch.md#model-routing) says.
 
 It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
 No key ships with the product and none is read from anywhere else, and a `decide` block that names a model but no `key_env` is refused when the table loads.
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
 
-Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
+Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn asked it for, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
 The key goes only in the request's authorization header and is never recorded or printed.
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
