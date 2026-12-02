@@ -1,4 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState } from "react";
+import { AnswerTile } from "./answer-tile";
+import { answeredItems } from "./answer-tiles";
 import { promptPictures } from "./conversation-pictures";
 import { Disclosure } from "./Disclosure";
 import { HarnessMark } from "./harness-mark";
@@ -57,6 +59,10 @@ function sentAt(at: string): string {
 // reply had no copy button on a phone).
 // A long paste the box kept as text shows above his words as the chip that
 // opens to it (PastedTexts), read back as a kept picture is (keptFile).
+// An answer he gave on the Command Center or a Scrawl page shows as a small
+// tile for each answer its words hold, with what was asked and the option he
+// chose (AnswerTile, #3036), over the line that says where he answered; words
+// of another shape keep their bubble.
 // openFolds are the folds of this row he opened, kept by the view so they
 // stay open when the row leaves the window and comes back, and onFold is told
 // of each one he opens or closes.
@@ -113,6 +119,7 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
   }
   if (message.source === "notice") return <p className="message-notice" data-message={message.id}>{message.text !== HOOK_FEEDBACK && copy}{linkedText(message.text)}</p>;
   const command = message.source === "slash" || message.source === "shell";
+  const answered = message.source === "answer" || message.source === "page" ? answeredItems(message.text) : [];
   const printed = [message.output, message.errors].filter(Boolean).join("\n");
   const pasted = command ? { text: message.text, pastes: [] } : pastedTexts(message.text);
   const kept = command ? { text: message.text, paths: [] } : keptPictures(pasted.text);
@@ -121,9 +128,10 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
     onClick={() => { if (!window.getSelection()?.toString()) setActionsOpen((prior) => !prior); }}>
     <MessagePictures sources={pictures} />
     <PastedTexts pastes={pasted.pastes} source={keptFile} />
-    {kept.text && <div className="message-bubble"><LongText isLong={isLongText(kept.text)} {...fold("more")}>
-      {command ? <code>{literalLinks((message.source === "shell" ? "!" : "") + kept.text)}</code> : <MessageText text={kept.text} />}
-    </LongText></div>}
+    {answered.length ? answered.map((each, at) => <AnswerTile key={at} answered={each} {...fold("more:" + at)} />)
+      : kept.text && <div className="message-bubble"><LongText isLong={isLongText(kept.text)} {...fold("more")}>
+        {command ? <code>{literalLinks((message.source === "shell" ? "!" : "") + kept.text)}</code> : <MessageText text={kept.text} />}
+      </LongText></div>}
     {message.source === "answer" && <p className="message-origin">Answered on the board</p>}
     {message.source === "page" && <p className="message-origin">Answered on the page</p>}
     {printed && <LongText isLong={isLongText(printed)} {...fold("output")}><pre className="message-output">{literalLinks(printed)}</pre></LongText>}
