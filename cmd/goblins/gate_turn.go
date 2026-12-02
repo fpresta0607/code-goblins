@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -999,18 +1000,71 @@ func gateWait(command []string) string {
 }
 
 // browserSuites are the words that start a browser suite, with each program's
-// folder and .exe left out. A test file, an argument with a folder in it or
-// one of testFileExtensions, or a -g or --grep filter after them in the same
-// command narrows the suite to named tests, but the value of an option in
-// browserSuiteValueOptions never does.
+// folder and .exe left out.
 var browserSuites = []string{"playwright test", "run test:browser"}
 
-// testFileExtensions end the name of a browser suite's test file.
-var testFileExtensions = []string{".ts", ".tsx", ".js", ".mjs"}
+// redirectStream is a word of only digits or * right before a < or >, which
+// is a redirect's stream (2>&1, 2>$null, *>) and not a word of the command.
+var redirectStream = regexp.MustCompile(`(^|\s)[0-9*]+([<>])`)
 
-// browserSuiteValueOptions are the Playwright options whose value can follow
-// them as an argument of its own.
-var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--project", "--reporter", "--retries", "--repeat-each", "--timeout", "--global-timeout", "--shard", "--output", "--max-failures", "--trace", "--browser", "--tsconfig"}
+// browserSuiteValueOptions are the options of Playwright's test command whose
+// value is the next word when it is not given after =.
+var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--add-reporter", "--browser", "--global-timeout", "-G", "--grep-invert", "--last-failed-file", "--max-failures", "--output", "--repeat-each", "--reporter", "--retries", "--run-agents", "--shard", "--test-list-invert", "--timeout", "--trace", "--tsconfig", "--ui-host", "--ui-port", "--update-source-method"}
+
+// browserSuiteMaybeValueOptions are the options of Playwright's test command
+// whose value is the next word when it is not an option.
+var browserSuiteMaybeValueOptions = []string{"--debug", "-u", "--update-snapshots"}
+
+// browserSuitePartOptions are the options of Playwright's test command that
+// each run a chosen part of the suite.
+var browserSuitePartOptions = []string{"--only-changed", "--last-failed", "--test-list"}
+
+// isNamedBrowserRun reports whether a browser suite's words narrow it to
+// named tests, as Playwright 1.63.0's test command reads them (#3129). A
+// suite's words are those after playwright test or run test:browser in the
+// same command, up to the first &, |, ;, (, ), < or >, without a redirect's
+// stream. These narrow the run to named tests:
+//
+//   - any word that is neither an option nor an option's value, which
+//     Playwright takes as a test file filter (tests/afk.spec.ts, tests/board,
+//     afk.spec.ts:42, afk)
+//   - -g or --grep with its value in any form (-g afk, -gafk, --grep afk,
+//     --grep=afk)
+//   - --only-changed, --last-failed and --test-list, which each run a chosen
+//     part
+//
+// Nothing else narrows it:
+//
+//   - every other option in either form (--reporter=line, --config=x) and the
+//     npm separator --
+//   - the next word after an option of browserSuiteValueOptions
+//   - every word after --project up to the next option, since it takes a list
+//   - the next word after --debug, -u and --update-snapshots when it is not an
+//     option
+//   - --grep-invert, which is not --grep
+func isNamedBrowserRun(words []string) bool {
+	for at := 0; at < len(words); at++ {
+		word := words[at]
+		name, _, _ := strings.Cut(word, "=")
+		switch {
+		case !strings.HasPrefix(word, "-"):
+			return true
+		case name == "--grep" || strings.HasPrefix(word, "-g"):
+			return true
+		case slices.Contains(browserSuitePartOptions, name):
+			return true
+		case word == "--project":
+			for at+1 < len(words) && !strings.HasPrefix(words[at+1], "-") {
+				at++
+			}
+		case slices.Contains(browserSuiteValueOptions, word):
+			at++
+		case slices.Contains(browserSuiteMaybeValueOptions, word) && at+1 < len(words) && !strings.HasPrefix(words[at+1], "-"):
+			at++
+		}
+	}
+	return false
+}
 
 // sayEveryTestInCI tells a no-mistakes goblin of a project whose record says
 // its CI runs every test, once as its own run of goblins gate test or a whole
@@ -1025,7 +1079,7 @@ func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime command
 		return
 	}
 	isWholeSuite := false
-	for _, command := range strings.FieldsFunc(strings.Join(request.command, " "), func(r rune) bool { return strings.ContainsRune("&|;()<>", r) }) {
+	for _, command := range strings.FieldsFunc(redirectStream.ReplaceAllString(strings.Join(request.command, " "), "$1$2"), func(r rune) bool { return strings.ContainsRune("&|;()<>", r) }) {
 		arguments := strings.FieldsFunc(command, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' })
 		said := ""
 		for at, argument := range arguments {
@@ -1034,19 +1088,7 @@ func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime command
 			case strings.HasSuffix(said, " goblins gate test"):
 				isWholeSuite = true
 			case slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.HasSuffix(said, " "+suite) }):
-				isNamed := false
-				for next := at + 1; next < len(arguments); next++ {
-					after := arguments[next]
-					switch {
-					case strings.HasPrefix(after, "-g") || strings.HasPrefix(after, "--grep"):
-						isNamed = true
-					case slices.Contains(browserSuiteValueOptions, after):
-						next++
-					case !strings.HasPrefix(after, "-") && (strings.ContainsAny(after, `/\`) || slices.Contains(testFileExtensions, strings.ToLower(filepath.Ext(after)))):
-						isNamed = true
-					}
-				}
-				isWholeSuite = isWholeSuite || !isNamed
+				isWholeSuite = isWholeSuite || !isNamedBrowserRun(arguments[at+1:])
 			}
 		}
 	}

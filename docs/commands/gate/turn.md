@@ -15,8 +15,23 @@ A command that waits on a no-mistakes gate (`no-mistakes axi run`, `respond` or 
 A script the command runs is not read.
 A command that takes turns itself, as `goblins gate test` and `goblins gate prepush` do, runs inside the turn its wrapper holds, which `GOBLINS_VERIFY_TURN` names to it.
 A no-mistakes goblin's own run of `goblins gate test` or of a whole browser suite (`playwright test` or `npm run test:browser`), named directly or in a shell's command string, in a project whose `project.json` sets `verification.ci_runs_every_test`, says once as it starts that CI runs every test on each pull request and that the named tests of the change need no turn, and then runs as asked (#3066).
-A browser suite followed in its command by a test file, an argument with a folder in it or ending in `.ts`, `.tsx`, `.js` or `.mjs`, or by a `-g` or `--grep` filter, runs named tests and is told nothing.
-The value of an option, as `chromium` in `--project chromium`, and the digit a redirect such as `2>&1` leaves are no test file, so a suite run with them is told.
+A browser suite's words are read as Playwright 1.63.0's test command reads them (#3129).
+They are the words after `playwright test` or `run test:browser` in the same command, up to the first `&`, `|`, `;`, `(`, `)`, `<` or `>`.
+A word of only digits or `*` right before a `<` or `>` is a redirect's stream (`2>&1`, `2>$null`, `*>`) and not a word of the suite.
+These narrow the run to named tests, which are told nothing:
+
+- any word that is neither an option nor an option's value, which Playwright takes as a test file filter (`tests/afk.spec.ts`, `tests/board`, `afk.spec.ts:42`, `afk`)
+- `-g` or `--grep` with its value in any form (`-g afk`, `-gafk`, `--grep afk`, `--grep=afk`)
+- `--only-changed`, `--last-failed` and `--test-list`, which each run a chosen part
+
+Nothing else narrows it:
+
+- every other option in either form (`--reporter=line`, `--config=x`) and the npm separator `--`
+- the next word after `-c`, `--config`, `-j`, `--workers`, `--add-reporter`, `--browser`, `--global-timeout`, `-G`, `--grep-invert`, `--last-failed-file`, `--max-failures`, `--output`, `--repeat-each`, `--reporter`, `--retries`, `--run-agents`, `--shard`, `--test-list-invert`, `--timeout`, `--trace`, `--tsconfig`, `--ui-host`, `--ui-port` and `--update-source-method`
+- every word after `--project` up to the next option, since it takes a list
+- the next word after `--debug`, `-u` and `--update-snapshots` when it is not an option
+- `--grep-invert`, which is not `--grep`
+
 A helper is told as its parent would be, since its work reaches CI on its parent's pull request.
 A detached run says it once, from the `goblins gate turn` that started it, and a gate's run, a direct-PR or local-only goblin's and a project with no record are told nothing.
 A no-mistakes goblin whose project's record cannot be read is told so instead.

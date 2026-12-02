@@ -61,14 +61,17 @@ func ciTask(t *testing.T, mode, parentMode, record string) {
 // A no-mistakes goblin of a project whose CI runs every test is told so once
 // as its own run of goblins gate test or a whole browser suite starts, and
 // that the named tests of its change need no turn, and the run goes on as
-// asked, and so is a helper of such a goblin. A browser suite given only
-// options, their values or a redirect is the whole suite. A named test, a
-// browser suite given a test file or a -g or --grep filter, a gate's run,
-// another mode and a project whose record says nothing of it are told
-// nothing, and a record that cannot be read is said to a goblin it could
-// have told (#3066).
+// asked, and so is a helper of such a goblin. A browser suite's words are
+// read as Playwright reads them (#3129): one given only options, their values
+// or a redirect is the whole suite, and one given a test file filter, a -g or
+// --grep filter or an option that runs a chosen part runs named tests. A
+// named test, a gate's run, another mode and a project whose record says
+// nothing of it are told nothing, and a record that cannot be read is said to
+// a goblin it could have told (#3066).
 func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *testing.T) {
 	const unreadableRecord = `{"project": "code-goblins", "verification": {"ci_runs_every_test": "yes"}}`
+	playwright := func(words ...string) []string { return append([]string{"npx", "playwright", "test"}, words...) }
+	inShell := func(script string) []string { return []string{"powershell", "-Command", script} }
 	for _, test := range []struct {
 		name       string
 		mode       string
@@ -79,22 +82,50 @@ func TestGateTurnTellsAGoblinWhoseProjectsCIRunsEveryTestToRunNamedTests(t *test
 		want       string
 	}{
 		{name: "goblins gate test", mode: "no-mistakes", record: ciRecord, command: []string{`C:\dev\code-goblins\bin\goblins.exe`, "gate", "test", "--level", "full"}, want: everyTestInCI},
-		{name: "the browser suite in a shell", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "cd frontend; npx playwright test"}, want: everyTestInCI},
+		{name: "the browser suite", mode: "no-mistakes", record: ciRecord, command: playwright(), want: everyTestInCI},
+		{name: "the browser suite in a shell", mode: "no-mistakes", record: ciRecord, command: inShell("cd frontend; npx playwright test"), want: everyTestInCI},
 		{name: "the browser suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser"}, want: everyTestInCI},
-		{name: "the browser suite with options before another command", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "npx playwright test --reporter=line; echo done"}, want: everyTestInCI},
-		{name: "the browser suite of one project", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--project", "chromium"}, want: everyTestInCI},
-		{name: "the browser suite on one worker", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--workers", "1"}, want: everyTestInCI},
-		{name: "the browser suite with a reporter", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--reporter", "list"}, want: everyTestInCI},
-		{name: "the browser suite with a config file", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "-c", "e2e/playwright.config.ts"}, want: everyTestInCI},
-		{name: "the browser suite's script of one project", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "--project", "board"}, want: everyTestInCI},
-		{name: "the browser suite with its errors redirected", mode: "no-mistakes", record: ciRecord, command: []string{"powershell", "-Command", "npx playwright test 2>&1 | Select-Object -Last 40"}, want: everyTestInCI},
+		{name: "--headed", mode: "no-mistakes", record: ciRecord, command: playwright("--headed"), want: everyTestInCI},
+		{name: "-x", mode: "no-mistakes", record: ciRecord, command: playwright("-x"), want: everyTestInCI},
+		{name: "--reporter list", mode: "no-mistakes", record: ciRecord, command: playwright("--reporter", "list"), want: everyTestInCI},
+		{name: "--reporter=list,./tests/gate-cases.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--reporter=list,./tests/gate-cases.ts"), want: everyTestInCI},
+		{name: "-c e2e/playwright.config.ts", mode: "no-mistakes", record: ciRecord, command: playwright("-c", "e2e/playwright.config.ts"), want: everyTestInCI},
+		{name: "--config=e2e/playwright.config.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--config=e2e/playwright.config.ts"), want: everyTestInCI},
+		{name: "--project chromium", mode: "no-mistakes", record: ciRecord, command: playwright("--project", "chromium"), want: everyTestInCI},
+		{name: "--project chromium firefox", mode: "no-mistakes", record: ciRecord, command: playwright("--project", "chromium", "firefox"), want: everyTestInCI},
+		{name: "--workers 1", mode: "no-mistakes", record: ciRecord, command: playwright("--workers", "1"), want: everyTestInCI},
+		{name: "-j 4", mode: "no-mistakes", record: ciRecord, command: playwright("-j", "4"), want: everyTestInCI},
+		{name: "-G slow", mode: "no-mistakes", record: ciRecord, command: playwright("-G", "slow"), want: everyTestInCI},
+		{name: "--grep-invert slow", mode: "no-mistakes", record: ciRecord, command: playwright("--grep-invert", "slow"), want: everyTestInCI},
+		{name: "--add-reporter ./tests/reporter.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--add-reporter", "./tests/reporter.ts"), want: everyTestInCI},
+		{name: "--last-failed-file e2e/last.json", mode: "no-mistakes", record: ciRecord, command: playwright("--last-failed-file", "e2e/last.json"), want: everyTestInCI},
+		{name: "--shard 1/2", mode: "no-mistakes", record: ciRecord, command: playwright("--shard", "1/2"), want: everyTestInCI},
+		{name: "-u all", mode: "no-mistakes", record: ciRecord, command: playwright("-u", "all"), want: everyTestInCI},
+		{name: "the suite's script with -- --project board", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "--project", "board"}, want: everyTestInCI},
+		{name: "2>&1 | Select-Object -Last 40", mode: "no-mistakes", record: ciRecord, command: inShell("npx playwright test 2>&1 | Select-Object -Last 40"), want: everyTestInCI},
+		{name: "2>$null", mode: "no-mistakes", record: ciRecord, command: inShell("npx playwright test 2>$null"), want: everyTestInCI},
+		{name: "> out.txt", mode: "no-mistakes", record: ciRecord, command: inShell("npx playwright test > out.txt"), want: everyTestInCI},
+		{name: "--reporter=line; echo done", mode: "no-mistakes", record: ciRecord, command: inShell("npx playwright test --reporter=line; echo done"), want: everyTestInCI},
 		{name: "a named test", mode: "no-mistakes", record: ciRecord, command: []string{"go", "test", "-run", "TestGateLint", "./cmd/goblins"}},
-		{name: "a named browser spec", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "tests/afk.spec.ts"}},
-		{name: "a named browser spec after an option", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--headed", "tests/afk.spec.ts"}},
-		{name: "a browser spec named by its file alone", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "afk.spec.ts"}},
-		{name: "a named browser spec through the suite's script", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "tests/afk.spec.ts"}},
-		{name: "a browser suite filtered with -g", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "-g", "the afk card"}},
-		{name: "a browser suite filtered with --grep=", mode: "no-mistakes", record: ciRecord, command: []string{"npx", "playwright", "test", "--grep=afk"}},
+		{name: "tests/afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: playwright("tests/afk.spec.ts")},
+		{name: "--headed tests/afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--headed", "tests/afk.spec.ts")},
+		{name: "--workers 1 tests/afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--workers", "1", "tests/afk.spec.ts")},
+		{name: "--project chromium --headed tests/afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: playwright("--project", "chromium", "--headed", "tests/afk.spec.ts")},
+		{name: "afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: playwright("afk.spec.ts")},
+		{name: "afk.spec.jsx", mode: "no-mistakes", record: ciRecord, command: playwright("afk.spec.jsx")},
+		{name: "afk.spec.ts:42", mode: "no-mistakes", record: ciRecord, command: playwright("afk.spec.ts:42")},
+		{name: "afk.spec.ts:42:5", mode: "no-mistakes", record: ciRecord, command: playwright("afk.spec.ts:42:5")},
+		{name: "tests/board", mode: "no-mistakes", record: ciRecord, command: playwright("tests/board")},
+		{name: "afk", mode: "no-mistakes", record: ciRecord, command: playwright("afk")},
+		{name: "the suite's script with -- tests/afk.spec.ts", mode: "no-mistakes", record: ciRecord, command: []string{"npm", "run", "test:browser", "--", "tests/afk.spec.ts"}},
+		{name: "tests/afk.spec.ts 2>&1 | Select-Object -Last 40", mode: "no-mistakes", record: ciRecord, command: inShell("npx playwright test tests/afk.spec.ts 2>&1 | Select-Object -Last 40")},
+		{name: "-g afk", mode: "no-mistakes", record: ciRecord, command: playwright("-g", "afk")},
+		{name: "-gafk", mode: "no-mistakes", record: ciRecord, command: playwright("-gafk")},
+		{name: "--grep afk", mode: "no-mistakes", record: ciRecord, command: playwright("--grep", "afk")},
+		{name: "--grep=afk", mode: "no-mistakes", record: ciRecord, command: playwright("--grep=afk")},
+		{name: "--only-changed", mode: "no-mistakes", record: ciRecord, command: playwright("--only-changed")},
+		{name: "--last-failed", mode: "no-mistakes", record: ciRecord, command: playwright("--last-failed")},
+		{name: "--test-list tests.txt", mode: "no-mistakes", record: ciRecord, command: playwright("--test-list", "tests.txt")},
 		{name: "a helper of a no-mistakes goblin", mode: "local-only", parentMode: "no-mistakes", record: ciRecord, command: []string{"goblins", "gate", "test"}, want: everyTestInCI},
 		{name: "a helper of a direct-PR goblin", mode: "local-only", parentMode: "direct-PR", record: ciRecord, command: []string{"goblins", "gate", "test"}},
 		{name: "a direct-PR goblin", mode: "direct-PR", record: ciRecord, command: []string{"goblins", "gate", "test"}},
