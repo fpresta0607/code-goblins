@@ -251,19 +251,15 @@ func TestAskFailsAsUnreachableWhenNothingAnswersAndAsCancelledWhenItsCallerStops
 
 func TestAskFailsAsTimeoutWhenItsCallersDeadlinePassesFirst(t *testing.T) {
 	// Arrange
-	slow := &stub{server: httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		io.ReadAll(request.Body)
-		select {
-		case <-request.Context().Done():
-		case <-time.After(5 * time.Second):
-		}
+	unreached := &stub{server: httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		t.Error("a request reached the server after its caller's deadline had passed")
 	}))}
-	t.Cleanup(slow.server.Close)
-	deadline, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	t.Cleanup(unreached.server.Close)
+	deadline, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 	defer cancel()
 
 	// Act
-	answer := slow.client(APIChat).Ask(deadline, testQuestion, "state")
+	answer := unreached.client(APIChat).Ask(deadline, testQuestion, "state")
 
 	// Assert
 	if answer.Outcome != Failed || answer.Reason != "timeout" || answer.Value != "" {
