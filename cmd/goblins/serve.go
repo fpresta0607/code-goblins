@@ -285,7 +285,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	if !*example {
 		remoteSetting = remote
 	}
-	s, err := supervisor.Start(ctx, h, supervisor.Options{
+	s, err := runtime.startSupervisor(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
 		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
@@ -324,6 +324,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		Defender: runtime.readDefender,
 		// The shared services' check only reads them, as goblins shared does.
 		Shared: sharedProbes(*example, execx.OSRunner{}),
+		Zone:   scheduleZone(*example),
 		// A credential request's card saves through the store goblins auth store
 		// writes, and its refresh is goblins auth store's own.
 		Credentials:        auth.OpenStore,
@@ -370,7 +371,11 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// After an update to a build that pins a newer speech model, the board
 	// replaces the earlier one now rather than at the first dictation.
 	handler.ReplaceDictation()
-	server := &http.Server{Handler: remoteaccess.NewGate(ctx, remote, handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
+	if remoteSetting != nil {
+		serveLink(ctx, h, remote, handler, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
+	}
+	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		select {
 		case <-ctx.Done():

@@ -18,6 +18,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/disk"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatedb"
 	"github.com/fpresta0607/code-goblins/internal/gatetest"
 	"github.com/fpresta0607/code-goblins/internal/home"
@@ -117,7 +118,7 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 	if task != "" {
 		who += ", task " + taskLabel(task, runtime)
 	}
-	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
+	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, false, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
 	if err != nil {
 		return 1
 	}
@@ -276,7 +277,7 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		return 0
 	}
 
-	task, taskErr := gateTask(plan.Root, runtime)
+	task, isGateRun, taskErr := gateRunTask(plan.Root, runtime)
 	report := verify.Report{
 		Version:       verify.ReportVersion,
 		Project:       path.Base(plan.Module),
@@ -329,6 +330,17 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 	if taskErr != nil {
 		fmt.Fprintf(stderr, "%s: task attribution unavailable: %v\n", label, taskErr)
 	}
+	if isLint && len(commands) == 1 {
+		passed, isFound, err := testVetPass(runtime, report, commands[0], dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "%s: no test run's vet can be taken, so vet runs: %v\n", label, err)
+		}
+		if isFound {
+			fmt.Fprintf(stdout, "%s: %s passed on this same source in the goblins gate test run of %s, so it does not run again: %s\n", label, strings.Join(commands[0], " "), passed.Start.UTC().Format(time.RFC3339), strings.TrimSuffix(passed.Log, ".log")+".json")
+			fmt.Fprintf(stdout, "%s: passed at level lint in %s\n", label, time.Since(start).Round(time.Second))
+			return 0
+		}
+	}
 
 	// A run under the disk floor is refused before it takes a turn: its
 	// tests write build output and test homes, and a full disk fails them
@@ -348,7 +360,14 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 	priority := taskPriority(label, report.Task, stderr, runtime)
 	env := gatetest.Environment(os.Environ())
 	remainingFailures := slices.Clone(plan.Failures)
-	lineLimit := gateLineLimit(runtime, os.Getenv, false)
+	// A gate's own check, as its step runs goblins gate lint or goblins gate
+	// test in its run's checkout, stands in line as that gate's Test step, as
+	// goblins gate turn --gate-run does, since a whole delivery waits on it: on
+	// 2026-12-01 such a Lint step waited over 14 minutes behind goblins' own
+	// turns (#2573). A gate's agent that runs the same command there keeps a
+	// goblin's place.
+	isTestStep := isGateRun && os.Getenv(gateAgentVariable) == ""
+	lineLimit := gateLineLimit(runtime, os.Getenv, isTestStep)
 	// A source read cut off by its time limit, as one on a loaded machine is,
 	// judges nothing: its check is unfinished rather than failed, no check
 	// after it runs, and the run gives no result (issue 1960).
@@ -362,7 +381,7 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 		if report.Status == "passed" {
 			budget := runtime.gateBudget(plan.Level)
 			lineWaited := time.Duration(report.QueueSeconds * float64(time.Second))
-			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, budget, runtime.gateWaitLimit, lineLimit, lineWaited)
+			turn, admissionErr := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, priority, report.Task, isTestStep, budget, runtime.gateWaitLimit, lineLimit, lineWaited)
 			report.QueueSeconds += turn.Waited.Seconds()
 			if admissionErr != nil {
 				report.Status, report.QueueNote = "failed", admissionErr.Error()
@@ -469,6 +488,44 @@ func runGateChecks(kind string, args []string, dir string, stdout, stderr io.Wri
 	return 0
 }
 
+// testVetPass finds the report of a goblins gate test run whose go vet ran
+// exactly command and passed, in the same worktree with the same toolchain as
+// lint, on the source dir holds now. The gate's Lint step vets what its Test
+// step's baseline vetted minutes before, so it takes that pass instead of
+// vetting again in a turn of its own (#3061). Two source reads cannot see an
+// ignored input (verify.SourceReads.Tested), no more than the test run's own
+// report can. The source is read only once a report ran that vet, and with no
+// turn: the read is git staging the worktree into an index of its own.
+func testVetPass(runtime commandRuntime, lint verify.Report, command []string, dir string) (verify.Report, bool, error) {
+	reports, err := verify.Reports(lint.Project)
+	if err != nil {
+		return verify.Report{}, false, err
+	}
+	var source verify.Source
+	isRead := false
+	for _, report := range reports {
+		if report.Toolchain != lint.Toolchain || !fsx.SamePath(report.Root, lint.Root) {
+			continue
+		}
+		for _, check := range report.Checks {
+			tested, err := check.Source.Tested()
+			if check.Status != "passed" || !slices.Equal(check.Command, command) || err != nil {
+				continue
+			}
+			if !isRead {
+				if source, err = runtime.gateReadSource(context.Background(), dir); err != nil {
+					return verify.Report{}, false, err
+				}
+				isRead = true
+			}
+			if tested == source {
+				return report, true, nil
+			}
+		}
+	}
+	return verify.Report{}, false, nil
+}
+
 // planLimit bounds a plan's read of the checkout, nearly all of it go list
 // opening every Go file one after another. That read waits on the disk rather
 // than works: from 2026-10-21 to 2026-10-28, for hours after a reboot, reads
@@ -561,8 +618,9 @@ func agentLeftLine(limit time.Duration) string {
 // limit, and a run with none of it left takes a turn that is free and waits
 // for none. Budget expiry never displaces custody. Its card names task, the
 // one its caller resolved, since a gate's step runs in the gate daemon's
-// environment, which can name another goblin's (#2808).
-func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, budget, limit, lineLimit, lineWaited time.Duration) (verify.Turn, error) {
+// environment, which can name another goblin's (#2808). isTestStep stands the
+// run in line as a gate's Test step.
+func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, available func() (supervisor.Memory, error), who, priority, task string, isTestStep bool, budget, limit, lineLimit, lineWaited time.Duration) (verify.Turn, error) {
 	store, err := verify.AdmissionDir()
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: this run takes no turn: %v\n", label, err)
@@ -585,16 +643,17 @@ func takeGateTurn(ctx context.Context, label string, says, stderr io.Writer, ava
 		lineLeft = max(lineLimit-lineWaited, time.Nanosecond)
 	}
 	turn, err := verify.Admission{
-		Dir:       store,
-		Floor:     floor,
-		Available: pairedAvailable,
-		Who:       who,
-		Priority:  priority,
-		Task:      task,
-		Budget:    budget,
-		Limit:     limit,
-		LineLimit: lineLeft,
-		Poll:      time.Second,
+		Dir:        store,
+		Floor:      floor,
+		Available:  pairedAvailable,
+		Who:        who,
+		Priority:   priority,
+		Task:       task,
+		IsTestStep: isTestStep,
+		Budget:     budget,
+		Limit:      limit,
+		LineLimit:  lineLeft,
+		Poll:       time.Second,
 		Waiting: func(waited time.Duration, why string) {
 			fmt.Fprintf(says, "%s: waiting for its turn (%s so far): %s\n", label, waited.Round(time.Second), why)
 		},

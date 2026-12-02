@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
@@ -42,6 +44,14 @@ type Daemon interface {
 // once the gate rests.
 var ErrGateBusy = errors.New("gate home: the gate stayed busy")
 
+// errStalled is a step of a move that made no progress for the move's Stall,
+// or ran past its limit, and was ended.
+var errStalled = errors.New("stalled")
+
+// stepGrace is how long a step that was ended is given to stop before the
+// move undoes without it: a read the drive never answers cannot be ended.
+const stepGrace = 5 * time.Second
+
 // Refusal is the gate's own no to a move that asks it to rest, in Err's
 // words: a gate run in flight, a daemon that would not stop, or one that
 // holds the home. Waiting mends it, as it mends no other error, such as a
@@ -70,6 +80,17 @@ type Mover struct {
 	Tries int
 	Every time.Duration
 	Now   func() time.Time
+	// Stall is how long a step of the move may go without progress before
+	// the move ends it: no byte copied or proved, no record or link pointed,
+	// or a call to the daemon not answered for that long (#2859). A step
+	// ended while the daemon is stopped undoes the move and starts the
+	// daemon on the old home again.
+	Stall time.Duration
+	// CopyLimit bounds each copy made while the gate still serves, and
+	// DownLimit the time the gate is down, from the daemon's stop to its
+	// start on the new home: the final copy of what changed, the records,
+	// the links and the switch.
+	CopyLimit, DownLimit time.Duration
 	// Waiting is told each Refusal the move waits on: another move that
 	// holds Lock, a gate run in flight, or a daemon that refused to stop or
 	// to be held off.
@@ -79,15 +100,22 @@ type Mover struct {
 // Move moves the gate's home at old into the Dev Drive folder devDrive
 // through one path. It holds Lock until it ends, waiting first on another
 // move that holds it, and finds a home such a move carried while it waited,
-// which the user's NM_HOME names in the Dev Drive folder, already there. It
-// waits until no gate run is in flight and the daemon stops by its own consent, never a forced stop, and holds it off; copies the
-// home and proves every copied file holds the same bytes; points the copy's
-// own records at its new place; then switches: the user's NM_HOME names the
-// copy, each gated checkout's no-mistakes remote names its moved repository,
-// and the daemon starts on the copy. Only once it runs there does the old home
-// go. A step that fails undoes every step before it and starts the daemon on
-// the old home again, which the move never changed. No gate run is in flight
-// while it moves, so the daemon has none to recover on the copy.
+// which the user's NM_HOME names in the Dev Drive folder, already there. A
+// move with a single try that finds a gate run in flight gives up as a busy
+// gate before it copies anything. It copies the home while the gate still
+// serves and proves every copied file holds the same bytes. It then waits
+// until no gate run is in flight, copies again what changed meanwhile, and
+// asks the daemon to stop by its own consent, never a forced stop, and holds
+// it off. Only the switch runs while
+// the gate is down (#2933): the final copy of what changed since, the copy's
+// own records pointed at its new place, the user's NM_HOME named at the copy,
+// each gated checkout's no-mistakes remote at its moved repository, and the
+// daemon started on the copy. Only once it runs there does the old home go.
+// Each step ends once it makes no progress for Stall or runs past its limit
+// (#2859). A step that fails or is ended undoes every step before it and,
+// once the daemon was stopped, starts it on the old home again, which the
+// move never changed. No gate run is in flight while it switches, so the
+// daemon has none to recover on the copy.
 //
 // A home already in the Dev Drive folder changes nothing, and a home not made
 // yet is named on the Dev Drive from the start. A home whose folders a move by
@@ -132,16 +160,41 @@ func (m Mover) Move(ctx context.Context, old, devDrive string) (line string, isC
 	if linked, isLink := linkTarget(old); isLink && sameFolder(linked, target) {
 		return m.carryInPlace(ctx, old, target)
 	}
+	if max(1, m.Tries) == 1 {
+		if err := m.Daemon.InFlight(ctx, old); errors.As(err, new(Refusal)) {
+			if m.Waiting != nil {
+				m.Waiting(err)
+			}
+			return "", false, fmt.Errorf("gate home: nothing moved, and the daemon was never stopped; the home moves once no gate run is in flight: %w: %w", ErrGateBusy, err)
+		} else if err != nil {
+			return "", false, fmt.Errorf("gate home: nothing moved, and the daemon was never stopped: %w", err)
+		}
+	}
 	plan, err := planCopy(old, target, devDrive, m.Now())
 	if err != nil {
 		return "", false, err
 	}
-	release, err := m.rest(ctx, old)
-	if err != nil {
-		return "", false, err
+	move := &moving{mover: m, old: old, target: target, plan: plan}
+	copyServing := func(ctx context.Context) error {
+		if err := m.step(ctx, "copy", m.CopyLimit, func(ctx context.Context, report func(path string)) error { return plan.sync(ctx, false, report) }); err != nil {
+			return fmt.Errorf("the copy to %s failed while the gate still served: %w", target, err)
+		}
+		return nil
 	}
-	move := &moving{mover: m, old: old, target: target, plan: plan, release: release}
-	if err := move.run(ctx); err != nil {
+	if err := plan.setAside(); err != nil {
+		err = fmt.Errorf("gate home: what a move by hand left in %s could not be set aside, so nothing moved, and the daemon was never stopped: %w", target, err)
+		return "", false, errors.Join(err, move.undo(context.WithoutCancel(ctx)))
+	}
+	if err := copyServing(ctx); err != nil {
+		err = fmt.Errorf("gate home: nothing moved, and the daemon was never stopped: %w", err)
+		return "", false, errors.Join(err, move.undo(context.WithoutCancel(ctx)))
+	}
+	release, stopped, err := m.rest(ctx, old, copyServing)
+	if err != nil {
+		return "", false, errors.Join(err, move.undo(context.WithoutCancel(ctx)))
+	}
+	move.release, move.isStopped = release, true
+	if err := move.run(ctx, stopped); err != nil {
 		return "", false, errors.Join(err, move.undo(context.WithoutCancel(ctx)))
 	}
 	return move.finish(context.WithoutCancel(ctx)), true, nil
@@ -158,12 +211,12 @@ func (m Mover) carryInPlace(ctx context.Context, old, target string) (string, bo
 	if err != nil {
 		return "", false, err
 	}
-	release, err := m.rest(ctx, old)
+	release, stopped, err := m.rest(ctx, old, nil)
 	if err != nil {
 		return "", false, err
 	}
-	move := &moving{mover: m, old: old, target: target, release: release}
-	if err := move.run(ctx); err != nil {
+	move := &moving{mover: m, old: old, target: target, release: release, isStopped: true}
+	if err := move.run(ctx, stopped); err != nil {
 		return "", false, errors.Join(err, move.undo(context.WithoutCancel(ctx)))
 	}
 	line, err := move.unlink(repositories)
@@ -173,14 +226,18 @@ func (m Mover) carryInPlace(ctx context.Context, old, target string) (string, bo
 	return line, true, err
 }
 
-// moving is one move after the daemon stopped and was held off, which release
-// ends, with what it changed so far for its undo.
+// moving is one move of the gate's home, with what it changed so far for its
+// undo. release ends the daemon's hold once it stopped.
 type moving struct {
 	mover       Mover
 	old, target string
 	// plan is what the move copies, nil for a home carried in place.
-	plan        *copyPlan
+	plan *copyPlan
+	// mu guards what the move records for its undo, which a step ended for a
+	// stall may still record while the move undoes.
+	mu          sync.Mutex
 	release     func() error
+	isStopped   bool
 	edits       []edit
 	relinks     []relink
 	previous    string
@@ -190,18 +247,22 @@ type moving struct {
 	isStarted   bool
 }
 
-func (m *moving) run(ctx context.Context) error {
+// run is the switch, while the daemon is stopped and held off: each step ends
+// once it makes no progress for Stall or the gate has been down DownLimit
+// since stopped, when the daemon was asked to stop.
+func (m *moving) run(ctx context.Context, stopped time.Time) error {
+	down := stopped.Add(m.mover.DownLimit)
+	step := func(name string, work func(ctx context.Context, report func(path string)) error) error {
+		return m.mover.step(ctx, name, time.Until(down), work)
+	}
 	if m.plan != nil {
-		if err := m.plan.setAside(); err != nil {
-			return fmt.Errorf("gate home: what a move by hand left in %s could not be set aside, so nothing moved: %w", m.target, err)
-		}
-		if err := m.plan.copy(ctx); err != nil {
+		if err := step("final copy", func(ctx context.Context, report func(path string)) error { return m.plan.sync(ctx, true, report) }); err != nil {
 			return fmt.Errorf("gate home: the copy to %s failed, so nothing moved: %w", m.target, err)
 		}
 	}
-	edits, err := pointRecords(ctx, m.old, m.target)
-	m.edits = edits
-	if err != nil {
+	if err := step("records", func(ctx context.Context, report func(path string)) error {
+		return pointRecords(ctx, m.old, m.target, m.keepEdit, report)
+	}); err != nil {
 		return fmt.Errorf("gate home: the records in %s could not be pointed at it, so nothing moved: %w", m.target, err)
 	}
 	inPlace := []string{m.target}
@@ -209,63 +270,164 @@ func (m *moving) run(ctx context.Context) error {
 		inPlace = m.plan.kept
 	}
 	for _, folder := range inPlace {
-		if err := walkLinks(folder, m.rebase); err != nil {
+		err := step("links", func(ctx context.Context, report func(path string)) error {
+			return walkLinks(ctx, folder, report, m.rebase)
+		})
+		if err != nil {
 			return fmt.Errorf("gate home: the links in %s that lead through %s could not be pointed at it, so nothing moved: %w", folder, m.old, err)
 		}
 	}
-	if m.previous, m.hadPrevious, err = m.mover.Env.Get(Variable); err != nil {
+	if err := step("switch", m.switchTo); err != nil {
 		return err
 	}
-	m.isEnvSet = true
-	if err := m.mover.setEnv(m.target); err != nil {
-		return err
-	}
-	m.remotes, err = repointRemotes(ctx, m.mover.Git, m.old, m.target)
-	if err != nil {
-		return err
-	}
-	release := m.release
-	m.release = nil
-	if err := release(); err != nil {
-		return err
-	}
-	m.isStarted = true
-	if err := m.mover.Daemon.Start(ctx, m.target); err != nil {
+	if err := step("daemon start", func(ctx context.Context, _ func(path string)) error {
+		m.mu.Lock()
+		m.isStarted = true
+		m.mu.Unlock()
+		return m.mover.Daemon.Start(ctx, m.target)
+	}); err != nil {
 		return fmt.Errorf("gate home: the daemon did not start on %s, so the move was undone: %w", m.target, err)
 	}
 	return nil
 }
 
-// undo reverses what run did, last step first, and starts the daemon on the
-// old home again.
-func (m *moving) undo(ctx context.Context) error {
-	var errs []error
-	if m.isStarted {
-		errs = append(errs, m.mover.Daemon.Stop(ctx, m.target), m.mover.Daemon.Forget(ctx, m.target))
+// switchTo names target with the user's NM_HOME, points each gated checkout's
+// remote at its moved repository and ends the daemon's hold.
+func (m *moving) switchTo(ctx context.Context, report func(path string)) error {
+	report(Variable)
+	previous, hadPrevious, err := m.mover.Env.Get(Variable)
+	if err != nil {
+		return err
 	}
-	errs = append(errs, restoreRemotes(ctx, m.mover.Git, m.remotes))
-	if m.isEnvSet {
-		if m.hadPrevious {
-			errs = append(errs, m.mover.Env.Set(Variable, m.previous))
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.previous, m.hadPrevious, m.isEnvSet = previous, hadPrevious, true
+	m.mu.Unlock()
+	if err := m.mover.setEnv(m.target); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	report("the gated checkouts' no-mistakes remotes")
+	remotes, err := repointRemotes(ctx, m.mover.Git, m.old, m.target)
+	m.mu.Lock()
+	m.remotes = remotes
+	release := m.release
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		m.release = nil
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return release()
+}
+
+// keepEdit records a file the move may change, as it was, for the undo.
+func (m *moving) keepEdit(edit edit) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.edits = append(m.edits, edit)
+}
+
+// undo reverses what the move did, last step first, and starts the daemon on
+// the old home again once the move stopped it. Only then does it remove the
+// copy and put back what a move by hand left aside, which the daemon on the
+// old home does not use, so the gate serves again before that slow removal.
+// Each call to the daemon ends once it is not answered for Stall.
+func (m *moving) undo(ctx context.Context) error {
+	m.mu.Lock()
+	isStarted, isStopped, release := m.isStarted, m.isStopped, m.release
+	isEnvSet, hadPrevious, previous := m.isEnvSet, m.hadPrevious, m.previous
+	remotes, relinks, edits := slices.Clone(m.remotes), slices.Clone(m.relinks), slices.Clone(m.edits)
+	m.mu.Unlock()
+	daemon := func(name string, call func(ctx context.Context) error) error {
+		return m.mover.step(ctx, name, m.mover.Stall, func(ctx context.Context, _ func(path string)) error { return call(ctx) })
+	}
+	var errs []error
+	if isStarted {
+		errs = append(errs,
+			daemon("daemon stop", func(ctx context.Context) error { return m.mover.Daemon.Stop(ctx, m.target) }),
+			daemon("daemon forget", func(ctx context.Context) error { return m.mover.Daemon.Forget(ctx, m.target) }))
+	}
+	errs = append(errs, restoreRemotes(ctx, m.mover.Git, remotes))
+	if isEnvSet {
+		if hadPrevious {
+			errs = append(errs, m.mover.Env.Set(Variable, previous))
 		} else {
 			errs = append(errs, m.mover.Env.Unset(Variable))
 		}
 		errs = append(errs, m.mover.Env.Broadcast())
 	}
-	for _, relink := range slices.Backward(m.relinks) {
+	for _, relink := range slices.Backward(relinks) {
 		errs = append(errs, relink.restore())
 	}
-	errs = append(errs, restoreEdits(m.edits))
+	errs = append(errs, restoreEdits(edits))
+	if release != nil {
+		errs = append(errs, release())
+	}
+	if isStopped {
+		if err := daemon("daemon start", func(ctx context.Context) error { return m.mover.Daemon.Start(ctx, m.old) }); err != nil {
+			errs = append(errs, fmt.Errorf("gate home: the daemon did not start again on %s: %w", m.old, err))
+		}
+	}
 	if m.plan != nil {
 		errs = append(errs, m.plan.discard(), m.plan.restore())
 	}
-	if m.release != nil {
-		errs = append(errs, m.release())
-	}
-	if err := m.mover.Daemon.Start(ctx, m.old); err != nil {
-		errs = append(errs, fmt.Errorf("gate home: the daemon did not start again on %s: %w", m.old, err))
-	}
 	return errors.Join(errs...)
+}
+
+// step runs work, which tells report what it works on each time it makes
+// progress, and ends it once it made no progress for Stall or ran past
+// limit: it ends work's context, gives it stepGrace to stop, and returns
+// without it, since a read the drive never answers cannot be ended (#2859).
+// The error names the step and the place it last worked on.
+func (m Mover) step(ctx context.Context, name string, limit time.Duration, work func(ctx context.Context, report func(path string)) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	began := time.Now()
+	var last atomic.Int64
+	var on atomic.Pointer[string]
+	last.Store(began.UnixNano())
+	report := func(path string) {
+		on.Store(&path)
+		last.Store(time.Now().UnixNano())
+	}
+	done := make(chan error, 1)
+	go func() { done <- work(ctx, report) }()
+	tick := time.NewTicker(max(min(m.Stall, limit)/10, time.Millisecond))
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case <-tick.C:
+		}
+		var why string
+		switch now := time.Now(); {
+		case now.Sub(began) >= limit:
+			why = fmt.Sprintf("ran past its limit of %s", max(limit, 0))
+		case now.Sub(time.Unix(0, last.Load())) >= m.Stall:
+			why = fmt.Sprintf("made no progress for %s", m.Stall)
+		default:
+			continue
+		}
+		if path := on.Load(); path != nil {
+			why += ", last on " + *path
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(min(m.Stall, stepGrace)):
+		}
+		return fmt.Errorf("the %s step %s, so it was ended: %w", name, why, errStalled)
+	}
 }
 
 // relink is a link the move made again to lead where it carried what it led
@@ -290,7 +452,9 @@ func (m *moving) rebase(path, linked string) error {
 	if err := removeLink(path); err != nil {
 		return err
 	}
+	m.mu.Lock()
 	m.relinks = append(m.relinks, relink{path: path, linked: linked, isJunction: isJunction, isDirectory: isDirectory})
+	m.mu.Unlock()
 	if err := makeLink(path, want, isJunction, isDirectory); err != nil {
 		return fmt.Errorf("the link %s could not be made again to lead to %s: %w", path, want, err)
 	}
@@ -410,16 +574,23 @@ func (m Mover) setEnv(target string) error {
 }
 
 // rest brings the gate of the home at root to rest: once no gate run is in
-// flight it asks the daemon to stop, which the daemon refuses for a run of
-// its own, and then holds it off, until all three hold or the tries run out.
-// It never asks a daemon to stop while a run is in flight, and a daemon it
-// stopped but could not hold off it starts again at once. It waits on the
-// gate's own no alone, a Refusal: any other failure ends it at once and is no
-// busy gate. A move that gives up, fails or is interrupted while it waits
-// says whether the daemon was stopped and whether it runs now.
-func (m Mover) rest(ctx context.Context, root string) (func() error, error) {
+// flight it runs catchUp, the copy of what changed while the gate served,
+// when there is one, asks the daemon to stop, which the daemon refuses for a
+// run of its own, and then holds it off, until all of them hold or the tries
+// run out. It never asks a daemon to stop while a run is in flight, and a
+// daemon it stopped but could not hold off it starts again at once; a stop
+// or hold not answered for Stall counts as one that failed. It waits on the
+// gate's own no alone, a Refusal: any other failure ends it at once and is
+// no busy gate. A move that gives up, fails or is interrupted while it waits
+// says whether the daemon was stopped and whether it runs now. It returns the
+// daemon's release and when the daemon was asked to stop, where the time the
+// gate is down begins.
+func (m Mover) rest(ctx context.Context, root string, catchUp func(ctx context.Context) error) (func() error, time.Time, error) {
 	var err error
 	daemon := "the daemon was never stopped"
+	call := func(ctx context.Context, name string, work func(ctx context.Context) error) error {
+		return m.step(ctx, name, m.Stall, func(ctx context.Context, _ func(path string)) error { return work(ctx) })
+	}
 	for try := 0; try < max(1, m.Tries) && ctx.Err() == nil; try++ {
 		if try > 0 {
 			select {
@@ -428,14 +599,25 @@ func (m Mover) rest(ctx context.Context, root string) (func() error, error) {
 			case <-time.After(m.Every):
 			}
 		}
-		if err = m.Daemon.InFlight(ctx, root); err == nil {
-			if err = m.Daemon.Stop(ctx, root); err == nil {
+		if err = m.Daemon.InFlight(ctx, root); err == nil && catchUp != nil {
+			err = catchUp(ctx)
+		}
+		if err == nil {
+			stopped := time.Now()
+			err = call(ctx, "daemon stop", func(ctx context.Context) error { return m.Daemon.Stop(ctx, root) })
+			if err == nil || errors.Is(err, errStalled) {
 				var release func() error
-				if release, err = m.Daemon.Hold(ctx, root); err == nil {
-					return release, nil
+				if err == nil {
+					err = call(ctx, "daemon hold", func(ctx context.Context) (holdErr error) {
+						release, holdErr = m.Daemon.Hold(ctx, root)
+						return holdErr
+					})
 				}
-				if startErr := m.Daemon.Start(context.WithoutCancel(ctx), root); startErr != nil {
-					return nil, fmt.Errorf("gate home: nothing moved, and the daemon was stopped and did not start again on %s: %w", root, errors.Join(err, startErr))
+				if err == nil {
+					return release, stopped, nil
+				}
+				if startErr := call(context.WithoutCancel(ctx), "daemon start", func(ctx context.Context) error { return m.Daemon.Start(ctx, root) }); startErr != nil {
+					return nil, time.Time{}, fmt.Errorf("gate home: nothing moved, and the daemon was stopped and did not start again on %s: %w", root, errors.Join(err, startErr))
 				}
 				daemon = "the daemon was stopped and runs again on " + root
 			}
@@ -453,7 +635,7 @@ func (m Mover) rest(ctx context.Context, root string) (func() error, error) {
 	case errors.As(err, new(Refusal)):
 		err = fmt.Errorf("%w: %w", ErrGateBusy, err)
 	default:
-		return nil, fmt.Errorf("gate home: nothing moved, and %s: %w", daemon, err)
+		return nil, time.Time{}, fmt.Errorf("gate home: nothing moved, and %s: %w", daemon, err)
 	}
-	return nil, fmt.Errorf("gate home: nothing moved, and %s; the home moves once no gate run is in flight: %w", daemon, err)
+	return nil, time.Time{}, fmt.Errorf("gate home: nothing moved, and %s; the home moves once no gate run is in flight: %w", daemon, err)
 }

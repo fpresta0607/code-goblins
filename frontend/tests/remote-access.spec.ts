@@ -21,7 +21,7 @@ const BOARD = { healthy: true, instance: "fixture", revision: 1, attention: [], 
 // a press can be slowed, during which a read answers what it read before the
 // press. The board's stream is the test's to move on with push, and machines
 // are the machines on the tailnet whose boards answer.
-async function open(page: Page, first: Status, { fail = false, origin = "", slow = false, machines = [] as Status[] } = {}) {
+async function open(page: Page, first: Status, { fail = false, origin = "", slow = false, machines = [] as Status[], workers = [] as Status[] } = {}) {
   const actions: unknown[] = [];
   const reads = { count: 0 };
   let status = first;
@@ -43,6 +43,7 @@ async function open(page: Page, first: Status, { fail = false, origin = "", slow
   }, JSON.stringify(BOARD));
   await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/remote/machines", (route) => route.fulfill({ json: { machines } }));
+  await page.route("**/api/link/machines", (route) => route.fulfill({ json: { machines: workers } }));
   const pushes: unknown[] = [];
   await page.route("**/api/push", (route) => {
     if (route.request().method() === "POST") pushes.push(route.request().postDataJSON());
@@ -248,6 +249,39 @@ for (const [where, origin, machines] of [
     await expect(panel.getByRole("combobox")).toHaveCount(0);
   });
 }
+
+// #3031: the owner's other machines that work for this board show under
+// Remote access, each connected with its goblins and free memory, or out of
+// reach; a board with none paired shows no list.
+test("the machines that work for this board show how each stands, and none shows no list", async ({ page }) => {
+  // Arrange
+  const workers = [
+    { name: "desk", state: "connected", goblins: 2, free_memory: 12.34 * 2 ** 30 },
+    { name: "server", state: "out_of_reach", goblins: 0 },
+  ];
+
+  // Act
+  await open(page, ON, { workers });
+
+  // Assert
+  const items = page.getByRole("region", { name: "Machines that work for this board" }).getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText("desk");
+  await expect(items.nth(0)).toContainText("Connected");
+  await expect(items.nth(0)).toContainText("2 goblins, 12.3 GB free");
+  await expect(items.nth(1)).toContainText("server");
+  await expect(items.nth(1)).toContainText("Out of reach");
+  await expect(items.nth(1)).not.toContainText("goblin");
+});
+
+test("a board with no machine paired lists none", async ({ page }) => {
+  // Act
+  const { panel } = await open(page, ON);
+
+  // Assert
+  await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Machines that work for this board" })).toHaveCount(0);
+});
 
 test("settings that cannot be read leave the switch off with an amber mark that says so", async ({ page }) => {
   // Arrange and act
