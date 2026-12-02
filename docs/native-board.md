@@ -2932,8 +2932,10 @@ A refusal names the name and why, never any of the value, and ends `Nothing was 
 Each name takes one save: a save of a name the request already stored is refused.
 A request closes as saved only once it has saved every name it asks for, or the scope came to hold that name after the card was filed, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
 A name the scope held before the card was filed is one the asker wants replaced, so it keeps the card open until its new value is saved: a two-key card whose other key was stored before stays open after the first key's save (#3029).
+The card records those names when it is filed, so a filing is refused when the credential store cannot be opened or listed, and a card filed before the board recorded them takes the names it last found stored as held when the board loads it (#3127).
 A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
 When a save or a terminal's open finds every name the card asks for stored, it closes the card then as saved, as a save would, ends its goblin's wait, tells the CEO the names stored outside it, and is refused saying the card closed, so no open card is left with nothing to ask.
+No key was saved on such a card, so its task is granted no service: on a goblin's card the CEO's notice says so and gives the `goblins auth grant <task> <service>...` line for the services that read those keys, to run if the goblin needs them.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.
@@ -2974,7 +2976,7 @@ The card says who asks, and its header says what the values are for and how to g
 Below it a table has two columns, Name and Value, and nothing else, so it fits the Overlord's window and a phone's width with no sideways scrolling: a long name wraps after an underscore and a field narrows.
 Each row is a name and a hidden field to paste its value into, with a mark at the field's end: an empty ring until the value is stored, a lock that stores a typed value, then a check beside Stored.
 A muted line above the table says where the values go, the project's vault for its goblins and the env file the request names, and a muted line under a name names each `auth.json` service that also reads it.
-A stored row's check says Stored, or Replaced, with how in muted words beside it: pasted on the card, typed in the terminal or fetched from the page.
+A stored row's check says Stored, or Replaced, with how in muted words beside it: pasted on the card, typed in the terminal, fetched from the page or stored outside the card.
 A field never holds its value: what is pasted or typed is taken from the edit before it reaches the field and kept by the card in the page's memory, and the field is given one dot for each character, so copying out of it copies dots.
 Pasting those dots back into a field is refused: the field stays as it was and a note under it says to copy the value again from where it came from.
 It is a plain text field with no name or id and with autocomplete and spell check off, not a password field, because a browser keeps, or offers to keep, what a field held.
@@ -3130,7 +3132,7 @@ A card that expires, or whose task left, was replaced or lost its grant, closes 
 
 ### Fetching
 
-`goblins auth fetch <request> --task <id>` has the supervisor fetch the keys an open credential request still needs from the request's link, when a recipe reads that page.
+`goblins auth fetch <request> --task <id>` has the supervisor fetch the keys of an open credential request that its scope does not hold from the request's link, when a recipe reads that page.
 The request must be the task's own, or of no task in the task's project, and the task must carry the provider's declared service.
 A Codex or pi goblin can fetch too, since the read happens inside the supervisor.
 The fetch reads on the account the project names, or else on the one his last sign-in showed, and refuses when there is neither.

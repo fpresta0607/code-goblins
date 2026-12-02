@@ -388,6 +388,71 @@ func TestCredentialRequestClosesOnceTheBoardFindsEveryKeyStoredOutsideIt(t *test
 	}
 }
 
+// A filing whose scope the board cannot list is refused, so no card is filed
+// without knowing which of its keys the scope held, each one the asker wants
+// replaced.
+func TestCredentialFilingIsRefusedWhenTheStoreCannotBeListed(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		open func() (auth.Store, error)
+		want string
+	}{
+		{name: "a store that cannot be opened", open: func() (auth.Store, error) { return nil, errors.New("the vault is locked") }, want: "cannot be opened"},
+		{name: "a store that cannot be listed", open: func() (auth.Store, error) { return unlistableStore{}, nil }, want: "cannot be listed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			s := &Service{Store: store, Instance: "test-instance", Options: Options{Credentials: test.open}}
+
+			// Act
+			_, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}, Why: "Charge test cards in the checkout tests"})
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("filing = %v, want it refused saying the store %s", err, test.want)
+			}
+			if filed := store.Snapshot().Credentials; len(filed) != 0 {
+				t.Fatalf("board = %+v, want no card filed", filed)
+			}
+		})
+	}
+}
+
+// unlistableStore opens but fails to list what it holds.
+type unlistableStore struct{ panickingStore }
+
+func (unlistableStore) Keys() ([]auth.Key, error) { return nil, errors.New("the listing failed") }
+
+// A card filed before the board kept what its scope held at filing takes the
+// names it last found stored as held once the board loads it, so a key it
+// held still asks to be replaced and saving its other key leaves it open.
+func TestCredentialRequestFiledBeforeHeldKeepsAskingForItsHeldKeyOnceLoaded(t *testing.T) {
+	// Arrange
+	b := newCredentialBoardHolding(t, []string{"STRIPE_SECRET_KEY"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	if _, err := b.service.Store.updateCredential(b.request.ID, func(r *CredentialRequest) { r.Held = nil }); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(b.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.service.Store = reopened
+	b.handler = NewHTTP(b.service, credentialBoardHost, nil)
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+
+	// Assert
+	if response.Code != http.StatusOK {
+		t.Fatalf("save = %d %s, want it taken", response.Code, response.Body)
+	}
+	if request := b.stored(); request.State != "open" || !slices.Equal(request.Held, []string{"STRIPE_SECRET_KEY"}) || !slices.Equal(stillAsked(request), []string{"STRIPE_SECRET_KEY"}) {
+		t.Fatalf("request = %+v, want it open, still asking for the key its scope held", request)
+	}
+}
+
 // Only the board's own page on this machine, through its own token and
 // origin, can save a value, and only names its open request asks for. Each
 // refusal stores nothing and leaves the request open: the same board then

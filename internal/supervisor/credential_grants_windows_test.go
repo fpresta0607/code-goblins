@@ -188,6 +188,52 @@ func TestTaskCredentialGrantNoticeCountsAKeyStoredOutsideTheCard(t *testing.T) {
 	}
 }
 
+// A goblin's card closed because every key it asks for was stored outside it
+// grants its task no service, and the CEO is told so with the command that
+// grants them.
+func TestTaskCredentialCardClosedByKeysStoredOutsideItTellsTheCEONoServiceWasGranted(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	t.Cleanup(s.credentialWork.Wait)
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range card.Names {
+		if err := store.Set(auth.Key{Project: "work", Name: name}, newCanary(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{"SAMPLE_TOKEN": newCanary(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+	s.credentialWork.Wait()
+
+	// Assert
+	if closed, _ := s.Store.credential(card.ID); code != http.StatusConflict || closed.State != "saved" {
+		t.Fatalf("save = %d %s, card %s, want it refused and the card closed as saved", code, response, closed.State)
+	}
+	pending, err := wake.Pending(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || !strings.Contains(pending[0].Detail, "outside its card") || !strings.Contains(pending[0].Detail, "no service was granted to task-1") || !strings.Contains(pending[0].Detail, "goblins auth grant task-1 sample other") {
+		t.Fatalf("wakes = %+v, want one telling the CEO no service was granted and how to grant both", pending)
+	}
+}
+
 func TestTaskCredentialSaveRequiresTheOverlordsOwnBoard(t *testing.T) {
 	// Arrange
 	s, stateDir, _ := grantBoard(t)
