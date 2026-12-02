@@ -47,16 +47,26 @@ func TestParseUserRecordReadsNameHomeAndShell(t *testing.T) {
 }
 
 func TestSeedEnvironmentIsTheAccountLaunchdsPathAndTheTemporaryFolder(t *testing.T) {
-	// Arrange
+	// Arrange: a folder of locales holding en_US.UTF-8 and en_GB.UTF-8 only,
+	// as /usr/share/locale holds no en_DE, zh-Hans_CN or en.
 	user := account{Name: "harbor", Home: "/Users/harbor", Shell: "/bin/zsh"}
+	locales := t.TempDir()
+	for _, locale := range []string{"en_US.UTF-8", "en_GB.UTF-8"} {
+		if err := os.Mkdir(filepath.Join(locales, locale), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tests := []struct {
 		name    string
 		sources loginSources
 		want    []string
 	}{
 		{"with a temporary folder", loginSources{TempDir: "/var/folders/xy/abc/T/"}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "TMPDIR=/var/folders/xy/abc/T/", "USER=harbor"}},
-		{"with a locale", loginSources{Locale: "en_US"}, []string{"HOME=/Users/harbor", "LANG=en_US.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
-		{"with a locale's modifiers", loginSources{Locale: "en_GB@currency=EUR"}, []string{"HOME=/Users/harbor", "LANG=en_GB.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a locale", loginSources{Locale: "en_US", LocaleFolder: locales}, []string{"HOME=/Users/harbor", "LANG=en_US.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a locale's modifiers", loginSources{Locale: "en_GB@currency=EUR", LocaleFolder: locales}, []string{"HOME=/Users/harbor", "LANG=en_GB.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a language and region macOS has no locale for", loginSources{Locale: "en_DE", LocaleFolder: locales}, []string{"HOME=/Users/harbor", "LC_CTYPE=UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a script's locale", loginSources{Locale: "zh-Hans_CN", LocaleFolder: locales}, []string{"HOME=/Users/harbor", "LC_CTYPE=UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a language alone", loginSources{Locale: "en", LocaleFolder: locales}, []string{"HOME=/Users/harbor", "LC_CTYPE=UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
 		{"with an agent socket", loginSources{AgentSocket: "/private/tmp/com.apple.launchd.abc/Listeners"}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "SSH_AUTH_SOCK=/private/tmp/com.apple.launchd.abc/Listeners", "USER=harbor"}},
 		{"without any", loginSources{}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
 	}
@@ -73,10 +83,25 @@ func TestSeedEnvironmentIsTheAccountLaunchdsPathAndTheTemporaryFolder(t *testing
 	}
 }
 
+func TestSeedEnvironmentFailsAFolderOfLocalesItCannotRead(t *testing.T) {
+	// Arrange: a file where the folder of locales should be.
+	locales := filepath.Join(t.TempDir(), "locale")
+	writeFileWithFolders(t, locales, "", 0o644)
+	user := account{Name: "harbor", Home: "/Users/harbor", Shell: "/bin/zsh"}
+
+	// Act
+	env, err := seedEnvironment(user, loginSources{Locale: "en_US", LocaleFolder: locales}, time.Minute)
+
+	// Assert
+	if err == nil {
+		t.Fatalf("seedEnvironment = %q with no folder of locales, want an error", env)
+	}
+}
+
 // standInCommands puts on PATH, alone, a getconf, defaults and launchctl,
 // each of which prints what its body does when handed the arguments the
-// login reads it with, and exits 2 otherwise.
-func standInCommands(t *testing.T, getconf, defaults, launchctl string) {
+// login reads it with, and exits 2 otherwise, and is that PATH's folder.
+func standInCommands(t *testing.T, getconf, defaults, launchctl string) string {
 	t.Helper()
 	bin := t.TempDir()
 	for _, command := range []struct{ name, args, body string }{
@@ -88,6 +113,7 @@ func standInCommands(t *testing.T, getconf, defaults, launchctl string) {
 		writeFileWithFolders(t, filepath.Join(bin, command.name), script, 0o755)
 	}
 	t.Setenv("PATH", bin)
+	return bin
 }
 
 func TestReadLoginSourcesReadsTheTemporaryFolderLocaleAndAgentSocket(t *testing.T) {
@@ -99,8 +125,8 @@ func TestReadLoginSourcesReadsTheTemporaryFolderLocaleAndAgentSocket(t *testing.
 		getconf, defaults, launchctl string
 		want                         loginSources
 	}{
-		{"all three", "echo /var/folders/xy/abc/T/", "echo en_GB@currency=EUR", "echo /private/tmp/com.apple.launchd.abc/Listeners", loginSources{TempDir: "/var/folders/xy/abc/T/", Locale: "en_GB@currency=EUR", AgentSocket: "/private/tmp/com.apple.launchd.abc/Listeners"}},
-		{"no locale and no agent", "echo /var/folders/xy/abc/T/", "echo 'does not exist' >&2; exit 1", "", loginSources{TempDir: "/var/folders/xy/abc/T/"}},
+		{"all three", "echo /var/folders/xy/abc/T/", "echo en_GB@currency=EUR", "echo /private/tmp/com.apple.launchd.abc/Listeners", loginSources{TempDir: "/var/folders/xy/abc/T/", Locale: "en_GB@currency=EUR", LocaleFolder: "/usr/share/locale", AgentSocket: "/private/tmp/com.apple.launchd.abc/Listeners"}},
+		{"no locale and no agent", "echo /var/folders/xy/abc/T/", "echo 'does not exist' >&2; exit 1", "", loginSources{TempDir: "/var/folders/xy/abc/T/", LocaleFolder: "/usr/share/locale"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -131,9 +157,12 @@ func TestReadLoginSourcesFailsWithoutATemporaryFolder(t *testing.T) {
 	}
 }
 
-func TestUserEnvironmentIsThisUsersAccountAndTemporaryFolder(t *testing.T) {
+func TestUserEnvironmentIsThisUsersAccountTemporaryFolderLocaleAndAgent(t *testing.T) {
 	// Arrange: the oracles are getpwuid through Directory Services, not
-	// dscacheutil, and the temporary folder launchd gave this test's process.
+	// dscacheutil, the temporary folder launchd gave this test's process, and
+	// the locale and agent socket stand-ins for defaults and launchctl print,
+	// with en_US.UTF-8 a locale every Mac has. dscacheutil and getconf are
+	// the real ones.
 	current, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +171,9 @@ func TestUserEnvironmentIsThisUsersAccountAndTemporaryFolder(t *testing.T) {
 	if temp == "" {
 		t.Fatal("this test's process has no TMPDIR from launchd")
 	}
+	socket := "/private/tmp/com.apple.launchd.harbor/Listeners"
+	bin := standInCommands(t, `exec /usr/bin/getconf "$@"`, "echo en_US@rg=gbzzzz", "echo "+socket)
+	writeFileWithFolders(t, filepath.Join(bin, "dscacheutil"), "#!/bin/sh\nexec /usr/bin/dscacheutil \"$@\"\n", 0o755)
 
 	// Act
 	env, err := UserEnvironment()
@@ -150,7 +182,7 @@ func TestUserEnvironmentIsThisUsersAccountAndTemporaryFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"HOME=" + current.HomeDir, "USER=" + current.Username, "LOGNAME=" + current.Username, "TMPDIR=" + temp} {
+	for _, want := range []string{"HOME=" + current.HomeDir, "USER=" + current.Username, "LOGNAME=" + current.Username, "TMPDIR=" + temp, "LANG=en_US.UTF-8", "SSH_AUTH_SOCK=" + socket} {
 		if !slices.Contains(env, want) {
 			t.Errorf("environment %q lacks %s", env, want)
 		}

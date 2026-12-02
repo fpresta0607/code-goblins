@@ -2,7 +2,9 @@ package spawn
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,8 +44,8 @@ func UserEnvironment() ([]string, error) {
 // readLoginSources reads what a new Terminal window gives the login shell of
 // this user beyond the account: the temporary folder from getconf, the
 // user's locale preference from defaults, and the ssh-agent socket launchd
-// names from launchctl. A locale or socket the user does not have is left
-// empty.
+// names from launchctl, and the folder of the locales macOS has. A locale or
+// socket the user does not have is left empty.
 func readLoginSources(ctx context.Context) (loginSources, error) {
 	temp, err := commandOutput(ctx, "getconf", "DARWIN_USER_TEMP_DIR")
 	if err != nil {
@@ -57,7 +59,7 @@ func readLoginSources(ctx context.Context) (loginSources, error) {
 	if err != nil {
 		return loginSources{}, err
 	}
-	return loginSources{TempDir: strings.TrimSpace(temp), Locale: locale, AgentSocket: agentSocket}, nil
+	return loginSources{TempDir: strings.TrimSpace(temp), Locale: locale, LocaleFolder: "/usr/share/locale", AgentSocket: agentSocket}, nil
 }
 
 // commandOutput is what the command name with args prints, when it exits 0.
@@ -89,10 +91,10 @@ func settingOutput(ctx context.Context, name string, args ...string) (string, er
 // loginSources names what a new Terminal window gives the login shell of a
 // user beyond the account: the user's temporary folder, which launchd names
 // in TMPDIR, the user's locale preference (AppleLocale), from which Terminal
-// sets LANG, and the socket of launchd's ssh-agent, which launchd names in
-// SSH_AUTH_SOCK.
+// sets LANG when the folder of locales holds it, and the socket of launchd's
+// ssh-agent, which launchd names in SSH_AUTH_SOCK.
 type loginSources struct {
-	TempDir, Locale, AgentSocket string
+	TempDir, Locale, LocaleFolder, AgentSocket string
 }
 
 // systemPath is the PATH launchd starts a login with. The login shell's own
@@ -128,17 +130,29 @@ func parseUserRecord(record string) (account, error) {
 
 // seedEnvironment is what a new Terminal window starts user's login shell
 // with: HOME, USER, LOGNAME and SHELL from the account, launchd's PATH, and,
-// when sources name them, TMPDIR, LANG as Terminal sets it, the locale's
-// language and region in UTF-8 (en_GB@currency=EUR gives en_GB.UTF-8), and
-// SSH_AUTH_SOCK. A Mac reads no file for it, so nothing can fail and the
-// timeout bounds nothing.
+// when sources name them, TMPDIR, the locale as Terminal sets it, and
+// SSH_AUTH_SOCK. The locale's language and region in UTF-8
+// (en_GB@currency=EUR gives en_GB.UTF-8) is LANG when the folder of locales
+// holds it; a language and region macOS has no locale for, such as en_DE,
+// zh-Hans_CN or a language alone, leaves LANG unset and sets LC_CTYPE=UTF-8,
+// as Terminal does. A folder of locales that cannot be read fails; the timeout
+// bounds nothing.
 func seedEnvironment(user account, sources loginSources, _ time.Duration) ([]string, error) {
 	env := []string{"HOME=" + user.Home, "LOGNAME=" + user.Name, "PATH=" + systemPath, "SHELL=" + user.Shell, "USER=" + user.Name}
 	if sources.TempDir != "" {
 		env = append(env, "TMPDIR="+sources.TempDir)
 	}
 	if locale, _, _ := strings.Cut(sources.Locale, "@"); locale != "" {
-		env = append(env, "LANG="+locale+".UTF-8")
+		lang := locale + ".UTF-8"
+		_, err := os.Stat(filepath.Join(sources.LocaleFolder, lang))
+		switch {
+		case err == nil:
+			env = append(env, "LANG="+lang)
+		case errors.Is(err, fs.ErrNotExist):
+			env = append(env, "LC_CTYPE=UTF-8")
+		default:
+			return nil, fmt.Errorf("spawn: look for user %s's locale %s: %w", user.Name, lang, err)
+		}
 	}
 	if sources.AgentSocket != "" {
 		env = append(env, "SSH_AUTH_SOCK="+sources.AgentSocket)
