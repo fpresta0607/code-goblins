@@ -11,7 +11,8 @@ export interface Login { id: string; [field: string]: unknown }
 export interface LevelJson { items: Json[]; checked_at: string; checking: boolean; error?: string }
 export interface ProjectJson extends LevelJson { name: string; path: string; browser_logins: Login[] }
 export interface GoblinJson extends LevelJson { task: string; generation: string; project: string; harness: string; is_confirmed: boolean; note?: string }
-export interface View { instance: string; machine: LevelJson; projects: ProjectJson[]; goblins: GoblinJson[] }
+export interface CatalogJson { id: string; name: string; kind: "service" | "mcp"; credentials: string[]; url: string }
+export interface View { instance: string; machine: LevelJson; projects: ProjectJson[]; goblins: GoblinJson[]; catalog?: CatalogJson[] }
 
 export interface Supervisor {
   view: View;
@@ -35,7 +36,10 @@ export function item(level: string, group: string, kind: string, name: string, s
   return { id: kind + ":" + name, level, group, kind, name, status, checked_at: minutesBefore(4), ...extra };
 }
 
-export const level = (items: Json[], checkedMinutesAgo = 4): LevelJson => ({ items, checked_at: minutesBefore(checkedMinutesAgo), checking: false });
+// A level's items were checked when the level was, as the supervisor stamps them.
+export const level = (items: Json[], checkedMinutesAgo = 4): LevelJson => ({
+  items: items.map((each) => ({ ...each, checked_at: minutesBefore(checkedMinutesAgo) })), checked_at: minutesBefore(checkedMinutesAgo), checking: false,
+});
 
 export function supervisorWith(view: Omit<View, "instance">): Supervisor {
   const supervisor: Supervisor = {
@@ -85,6 +89,17 @@ export async function play(page: Page, supervisor: Supervisor): Promise<void> {
       if (found) found.items = found.items.filter((each) => each.id !== body?.connection);
       return route.fulfill({ json: view });
     }
+    // Add declares a service in its project as the supervisor does, unset
+    // until he stores its credentials, and leaves a server to the CEO's pull
+    // request, so the snapshot keeps it out.
+    if (path === "/api/connectors/add") {
+      if (supervisor.refuses) return refused();
+      const [kind, name] = (body?.connection ?? "").split(":");
+      const project = supervisor.view.projects.find((each) => each.name === body?.project);
+      const from = supervisor.view.catalog?.find((each) => each.id === body?.connection);
+      if (project && kind === "service") project.items.push(item("project", "service", "service", name, "missing", { credentials: (from?.credentials ?? []).map((each) => ({ name: each, is_resolved: false })) }));
+      return route.fulfill({ json: supervisor.view });
+    }
     if (path === "/api/connections/grant") {
       await supervisor.held;
       if (supervisor.refuses) return refused();
@@ -115,7 +130,13 @@ export async function play(page: Page, supervisor: Supervisor): Promise<void> {
 // acme, checked a few minutes ago, whose supabase points at one Supabase
 // project; globex, checked an hour and a half ago, whose supabase points at
 // another and is missing a variable; and a goblin in each, Zeke's server
-// failed to load and acme's supabase server not given to it.
+// failed to load and acme's supabase server not given to it. Discover's
+// catalog offers a service and a server neither project has.
+export const CATALOG: CatalogJson[] = [
+  { id: "service:stripe", name: "Stripe", kind: "service", credentials: ["STRIPE_SECRET_KEY"], url: "https://dashboard.stripe.com/apikeys" },
+  { id: "mcp:sentry", name: "Sentry", kind: "mcp", credentials: [], url: "https://mcp.sentry.dev/mcp" },
+];
+
 export function fleet(): Supervisor {
   const acme: ProjectJson = {
     name: "acme", path: "C:/work/acme", browser_logins: [],
@@ -135,18 +156,19 @@ export function fleet(): Supervisor {
     machine: level([
       item("pc", "cli", "cli", "gh", "verified", { detail: "Signed in", source: "gh auth status" }),
       item("pc", "cli", "cli", "vercel", "set", { detail: "Installed" }),
-      item("pc", "cli", "cli", "gcloud", "not_checked", { detail: "Its status command did not answer in 20 s." }),
+      item("pc", "cli", "cli", "gcloud", "not_checked", { detail: "Its status command did not answer in 20 s.", source: "gcloud auth list" }),
       item("pc", "environment", "credential", "ACME_API_KEY", "everywhere", { detail: "Every terminal and goblin carries it, with no grant. No project declares it." }),
       item("pc", "built_in", "connector", "claude-in-chrome", "set", { detail: "Built in to Claude: every Claude goblin loads it" }),
       item("account", "harness", "harness", "claude", "verified", { detail: "Signed in" }),
       item("account", "account_connector", "connector", "claude.ai Supabase", "not_given", { detail: "Your own Claude sessions can load it. Goblins start with a strict MCP config." }),
     ]),
     projects: [acme, globex],
+    catalog: CATALOG,
     goblins: [
       {
         task: "cg-touch", generation: "cg-touch-1", project: "acme", harness: "claude", is_confirmed: true, ...level([
           item("goblin", "failed", "mcp", "acme-docs", "failed", { id: "failed:acme-docs", detail: "Connection closed", source: "its session record" }),
-          item("goblin", "loaded", "mcp", "acme-search", "verified", { tools: ["search_pages", "read_page"], source: "its session record" }),
+          item("goblin", "loaded", "mcp", "acme-search", "verified", { id: "loaded:acme-search", tools: ["search_pages", "read_page"], source: "its session record" }),
           item("goblin", "carried", "service", "github", "set", { grant: "revoke" }),
           item("goblin", "not_given", "service", "supabase", "not_given", { grant: "grant", detail: "The CEO gives it with goblins auth grant cg-touch supabase." }),
           item("goblin", "not_given", "mcp", "supabase", "not_given", { grant: "grant", detail: "The CEO gives it with goblins auth grant cg-touch --mcp supabase." }),
