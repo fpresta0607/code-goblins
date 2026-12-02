@@ -1,6 +1,7 @@
 package fleetlink
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,11 +19,14 @@ import (
 // A task placed on a machine waits in waitingDir until its machine takes
 // it, which moves it into placedDir, where it keeps how its start went.
 // runsOnDir holds, for each project that does not run on this PC, where it
-// runs.
+// runs. reportsDir holds what each machine last said of a task it started,
+// and finishedDir the tasks that finished on their machines a while ago.
 const (
-	waitingDir = "waiting"
-	placedDir  = "placed"
-	runsOnDir  = "runs-on"
+	waitingDir  = "waiting"
+	placedDir   = "placed"
+	runsOnDir   = "runs-on"
+	reportsDir  = "reports"
+	finishedDir = "finished"
 )
 
 // Where a project's tasks run, besides the name of a paired machine. This PC
@@ -34,10 +38,11 @@ const (
 
 // How a placed task stands.
 const (
-	Waiting = "waiting"
-	Taken   = "taken"
-	Started = "started"
-	Failed  = "failed"
+	Waiting  = "waiting"
+	Taken    = "taken"
+	Started  = "started"
+	Failed   = "failed"
+	Finished = "finished"
 )
 
 // Dir is where a home keeps its link with the owner's other homes: its
@@ -47,12 +52,14 @@ func Dir(stateDir string) string { return filepath.Join(stateDir, "fleetlink") }
 
 // IsPlaced reports whether task id of the home whose state stateDir holds
 // is placed on another machine, or was taken from the board this home works
-// for, so it is not this home's own queue's to start.
+// for, so it is not this home's own queue's to start, even long after it
+// finished there.
 // It asks only whether a record is there, since the board's queue asks it
 // of every queued task each time it reads the queue. A task moving from
-// waiting to placed is in one of them, as each is asked in that order.
+// waiting to placed, or placed to finished, is in one of them, as each is
+// asked in that order.
 func IsPlaced(stateDir, id string) (bool, error) {
-	for _, folder := range []string{waitingDir, placedDir, tookDir} {
+	for _, folder := range []string{waitingDir, placedDir, finishedDir, tookDir} {
 		if _, err := os.Stat(filepath.Join(Dir(stateDir), folder, id+".json")); err == nil || !errors.Is(err, os.ErrNotExist) {
 			return err == nil, err
 		}
@@ -86,6 +93,10 @@ type Placement struct {
 	PlacedAt  time.Time `json:"placed_at"`
 	State     string    `json:"state"`
 	Error     string    `json:"error,omitempty"`
+	// FinishedAt is when its machine said it finished there, and
+	// HasFinalRow whether it said so with the task's row in Completed.
+	FinishedAt  time.Time `json:"finished_at,omitzero"`
+	HasFinalRow bool      `json:"final_row,omitempty"`
 }
 
 // Result is how the start of a task a machine took went, empty Error for
@@ -96,19 +107,41 @@ type Result struct {
 	Error    string    `json:"error,omitempty"`
 }
 
+// Report is what a machine says of a task it started for this board: the
+// task's row as the machine's own board reads it, and whether the task is
+// finished there, which ends the board's following of it.
+type Report struct {
+	ID         string          `json:"id"`
+	PlacedAt   time.Time       `json:"placed_at"`
+	Task       json.RawMessage `json:"task,omitempty"`
+	IsFinished bool            `json:"finished,omitempty"`
+}
+
+// mostFollowing is the most started tasks a beat's answer asks a machine to
+// report on, and maxReport the most one report's row may hold, so a beat's
+// call stays within maxBody.
+const (
+	mostFollowing = 16
+	maxReport     = 48 << 10
+)
+
 // beatCall is what a home that works for this board sends with each beat:
-// how it stands, the waiting task it takes, and how its starts went.
+// how it stands, the waiting task it takes, how its starts went, and how
+// the tasks it started stand.
 type beatCall struct {
 	Reading
 	Take    []string `json:"take,omitempty"`
 	Results []Result `json:"results,omitempty"`
+	Reports []Report `json:"reports,omitempty"`
 }
 
 // beatAnswer is what the board answers a beat with: the tasks waiting for
-// the machine, and those it took whose start the board has not heard of.
+// the machine, those it took whose start the board has not heard of, and
+// those it started that the board follows until they finish.
 type beatAnswer struct {
-	Waiting []string    `json:"waiting"`
-	Taken   []Placement `json:"taken"`
+	Waiting   []string    `json:"waiting"`
+	Taken     []Placement `json:"taken"`
+	Following []string    `json:"following"`
 }
 
 // RunsOn says where a project's tasks run: ThisPC, Automatic, or a paired
@@ -309,7 +342,13 @@ func (b *Board) Forget(id string) error {
 			return fmt.Errorf("%s took %s already, and started work never moves by itself", placement.Machine, id)
 		}
 	}
-	return os.Remove(path)
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(b.Dir, reportsDir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // take moves a task waiting for machine into its hands, once: the rename
@@ -359,7 +398,7 @@ func (b *Board) placedOn(machine string) (beatAnswer, error) {
 	if err != nil {
 		return beatAnswer{}, err
 	}
-	answer := beatAnswer{Waiting: []string{}, Taken: []Placement{}}
+	answer := beatAnswer{Waiting: []string{}, Taken: []Placement{}, Following: []string{}}
 	for _, placement := range placements {
 		switch {
 		case placement.Machine != machine:
@@ -367,11 +406,103 @@ func (b *Board) placedOn(machine string) (beatAnswer, error) {
 			answer.Waiting = append(answer.Waiting, placement.ID)
 		case placement.State == Taken && len(answer.Taken) == 0:
 			answer.Taken = append(answer.Taken, placement)
+		case placement.State == Started:
+			answer.Following = append(answer.Following, placement.ID)
 		}
 	}
 	slices.Sort(answer.Waiting)
 	answer.Waiting = answer.Waiting[:min(len(answer.Waiting), mostWaiting)]
+	// The tasks it said least lately of go first, so past the cap each task
+	// it runs is heard of in turn.
+	heardAt := map[string]time.Time{}
+	for _, id := range answer.Following {
+		if info, err := os.Stat(filepath.Join(b.Dir, reportsDir, id+".json")); err == nil {
+			heardAt[id] = info.ModTime()
+		}
+	}
+	slices.SortFunc(answer.Following, func(one, other string) int {
+		return cmp.Or(heardAt[one].Compare(heardAt[other]), strings.Compare(one, other))
+	})
+	answer.Following = answer.Following[:min(len(answer.Following), mostFollowing)]
 	return answer, nil
+}
+
+// report keeps what machine says of a task it started: the row its own
+// board reads, and its end once the task finished there.
+func (b *Board) report(machine string, report Report) error {
+	if state.ValidTaskID(report.ID) != nil || len(report.Task) > maxReport {
+		return nil
+	}
+	path := filepath.Join(b.Dir, placedDir, report.ID+".json")
+	placement, err := b.read(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && (placement.Machine != machine || placement.State != Started || !placement.PlacedAt.Equal(report.PlacedAt)) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(report.Task) > 0 {
+		if err := os.MkdirAll(filepath.Join(b.Dir, reportsDir), 0o700); err != nil {
+			return err
+		}
+		if err := fsx.AtomicWriteFile(filepath.Join(b.Dir, reportsDir, report.ID+".json"), report.Task); err != nil {
+			return err
+		}
+	}
+	if !report.IsFinished {
+		return nil
+	}
+	placement.State, placement.FinishedAt, placement.HasFinalRow = Finished, b.now().UTC(), len(report.Task) > 0
+	data, err := json.Marshal(placement)
+	if err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(path, data)
+}
+
+// Reported is the row the machine of task id last sent of it, or nil.
+func (b *Board) Reported(id string) (json.RawMessage, error) {
+	data, err := fsx.ReadFile(filepath.Join(b.Dir, reportsDir, id+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// Prune puts away the tasks that finished on their machines before before,
+// with what their machines last said of them, so the board reads them no
+// more. Each leaves its record in finishedDir, which keeps it out of this
+// board's queue.
+func (b *Board) Prune(before time.Time) error {
+	placements, err := b.Placements()
+	if err != nil {
+		return err
+	}
+	for _, placement := range placements {
+		if placement.State != Finished || !placement.FinishedAt.Before(before) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Join(b.Dir, finishedDir), 0o700); err != nil {
+			return err
+		}
+		// What it keeps of a finished task is only what keeps its brief out
+		// of the queue, so the brief goes.
+		placement.Brief = ""
+		data, err := json.Marshal(placement)
+		if err != nil {
+			return err
+		}
+		if err := fsx.AtomicWriteFile(filepath.Join(b.Dir, finishedDir, placement.ID+".json"), data); err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(b.Dir, placedDir, placement.ID+".json")); err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(b.Dir, reportsDir, placement.ID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // read reads a placement, which is taken once it left waitingDir.
