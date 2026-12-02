@@ -95,7 +95,7 @@ test.describe("on a desktop", () => {
     const [chat, tasks, space] = await Promise.all([rect(home(page)), rect(panel(page, "Tasks")), rect(page.locator(".workspace"))]);
     expect(chat.x).toBeCloseTo(space.x, 0);
     expect(chat.x + chat.width).toBeLessThanOrEqual(tasks.x);
-    expect(tasks.x + tasks.width).toBeGreaterThan(1430);
+    expect(tasks.x + tasks.width).toBeCloseTo(space.x + space.width, 0);
     expect(tasks.height).toBeGreaterThan(600);
 
     // Act
@@ -115,7 +115,7 @@ test.describe("on a desktop", () => {
     expect(third.x).toBeGreaterThanOrEqual(first.x + first.width);
     expect(third.y).toBeCloseTo(first.y, 0);
     expect(third.y + third.height).toBeCloseTo(second.y + second.height, 0);
-    expect(third.x + third.width).toBeGreaterThan(1430);
+    expect(third.x + third.width).toBeCloseTo(space.x + space.width, 0);
   });
 
   test("every edge drags by pointer and by the arrow keys, the chat keeps its minimum width, and a reload keeps the panels and their sizes", async ({ page }) => {
@@ -233,7 +233,8 @@ test.describe("on a desktop", () => {
 
     // Assert
     await expect(panel(page, "Terminal").locator(".terminal-deck .xterm")).toBeVisible();
-    await expect(panel(page, "Terminal").locator(".xterm-rows")).toContainText("> ready");
+    await expect(panel(page, "Terminal").getByRole("region", { name: "CEO terminal", exact: true })).toBeVisible();
+    expect(relay.addresses.every((address) => new URL(address).searchParams.has("ceo")), "only the CEO's terminal connected").toBe(true);
     await expect(box(page, "CEO")).toBeVisible();
 
     // Act
