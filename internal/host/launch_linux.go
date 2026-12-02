@@ -27,7 +27,7 @@ var systemdRun = "systemd-run"
 // runs the host in its own process, so the host keeps the pid this launch
 // started. Where no user manager gives a scope, the host starts in this
 // process's cgroup instead and is contained.
-func startHost(log *os.File, name string, args, env []string) (*exec.Cmd, bool, error) {
+func startHost(log *os.File, stateDir, name string, args, env []string) (*exec.Cmd, bool, error) {
 	env = withRuntimeFolder(env)
 	if err := scopeAnswers(env); err != nil {
 		fmt.Fprintf(log, "%s host: no systemd user manager gives this host a scope of its own (%v), so it runs in the cgroup of the process that launched it (pid %d) and ends when that cgroup's unit stops\n", time.Now().UTC().Format(time.RFC3339Nano), err, os.Getpid())

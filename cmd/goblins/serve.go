@@ -153,6 +153,18 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	defer listener.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	// This supervisor owns the fleet: whatever it and the goblins start ends
+	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
+	// which leaves the fleet running. The supervisor leaves it before it lets
+	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
+	// ends before its supervisor runs leaves it here. An example board owns
+	// none.
+	var fleetEnded time.Time
+	leaveFleet := func() {}
+	if !*example {
+		fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
+	}
+	defer leaveFleet()
 	config := watch.ConfigFromEnv(h)
 	if config.Cleanup != nil {
 		config.Cleanup()
@@ -226,9 +238,10 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			Set: login.SetStartsAtLogin,
 		}
 		comeback = &supervisor.Comeback{
-			SignedIn: supervisor.SignInBegan,
+			SignedIn:   supervisor.SignInBegan,
+			FleetEnded: fleetEnded,
 			CEO: func(ctx context.Context) error {
-				return comebackCEO(ctx, h, runtime, "the machine restarted or its Windows sign-in ended, which ended its terminal")
+				return comebackCEO(ctx, h, runtime, "the machine restarted, its Windows sign-in ended or Code Goblins ended, which ended its terminal")
 			},
 			CEOEnded: func(ctx context.Context, why string) error { return comebackCEO(ctx, h, runtime, why) },
 			Goblin: func(ctx context.Context, id string) supervisor.GoblinComeback {
@@ -274,6 +287,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	s, err := supervisor.Start(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
+		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
