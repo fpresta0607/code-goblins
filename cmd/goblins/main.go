@@ -392,6 +392,9 @@ type commandRuntime struct {
 	// turnHold is how long goblins gate turn holds a heavy turn
 	// (heavyTurnHold).
 	turnHold verify.Hold
+	// lightByRecord is when goblins gate turn runs a command light by the
+	// line's records of it (isQuickByRecord).
+	lightByRecord recordedLight
 	// pushRun runs one check of goblins gate prepush in dir and returns its exit
 	// code, ending the check when its context ends. pushMemoryPoll is how
 	// often a run that waits for the memory floor reads memory again, and
@@ -636,6 +639,7 @@ func defaultCommandRuntime() commandRuntime {
 		gateWaitLimit:      time.Hour,
 		agentLineLimit:     gateAgentLineLimit,
 		turnHold:           verify.Hold{Work: turnWork, Idle: turnIdle, Cap: turnCap, Busy: turnBusy, Overtime: turnOvertime},
+		lightByRecord:      lightByRecord,
 		gateBudget:         gateBudget,
 		gateRun:            runGateCommand,
 		gateProgress:       5 * time.Second,
