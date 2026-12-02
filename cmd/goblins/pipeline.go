@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
@@ -108,7 +109,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	}
 	flags := flag.NewFlagSet("pipeline", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	var intent, intentFile, wantBranch, wantRun, admissionFile, scopeDecision, correctedFindings, sizeOverride string
+	var intent, intentFile, wantBranch, wantRun, admissionFile, scopeDecision, correctedFindings, sizeOverride, acceptReason string
 	isAdmission := args[0] == "validate-authored" || args[0] == "validate-terminal"
 	isPreflight := args[0] == "terminal-preflight"
 	var shouldResume, shouldRevalidatePublication bool
@@ -130,7 +131,8 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		flags.StringVar(&response.Action, "action", "", "fix or approve")
 		flags.StringVar(&response.Findings, "findings", "", "comma-separated finding IDs")
 		flags.StringVar(&response.Instructions, "instructions", "", "guidance for selected findings")
-		flags.StringVar(&response.Accept, "accept", "", "with approve: every open ask-user and auto-fix finding the CEO, or the task's own goblin on its run's spent review, accepts as it stands; with fix: every open one the CEO declines to fix")
+		flags.StringVar(&response.Accept, "accept", "", "with approve: every open ask-user and auto-fix finding the CEO accepts as it stands; with fix: every open one the CEO declines to fix. The task's own goblin accepts on its run's review too: findings that are no defects from its second round, and any once its repair cycles are spent")
+		flags.StringVar(&acceptReason, "accept-reason", "", "with --accept: why its findings are taken as they stand, which the task's own goblin gives for findings that are no defects while its run's review repair cycles remain")
 		flags.StringVar(&response.Reason, "reason", "", "with approve of the test step: the operator's reason the native exception record keeps")
 		flags.StringVar(&scopeDecision, "scope-decision", "", "with a Review fix: an answered task decision sequence whose exact accepted scope reaches native; a blank one is refused")
 	} else if isAdmission {
@@ -216,6 +218,9 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		// approve a Test exception with none and no audit of it (issue 1585).
 		return errors.New("pipeline: --reason is empty; it must say why the exception is approved")
 	}
+	if acceptReason != "" && (response.Accept == "" || strings.TrimSpace(acceptReason) == "" || strings.IndexFunc(acceptReason, unicode.IsControl) >= 0) {
+		return errors.New("pipeline: --accept-reason goes with --accept and says on one line why its findings are taken as they stand")
+	}
 	isScopeDecisionGiven := false
 	flags.Visit(func(given *flag.Flag) { isScopeDecisionGiven = isScopeDecisionGiven || given.Name == "scope-decision" })
 	if isScopeDecisionGiven && strings.TrimSpace(scopeDecision) == "" {
@@ -283,8 +288,9 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		// Taking open findings as they stand, and the reason an approved Test
 		// exception keeps, are the CEO's decisions. The one a goblin makes
 		// about its own gate is to take its run's open review findings once
-		// the run's review repair cycles are spent (issue 2049), which the
-		// gate is checked for below.
+		// the run's review repair cycles are spent (issue 2049), or those that
+		// are no defects from the review's second round (issue 3168), which
+		// the gate is checked for below.
 		ceo := supervisor.CEOConnection{State: h.State}
 		_, release, err := ceo.CallerIdentity()
 		switch {
@@ -299,7 +305,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			return fmt.Errorf("pipeline: %s is honoured only from the registered primary CEO, since the reason an approved Test exception keeps is never a goblin's: %w", given, err)
 		default:
 			if goblinErr := ownGoblin(h.State, id); goblinErr != nil {
-				return fmt.Errorf("pipeline: --accept is honoured only from the registered primary CEO (%v), or from task %s's own goblin once its run's review repair cycles are spent (%v)", err, id, goblinErr)
+				return fmt.Errorf("pipeline: --accept is honoured only from the registered primary CEO (%v), or from task %s's own goblin on its run's review, for findings that are no defects from its second round and for any once its repair cycles are spent (%v)", err, id, goblinErr)
 			}
 			acceptedBy = id
 		}
@@ -496,8 +502,21 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			switch {
 			case gate.Step != "review":
 				return fmt.Errorf("pipeline: a goblin accepts findings only on its run's review step, and this gate is its %s step, whose findings stay the CEO's: ask the CEO with goblins notify %s --blocked \"<question>\"", gate.Step, id)
-			case !pipeline.ReviewCyclesSpent(selection, gate):
-				return fmt.Errorf("pipeline: a goblin accepts its run's open review findings only once its %d review repair cycles are spent, and run %s's review is in round %d with %d left: fix its auto-fix findings with --action fix --findings <ids>, and ask the CEO about its ask-user ones with goblins notify %s --blocked \"<question>\"", selection.ReviewCycles, gate.RunID, gate.Round, selection.ReviewCycles-gate.Round+1, id)
+			case pipeline.ReviewCyclesSpent(selection, gate):
+			case gate.Round < 2:
+				return fmt.Errorf("pipeline: only the CEO accepts a finding in run %s's first review round; from its second round a goblin accepts one that is no defect with --accept-reason <why>, and any open one once its %d review repair cycles are spent: fix its auto-fix findings with --action fix --findings <ids>, and ask the CEO about its ask-user ones with goblins notify %s --blocked \"<question>\"", gate.RunID, selection.ReviewCycles, id)
+			default:
+				defects, err := pipeline.Defects(gate, strings.Split(response.Accept, ","))
+				if err != nil {
+					return err
+				}
+				left := selection.ReviewCycles - gate.Round + 1
+				if len(defects) != 0 {
+					return fmt.Errorf("pipeline: only the CEO accepts a defect while run %s's review is in round %d with %d left (%s): fix it with --action fix --findings <ids>, or ask the CEO with goblins notify %s --blocked \"<question>\"; a goblin accepts a defect itself only once its %d review repair cycles are spent", gate.RunID, gate.Round, left, strings.Join(defects, ", "), id, selection.ReviewCycles)
+				}
+				if acceptReason == "" {
+					return fmt.Errorf("pipeline: a goblin accepts findings that are no defects while run %s's review is in round %d with %d left only with --accept-reason saying why, which the CEO is told; the CEO accepts without one", gate.RunID, gate.Round, left)
+				}
 			}
 		}
 		// A fix of nothing but a test command that was given no turn runs
@@ -537,13 +556,20 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		}
 		if response.Accept != "" {
 			audit := fmt.Sprintf("pipeline-findings-accepted: step=%s run=%s round=%d findings=%s by=%s", gate.Step, gate.RunID, gate.Round, response.Accept, acceptedBy)
+			if acceptReason != "" {
+				audit += fmt.Sprintf(" reason=%q", acceptReason)
+			}
 			if err := state.AppendStatus(h.State, id, audit); err != nil {
 				return err
 			}
 			// The CEO reads every accept a goblin makes, and nothing waits on
 			// it: an approve the CEO is never told of is not sent.
 			if acceptedBy == id {
-				if _, err := wake.Append(h.State, "notify", id, fmt.Sprintf("%s; its own goblin accepted them once its %d review repair cycles were spent, and nothing waits on this", audit, selection.ReviewCycles)); err != nil {
+				why := fmt.Sprintf("its own goblin accepted them once its %d review repair cycles were spent", selection.ReviewCycles)
+				if !pipeline.ReviewCyclesSpent(selection, gate) {
+					why = fmt.Sprintf("its own goblin accepted them as no defects with %d of its %d review repair cycles left", selection.ReviewCycles-gate.Round+1, selection.ReviewCycles)
+				}
+				if _, err := wake.Append(h.State, "notify", id, fmt.Sprintf("%s; %s, and nothing waits on this", audit, why)); err != nil {
 					return fmt.Errorf("pipeline: the CEO cannot be told of this accept, so approve was not sent: %w", err)
 				}
 				if _, err := wake.PublishEpisode(h.State); err != nil {
