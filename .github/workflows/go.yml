@@ -813,9 +813,10 @@ jobs:
           "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" -timeout 20m $packages
         env:
           # The packages whose tests wait on a later layer of the port, as
-          # the linux job's do, and cmd/goblins, internal/spawn and
-          # internal/supervisor, which wait on spawn launching a terminal on
-          # macOS, the last part of layer 5 there.
+          # the linux job's do, and cmd/goblins and internal/supervisor, which
+          # come off it as they came off the linux job's, after spawn
+          # launching a terminal on macOS, each with the tests that wait on a
+          # later layer skipped by name.
           EXCEPT: >-
             ./cmd/goblins
             ./internal/cleanup
@@ -832,7 +833,6 @@ jobs:
             ./internal/pathguard
             ./internal/pipeline
             ./internal/sandbox
-            ./internal/spawn
             ./internal/startwatch
             ./internal/supervisor
             ./internal/update
