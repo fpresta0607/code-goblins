@@ -29,6 +29,10 @@ func NewPauseCondition(reason, until string, at time.Time) (PauseCondition, erro
 		if _, err := time.Parse(time.RFC3339, until); err != nil {
 			return condition, errors.New("restart pause requires --until <when this Windows sign-in began, in RFC3339>")
 		}
+	case "quit":
+		if _, err := time.Parse(time.RFC3339, until); err != nil {
+			return condition, errors.New("quit pause requires --until <when the supervisor that quits started, in RFC3339>")
+		}
 	case "dependency":
 		kind, target, _ := strings.Cut(until, ":")
 		switch kind {
@@ -61,7 +65,7 @@ func NewPauseCondition(reason, until string, at time.Time) (PauseCondition, erro
 			return condition, err
 		}
 	default:
-		return condition, errors.New("pause requires --reason memory, allowance, overlord, dependency, question, ci, deploy or restart")
+		return condition, errors.New("pause requires --reason memory, allowance, overlord, dependency, question, ci, deploy, restart or quit")
 	}
 	return condition, nil
 }
@@ -102,6 +106,8 @@ func (condition PauseCondition) Description() string {
 		return "Paused for the allowance; resumes at " + condition.Until
 	case "restart":
 		return "Paused for the PC's restart; resumes once the PC has restarted"
+	case "quit":
+		return "Paused for a quit, and resumes once Code Goblins opens again"
 	case "overlord":
 		return "Paused by the Overlord; resumes on Resume"
 	case "handoff":

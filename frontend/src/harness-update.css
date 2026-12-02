@@ -19,3 +19,8 @@
 .harness-update:is(.pc-restart, .update-check) .icon { color: var(--amber); }
 .update-check-said { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8125rem; text-align: right; overflow-wrap: anywhere; }
 .restart-pc-steps { margin: 14px 0 0; padding-left: 1.4em; text-align: left; line-height: 1.55; }
+/* Quit is always there, so it is a quiet pill, and its report a quiet row. */
+.harness-update.quit-fleet { border-color: var(--border); box-shadow: none; color: var(--muted); }
+.harness-update.quit-fleet .icon { color: var(--muted); }
+.harness-update.quit-fleet:hover:not(:disabled) { border-color: var(--red); color: #f4fbff; }
+.quit-report { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .8125rem; text-align: right; overflow-wrap: anywhere; }

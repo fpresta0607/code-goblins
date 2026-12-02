@@ -187,7 +187,7 @@ func standInServe(build string) int {
 		return 1
 	}
 	if os.Getenv(serveFleetVariable) != "" {
-		fleetEnded, leave := serveFleet(context.Background(), standInHome(), os.Stderr)
+		_, fleetEnded, leave := serveFleet(context.Background(), standInHome(), os.Stderr)
 		defer leave()
 		if err := os.WriteFile(filepath.Join(stateDir, fleetAfterEndFile+strconv.Itoa(os.Getpid())), []byte(strconv.FormatBool(!fleetEnded.IsZero())), 0o600); err != nil {
 			return 1

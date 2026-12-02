@@ -138,7 +138,7 @@ func TestOnlyATerminalOfTheOverlordsOwnSwitchesAFKMode(t *testing.T) {
 			s := &Service{Store: store, inspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}
 
 			// Act
-			from, err := s.overlordsTerminal(7001, time.Now())
+			from, err := s.overlordsTerminal(7001, time.Now(), askingCommand)
 
 			// Assert
 			if c.refusal == "" {
