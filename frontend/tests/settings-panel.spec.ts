@@ -88,7 +88,7 @@ for (const width of [1440, 390]) {
     await open(page, snapshot());
     await play(page, fleet());
     await serveSettings(page);
-    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button")).toHaveText(["Board", "Orchestration"]);
+    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button")).toHaveText(width === 1440 ? ["Home", "Board", "Orchestration"] : ["Board", "Orchestration"]);
     await cog(page).click();
     const narrow = (await settings(page).boundingBox())!.width;
 

@@ -114,7 +114,9 @@ const gateTurnUsage = "usage: goblins gate turn [--as <name>] [--gate-run <run-i
 // alone, every line of goblins gate turn's own goes to standard error and starts
 // with its name, and with the turn free and memory to spare it writes none,
 // unless the goblin whose run it is could not be told that it ended
-// (tellGoblinRunEnded). The exit code is the command's. The turn is held
+// (tellGoblinRunEnded), or is told that its project's CI runs every test, or
+// that its project's record cannot be read to tell whether it does
+// (sayEveryTestInCI). The exit code is the command's. The turn is held
 // until the command has ended, through an interrupt too, which the command
 // is sent as well, in the console group it shares with this run, and
 // answers for itself; an interrupt while the run waits takes it out of the
@@ -134,6 +136,9 @@ const gateTurnUsage = "usage: goblins gate turn [--as <name>] [--gate-run <run-i
 // A command that waits on a gate (gateWait) takes no turn: the gate's test
 // command takes its own, and a turn held through the gate's agents' work
 // would only keep every other run waiting.
+//
+// A goblin of a project whose CI runs every test is told so once, as its own
+// run of goblins gate test or a whole browser suite starts (sayEveryTestInCI).
 //
 // A light run (--light, or a gate's Test step of a project whose record
 // declares its Test light) takes a turn of its own beside the slots once free
@@ -160,6 +165,9 @@ func runGateTurn(args []string, stdout, stderr io.Writer, runtime commandRuntime
 	if err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: this run takes no turn: %v\n", err)
 		return exitNoTurn
+	}
+	if !request.isDetached {
+		sayEveryTestInCI(request, stderr, runtime)
 	}
 	if request.detachLog != "" {
 		return detachGateTurn(request, dir, stdout, stderr, runtime)
@@ -988,6 +996,88 @@ func gateWait(command []string) string {
 		}
 	}
 	return ""
+}
+
+// browserSuites are the words that start a browser suite, with each program's
+// folder and .exe left out. A test file, an argument with a folder in it or
+// one of testFileExtensions, or a -g or --grep filter after them in the same
+// command narrows the suite to named tests, but the value of an option in
+// browserSuiteValueOptions never does.
+var browserSuites = []string{"playwright test", "run test:browser"}
+
+// testFileExtensions end the name of a browser suite's test file.
+var testFileExtensions = []string{".ts", ".tsx", ".js", ".mjs"}
+
+// browserSuiteValueOptions are the Playwright options whose value can follow
+// them as an argument of its own.
+var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--project", "--reporter", "--retries", "--repeat-each", "--timeout", "--global-timeout", "--shard", "--output", "--max-failures", "--trace", "--browser", "--tsconfig"}
+
+// sayEveryTestInCI tells a no-mistakes goblin of a project whose record says
+// its CI runs every test, once as its own run of goblins gate test or a whole
+// browser suite starts, that CI runs it on each pull request and that the
+// named tests of its change need no turn (#3066). The run goes on as asked.
+// A helper is told as its parent would be, since its work reaches CI on its
+// parent's pull request. A gate's run, a run of no task, a goblin of another
+// mode and a task or project with no record are told nothing.
+func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime commandRuntime) {
+	task := taskID(os.Getenv)
+	if request.gateRun != "" || task == "" {
+		return
+	}
+	isWholeSuite := false
+	for _, command := range strings.FieldsFunc(strings.Join(request.command, " "), func(r rune) bool { return strings.ContainsRune("&|;()<>", r) }) {
+		arguments := strings.FieldsFunc(command, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' })
+		said := ""
+		for at, argument := range arguments {
+			said += " " + strings.TrimSuffix(strings.ToLower(argument[strings.LastIndexAny(argument, `/\`)+1:]), ".exe")
+			switch {
+			case strings.HasSuffix(said, " goblins gate test"):
+				isWholeSuite = true
+			case slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.HasSuffix(said, " "+suite) }):
+				isNamed := false
+				for next := at + 1; next < len(arguments); next++ {
+					after := arguments[next]
+					switch {
+					case strings.HasPrefix(after, "-g") || strings.HasPrefix(after, "--grep"):
+						isNamed = true
+					case slices.Contains(browserSuiteValueOptions, after):
+						next++
+					case !strings.HasPrefix(after, "-") && (strings.ContainsAny(after, `/\`) || slices.Contains(testFileExtensions, strings.ToLower(filepath.Ext(after)))):
+						isNamed = true
+					}
+				}
+				isWholeSuite = isWholeSuite || !isNamed
+			}
+		}
+	}
+	if !isWholeSuite {
+		return
+	}
+	h, err := runtime.resolveHome()
+	var meta state.TaskMeta
+	if err == nil {
+		meta, err = state.ReadTaskMeta(h.State, task)
+	}
+	mode := meta.Mode
+	if err == nil && meta.Parent != "" {
+		var parent state.TaskMeta
+		parent, err = state.ReadTaskMeta(h.State, meta.Parent)
+		mode = parent.Mode
+	}
+	if err == nil && mode != "no-mistakes" {
+		return
+	}
+	var manifest projectcfg.Manifest
+	if err == nil {
+		manifest, _, err = projectcfg.LoadForCheckout(h.Data, meta.Project)
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		fmt.Fprintf(stderr, "goblins gate turn: cannot tell whether the CI of task %s's project runs every test: %s\n", task, oneLine(err))
+	case manifest.Verification.IsEveryTestInCI:
+		fmt.Fprintf(stderr, "goblins gate turn: %s's CI runs every test, its browser suite too, on each pull request, so this run repeats CI: run the named tests of your change, which need no turn, and leave goblins gate test and the browser suite to CI\n", filepath.Base(meta.Project))
+	}
 }
 
 // gateTurnWho names a run to the runs that wait behind it and to goblins gate

@@ -450,7 +450,7 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 	// floor, comes back or starts by itself, and its readings count for
 	// nothing once a restart that stopped short is over.
 	s.starts.Lock()
-	isRestarting := s.isRestartingPC()
+	isRestarting := s.isStoppingFleet()
 	s.starts.Unlock()
 	if isRestarting {
 		w.MemoryAbove = 0

@@ -181,8 +181,8 @@ A full bound makes room by dropping its oldest succeeded, failed or unconfirmed 
 
 ## Board and orchestration
 
-The header switches between Board and Orchestration, with one main view visible at a time and one contextual pane on the right.
-Its cog, where the tour's question mark was, opens Settings (`frontend/src/settings-panel.tsx`, #3041, the Overlord, 2026-12-02: "can we repalce teh help icon with a setting cog that pull a side bar or settings panel?"): a side panel at the window's right edge, the whole window on a phone, whose code arrives the first time it opens, never with the board.
+The header switches between Home, Board and Orchestration, with one main view visible at a time and one contextual pane on the right.
+Its cog, where the tour's question mark was, opens Settings (`frontend/src/settings-panel.tsx`, #3041, the Overlord, 2026-12-02: "can we repalce teh help icon with a setting cog that pull a side bar or settings panel?"): a side panel at the window's right edge, the whole window on a phone, whose code arrives the first time it opens, never with Home.
 The cog shows in first run too, where Settings opens over the first-run screen and leaves it as it was, and its General tab has no Replay the tour there.
 Its tabs under its title hold the board's settings, each one press further and each working as it did where it was before (the Overlord, 2026-12-02: "connectors will just be apart of the settings" and "clean settings tbss"): General, with Replay the tour, the chat style and the app badge; Connectors, the Connectors page itself, for which the panel widens to 960 px so the page keeps its places at its left; CEO, with the CEO's project root, the Dev Drive, and its harness with Restart; and Devices, with Remote access and the paired machines.
 The arrow keys move between the tabs, and a tab once shown keeps what it holds while Settings is open, so a harness picked and not yet restarted outlasts a look at another tab.
@@ -190,6 +190,15 @@ X, Escape or a press beside it closes it and hands the keyboard back to what ope
 A repair that starts a run closes Settings, so its card shows in the Command Center.
 Settings holds no model: the model and its effort are picked in the chat box's model modal, which applies them to the running session.
 A chat's picture keeps its Chat style menu on purpose: it switches that panel's view in place, as Zed's in-place toggles do, rather than holding a setting.
+Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
+Over it the CEO sits at the top centre with its state, its panel's status, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
+Choosing anything but the CEO from Home, by a goblin there, a board address or the switch keys, opens the Board; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
+On a phone Home is one 56 px row, a menu of the other views, the CEO with its state and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for Board and Orchestration beside the cog alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.
+The CEO there is the 3D goblin in the picture of its state (#3054), the same state its word says: working, thinking as a turn starts, idle while it waits for his next message or after he stopped it, done as a turn finishes, waiting in amber while it waits or is blocked, and failed while it reads Not running, never started or closed, once its session ended, its registration went stale or no fresh evidence says what it does.
+Home is held to Zed's lightness (the Overlord, 2026-12-02): it loads no view it does not show, so the canvas behind it draws nothing and Orchestration's code waits for its tab, and nothing moves while nothing changes.
+Until the first snapshot it says it is connecting to the supervisor under the usual top bar.
+On a desktop the CEO's box takes the keyboard when the board opens on Home and when he presses Home; a phone, whose keyboard would cover Home, is handed none.
+`frontend/tests/home.spec.ts` checks Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
 The first load fetches only what the first screen draws, under 1.5 MB at a phone's width, with its pictures as WebP (#1599).
 Orchestration and the family tree that takes its place on a small screen, the Command Center, a file's diff and a command's terminal each fetch their code the first time they are shown; until the Command Center's code arrives its button counts what waits on him, as the tab's title and the app's badge do.
 `frontend/tests/first-paint.spec.ts` measures that load: on main at 83505e5de it fetched 4.7 MB, a 1.3 MB script and 3.1 MB of PNG pictures.
@@ -200,12 +209,18 @@ Asked for without it, as the AFK return page and Scrawl ask for the fonts, a cop
 Scripts and styles go gzip-compressed to a browser that takes gzip, each compressed once on its first request and kept.
 Board groups actual tasks into Tasks, In progress and Completed, side by side as a kanban by default.
 Paused means on the bench and Waiting means live and on standby (the Overlord, 2026-10-16: "paused does it means youre on the bench to be resumed", "waiting doesn't mean you're stopped").
-Every paused goblin sits at the bottom of In progress, under a thin Paused divider with its count, like a page break, whatever its pause waits for: memory, the Overlord's own Pause, another task, a date, his answer, an allowance reset, CI, a deploy or a pull request, its own included.
+In progress holds only work running now, and every paused goblin waits in Tasks, whatever its pause waits for: memory, the Overlord's own Pause, another task, a date, his answer, an allowance reset, CI, a deploy or a pull request, its own included (the Overlord, 2026-12-02: "in progress shouldn't have a paused section it should either go back to tasks", #3119).
 Its terminal is stopped and it does no work until a resume: his Resume, the CEO, or its condition clearing by itself.
-The divider and its cards show only while a goblin is paused, pausing or resuming.
-The Paused group runs top first as its goblins resume (`resumeOrder` in `frontend/src/start.ts`): a goblin resuming now or whose Resume the Overlord clicked, then each whose pause cleared or clears with memory, in the In progress order the supervisor resumes them in, so the Next up card is first, then each paused until a time (a date or an allowance reset), earliest first, then each waiting on another task, a pull request, CI, a deploy or a person, in the In progress order (the Overlord, 2026-10-17: "whatever goblins are going to resume first are at the top").
+A goblin pausing or resuming stays in Tasks too, so the card he clicked Resume on does not move until its goblin runs.
+Tasks holds three groups one under another, each under a thin divider with its count, like a page break, while another of them shows, laid out after Infinitary's automations and reminders as he picked on his Scrawl page (`TasksPanel` in `frontend/src/TasksPanel.tsx`, which any view that shows Tasks embeds):
+- **Up next** is the queue, as the supervisor starts it, with a task held by what it waits on last, showing its wait.
+- **Waiting** is each paused goblin, with what resumes it.
+- **Scheduled** is one list of the tasks held until a time, a goblin paused until a date and not resuming or a queued task whose every wait is a time, and the [scheduled asks](commands/schedule.md): a row each with its name, when it next runs in the owner's time zone, such as Starts Fri 11:00 PM or Next Thu 8:00 AM, or Paused, and whether it is a task or an ask with its project or last result, soonest first and the paused asks last (`scheduleRows` in `frontend/src/task-placement.ts`).
+  A task's row opens its panel, and an ask's row opens the window that lists every scheduled ask in full.
+Waiting shows only while a goblin is paused, pausing or resuming and not held until a time, or one held until a time is resuming or waits its turn to resume, and Scheduled only while something is scheduled.
+Waiting runs top first as its goblins resume (`resumeOrder` in `frontend/src/start.ts`): a goblin resuming now or whose Resume the Overlord clicked, then each whose pause cleared or clears with memory, in the In progress order the supervisor resumes them in, so the Next up card is first, then each paused until an allowance reset, earliest first, then each waiting on another task, a pull request, CI, a deploy or a person, in the In progress order (the Overlord, 2026-10-17: "whatever goblins are going to resume first are at the top").
 A goblin whose time passes moves up among those resuming at the next tick of the board's clock.
-Its cards drag like In progress cards but carry no numbers; a drop the resume order undoes, such as a goblin paused until tomorrow dropped above Next up, goes back and says "Paused goblins stay in the order they resume." for a moment, and saves nothing.
+Its cards drag like In progress cards but carry no numbers; a drop the resume order undoes, such as a goblin paused until a pull request merges dropped above Next up, goes back and says "Paused goblins stay in the order they resume." for a moment, and saves nothing.
 A paused card always reads Paused and what resumes it in a few words, never Waiting: Paused until memory frees, Paused until you resume it, Paused until after the restart, Paused until Hank delivers, Paused until PR #512 merges, Paused until CI finishes, Paused until Sat, Paused until you answer, and its panel says it in a sentence behind Details; only a goblin whose packet is out with a cloud session reads In the cloud, as [goblins handoff](commands/handoff.md) says.
 A goblin paused until its own pull request merges reads its pause too, and its pull request's chip still says where that pull request stands under test.
 A waiting goblin, one that reported `goblins notify --waiting-on`, runs and picks its work up the moment what it waits on arrives: it stays among the working cards, reads Waiting on Pearl, Waiting on CI, Waiting on its deploy or Waiting on the CEO, and its panel offers Pause and Stop, never Resume.
@@ -230,21 +245,22 @@ After verifying delivery and returning the worktree with cleanup, the CEO runs `
 The command refuses live metadata, missing or unreadable delivery evidence, duplicate source rows and parked work, and repeating a completed closeout changes nothing.
 A delivery the CEO accepted with [`goblins backlog accept`](commands/backlog.md#accepting-a-delivery) is delivery evidence for its generation, while the task's completed history keeps the outcome cleanup wrote.
 Tasks and In progress are in priority order, top first, and every list of tasks the board shows follows it; Completed stays newest first, by when each piece of work finished: a stop when it stopped, delivered work when its goblin reported done, and a merged pull request no goblin reported when it merged.
-In progress never pages: every goblin's card is in the column at once, in priority order, and the board scrolls when they run past the screen, with the Paused group after the last of them.
+In progress never pages: every goblin's card is in the column at once, in priority order, and the board scrolls when they run past the screen.
 The browser draws only the In progress cards in or near the view, and each card out of it keeps the room it took when last drawn, so a long fleet costs a scroll no more than the cards it shows (#1599).
 A Playwright trace's DOM snapshot reads every element's scroll position, which lays out each card the browser skipped, about a second an action on a long list, so the tests that hold one keep their traces without DOM snapshots.
-Tasks, the Paused group and Completed show a list of up to ten cards whole, with no pager, and the board scrolls when they run past the screen.
+Up next, Waiting and Completed show a list of up to ten cards whole, with no pager, and the board scrolls when they run past the screen.
 Past ten, each of them shows a page: as many of its cards as fit, Completed its newest, in the visible board below the list when the columns are side by side and in one screen below the column's heading when they are stacked, less room for the pager, and never fewer than five cards, when the board scrolls; each page holds as many of its own cards as fit, row by row with each row as tall as its tallest card, and starts where the page before it ended, so a tall card shortens only its own page.
 The floor of five is there because the page was once sized by the visible height alone, and on 2 October 2026 the memory meter and tall cards left a page of 19 queued tasks room for two.
 A card's height is measured at the list's width, those not shown yet in a hidden container of no height beside the list, so the pages come from real heights.
 A pager under a list, when one page does not hold it all, says which cards show, 1–5 of 18, with earlier and next buttons, and a sideways touch swipe of at least 48 px turns the page while a vertical one scrolls; a finger that picks up a card drags it and turns no page.
-A drag places a card anywhere in its list: held within 64 px of the top or bottom edge of what scrolls the list (the board's canvas, the CEO's panel or the page), the card waits while the list scrolls under it, up to 20 px a frame and only while it is held there, and in Tasks or Paused a card held for 0.6 seconds over a page arrow turns the page, takes the last place on the page it turned to, and turns again for as long as it stays there.
-On a touch screen a finger drags a card from its number at once, and from anywhere else on it once it has rested there for 0.3 seconds and the card has lifted, so a phone orders Tasks, In progress and Paused as a mouse does; a finger that moves sooner scrolls the page, a lifted card holds the page still under it, and one let go in place opens nothing (#2390).
+A drag places a card anywhere in its list: held within 64 px of the top or bottom edge of what scrolls the list (the board's canvas, the CEO's panel or the page), the card waits while the list scrolls under it, up to 20 px a frame and only while it is held there, and in Up next or Waiting a card held for 0.6 seconds over a page arrow turns the page, takes the last place on the page it turned to, and turns again for as long as it stays there.
+On a touch screen a finger drags a card from its number at once, and from anywhere else on it once it has rested there for 0.3 seconds and the card has lifted, so a phone orders Up next, Waiting and In progress as a mouse does; a finger that moves sooner scrolls the page, a lifted card holds the page still under it, and one let go in place opens nothing (#2390).
 A keyboard move past the page's edge carries the page with the card, keeping its focus.
 A card or list that fails to render tells the CEO why and shows only an icon-only Retry in its place, while the rest of the board stays usable.
-Tasks lists the backlog's Queued rows in file order, then briefs without a row; In progress lists the goblins in the attention order kept in `state/attention.json`, then any goblin not placed yet, and `goblins fleet-view` lists its goblins in that order too.
+Up next lists the backlog's Queued rows in file order, then briefs without a row, each task held until a time in Scheduled instead; In progress lists the goblins in the attention order kept in `state/attention.json`, then any goblin not placed yet, and `goblins fleet-view` lists its goblins in that order too.
 Dragging a card, or Alt+Up and Alt+Down on a focused one, sends the whole list's new order to `POST /api/order` with the board's token, which the Host, Origin and token checks guard like every other change.
-In progress and its Paused group are one attention order, by which the supervisor also resumes paused goblins, so a drop in either sends the working goblins' order followed by the paused goblins' order as the board shows them, and a drop among the working goblins keeps the paused order.
+In progress and Waiting are one attention order, by which the supervisor also resumes paused goblins, so a drop in either sends the working goblins' order followed by the waiting goblins' order as the board shows them, then the goblins paused until a time, and a drop among the working goblins keeps the waiting order.
+A drop in Up next sends the whole queue, each task held until a time kept in its place.
 A Tasks order rewrites only the order of the rows in `data/backlog.md`'s Queued section, each row moving with its indented detail lines while notes, parked rows, rows with live metadata or a delivered task and every other section stay where they are, and a brief without a row gets one, `- [ ] <id> - <id> (repo: <project>)`, at the place it was dropped.
 Task edits also emit unchecked checkbox rows, which both CEO and tasks-axi read, while CEO continues reading existing bold rows.
 An order that is not exactly the queue the file holds, because a row was added, removed or renamed after the board showed it, is refused with 409 and changes nothing; an In progress order naming a goblin with no live task record is refused the same way.
@@ -257,7 +273,7 @@ The board reads none of it: whatever the scheduler did, no text sits under a met
 It also carries the kernel's paged and nonpaged pool sizes, read with `GetPerformanceInfo`, since a pool that keeps growing is a driver leaking memory, `pool_line`, the line past which the PC is better restarted, `pool_growth`, the pool tags that grew most since the Windows sign-in began, and, while commit is the tighter of the two, `holders`: the three apps holding the most commit, each counting its first process and every process it started, so the Codex app's MCP servers count as its program rather than as python, read from one system process list.
 It also carries `handle_holder`, the process holding the most handles open, by its pid, program, start and count, read from the same kind of system process list, which opens no process, with its command line only when it holds a million or more.
 The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free (memory plus page file)" when it is commit and followed by one line naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
-Under it, **Kernel pools** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
+Under it, **Held by Windows** shows both pools together on a bar spanning twice the line, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
 The pools are memory Windows holds for drivers that no goblin can use and that only a restart of the PC frees once a driver leaks it.
 
 The supervisor's minute memory reading keeps a record of the pools for each Windows sign-in in `state/kernel-pools.json`: once every 15 minutes a sample of both pools' sizes, two weeks of them at most, and in the sign-in's first and last sample what each pool tag holding a megabyte or more held, read with `NtQuerySystemInformation`'s pool tag list, which needs no administrator rights.
@@ -275,7 +291,7 @@ The line is 10.96 less 3.3, 7.66 GB, kept at 7.5 so the board offers the restart
 Past the line **Restart PC** shows on the line under the CEO panel's header row, before Update, on the board on this PC only: a board at any other address, his private board included, never shows it, as it never turns AFK mode on.
 His press asks once, in a question that lists what the restart does, with Cancel focused, and his Restart PC sends `POST /api/pc/restart`.
 Past the token and origin checks the supervisor takes it only from a board it proves the Overlord's own on this PC, as it proves one for AFK mode's on, refusing a press through his private board, through a proxy or from a browser an agent started with one short sentence under the button while the CEO is told what it found.
-It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart runs.
+It refuses a press while the pools are under the line, on a board that cannot restart the PC, such as an example board, and while a restart or a [quit](#quitting) runs.
 Then, in order, it:
 
 1. Tells the CEO first, with a `memory` wake keyed `restart`: what the pools hold, what happens next, and to start, resume and merge nothing and end its turn.
@@ -515,7 +531,7 @@ A pull request under test reads one state with one link on every surface (`front
 On a train, its goblin's pull request chip in the panel says what the train's card says of it, in the same tone, and opens the train's pull request: the running train that carries it, else the newest finished one while the pull request's head is still the one that rode.
 Off a train, the chip is its hosted checks above.
 A live goblin idle since it reported the pull request done, which waits only on that test, reads Landing as [above](#board-and-orchestration), in the test's tone, or the test's own words once it failed, was cancelled or landed, as its status on its card, in its panel's Task view with no line under it, and on its node on the Orchestration canvas, whose tip is its card's.
-Paused so, its terminal view says the same words in place of Session paused.
+Paused until that pull request merges, it reads its pause instead, and its terminal view still reads Session paused.
 A goblin at work, blocked, asking or waiting on something else says that itself, and only its chip reads the test.
 The supervisor keeps the trains its CI poll reads, so a card follows its train within one poll.
 In a repository other people work in, that row also carries the task's ticket, GitHub's issue mark in the color of where it stands and its number, opening the issue, and the avatar of each teammate whose open work meets a live goblin's branch, ringed in amber, opening that work, with who and what in its tip.
@@ -580,7 +596,7 @@ No Workspace follows it, since the CEO's Workspace and Harness are in Settings' 
 The status at the top of the panel's Task view is the one place the panel says the task's state (`frontend/src/task-words.ts` translates what the fleet wrote, at display time, and changes no record).
 A resume or stop whose lifecycle record failed reads Resume failed or Stop failed, whatever the goblin's own last report says, on its card, node and panel alike.
 A failed resume whose goblin then reports from the session the resume started, working, waiting, asking or done, took its instruction after all: the supervisor's next reading finishes its record as running, under the task's lifecycle lock, so the card reads what the goblin reports.
-A pause whose lifecycle record failed shows what the goblin is doing, with no state of its own, and one whose native terminal no longer runs is served as paused, in the Paused section, and resumes (the Overlord, 2026-10-08, of a yellow Pause did not finish on Shirley's card).
+A pause whose lifecycle record failed shows what the goblin is doing, with no state of its own, and one whose native terminal no longer runs is served as paused, waiting in Tasks, and resumes (the Overlord, 2026-10-08, of a yellow Pause did not finish on Shirley's card).
 The details at the top of the Task view show one plain sentence under the status: the goblin's latest report without its leading state word (working:, waiting on ...:, blocked:, failed:, done:), split where a semicolon chained it, in sentence case, with a pull request link as PR #n, other links as their site, a path as the name it ends with and a commit hash left out, kept to whole sentences up to 280 characters.
 A paused task has no sentence, since its status already says why it waits and what resumes it (the Overlord, 2026-10-09: "in paused goblin panels the highlight line, it's not needed to be presented").
 Its Details is one description written for a person, in the panel's own type and not a terminal's: its goblin's latest own report (`last_report`, never a lifecycle line or its terminal's screen) as that sentence would say it, then what it waits for and that it resumes by itself, or that it stays paused until he resumes it, then any program Windows still closes, by name (the Overlord, 2026-10-09: "every time I look at the details it is the same text ... It should just be a well written, proper case, human readable little description about what that agent did or is doing").
@@ -751,7 +767,7 @@ Task-semantic goblin avatars are presentation choices, not inferred native role 
 
 Orchestration nodes use explicit native parent/root IDs and the launch environment's reported relationships.
 The canvas and the lineage list hold only the CEO and the goblins in progress, working or waiting as the board's In progress column holds them, each read from its live task record and the session that record names as its own, with their helpers (the Overlord, 2026-10-17: "it should just be for in-progress goblins to begin with").
-A goblin appears there once its start is under way and leaves the moment it finishes, pauses or retires, and a paused goblin waits on the board's Paused bench.
+A goblin appears there once its start is under way and leaves the moment it finishes, pauses or retires, and a paused goblin waits in the board's Tasks column.
 No other session record is a card: an earlier generation's session is over, and a sub-agent's or worker's record has no terminal of its own, while its goblin's family tree draws the children still running.
 The supervisor keeps a session's record after its task retires, as it last reported, since a goblin that `goblins cleanup` ends never reports its end, and until 2026-10-17 the canvas kept every session no archived record proved retired, while the board's history holds only its newest 20 finished tasks and merged pull requests, so goblins retired the day before came back under the CEO reading Turn finished or Working (`frontend/src/behavior.test.ts`, `frontend/tests/canvas-live-only.spec.ts`).
 A live task record no native hook reported hangs under the CEO, because goblins spawn is how every task record was dispatched: under the reported CEO session, or under a supervisor root drawn when none reported, which opens the CEO terminal and names a stale registration.
@@ -1175,9 +1191,9 @@ Ctrl+Alt+Up and Ctrl+Alt+Down step through the terminals, the CEO first and then
 A key typed with AltGr, which Windows reports as Ctrl+Alt, stays the terminal's, so a layout that types a brace or bracket with AltGr and a digit keeps it.
 A divider between the board and the panel sizes the panel, keeping at least 360 px for the panel and 280 px for the board, and a maximize button gives the panel the whole window; every panel opens beside the board until it is maximized, a Board panel with a terminal or messages and one with its task list alone each keeping the last choice, and the Orchestration view following the latter's so its graph stays beside the panel, and the width and both choices are saved in the browser, a width saved on a wider window is held to the same bounds, and on a narrow window the board and the panel stack and the divider is hidden, the panel filling the screen on its own once opened on a small screen (below).
 The divider's handle is always drawn, not only under the pointer, so the panel's edge shows it can be dragged (the Overlord, 2026-10-29: "more drag based").
-The first open of the board in a browser, which is one that records no first open (`ceo-first-open` in its local storage) and keeps neither a panel width nor a maximize choice, arranges the panel once: with a CEO running it shows the Board with the CEO selected, its panel on the view it opens on beside the board at the default width, not maximized, and the keyboard in that view: the CEO's message box, or else its terminal.
-With no CEO running in a home that has not chosen one, the first-run page comes first, and Start lands on the same view.
-On a small screen (40rem or less) an open panel fills the screen, so the first open there opens no panel and shows the board alone, with the keyboard and the scroll left where they are; between that and 1410 px the two sit side by side with the board stacked, since its three columns need 961 px beside the panel.
+The first open of the board in a browser, which is one that records no first open (`ceo-first-open` in its local storage) and keeps neither a panel width nor a maximize choice, arranges the panel once: with a CEO running it opens on Home with the CEO selected, so the Board then shows the CEO's panel on the view it opens on beside the board at the default width, not maximized, and the keyboard goes to the CEO's message box, or else its terminal.
+With no CEO running in a home that has not chosen one, the first-run page comes first, and Start lands on the Board with the CEO's panel beside it.
+On a small screen (40rem or less) an open panel fills the screen, so the first open there opens no panel and shows Home, with the keyboard and the scroll left where they are; between that and 1410 px the two sit side by side with the board stacked, since its three columns need 961 px beside the panel.
 The record is written as the board first shows, so nothing arranged later is undone, and a browser that kept a layout before the record existed counts as having had its first open.
 The first open also owes the browser the quick tour, recorded as `ceo-tour` in its local storage: `due` from that open until the tour starts, then `seen`, so it shows once whatever becomes of the layout's record; a browser that recorded its first open before the tour existed is owed none, and so is one that keeps nothing in its local storage, since it could not keep the tour to once.
 A tour owed starts once a CEO runs and the board shows, so a CEO started from the first-run page gets it too, even across a reload before that CEO registers.
@@ -2281,8 +2297,8 @@ If `goblins` exits 0 without naming both the board and state folder, as an older
 Sixteen lines hold all that `goblins` says about a supervisor that did not start: what to do, where `serve.log` is, and the end of that log.
 For installation from source with `.\install.cmd -Dev`, see [To work on it](https://github.com/fpresta0607/code-goblins/blob/main/docs/install.md#to-work-on-it).
 The one-line install puts it in the home from a release whose `SHA256SUMS` lists it, as releases from v0.4.0 on do, and `goblins update` carries one that sits beside the candidate into the home once the candidate serves.
-It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, and `/api/announce`, where it claims each of those before it notifies it.
-It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu ends it.
+It needs only what the supervisor already provides: the board's address in `state\board.json`, the board's page, `/api/waiting`, which it reads every 3 seconds for what newly waits on the Overlord, `/api/announce`, where it claims each of those before it notifies it, and `state\quit.json`, which it also reads every 3 seconds for a quit that ended after it started.
+It holds no fleet state, and closing it leaves the supervisor, the CEO and every goblin running: it runs as a single instance, closing hides it to the tray, and only **Quit the window** in the tray menu or a [quit of Code Goblins](#quitting) ends it.
 It follows the supervisor to a new address, loads the board again when a supervisor that was down answers, and opens in the default browser every way off the board the page takes: a link that opens a new tab, a link that opens in the same tab and a script that sets the page's location alike, so the window always shows the board.
 A link it cannot open, such as an address of another scheme or one the window could not hand to the default browser, is said in the board with its address to copy, until it is closed.
 A PDF preview's browser-local `blob:` address opens only inside the board's page, so the window refuses it without a word, and the card's Download PDF stays the way to the file.
@@ -2359,6 +2375,42 @@ The snapshot's `comeback` carries the record for the board's line, and each wait
 A goblin that still waits has no running session, so it reads `Paused: comes back when memory frees` and its card is drawn as a paused one, with no running clock: it keeps its place in In progress, and the CEO's bar does not count it as at work.
 An example board brings nothing back.
 
+<a id="quitting"></a>
+
+### Quitting
+
+The board's **Quit**, on the line under the CEO's header row, and `goblins quit` end every process the fleet started, and nothing else (#3050).
+Quit shows only on a board on this PC whose supervisor owns a fleet ([The fleet's job](#the-fleets-job)), asks once, with Cancel focused, and his Quit sends `POST /api/quit`.
+Only a board or a terminal of the Overlord's own quits, proven as AFK mode's switch is, so a goblin, a gate agent or his private board cannot.
+A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
+
+A quit runs in this order, and first tells the CEO.
+It waits up to 2 minutes for a start or a change of a goblin under way to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
+Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
+A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
+The runs in the machine's heavy line end, and then the CEO's turn, for up to 3 minutes.
+The gate daemon and every agent and run under it end, by the pid its home records and the processes under that pid, unless a move of the gate's home holds it, or the process with that pid started after its pid file was written, so it is a program Windows gave the pid to after the daemon ended.
+The daemon serves every home on the machine, so the runs another home has in it end too.
+Each WSL distribution that only the fleet's own `wsl.exe` ran in, one in the fleet's job or under a goblin's host the quit ends by its record, stops with `wsl --terminate`.
+One that a program outside Code Goblins runs in too is left running.
+So is one while a program outside Code Goblins runs from the package WSL records for it, as its own launcher, such as `ubuntu.exe` opened from the Start menu, does without a `wsl.exe`.
+Docker Desktop's own distributions are never stopped, and none is when the fleet's or the machine's processes, what a `wsl.exe` runs in, what package a program of the Overlord's account runs from, WSL's record of its distributions or the default distribution cannot be read.
+A program whose process or token his account may not read, as Windows audio's, runs as another account, and WSL keeps each account's distributions apart, so it runs from none of his packages.
+A service a distribution runs by itself, with no `wsl.exe` on Windows, cannot be told apart, so it stops with a distribution only the fleet's `wsl.exe` ran in.
+Then every other process in the fleet's job ends, the CEO's terminal among them.
+Last, each goblin's host that runs outside the fleet's job, as one a stopped supervisor left running, ends with every process under it, by its host record.
+A goblin that does not pause does not hold the quit up: its terminal ends all the same, the quit names it, and the comeback brings it back.
+Each process ends by pid, as the fleet's job, the gate daemon's recorded tree or a host's record proves it the fleet's, never by its name.
+
+The quit says how many processes ended, of which programs, what it left running and why, and the free memory before and after, such as "Ended 41 processes: 22 goblins.exe, 12 claude.exe and 7 node.exe. Free memory went from 3.1 GB to 19.7 GB, so 16.6 GB came back."
+The board's line shows it, `goblins quit` prints it, the home keeps it in `state\quit.json`, and the desktop window shows it in a message and then closes.
+The snapshot's `quittable` says the board owns a fleet it can quit, and its `quit` says `quitting` while the fleet stops and `ended`, with its `report`, once it has.
+A few seconds later the supervisor ends without letting go of the fleet's job.
+A stop or Ctrl-C while a quit runs lets the fleet go, as any stop does, so what the quit had not yet ended runs on.
+
+When Code Goblins opens again, its supervisor started after the one that quit, so the scheduler resumes each goblin the quit paused, one at a time as memory allows, through its handoff.
+The quit ended the fleet without letting it go, so the comeback brings back the CEO, and any goblin the quit could not pause, as after a restart.
+
 <a id="the-fleets-job"></a>
 
 ### The fleet's job
@@ -2387,10 +2439,11 @@ A stop, an update and the first start of a home bring nothing back early.
 
 Some processes stay outside the job:
 
-- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end leaves it and its agents running (#3060).
-- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends.
-- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end leaves them running until they end or the machine restarts.
-- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it.
+- The gate daemon that no-mistakes starts at sign-in runs under Task Scheduler and serves every home on the machine, so no home's fleet holds it, and the board's end in Task Manager leaves it and its agents running (#3060). A quit ends them by the pid its home records.
+- The WSL virtual machine is no Windows process of the fleet, so a build a goblin started inside WSL runs on after its `wsl.exe` ends. A quit stops each distribution only the fleet's `wsl.exe` ran in.
+- Goblins a stopped supervisor left running stay in that supervisor's job, which lost its name when its last handle closed. Windows lets no process join a second job outside its own, so the next supervisor cannot take them in, and its end in Task Manager leaves them running. A quit ends them by their host records.
+- A program the board opens for the Overlord, as VS Code from a card when none runs yet, starts in the fleet's job and ends with it, a quit included (#3075).
+- A machine service a goblin started, as Docker Desktop, runs in the fleet's job and ends with it, a quit included, though it serves the whole machine.
 
 Only Windows keeps a fleet, so elsewhere the board's end leaves every goblin running, as before.
 

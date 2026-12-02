@@ -186,7 +186,8 @@ func main() {
 		BackgroundColour: application.NewRGB(0x0b, 0x11, 0x18),
 		Windows:          application.WindowsWindow{Theme: application.Dark},
 	})
-	// Closing hides the window to the tray; Quit in the tray ends it.
+	// Closing hides the window to the tray. Quit the window in the tray ends
+	// it alone, and a quit of Code Goblins ends it with the fleet.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		window.Hide()
 		e.Cancel()
@@ -230,6 +231,14 @@ func main() {
 	started := time.Now()
 	go func() {
 		for range time.Tick(3 * time.Second) {
+			// A quit ends the whole fleet, and the window with it: it says
+			// what the quit ended and how much memory came back.
+			if report, isEnded := quitReport(*stateDir); isEnded {
+				window.Hide()
+				showQuit(report)
+				app.Quit()
+				return
+			}
 			// Wails loads the window's first page itself, and until its
 			// WebView2 exists there is nothing to load a page into.
 			if time.Since(started) < startGrace {

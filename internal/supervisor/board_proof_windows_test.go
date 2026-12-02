@@ -406,11 +406,11 @@ func TestARecordOfGrantsThatCannotBeReadGrantsNothingAndIsReplaced(t *testing.T)
 // Every sentence a board shows the Overlord when it refuses him says what to
 // do and nothing else, whichever of his switches he pressed and wherever.
 func TestEverySentenceABoardShowsHimIsOneShortSentence(t *testing.T) {
-	for name, who := range map[string]asker{"AFK on": switchingBoard(true), "AFK off": switchingBoard(false), "Update": updatingBoard} {
+	for name, who := range map[string]asker{"AFK on": switchingBoard(true), "AFK off": switchingBoard(false), "Update": updatingBoard, "Quit": quittingBoard} {
 		t.Run(name, func(t *testing.T) {
 			assertOneShortSentence(t, who.say)
 			assertOneShortSentence(t, who.sayInWindow)
-			if !strings.Contains(who.say, "in the Code Goblins window") || strings.Contains(who.sayInWindow, "in the Code Goblins window") || !strings.Contains(who.sayInWindow, "open it again from the Start menu") {
+			if !strings.Contains(who.say, "in the Code Goblins window") || strings.Contains(who.sayInWindow, "in the Code Goblins window") || !strings.Contains(who.sayInWindow, "open Code Goblins again from the Start menu") {
 				t.Errorf("a browser is told %q and his window %q, want the browser sent to his window, and the window, which cannot be sent to itself, told to open again", who.say, who.sayInWindow)
 			}
 		})
@@ -444,7 +444,7 @@ func TestABoardIsToldOneShortSentenceAndTheCEOWhatFailed(t *testing.T) {
 	if err := json.Unmarshal([]byte(failedBody), &failed); err != nil {
 		t.Fatal(err)
 	}
-	if refusedCode != http.StatusForbidden || refused.Error != "Quit Code Goblins from its tray icon, open it again from the Start menu, then switch AFK there." {
+	if refusedCode != http.StatusForbidden || refused.Error != "Quit the window from its tray icon, open Code Goblins again from the Start menu, then switch AFK there." {
 		t.Errorf("POST off from his window under an agent = %d %q, want the one sentence his window shows", refusedCode, refused.Error)
 	}
 	if failedCode != http.StatusConflict || failed.Error != "Turn AFK off to reset its switch, which cannot be read." {
@@ -455,7 +455,7 @@ func TestABoardIsToldOneShortSentenceAndTheCEOWhatFailed(t *testing.T) {
 	if err != nil || len(pending) != 2 {
 		t.Fatalf("the CEO's queue = %+v, %v, want the refusal and the failure", pending, err)
 	}
-	if !strings.Contains(pending[0].Detail, "A press of AFK mode's switch on a board was refused") || !strings.Contains(pending[0].Detail, "under an agent harness (claude.exe pid 21820)") || !strings.Contains(pending[0].Detail, "The board told him: Quit Code Goblins") {
+	if !strings.Contains(pending[0].Detail, "A press of AFK mode's switch on a board was refused") || !strings.Contains(pending[0].Detail, "under an agent harness (claude.exe pid 21820)") || !strings.Contains(pending[0].Detail, "The board told him: Quit the window") {
 		t.Errorf("the CEO is told %q, want what the supervisor found and what the board told him", pending[0].Detail)
 	}
 	if !strings.Contains(pending[1].Detail, "failed") || !strings.Contains(pending[1].Detail, "cannot be read") {

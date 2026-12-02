@@ -271,7 +271,7 @@ const DETACHED_HOLD = /^HEAD is detached at (\S+), so typing is held: (.+?)\.?$/
 export function typingHeldReason(raw: string): string {
   if (GATE_CUSTODY.test(raw)) return "The review gate owns this goblin's work right now, so typing is paused. Reconnect to watch the screen.";
   const detached = raw.match(DETACHED_HOLD);
-  if (detached) return `This goblin's worktree is on a detached HEAD at ${detached[1]}, so typing is held: ${detached[2]}. Reconnect to watch the screen.`;
+  if (detached) return `This goblin's working copy is on no branch at ${detached[1]}, so typing is held: ${detached[2]}. Reconnect to watch the screen.`;
   return raw;
 }
 

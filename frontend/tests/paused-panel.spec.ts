@@ -60,12 +60,15 @@ async function open(page: Page, goblins: object[], name: string) {
 }
 
 // A card is found by its goblin's name, since another's status can name the
-// same goblin as the one it waits on.
+// same goblin as the one it waits on. A goblin paused until a time is a row
+// of Tasks' Scheduled list instead (#3119).
 async function select(page: Page, name: string) {
   // On a phone an open panel covers the board, and Back returns to it.
   const back = page.getByRole("button", { name: "Back to Board", exact: true });
   if (await back.count()) await back.click();
-  await page.locator(".task-card").filter({ has: page.locator(".card-title").filter({ hasText: name }) }).first().click();
+  const card = page.locator(".task-card").filter({ has: page.locator(".card-title").filter({ hasText: name }) });
+  const row = page.getByRole("region", { name: "Scheduled", exact: true }).getByRole("button", { name: new RegExp("^" + name + " - ") });
+  await card.or(row).first().click();
   await expect(page.locator("#panel-title")).toContainText(name);
   return openTaskList(page);
 }

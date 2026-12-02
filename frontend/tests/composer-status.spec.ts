@@ -453,7 +453,7 @@ for (const style of ["modern"]) {
       await expect(field(page)).toBeVisible();
       // Why messages queue shows once over the box, and goes by itself.
       const note = box(page).locator(".composer-banner");
-      await expect(note).toHaveText("Detached worktree. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
+      await expect(note).toHaveText("Working copy on no branch. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
       const draft = "A draft to retain while the branch is recovered. ".repeat(18);
       await field(page).fill(draft);
       await field(page).focus();
@@ -532,7 +532,7 @@ test("a detached hold said while the Task view shows says so over the box when h
   await views.getByRole("button", { name: "Task", exact: true }).click();
   await expect(box(page)).toBeHidden();
   relay.say({ type: "held", reason: "HEAD is detached at eb020be993b5, so typing is held: pipeline: HEAD has moved since the worktree was made" });
-  await expect(page.locator(`section[aria-label="Messages to ${NAME}"] [role="status"]`)).toHaveText("Detached worktree. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
+  await expect(page.locator(`section[aria-label="Messages to ${NAME}"] [role="status"]`)).toHaveText("Working copy on no branch. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
   // He stays on the Task view longer than a banner lasts, 4 s and its fade.
   await page.waitForTimeout(5000);
 
@@ -541,5 +541,5 @@ test("a detached hold said while the Task view shows says so over the box when h
 
   // Assert
   await expect(box(page)).toHaveAttribute("data-queues", "");
-  await expect(box(page).locator(".composer-banner")).toHaveText("Detached worktree. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
+  await expect(box(page).locator(".composer-banner")).toHaveText("Working copy on no branch. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made.");
 });

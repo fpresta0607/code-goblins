@@ -157,15 +157,22 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
 	// which leaves the fleet running. The supervisor leaves it before it lets
-	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
-	// ends before its supervisor runs leaves it here. An example board owns
-	// none.
+	// the watcher lock go (supervisor.Options.LeaveFleet), unless a quit
+	// ended the fleet, which then ends with this process so the next
+	// supervisor finds it ended. A serve that ends before its supervisor
+	// runs leaves it here. An example board owns none.
+	var fleet *supervisor.Fleet
 	var fleetEnded time.Time
 	leaveFleet := func() {}
 	if !*example {
-		fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
+		fleet, fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
 	}
-	defer leaveFleet()
+	isSupervised := false
+	defer func() {
+		if !isSupervised {
+			leaveFleet()
+		}
+	}()
 	config := watch.ConfigFromEnv(h)
 	if config.Cleanup != nil {
 		config.Cleanup()
@@ -353,11 +360,13 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		KeyPages:       keyPages,
 		RestartWindows: restartWindows,
 		EndHeavyRuns:   supervisor.EndHeavyRuns,
+		Fleet:          fleet,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	isSupervised = true
 	defer s.Close()
 	// goblins finds the board through this record; the supervisor holds the
 	// singleton by now, so no other one can be writing it.
