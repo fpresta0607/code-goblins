@@ -3,6 +3,7 @@ package codegoblins
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -142,7 +143,9 @@ func goWorkflowTable(t *testing.T) gatetest.JobTable {
 // packages the other jobs run, each a package with tests, and a job runs all
 // of its package's tests unless the jobs that share the package split its
 // tests in table order: each runs the tests its pattern matches and skips
-// what the jobs before it run, and the last skips what all of them run.
+// what the jobs before it run, and the last skips what all of them run. The
+// package's own tests hold the split to that: each is run by exactly one of
+// its jobs, and no job of the split runs none of them.
 func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 	// Arrange
 	shards := goWorkflowTable(t).Go
@@ -191,6 +194,49 @@ func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 				t.Errorf("job %q runs %q and skips %q of %s, want it to skip %q, what the jobs before it run, and to run a pattern of its own unless it is the package's last job", shard.Shard, shard.Run, shard.Skip, dir, want)
 			}
 			before = append(before, shard.Run)
+		}
+		if len(in) < 2 {
+			continue
+		}
+		sources, err := filepath.Glob(filepath.Join(filepath.FromSlash(dir), "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		testFunction := regexp.MustCompile(`(?m)^func (Test\w*)\(\w* ?\*testing\.T\)`)
+		names := map[string]bool{}
+		for _, source := range sources {
+			text, err := os.ReadFile(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, match := range testFunction.FindAllStringSubmatch(string(text), -1) {
+				names[match[1]] = true
+			}
+		}
+		// As go test reads them, an empty run runs every test and an empty
+		// skip skips none.
+		runs, skips := map[string]*regexp.Regexp{}, map[string]*regexp.Regexp{}
+		for _, shard := range in {
+			runs[shard.Shard] = regexp.MustCompile(shard.Run)
+			skips[shard.Shard] = regexp.MustCompile(cmp.Or(shard.Skip, "^$"))
+		}
+		ran := map[string]int{}
+		for name := range names {
+			var by []string
+			for _, shard := range in {
+				if runs[shard.Shard].MatchString(name) && !skips[shard.Shard].MatchString(name) {
+					by = append(by, shard.Shard)
+					ran[shard.Shard]++
+				}
+			}
+			if len(by) != 1 {
+				t.Errorf("%s %s is run by jobs %v, want exactly one", dir, name, by)
+			}
+		}
+		for _, shard := range in {
+			if ran[shard.Shard] == 0 {
+				t.Errorf("job %q runs none of the %d tests of %s", shard.Shard, len(names), dir)
+			}
 		}
 	}
 }
@@ -308,10 +354,11 @@ func TestGoWorkflowTimesKeystrokesInAJobOfTheirOwn(t *testing.T) {
 }
 
 // cmd/goblins's tests wait on real processes, which no faster runner shortens.
-// Split in two, its second job's tests took 14 to 17 minutes of go test's
-// 20-minute limit, and a slow runner took that job past it. Three jobs, the
-// last two near halves of that time, leave each well under the limit.
-func TestGoWorkflowSplitsCmdCeoIntoThreeJobs(t *testing.T) {
+// Split in three, its A to H job's tests took 16 to 20 minutes of go test's
+// 20-minute limit, and slow runners took that job past it (#2910). Eight jobs,
+// with the update tests and the TestGate tests in jobs of their own, leave
+// each well under the limit.
+func TestGoWorkflowSplitsCmdGoblinsIntoEightJobs(t *testing.T) {
 	// Arrange
 	shards := goWorkflowTable(t).Go
 
@@ -324,8 +371,8 @@ func TestGoWorkflowSplitsCmdCeoIntoThreeJobs(t *testing.T) {
 	}
 
 	// Assert
-	if len(jobs) != 3 {
-		t.Errorf("cmd/goblins is tested by jobs %v, want three", jobs)
+	if len(jobs) != 8 {
+		t.Errorf("cmd/goblins is tested by jobs %v, want eight", jobs)
 	}
 }
 
