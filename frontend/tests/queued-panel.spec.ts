@@ -167,9 +167,9 @@ test("Remove asks first, then takes the task out of the queue and keeps its brie
   await dialog.getByRole("button", { name: "Remove from queue" }).click();
   await expect.poll(() => posted.map((request) => request.path)).toEqual(["/api/tasks/lifecycle"]);
   expect(posted[0].body).toMatchObject({ task: "queued-one", generation: "", revision: "q1", action: "stop" });
-  const tasks = page.getByRole("region", { name: "Tasks", exact: true });
-  await expect(tasks.locator(".task-card-shell")).toHaveCount(1);
-  await expect(card(page, "queued-one").and(tasks.locator(".task-card-shell"))).toHaveCount(0);
+  const queue = page.getByRole("region", { name: "Up next", exact: true });
+  await expect(queue.locator(".task-card-shell")).toHaveCount(1);
+  await expect(card(page, "queued-one").and(queue.locator(".task-card-shell"))).toHaveCount(0);
   await expect(panel(page).locator(".lifecycle-details li")).toHaveText(["Task brief"]);
 });
 

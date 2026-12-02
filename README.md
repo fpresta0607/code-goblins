@@ -61,16 +61,16 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 ### Give the CEO its first task
 
 1. Open **Code Goblins** from the Start menu, or run `goblins --board`.
-2. Open the **CEO** panel and tell it which repository to use and what result you want.
+2. The board opens on **Home**, your chat with the CEO: tell it which repository to use and what result you want.
    For example: “In my trail-notes repository, add a search box for saved walks. Keep the current design, test empty results and open a pull request for review.”
-3. Follow the task cards as the CEO queues and dispatches the work.
+3. Follow the task cards on **Board** as the CEO queues and dispatches the work.
    Click a goblin to open its conversation; choose **Task** for its workspace, controls, changes and history.
 4. Send a follow-up to the CEO or that goblin when you want to steer it.
    Open **Command Center** when the app needs a decision, sign-in, review or command from you.
 5. Inspect **Task → Changes** and the pull request, give feedback and tell the CEO when to merge.
    Closing a panel or the window leaves the work running.
 
-The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it.
+The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO in **Modern Chat**.
 For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
 You can also choose Classic under **Task → Workspace → Chat**.
 The hero above shows Modern selected.
@@ -79,7 +79,7 @@ The hero above shows Modern selected.
 
 ### Follow a goblin
 
-**Board** groups work into **Tasks**, **In progress** and **Completed**, with paused goblins in their own **Paused** group under In progress.
+**Board** groups work into **Tasks**, **In progress** and **Completed**, with only running work in In progress: Tasks lists the queue under **Up next**, paused goblins under **Waiting**, and work held until a time with the scheduled asks under **Scheduled**.
 Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Connectors** for what the fleet can reach.
 The memory and disk meters show whether the machine has room for more work.
 A goblin whose heavy test run waits for room on the machine says so on its card, such as **2nd in line for the machine**, and goes on when its turn comes.
