@@ -13,4 +13,3 @@
 .schedule-when.paused { color: var(--amber); }
 .schedule-sub { grid-column: 2 / 4; min-width: 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
 .schedule-kind { margin-right: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: .75rem; }
-.task-group-note { color: var(--muted); font-size: .8125rem; font-weight: 600; }

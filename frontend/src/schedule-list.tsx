@@ -17,9 +17,8 @@ export function ScheduleList({ snapshot, now, selected, onSelect }: {
   const [isOpen, setIsOpen] = useState(false);
   const rows = scheduleRows(snapshot, now);
   if (!rows.length) return null;
-  const paused = rows.filter((row) => row.when === "Paused").length;
   return <section className="task-group schedule-list" aria-label="Scheduled">
-    <h3 className="column-divider">Scheduled<span className="column-count">{rows.length}</span>{paused > 0 && <span className="task-group-note">{rows.length - paused} on · {paused} paused</span>}</h3>
+    <h3 className="column-divider">Scheduled<span className="column-count">{rows.length}</span></h3>
     <ul>
       {rows.map((row) => <li key={row.key}>
         <button className={"schedule-row" + (row.task && row.task.id === selected ? " selected" : "")} onClick={(event) => row.task ? onSelect(row.task, event.currentTarget) : setIsOpen(true)}>

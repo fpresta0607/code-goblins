@@ -19,7 +19,7 @@ for (const width of [1440, 390, 320]) {
     await page.goto("/");
     await page.getByRole("button", { name: "Board", exact: true }).click();
     const schedule = page.getByRole("region", { name: "Tasks", exact: true }).getByRole("region", { name: "Scheduled", exact: true });
-    await expect(schedule.getByRole("heading")).toHaveText("Scheduled21 on · 1 paused");
+    await expect(schedule.getByRole("heading")).toHaveText("Scheduled2");
     const opener = schedule.getByRole("button", { name: /^pull-requests/ });
     await expect(opener).toContainText("Next Mon 7:00 AM");
     await expect(schedule.getByRole("button", { name: /^weekly-audit/ })).toContainText("Paused");

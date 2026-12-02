@@ -1,4 +1,5 @@
 import type { ScheduledAsk, Snapshot, Task } from "./types.ts";
+import { cardDate } from "./cards.ts";
 import { resumeOrder } from "./start.ts";
 import { goblinName } from "./task-words.ts";
 import { taskColumn } from "./workflow.ts";
@@ -10,11 +11,13 @@ export interface ScheduleRow { key: string; kind: "Task" | "Ask"; name: string; 
 // Where a task sits in Tasks (#3119): Scheduled while it is held until a time
 // still ahead, Up next while it is queued, in the order the supervisor starts
 // the queue, a task held by what it waits on last, and Waiting while its
-// goblin is paused, whatever it waits for. A task outside Tasks has no group.
+// goblin is paused, whatever it waits for. A goblin paused until a time that
+// is resuming, or whose Resume waits its turn, is Waiting, on top as it
+// resumes first. A task outside Tasks has no group.
 export function taskGroup(task: Task, now: number): TaskGroup {
   if (taskColumn(task) !== "Tasks") return "";
-  if (startTime(task) > now) return "Scheduled";
-  return task.phase === "queued" ? "Up next" : "Waiting";
+  if (task.phase === "queued") return startTime(task) > now ? "Scheduled" : "Up next";
+  return startTime(task) > now && task.phase !== "resuming" && !task.asked ? "Scheduled" : "Waiting";
 }
 
 // The paused goblins Waiting shows, top first as they resume.
@@ -53,11 +56,9 @@ function startTime(task: Task): number {
 export function startsAt(at: string, now: number): string {
   const date = new Date(at);
   const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const day = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate());
-  const days = Math.round((day(date) - day(new Date(now))) / 86_400_000);
-  if (days === 0) return time;
-  if (Math.abs(days) <= 6) return date.toLocaleDateString(undefined, { weekday: "short" }) + " " + time;
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ", " + time;
+  const day = cardDate(date, now);
+  if (day === time) return time;
+  return day + (/\d/.test(day) ? ", " : " ") + time;
 }
 
 // The one schedule list, laid out as Infinitary lays out its automations:

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { queueOrder, scheduleRows, startsAt, taskGroup } from "./task-placement.ts";
+import { queueOrder, scheduleRows, startsAt, taskGroup, waiting } from "./task-placement.ts";
 import { taskStatus } from "./task-status.ts";
 import { parseSnapshot, type Snapshot } from "./types.ts";
 import { taskColumn } from "./workflow.ts";
@@ -59,10 +59,29 @@ test("a task in Tasks is up next in the queue, a paused goblin waiting, or sched
     ["a goblin paused by the owner", paused("jon", { reason: "overlord", until: "" }), "Waiting"],
     ["a goblin pausing", paused("kim", { reason: "overlord", until: "" }, "pausing"), "Waiting"],
     ["a goblin resuming", paused("lee", { reason: "overlord", until: "" }, "resuming"), "Waiting"],
+    ["a goblin paused until a time ahead that the owner resumed early", paused("nia", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }, "resuming"), "Waiting"],
+    ["a goblin paused until a time ahead whose Resume waits its turn", { ...paused("oli", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }), asked: true }, "Waiting"],
   ] as const) {
     assert.equal(placeOf(task).group, group, name);
   }
   assert.equal(placeOf(goblin("max")).group, "", "a task outside Tasks has no group");
+});
+
+test("a goblin paused until a time that is resuming, or whose Resume waits its turn, leaves the schedule and is on top of Waiting", () => {
+  for (const [name, task] of [
+    ["resuming", paused("build", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }, "resuming")],
+    ["asked to resume", { ...paused("build", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }), asked: true }],
+  ] as const) {
+    // Arrange
+    const snapshot = snapshotOf([paused("memory", { reason: "memory", until: "" }), task]);
+
+    // Act
+    const shown = waiting(snapshot, NOW);
+
+    // Assert
+    assert.deepEqual(shown.map((item) => item.id), ["build", "memory"], name);
+    assert.deepEqual(scheduleRows(snapshot, NOW), [], name);
+  }
 });
 
 test("a waiting task says what it waits on", () => {

@@ -1,4 +1,4 @@
-import { expect, holdStream, type Page, test } from "./site";
+import { expect, holdStream, type Locator, openTaskList, type Page, test } from "./site";
 
 // The Overlord, 2026-12-02, of a build held for a later night that sat under
 // Paused in In progress for days: "in progress shouldn't have a paused
@@ -29,14 +29,24 @@ const ASKS = [
 
 test.use({ timezoneId: "America/Chicago", locale: "en-US" });
 
-async function open(page: Page, style: string) {
+interface Posted { path: string; body: Record<string, unknown> }
+
+// Opens the board on a stream that stays open. The returned list collects
+// what the board asked the supervisor to change.
+async function open(page: Page, style: string, tasks: object[] = TASKS) {
+  const posted: Posted[] = [];
   await page.addInitScript((chosen) => localStorage.setItem("ceo-chat-style", chosen), style);
   await page.clock.setFixedTime(NOW);
-  await holdStream(page, { healthy: true, instance: "fixture", ceo_runs: true, revision: 1, attention: [], tasks: TASKS, scheduled_asks: ASKS });
-  await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: { error: "No fixture for this resource" } }));
+  await holdStream(page, { healthy: true, instance: "fixture", ceo_runs: true, revision: 1, attention: [], tasks, scheduled_asks: ASKS });
+  await page.route("**/api/**", async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ status: 404, json: { error: "No fixture for this resource" } });
+    posted.push({ path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
+    await route.fulfill({ json: { revision: 2 } });
+  });
   await page.goto("/");
   await expect(page.locator(".board-column").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  return posted;
 }
 const column = (page: Page, name: string) => page.locator(".task-board").getByRole("region", { name, exact: true });
 const titles = (page: Page, region: string) => column(page, "Tasks").getByRole("region", { name: region, exact: true }).locator(".card-title");
@@ -95,4 +105,64 @@ test("a held task's row opens its panel, and an ask's row opens the scheduled as
   await expect(page.locator("#panel-title")).toHaveText("genesis-build");
   await schedule.getByRole("button", { name: /^weekly-audit/ }).click();
   await expect(page.getByRole("dialog", { name: "Scheduled asks" })).toBeVisible();
+});
+
+// Drags a card by its title until its middle is above the middle of another.
+async function drag(page: Page, card: Locator, over: Locator) {
+  const title = card.locator(".card-title");
+  await title.scrollIntoViewIfNeeded();
+  const from = (await title.boundingBox())!, to = (await over.boundingBox())!;
+  const start = { x: from.x + 24, y: from.y + 12 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x, start.y + 12, { steps: 3 });
+  await expect(card).toHaveClass(/dragging/);
+  await page.mouse.move(start.x, to.y + 4, { steps: 8 });
+  await page.mouse.up();
+}
+
+// The supervisor saves an order only when it names every queued task, so a
+// drop in Up next saves the whole queue with the task held until a time in
+// the place the queue holds it.
+test("a drop in Up next saves the whole queue, the task held until a time kept in its place", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  const queue = [task("queued-a", "queued", { generation: "", brief: true }), TASKS[1], task("queued-b", "queued", { generation: "", brief: true })];
+  const posted = await open(page, "modern", queue);
+  const upNext = column(page, "Tasks").getByRole("region", { name: "Up next", exact: true });
+  await expect(upNext.locator("[data-sort-id]")).toHaveCount(2);
+
+  // Act
+  await drag(page, upNext.locator("[data-sort-id='queued-b']"), upNext.locator("[data-sort-id='queued-a']"));
+
+  // Assert
+  await expect.poll(() => posted).toEqual([{ path: "/api/order", body: { list: "queued", order: ["queued-b", "queued-later", "queued-a"] } }]);
+});
+
+// Outside the board, the CEO's Task view lists the schedule under the queue,
+// and beside the board it leaves the schedule to the Tasks column (#3119).
+test("the CEO's Task view lists the schedule only where no Tasks column shows it, and its rows open the task and the asks", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 1600 });
+  await open(page, "modern");
+  await page.keyboard.press("Control+Alt+1");
+  await openTaskList(page);
+  const queue = page.locator(".context-pane").getByRole("region", { name: "Queued tasks", exact: true });
+  await expect(queue.getByText("queued-one", { exact: true })).toBeVisible();
+  await expect(queue.getByRole("region", { name: "Scheduled", exact: true })).toHaveCount(0);
+
+  // Act
+  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await openTaskList(page);
+
+  // Assert
+  const schedule = queue.getByRole("region", { name: "Scheduled", exact: true });
+  await expect(schedule.getByRole("button")).toHaveCount(4);
+  await expect(schedule.getByRole("button", { name: /^queued-later/ })).toContainText("Starts Mon 8:00 AM");
+  await expect(schedule.getByRole("button", { name: /^morning-summary/ })).toContainText("Next Thu 8:00 AM");
+  await schedule.getByRole("button", { name: /^weekly-audit/ }).click();
+  await expect(page.getByRole("dialog", { name: "Scheduled asks" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await schedule.getByRole("button", { name: /^genesis-build/ }).click();
+  await expect(page.locator("#panel-title")).toHaveText("genesis-build");
 });
