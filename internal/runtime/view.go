@@ -426,6 +426,9 @@ func renderStorage(out *writer, report Report) {
 		out.row("the gate's home", "not measured yet; the janitor's hourly sweep measures it")
 	} else {
 		out.row("the gate's home at "+strings.Join(sweep.Gate.Folders, " and ")+", as the janitor measured it at "+stamp(sweep.Time), Bytes(sweep.Gate.Bytes))
+		for _, part := range sortedKeys(sweep.Gate.Parts) {
+			out.row("the gate's home: "+text(part), Bytes(sweep.Gate.Parts[part]))
+		}
 	}
 	out.row("Docker's share", Bytes(report.Headroom.DockerTotal()))
 	out.line("")
@@ -466,6 +469,13 @@ func renderStorage(out *writer, report Report) {
 	record := report.Janitor
 	out.line(fmt.Sprintf("The janitor last swept at %s: removed %d item(s), freeing %s; kept %d it must not touch; %d stray item(s) reported.",
 		record.Time.Format(time.RFC3339), len(record.Removed), Bytes(record.Freed()), len(record.Kept), len(record.Strays)))
+	freed := map[string]int64{}
+	for _, item := range record.Removed {
+		freed[item.Kind] += item.Bytes
+	}
+	for _, kind := range sortedKeys(freed) {
+		out.line("- freed from " + text(kind) + ": " + Bytes(freed[kind]))
+	}
 	for _, stray := range record.Strays {
 		out.line("- stray: " + text(stray.Path) + " (" + text(stray.Detail) + ")")
 	}
@@ -486,7 +496,7 @@ func renderStorage(out *writer, report Report) {
 	}
 }
 
-func sortedKeys(group map[string]int64) []string {
+func sortedKeys[V any](group map[string]V) []string {
 	keys := make([]string, 0, len(group))
 	for key := range group {
 		keys = append(keys, key)

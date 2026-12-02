@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
@@ -562,6 +563,10 @@ type Policy struct {
 	// names, such as a Pi lane over OpenRouter that runs small work once
 	// every Claude account is at its floor (#3033).
 	LastResort LastResort `json:"last_resort,omitzero"`
+	// Decide names the small model goblins decide asks its closed-set
+	// questions, and the environment variable that holds the user's own key
+	// for it. With no model it is off (#3034).
+	Decide decide.Settings `json:"decide,omitzero"`
 	// Path is where it was loaded from; not serialized.
 	Path string `json:"-"`
 }
