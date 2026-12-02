@@ -286,7 +286,7 @@ func TestAGateTurnWaitsForTheFloorTheHomeKeeps(t *testing.T) {
 
 			// Act
 			var says, stderr bytes.Buffer
-			turn, err := takeGateTurn(t.Context(), "goblins gate", &says, &stderr, available, "a test run", "", "", time.Minute, 50*time.Millisecond, 0, 0)
+			turn, err := takeGateTurn(t.Context(), "goblins gate", &says, &stderr, available, "a test run", "", "", false, time.Minute, 50*time.Millisecond, 0, 0)
 
 			// Assert
 			if err == nil {
@@ -314,7 +314,7 @@ func TestAGateTurnNamesItsTaskOnItsCard(t *testing.T) {
 
 	// Act
 	var says, stderr bytes.Buffer
-	turn, err := takeGateTurn(t.Context(), "goblins gate test", &says, &stderr, available, "a gate's Test step", "", "cg-gated", time.Minute, 50*time.Millisecond, 0, 0)
+	turn, err := takeGateTurn(t.Context(), "goblins gate test", &says, &stderr, available, "a gate's Test step", "", "cg-gated", false, time.Minute, 50*time.Millisecond, 0, 0)
 	if err != nil {
 		t.Fatalf("turn err = %v (said %q, stderr %q)", err, says.String(), stderr.String())
 	}

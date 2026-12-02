@@ -43,7 +43,7 @@ async function boxOf(page: Page, card: (typeof CARDS)[number]): Promise<Locator>
   await page.goto(`/tests/fixtures/${card.fixture}.html`);
   await card.open(page);
   const dialog = page.getByRole("dialog").last();
-  if (card.choose) await dialog.getByRole("radio", { name: new RegExp("^" + card.choose) }).check();
+  if (card.choose) await dialog.getByRole(card.name === "question card" ? "button" : "radio", { name: new RegExp("^" + card.choose) }).click();
   const box = dialog.getByRole("textbox", { name: card.box });
   await expect(box).toBeVisible();
   return box;

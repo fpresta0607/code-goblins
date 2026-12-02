@@ -82,6 +82,24 @@ print the exact approval link in your terminal. Turning remote access on times
 out that command instead of waiting forever; run with play, it waits in its
 terminal until you approve it or press Stop.
 
+## Another machine works for this board
+
+Another PC of yours, or a server, can work for this board, so its goblins run there and show here.
+Install Code Goblins on it and sign its Tailscale in to your account, untagged.
+Turn remote access on on this PC, then run `goblins link` here.
+It prints a link that pairs one machine, once, within ten minutes.
+Run `goblins join <link>` on the other machine.
+
+Each machine makes a key of its own, and the two trade only the public halves.
+The other machine keeps the board's key only when it matches the one the link names.
+From then on each signs what it sends, so the board hears only machines it paired.
+The other machine always calls the board through the board's private route on port 4311, and opens nothing itself.
+Nothing crosses the internet outside your tailnet.
+
+The CEO's Task panel lists each paired machine under Remote access.
+It says Connected while the machine checked in within the last 35 seconds, with its goblins and free memory, and Out of reach otherwise.
+`goblins link remove <machine>` cuts a machine off.
+
 ## Scrawl reviews
 
 Once Tailscale is on, **Scrawl reviews** shows under it, indented, as a switch
@@ -192,7 +210,10 @@ port 4311 inside the tailnet, and Code Goblins accepts only the exact saved
 HTTPS host and the signed-in owner's identity supplied by that local proxy.
 Other tailnet users, shared-node guests, tagged devices, missing identities and
 public Funnel requests are refused. A Tailscale ACL still governs which of the
-owner's devices may reach the PC. To list the machines to pick from, the board
+owner's devices may reach the PC. Under `/link/` the gate takes only a call
+with the owner's identity and no browser's Origin or fetch metadata, and hands
+it to the link, never to the board. The link pairs a machine with a one-use
+link and then hears only calls signed with that machine's own key. To list the machines to pick from, the board
 asks each of the owner's own machines in the tailnet, online and untagged, for
 its web app manifest over HTTPS on port 4311, through that machine's own gate,
 and reads only whether it names Code Goblins; it never proxies another machine's

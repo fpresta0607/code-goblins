@@ -60,7 +60,7 @@ test("keyboard resize and rotation keep the focused answer and actions reachable
   await page.goto(PRIVATE + "/tests/fixtures/command-scroll.html");
   await page.getByRole("button", { name: "Open", exact: true }).tap();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: "Other" }).tap();
+  await dialog.getByRole("button", { name: /^Other/ }).tap();
   const answer = dialog.getByRole("textbox", { name: "Your written answer" });
   await answer.tap();
   await answer.fill("Use the fixed shell");
