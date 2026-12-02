@@ -232,12 +232,13 @@ test("History marks who answered: you, the CEO, or the CEO while you were away",
   }
 });
 
-test("History gives the CEO's reason, or the CEO's answer his change replaced, on its own line", () => {
+test("History gives the CEO's reason, the CEO's answer his change replaced, or why another machine refused his change, on its own line", () => {
   const cases: [string, Record<string, unknown>, string][] = [
     ["the CEO's answer with a reason", { status: "succeeded", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, "Reason: Ship it Friday"],
     ["the CEO's answer without one", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, ""],
     ["his change to the CEO's answer", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", replaced_answer: "A" }, "Changed from A"],
     ["his written answer that reads like one", { status: "succeeded", answer_id: "x", answer: "A. but slower", answer_kind: "other", answered_by: "overlord" }, ""],
+    ["his change another machine refused", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", change_id: "change-1", change_refused: "desk did not take your change: select one of its choices" }, "desk did not take your change: select one of its choices"],
   ];
   for (const [name, fields, want] of cases) {
     const [candidate] = parseSnapshot({ healthy: true, questions: [question("q", "billing", "2026-09-24T00:10:00Z", "pending", fields)] }).questions ?? [];

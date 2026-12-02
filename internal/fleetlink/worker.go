@@ -117,6 +117,11 @@ type Worker struct {
 // from telling the board how the tasks it started for it stand.
 var errUntold = errors.New("this machine could not say how its tasks stand")
 
+// ErrNotYet marks a reply this machine cannot take for a moment, such as
+// one its own board failed to save, which the board sends again at the
+// next beat rather than keep as refused.
+var ErrNotYet = errors.New("this machine cannot take the reply yet")
+
 // Run beats now and every beatEvery until ctx ends, while this home works
 // for a board, so it joins without a restart. It says each new failure
 // once, and when it clears.
@@ -229,7 +234,12 @@ func (w *Worker) reply(replies []Reply) ([]Replied, error) {
 		case w.Reply == nil:
 			result.Error = "this machine takes no replies"
 		default:
-			if err := w.Reply(reply.Task, reply.Action); err != nil {
+			err := w.Reply(reply.Task, reply.Action)
+			if errors.Is(err, ErrNotYet) {
+				errs = append(errs, err)
+				continue
+			}
+			if err != nil {
 				result.Error = bounded(err.Error())
 			}
 		}

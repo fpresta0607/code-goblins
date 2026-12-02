@@ -261,9 +261,10 @@ export function answeredLabel(question: Question): string {
 const ceoReason = (question: Question) => question.answered_by === "ceo" && question.answered_option && question.answer.startsWith(question.answered_option + ". ")
   ? question.answer.slice(question.answered_option.length + 2) : "";
 
-// The line under an answer in History: the CEO's reason, or the answer his
-// change replaced.
+// The line under an answer in History: why another machine did not take his
+// change, the CEO's reason, or the answer his change replaced.
 export function answerReason(question: Question): string {
+  if (question.change_refused) return question.change_refused;
   if (question.replaced_answer) return "Changed from " + question.replaced_answer;
   const reason = ceoReason(question);
   return reason ? "Reason: " + reason : "";

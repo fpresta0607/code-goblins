@@ -916,6 +916,41 @@ func TestTheSameReplyAgainIsTheSameWhateverItsCharacters(t *testing.T) {
 	}
 }
 
+// A reply the machine cannot take for a moment is no refusal: the board
+// keeps it as it was and sends it again, and the machine takes it then.
+func TestAReplyAMachineCannotTakeForAMomentIsSentAgain(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	var taken []string
+	desk.worker.Reply = func(task string, _ json.RawMessage) error {
+		taken = append(taken, task)
+		if len(taken) == 1 {
+			return fmt.Errorf("%w: supervisor persistence failed", ErrNotYet)
+		}
+		return nil
+	}
+	if err := f.board.Reply("task", "answer-1", json.RawMessage(`{"text":"Postgres"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	busyErr := desk.worker.Beat(context.Background())
+	desk.beat(t)
+	kept, keptErr := f.board.Replies()
+	desk.beat(t)
+	left, leftErr := f.board.Replies()
+
+	// Assert
+	if !errors.Is(busyErr, ErrNotYet) || keptErr != nil || len(kept) != 1 || kept[0].Error != "" {
+		t.Errorf("a beat whose reply the desk could not take yet = %v, and the board keeps %+v (%v), want it kept as it was", busyErr, kept, keptErr)
+	}
+	if leftErr != nil || len(left) != 0 || !slices.Equal(taken, []string{"task", "task"}) {
+		t.Errorf("the board keeps %+v (%v) and the desk took %q, want it taken at the next beat", left, leftErr, taken)
+	}
+}
+
 // A machine that takes no replies refuses each one it is sent, and takes
 // none from a board's answer that it cannot check.
 func TestAMachineTakesNoReplyItCannotCheck(t *testing.T) {

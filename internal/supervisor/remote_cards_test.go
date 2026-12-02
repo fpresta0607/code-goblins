@@ -3,10 +3,12 @@ package supervisor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -361,6 +363,116 @@ func TestAMachineTakesAReplyOnlyForACardOfItsTask(t *testing.T) {
 				t.Errorf("TakeReply = %v and the question holds %q, want it refused as %q with nothing queued", err, own.AnswerID, c.refused)
 			}
 		})
+	}
+}
+
+// His change of an answer to the other machine's question is the answer
+// here from the moment he makes it, as on his own board, and a change that
+// machine refuses leaves the answer it keeps, with why.
+func TestHisChangeOfAnAnswerOnTheOtherMachineStandsAsThatMachineKeepsIt(t *testing.T) {
+	// Arrange
+	board, link, desk, worker := pairedHomes(t)
+	if err := link.Place(fleetlink.Placement{ID: "remote-1", Machine: "desk", Project: "demo", Brief: "# Brief", Title: "Fix the total"}); err != nil {
+		t.Fatal(err)
+	}
+	beatUntil(t, worker, func() bool {
+		placed, _, _ := link.Placed("remote-1")
+		return placed.State == fleetlink.Started
+	})
+	meta, err := state.ReadTaskMeta(desk.Store.Home.State, "remote-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := Question{ID: "notify-remote-1-3", Identity: goblinIdentity(meta), Text: "Which database?", Options: []string{"SQLite", "Postgres"}, CreatedAt: time.Now().UTC(), Status: "pending", Task: "remote-1", Generation: "g1", Seq: 3}
+	if err := desk.Store.acceptQuestion(asked); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHTTP(board, "board.local", nil)
+	press := func(id, kind, text string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]string{"id": id, "kind": kind, "question_id": asked.ID, "generation": asked.Identity, "answer_kind": "option", "text": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code := boardRequest(handler, "POST", "/api/actions", string(body)).Code; code != http.StatusAccepted {
+			t.Fatalf("his %s %q answered %d, want it taken", kind, text, code)
+		}
+	}
+	shown := func() Question {
+		t.Helper()
+		if err := board.ingestRemoteCards(); err != nil {
+			t.Fatal(err)
+		}
+		items, _ := board.Items()
+		if at := slices.IndexFunc(items.Questions, func(q Question) bool { return q.ID == asked.ID }); at >= 0 {
+			return items.Questions[at]
+		}
+		return Question{}
+	}
+	replied := func(isDone func([]fleetlink.Reply) bool) func() bool {
+		return func() bool {
+			replies, err := link.Replies()
+			return err == nil && isDone(replies)
+		}
+	}
+	beatUntil(t, worker, func() bool { return shown().ID != "" })
+
+	// Act
+	press("answer-1", "goblin_answer", "Postgres")
+	press("change-1", "answer_change", "SQLite")
+	changing := shown()
+	beatUntil(t, worker, replied(func(replies []fleetlink.Reply) bool { return len(replies) == 0 }))
+	press("change-2", "answer_change", "MySQL")
+	beatUntil(t, worker, replied(func(replies []fleetlink.Reply) bool { return len(replies) == 1 && replies[0].Error != "" }))
+	refused := shown()
+
+	// Assert
+	if changing.Status != "queued" || changing.Answer != "SQLite" || changing.ChangeID != "change-1" || changing.AnswerID == "" {
+		t.Errorf("while his change goes the card is %q %q, change %q, answer %q, want it on its way with his changed answer", changing.Status, changing.Answer, changing.ChangeID, changing.AnswerID)
+	}
+	if refused.Answer != "SQLite" || refused.ChangeID != "change-2" || refused.ChangeRefused != "desk did not take your change: select one of its choices" {
+		t.Errorf("after the desk refused his change the card holds %q, change %q, %q, want the answer the desk keeps, with why", refused.Answer, refused.ChangeID, refused.ChangeRefused)
+	}
+}
+
+// A board that cannot save for a moment, as one whose file a scanner holds
+// cannot, leaves his reply for the machine's next beat rather than refuse
+// it, and takes it then.
+func TestAReplyThisMachineCannotSaveForAMomentWaitsForItsNextBeat(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	meta, err := state.ReadTaskMeta(h.State, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := goblinIdentity(meta)
+	if err := store.acceptQuestion(Question{ID: "notify-task-1-3", Identity: identity, Text: "Which database?", Options: []string{"SQLite", "Postgres"}, CreatedAt: time.Now().UTC(), Task: "task-1", Generation: "g1", Seq: 3}); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{Store: store, Instance: "instance"}
+	reply := json.RawMessage(`{"id":"answer-1","kind":"goblin_answer","generation":"` + identity + `","question_id":"notify-task-1-3","answer_kind":"option","text":"Postgres"}`)
+	if err := os.Remove(store.path()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(store.path(), "held"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	busyErr := service.TakeReply("task-1", reply)
+	busy := store.Snapshot().Questions[0]
+	if err := os.RemoveAll(store.path()); err != nil {
+		t.Fatal(err)
+	}
+	takenErr := service.TakeReply("task-1", reply)
+	taken := store.Snapshot().Questions[0]
+
+	// Assert
+	if !errors.Is(busyErr, fleetlink.ErrNotYet) || busy.AnswerID != "" {
+		t.Errorf("a reply this board could not save = %v with the question holding %q, want it left for the next beat with nothing queued", busyErr, busy.AnswerID)
+	}
+	if takenErr != nil || taken.AnswerID != "answer-1" || taken.Status != "queued" {
+		t.Errorf("the reply again = %v and the question is %q %q, want his answer queued", takenErr, taken.Status, taken.AnswerID)
 	}
 }
 

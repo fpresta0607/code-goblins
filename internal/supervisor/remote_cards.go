@@ -114,7 +114,8 @@ func (s *Service) tailnetLink(link string) string {
 
 // TakeReply takes the Overlord's reply, given on the board this home works
 // for, to a card that task raised here, as this home's own board takes his
-// press on that card.
+// press on that card. A reply this home cannot save for a moment is
+// fleetlink.ErrNotYet, so the board sends it again.
 func (s *Service) TakeReply(task string, data json.RawMessage) error {
 	var reply cardReply
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -133,7 +134,11 @@ func (s *Service) TakeReply(task string, data json.RawMessage) error {
 	if !isTasks {
 		return fmt.Errorf("it answers no card of %s on this machine", task)
 	}
-	if _, err := s.Store.Queue(Action{ID: reply.ID, Kind: reply.Kind, Generation: reply.Generation, Text: reply.Text, QuestionID: reply.QuestionID, ReviewID: reply.ReviewID, AnswerKind: reply.AnswerKind}); err != nil {
+	_, err := s.Store.Queue(Action{ID: reply.ID, Kind: reply.Kind, Generation: reply.Generation, Text: reply.Text, QuestionID: reply.QuestionID, ReviewID: reply.ReviewID, AnswerKind: reply.AnswerKind})
+	if errors.Is(err, ErrStorage) || errors.Is(err, ErrDeferred) {
+		return fmt.Errorf("%w: %w", fleetlink.ErrNotYet, err)
+	}
+	if err != nil {
 		return err
 	}
 	s.publish(nil)
@@ -250,19 +255,25 @@ func newestReply(replies []fleetlink.Reply, task string, isCard func(cardReply) 
 
 // questionReplied is q as his newest reply to it leaves it while it waits on
 // him: on its way to its machine, or refused there with why, which closes
-// it as an answer that never arrived does.
+// it as an answer that never arrived does. His change of its answer goes
+// as the answer, as on his own board, and one its machine refused leaves
+// the answer that machine keeps, with why.
 func questionReplied(q Question, replies []fleetlink.Reply) Question {
 	reply, press, isReplied := newestReply(replies, q.Task, func(press cardReply) bool {
 		return press.QuestionID == q.ID && press.Generation == q.Identity
 	})
-	if !isReplied || !q.isOpen() {
-		return q
-	}
 	switch {
+	case !isReplied:
+	case !q.isOpen():
+		if reply.Error != "" && press.Kind == "answer_change" {
+			q.ChangeID, q.ChangeRefused = reply.ID, q.Machine+" did not take your change: "+reply.Error
+		}
 	case reply.Error != "":
 		q.Status, q.Message = "failed", q.Machine+" did not take your answer: "+reply.Error
 	case press.Kind == "goblin_answer":
 		q.Status, q.AnswerID, q.Answer, q.AnswerKind, q.Message = "queued", reply.ID, press.Text, press.AnswerKind, "Sent to "+q.Machine+"."
+	case press.Kind == "answer_change":
+		q.Status, q.AnswerID, q.ChangeID, q.Answer, q.AnswerKind, q.Message = "queued", reply.ID, reply.ID, press.Text, press.AnswerKind, "Sent to "+q.Machine+"."
 	case press.Kind == "question_clear":
 		q.Status, q.Message = "cleared", "You dismissed it: answered elsewhere or no longer needed."
 	}
