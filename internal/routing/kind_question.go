@@ -21,8 +21,39 @@ func KindQuestion() decide.Question {
 			{Value: string(Architecture), Meaning: "decide or change how parts of the system fit together across modules"},
 			{Value: string(Migration), Meaning: "move data, a schema, a store or a platform to a new form"},
 			{Value: string(Deployment), Meaning: "deploy, release or redeploy a service"},
-			{Value: string(Security), Meaning: "work on secrets, authentication, permissions or a vulnerability"},
+			{Value: string(Security), Meaning: "work on secrets, authentication, permissions, payments or a vulnerability"},
 			{Value: string(Rescue), Meaning: "rescue or salvage stalled, broken or abandoned work"},
 		},
 	}
+}
+
+// ClassifyAsking reads a brief as Classify does and asks which kind of task it
+// is too, with ask, which puts KindQuestion to the small model about AskText
+// of the brief. An answer replaces the rules' class and the risk that goes
+// with it, and no answer, below the floor or on any failure, leaves the
+// rules' reading as it is. The rules' complexity and verification reading
+// stay either way. The Delivery kind decides as in Classify: a Delivery
+// kind of scout is scout, so nothing is asked and the answer is the zero
+// Answer, and any other Delivery kind is never scout, so a scout answer for
+// it abstains with the kind as its reason.
+func ClassifyAsking(brief string, ask func(question decide.Question, state string) decide.Answer) (Assessment, decide.Answer) {
+	assessment := Classify(brief)
+	kind := deliveryKind(brief)
+	if kind == "scout" {
+		return assessment, decide.Answer{}
+	}
+	answer := ask(KindQuestion(), AskText(brief))
+	if answer.Outcome != decide.Answered {
+		return assessment, answer
+	}
+	if kind != "" && answer.Value == string(Scout) {
+		answer.Outcome, answer.Value, answer.Reason = decide.Abstained, "", "delivery kind "+kind
+		return assessment, answer
+	}
+	assessment.Class, assessment.Risk = TaskClass(answer.Value), "normal"
+	switch assessment.Class {
+	case Security, Migration, Architecture, Rescue:
+		assessment.Risk = "high"
+	}
+	return assessment, answer
 }

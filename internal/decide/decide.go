@@ -33,8 +33,9 @@ const (
 	// APISystemOne asks a decision model through TypeSafe's System One
 	// protocol, which OpenRouter serves at /systemone.
 	APISystemOne = "system-one"
-	// Timeout bounds one question, connection and answer together.
-	Timeout = 30 * time.Second
+	// Timeout bounds one question, connection and answer together. A spawn
+	// waits on it, and a decision takes about a second at most.
+	Timeout = 10 * time.Second
 	// maxReplyBytes bounds a reply read: a decision is a few hundred bytes.
 	maxReplyBytes = 64 << 10
 	// maxOutputTokens bounds a chat model's answer and its low reasoning.
