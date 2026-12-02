@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 import { Notice } from "./notice";
 import { age } from "./presentation";
 import { personaFor } from "./workflow";
-import { canPressDone, credentialHeading, fetchOffer, inputLabel, linkLabel, onThisMachine, readersOf, stepText, stillNeeded, storeCommand, storedHow, terminalNames, valueWarnings, whereItGoes } from "./credentials";
+import { canPressDone, credentialHeading, fetchOffer, inputLabel, linkLabel, listNames, onThisMachine, readersOf, stepText, stillAsked, stillNeeded, storeCommand, storedHow, terminalNames, valueWarnings, whereItGoes } from "./credentials";
 import { CredentialField } from "./credential-field";
 import { CredentialReplaceDialog } from "./credential-replace-dialog";
 import { RunTerminal } from "./run-terminal";
@@ -91,7 +91,7 @@ export function CredentialCard({ request, snapshot, connected, now, pager }: { r
   const commandBox = useRef<HTMLPreElement>(null);
   const local = onThisMachine(window.location.hostname);
   const open = request.state === "open";
-  const saved = (name: string) => request.saved.includes(name) || answered.includes(name);
+  const saved = (name: string) => !stillNeeded(request).includes(name) || answered.includes(name);
   const needed = stillNeeded(request).filter((name) => !answered.includes(name));
   const held = (name: string) => request.existing.includes(name) && !saved(name);
   const terminalOpen = (snapshot.runs || []).some((run) => run.credential_request === request.id && (run.state === "ready" || run.state === "running"));
@@ -187,9 +187,12 @@ export function CredentialCard({ request, snapshot, connected, now, pager }: { r
     } catch (failure: unknown) { return message(failure); }
     finally { setPressing(""); }
   };
-  const offer = open && local && request.fetch && request.fetch.names.some((name) => needed.includes(name)) ? request.fetch : null;
+  const offer = open && local && request.fetch && request.fetch.names.some((name) => needed.includes(name) && !request.existing.includes(name)) ? request.fetch : null;
   const inputs = [...request.names, ...request.plain];
   const sent = (name: string) => request.received.includes(name) || answered.includes(name);
+  // Once some inputs are in, the card names those it still waits for, a
+  // stored-before key among them until its new value is saved.
+  const missing = stillAsked(request).filter((name) => !answered.includes(name));
   const windowNote = request.window_state === "open" ? "Take the step on " + asker + "'s screen below, then press Hand back" + (canPressDone(request) ? " or Done." : ".")
     : request.window_state === "requested" ? "Opening " + asker + "'s browser at the page." : "";
   // A page without the clipboard, such as a board opened over plain http,
@@ -285,6 +288,7 @@ export function CredentialCard({ request, snapshot, connected, now, pager }: { r
         </tr>;
       })}</tbody>
     </table>}
+    {open && missing.length > 0 && missing.length < inputs.length && <p className="credential-still-needed" aria-live="polite"><Icon name="clock" />Still needed: {listNames(missing.map((name) => inputLabel(request, name)))}</p>}
     {open && needed.length > 0 && <div className="credential-terminal">
       <Icon name="terminal" />
       <div className="credential-terminal-text">
