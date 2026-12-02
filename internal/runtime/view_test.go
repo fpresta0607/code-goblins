@@ -379,6 +379,37 @@ func TestRenderMarkdownShowsTheGateHomeTheJanitorMeasured(t *testing.T) {
 	}
 }
 
+// The janitor's record names each part of the gate's home with its size, and
+// what the sweep freed by kind (#3025).
+func TestRenderMarkdownNamesTheGateHomesPartsAndWhatWasFreed(t *testing.T) {
+	// Arrange
+	report := Build(systemPath(`C:\dev\code-goblins`), reportFixture())
+	report.Janitor = &janitor.Record{
+		Time: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC),
+		Gate: &janitor.GateHome{Folders: []string{systemPath(`C:\Users\o\.no-mistakes`)}, Bytes: 30 << 30, Parts: map[string]int64{"tmp": 18 << 30, "repos": 12 << 30}},
+		Removed: []janitor.Item{
+			{Kind: "temp", Bytes: 3 << 30},
+			{Kind: "temp", Bytes: 1 << 30},
+			{Kind: "gate-move", Bytes: 16 << 30},
+		},
+	}
+
+	// Act
+	out := render(t, report)
+
+	// Assert
+	for _, line := range []string{
+		"| the gate's home: tmp | 18.0 GB |",
+		"| the gate's home: repos | 12.0 GB |",
+		"- freed from temp: 4.0 GB",
+		"- freed from gate-move: 16.0 GB",
+	} {
+		if !strings.Contains(out, line) {
+			t.Errorf("output is missing %q\n%s", line, out)
+		}
+	}
+}
+
 // The janitor's sweep of processes is read here: what it ended as a
 // terminal's own, and each process it left for the CEO with its pid, when it
 // started, the memory of its tree and its command.

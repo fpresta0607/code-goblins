@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useId, useRef } from "react";
 import { Icon } from "./Icon";
 import type { ScheduledAsk } from "./types";
 import "./actions-spend.css";
@@ -9,24 +8,10 @@ function localTime(time: string) {
   return <time dateTime={time}>{new Date(time).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>;
 }
 
-// The asks goblins schedule keeps for the CEO, on the CEO's row once there is
-// one: how many run, and a window that lists each rule, when it runs, its
-// project and ask, its next run and its last (#3038). The rules are changed
-// with goblins schedule, so the window only shows them.
-export function ScheduledAsks({ asks }: { asks?: ScheduledAsk[] }) {
-  const [isOpen, setIsOpen] = useState(false);
-  if (!asks?.length) return null;
-  const running = asks.filter((ask) => !ask.paused).length;
-  const label = `Scheduled asks: ${running} of ${asks.length} running`;
-  return <>
-    <button className="actions-spend-header scheduled-asks-header" aria-label={label} data-tip={label} aria-haspopup="dialog" aria-expanded={isOpen} onClick={() => setIsOpen(true)}>
-      <Icon name="clock" /><span>{running}/{asks.length}</span>
-    </button>
-    {isOpen && createPortal(<ScheduledAsksPanel asks={asks} onClose={() => setIsOpen(false)} />, document.body)}
-  </>;
-}
-
-function ScheduledAsksPanel({ asks, onClose }: { asks: ScheduledAsk[]; onClose: () => void }) {
+// The window of the scheduled asks the schedule list opens (#3038, #3119):
+// each rule, when it runs, its project and ask, its next run and its last.
+// The rules are changed with goblins schedule, so the window only shows them.
+export function ScheduledAsksPanel({ asks, onClose }: { asks: ScheduledAsk[]; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const title = useId();

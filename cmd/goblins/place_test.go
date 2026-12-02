@@ -50,14 +50,25 @@ func actAs(t *testing.T, h home.Home) {
 	t.Setenv("GOBLINS_PROJECTS_ROOT", "")
 }
 
-// The owner's word for #3031: a goblin started from this board runs on the
-// other machine. Two homes, each with its own GOBLINS_HOME and its own
-// checkout of demo, pair over the tailnet. The board's goblins spawn starts
-// nothing on this PC and sends the brief to the desk, whose own goblins
-// spawn starts the goblin in the desk's checkout, and the board hears it
-// started.
-func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
-	// Arrange
+// twoHomes is a board home and a desk home, each with its own GOBLINS_HOME
+// and its own checkout of demo, paired over the tailnet, once the board's
+// goblins spawn sent task to the desk and the desk's own goblins spawn
+// started it: what each spawn did, the desk's worker and the board's side
+// of the link.
+type twoHomes struct {
+	board, desk           home.Home
+	deskCheckout          string
+	boardExit             int
+	boardSaid, deskSaid   string
+	boardStart, deskStart *spawn.Request
+	worker                *fleetlink.Worker
+	link                  *fleetlink.Board
+}
+
+// startOnDesk runs the owner's word for #3031 between two homes, up to the
+// board hearing how the desk's start went.
+func startOnDesk(t *testing.T) twoHomes {
+	t.Helper()
 	asTheCEO(t)
 	board, desk := isolatedHome(t), isolatedHome(t)
 	boardCheckout := filepath.Join(t.TempDir(), "demo")
@@ -72,8 +83,6 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 	if exit := runWithRuntime([]string{"link", "runs-on", boardCheckout, "desk"}, &bytes.Buffer{}, &bytes.Buffer{}, testCommandRuntimeForHome(board)); exit != 0 {
 		t.Fatalf("runs-on exit %d", exit)
 	}
-
-	// Act
 	boardExit, boardSaid, boardStart := spawnTask(t, board, boardCheckout, brief)
 	actAs(t, desk)
 	var mu sync.Mutex
@@ -94,30 +103,44 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 	// The desk's free memory is this PC's in a test, which may be short, and
 	// is read only on Windows: here the desk has room.
 	worker.Admit = func() (string, error) { return "", nil }
+	homes := twoHomes{board: board, desk: desk, deskCheckout: deskCheckout, boardExit: boardExit, boardSaid: boardSaid, boardStart: boardStart, worker: worker, link: &fleetlink.Board{Dir: linkDir(board)}}
 	// The desk beats, at most a hundred times, until the board hears its
 	// start ended: it hears the task waits, takes and starts it, then says
 	// how the start went.
-	link := &fleetlink.Board{Dir: linkDir(board)}
 	for range 100 {
 		if err := worker.Beat(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		if placed, _, _ := link.Placed("task"); placed.State == fleetlink.Started || placed.State == fleetlink.Failed {
+		if placed, _, _ := homes.link.Placed("task"); placed.State == fleetlink.Started || placed.State == fleetlink.Failed {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-
-	// Assert
-	if boardExit != 0 || boardStart.ID != "" {
-		t.Fatalf("the board's spawn exit %d, started %+v here, said %s; want nothing started on this PC", boardExit, boardStart, boardSaid)
-	}
 	mu.Lock()
 	defer mu.Unlock()
-	if deskStart == nil || deskStart.ID != "task" || deskStart.Project != deskCheckout || deskStart.BriefPath != filepath.Join(desk.Data, "task", "brief.md") || deskStart.Harness != "codex" {
-		t.Fatalf("the desk started %+v, said %s; want task in its own checkout from its own copy of the brief on codex", deskStart, deskSaid)
+	homes.deskStart, homes.deskSaid = deskStart, deskSaid.String()
+	return homes
+}
+
+// The owner's word for #3031: a goblin started from this board runs on the
+// other machine. Two homes, each with its own GOBLINS_HOME and its own
+// checkout of demo, pair over the tailnet. The board's goblins spawn starts
+// nothing on this PC and sends the brief to the desk, whose own goblins
+// spawn starts the goblin in the desk's checkout, and the board hears it
+// started.
+func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
+	// Arrange and act
+	homes := startOnDesk(t)
+	board, desk := homes.board, homes.desk
+
+	// Assert
+	if homes.boardExit != 0 || homes.boardStart.ID != "" {
+		t.Fatalf("the board's spawn exit %d, started %+v here, said %s; want nothing started on this PC", homes.boardExit, homes.boardStart, homes.boardSaid)
 	}
-	placed, isPlaced, err := link.Placed("task")
+	if start := homes.deskStart; start == nil || start.ID != "task" || start.Project != homes.deskCheckout || start.BriefPath != filepath.Join(desk.Data, "task", "brief.md") || start.Harness != "codex" {
+		t.Fatalf("the desk started %+v, said %s; want task in its own checkout from its own copy of the brief on codex", start, homes.deskSaid)
+	}
+	placed, isPlaced, err := homes.link.Placed("task")
 	if err != nil || !isPlaced || placed.State != fleetlink.Started || placed.Machine != "desk" {
 		t.Errorf("the board says %+v (%v), want the task started on the desk", placed, err)
 	}
@@ -187,6 +210,64 @@ func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T)
 	}
 	if placed.State != fleetlink.Failed || !strings.Contains(placed.Error, "free memory is read only on Windows") || len(spawns) != 1 || len(machines) != 1 || machines[0].IsFull {
 		t.Errorf("the task is %s %q, the desk ran %q and is listed %+v; want it taken once and failed with what its start said, the desk never full", placed.State, placed.Error, spawns, machines)
+	}
+}
+
+// What the goblin started from this board on the other machine reports
+// shows on this board: the desk's own board reads the goblin's record and
+// its done report, the desk's served link tells the board at its next beat,
+// and the board shows the task with its pull request, as the desk says it
+// stands.
+func TestWhatTheGoblinOnTheOtherMachineReportsShowsOnThisBoard(t *testing.T) {
+	// Arrange
+	homes := startOnDesk(t)
+	if err := state.WriteTaskMeta(homes.desk.State, state.TaskMeta{ID: "task", Project: homes.deskCheckout, Worktree: homes.deskCheckout, Harness: "codex", Mode: "no-mistakes", Kind: "ship", Backend: "herdr", SpawnGen: "g1", HerdrSession: "desk", HerdrWorkspaceID: "w1", HerdrTabID: "tab1", HerdrPaneID: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.AppendStatus(homes.desk.State, "task", "done: PR https://github.com/example/demo/pull/7"); err != nil {
+		t.Fatal(err)
+	}
+	deskStore, err := supervisor.Open(homes.desk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{Store: deskStore, Instance: "desk"}, "127.0.0.1:4310", nil)
+	deskRemote := boardRemoteAccess(homes.desk, "http://127.0.0.1:4310")
+	deskRemote.Commands = linkTailscale{host: placeDeskHost, peer: placeBoardHost}
+	boardStore, err := supervisor.Open(homes.board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boardSide := &supervisor.Service{Store: boardStore, Instance: "board", Options: supervisor.Options{Link: homes.link}}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	// Act
+	serveLink(ctx, deskHTTP.Service, homes.worker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(string) {})
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if said, err := homes.link.Reported("task"); err != nil || said != nil {
+			break
+		}
+	}
+	cancel()
+	snapshot, err := boardSide.Snapshot()
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := 0
+	for _, task := range snapshot.Tasks {
+		if task.ID != "task" {
+			continue
+		}
+		shown++
+		if task.Machine != "desk" || task.PR != "https://github.com/example/demo/pull/7" || task.Report != "done" || task.LastReport != "done: PR https://github.com/example/demo/pull/7" || !strings.HasPrefix(task.Reason, "On desk") {
+			t.Errorf("the board shows %+v, want the desk's goblin done with its pull request", task)
+		}
+	}
+	if shown != 1 {
+		t.Errorf("the board shows the task %d times, want once", shown)
 	}
 }
 

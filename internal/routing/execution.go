@@ -217,7 +217,7 @@ var droppedSections = []string{"constraints", "verification", "authentication", 
 func Classify(brief string) Assessment {
 	a := Assessment{Class: Implementation, Risk: "normal", Complexity: "normal"}
 	kind := deliveryKind(brief)
-	ask := askText(brief)
+	ask := AskText(brief)
 	taskAsk := ask
 	if heading := taskLine.FindStringIndex(ask); heading != nil {
 		taskAsk, _, _ = strings.Cut(ask[heading[1]:], "\n## ")
@@ -268,9 +268,9 @@ func deliveryKind(brief string) string {
 	return strings.ToLower(m[1])
 }
 
-// askText is the brief lowercased with the dropped sections, code spans and
+// AskText is the brief lowercased with the dropped sections, code spans and
 // path tokens removed: the words that say what the brief asks for.
-func askText(brief string) string {
+func AskText(brief string) string {
 	var kept []string
 	drop := false
 	for _, line := range strings.Split(strings.ReplaceAll(brief, "\r\n", "\n"), "\n") {

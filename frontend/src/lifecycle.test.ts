@@ -5,7 +5,7 @@ import { completedCards, inProgressCards, nodeStatus, taskColumn } from "./workf
 import { startBlock } from "./start.ts";
 
 test("paused and stopped tasks have explicit columns and status even without a live session", () => {
-  for (const [phase, column, label] of [["paused", "Paused", "Paused"], ["pausing", "Paused", "Pausing"], ["resuming", "Paused", "Resuming"], ["stopped", "Completed", "Stopped"]]) {
+  for (const [phase, column, label] of [["paused", "Tasks", "Paused"], ["pausing", "Tasks", "Pausing"], ["resuming", "Tasks", "Resuming"], ["stopped", "Completed", "Stopped"]]) {
     const task = parseSnapshot({ healthy: true, tasks: [{ id: "work", phase, verified: false, archived: phase === "stopped", merged: true }] }).tasks[0];
     assert.equal(taskColumn(task), column);
     assert.equal(nodeStatus({ id: task.id, title: "Work", task, relation: "" }), label);

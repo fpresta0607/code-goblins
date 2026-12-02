@@ -61,26 +61,26 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 ### Give the CEO its first task
 
 1. Open **Code Goblins** from the Start menu, or run `goblins --board`.
-2. Open the **CEO** panel and tell it which repository to use and what result you want.
+2. The board opens on **Home**, your chat with the CEO: tell it which repository to use and what result you want.
    For example: “In my trail-notes repository, add a search box for saved walks. Keep the current design, test empty results and open a pull request for review.”
-3. Follow the task cards as the CEO queues and dispatches the work.
+3. Follow the task cards on **Board** as the CEO queues and dispatches the work.
    Click a goblin to open its conversation; choose **Task** for its workspace, controls, changes and history.
 4. Send a follow-up to the CEO or that goblin when you want to steer it.
    Open **Command Center** when the app needs a decision, sign-in, review or command from you.
 5. Inspect **Task → Changes** and the pull request, give feedback and tell the CEO when to merge.
    Closing a panel or the window leaves the work running.
 
-The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it.
+The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO in **Modern Chat**.
 For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
-You can also choose Classic under **Task → Workspace → Chat**.
+You can also choose Classic under **Settings → General**, the cog in the top bar.
 The hero above shows Modern selected.
 
 ## Using the board
 
 ### Follow a goblin
 
-**Board** groups work into **Tasks**, **In progress** and **Completed**, with paused goblins in their own **Paused** group under In progress.
-Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Connectors** for what the fleet can reach.
+**Board** groups work into **Tasks**, **In progress** and **Completed**, with only running work in In progress: Tasks lists the queue under **Up next**, paused goblins under **Waiting**, and work held until a time with the scheduled asks under **Scheduled**.
+Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Settings**, the cog in the top bar, for **Connectors**, what the fleet can reach.
 The memory and disk meters show whether the machine has room for more work.
 A goblin whose heavy test run waits for room on the machine says so on its card, such as **2nd in line for the machine**, and goes on when its turn comes.
 Queued tasks have **Start** and **Remove**; running tasks have **Pause** and **Stop**, and paused tasks have **Resume**.
@@ -88,7 +88,7 @@ Queued tasks have **Start** and **Remove**; running tasks have **Pause** and **S
 In the panel, **Chat** opens the conversation and **Task** opens the work details.
 While a goblin drives its own browser, **Screen** shows that browser live.
 **Maximize the panel** gives the panel the window, with the task details beside the conversation on a wide screen; **Restore** returns to the board.
-Open **Workspace** to find the branch and working folder, **Harness** to inspect its engine, and **Changes** to load the files you want to review; the **Connectors** line opens the Connectors page.
+Open **Workspace** to find the branch and working folder, **Harness** to inspect its engine, and **Changes** to load the files you want to review; the **Connectors** line opens Settings on its Connectors tab.
 **Files on GitHub** opens the pull request's complete diff.
 
 <p align="center">
@@ -154,12 +154,12 @@ See the [handoff command reference](docs/commands/handoff.md).
 
 ### Connectors
 
-**Connectors** in the header shows what the fleet can reach as a tree of where each connector lives, the widest scope first: this PC, which every goblin gets, each project, one git repository, with the goblins running in it under it, and your own Claude and Codex, which goblins start without.
-**Needs a look** gathers only what failed or is out of place, from every scope, with the action that fixes it where there is one.
-Search looks through every scope, and the page shows names and states, never a secret's value.
+**Connectors** is a tab of **Settings**, the cog in the top bar, and shows what the fleet can reach, laid out as a plugins page: each connector is one row with its logo, its name and one quiet line of its status.
+A list of places sits at its left: **Needs a look**, which gathers only what failed or is out of place with the action that fixes it, then this PC, your own Claude and Codex, each project with the goblins working in it, and **Discover**, where **Add** puts a well-known service or another project's connector into a project.
+A switch narrows the page to one harness or account, Claude, Codex, Pi or OpenRouter, search looks through every place, and the page shows names and states, never a secret's value.
 
 <p align="center">
-  <img src="docs/images/connectors.webp" alt="Example Connectors page with its tree of scopes, this PC, the projects with their goblins and your own Claude and Codex, beside the cards of Needs a look" width="1000" />
+  <img src="docs/images/connectors.webp" alt="Example Settings panel on its Connectors tab, with the places at the left, Needs a look, All, this PC, your own Claude and Codex, the projects with their goblins and Discover, beside the rows of every connector" width="1000" />
   <br />
   <sub>Example workspace: see where each connector lives and who gets it before a goblin needs it.</sub>
 </p>
@@ -184,7 +184,7 @@ See the [board and review guide](docs/native-board.md) and the [review-surface s
 ### Your phone
 
 1. Connect [Tailscale](https://tailscale.com/download) on the Windows PC and phone using the same personal account.
-2. On the PC, open **CEO → Task → Remote access** and turn on **Tailscale**.
+2. On the PC, open **Settings** (the cog in the top bar), open its **Devices** tab to **Remote access**, and turn on **Tailscale**.
 3. Open the private HTTPS link shown there on your phone while Tailscale is connected.
 4. To open review pages too, enable the separate **Scrawl reviews** switch on the PC.
    On iPhone, Safari's **Share → Add to Home Screen** keeps the board beside your apps.

@@ -12,7 +12,7 @@ const STEPS: Step[] = [
   { part: ".context-pane", side: "left", title: "I'm the CEO. Tell me what to build.", text: "Type in my terminal, or hold Ctrl+Shift+Space and speak." },
   { part: ".canvas-region", side: "right", title: "Goblins do the work.", text: "Each card is one job. Click a card to watch it." },
   { part: ".command-center-menu > summary", side: "under", title: "When I need you, it waits here.",
-    text: <>Replay this tour with <span className="quick-tour-icon"><Icon name="question" /></span><span className="sr-only">the question mark button</span>.</> },
+    text: <>Replay this tour from Settings, the <span className="quick-tour-icon"><Icon name="settings" /></span><span className="sr-only">cog</span> button.</> },
 ];
 
 interface Lit { part: Box | null; radius: string; card: { left: number; top: number } }

@@ -1,7 +1,7 @@
 import { expect, openTaskList, type Page, test } from "./site";
 
 // The board as the Overlord approved it: a kanban of Tasks, In progress and
-// Completed side by side, paused tasks inside In progress under a divider,
+// Completed side by side, paused tasks waiting in Tasks under a divider,
 // and a button in the top bar that switches to the stacked layout and back,
 // remembered in this browser.
 const since = "2026-09-30T20:00:00Z";
@@ -27,6 +27,7 @@ async function open(page: Page, tasks: Record<string, unknown>[] = BOARD) {
 }
 const columns = (page: Page) => page.locator(".task-board").evaluate((board) => getComputedStyle(board).gridTemplateColumns.split(" ").length);
 const inProgress = (page: Page) => page.getByRole("region", { name: "In progress", exact: true });
+const tasksColumn = (page: Page) => page.getByRole("region", { name: "Tasks", exact: true });
 
 for (const width of [390, 1707]) {
   test(`blocked goblins read Waiting on the CEO across board views at ${width}px`, async ({ page }, testInfo) => {
@@ -63,18 +64,23 @@ for (const width of [390, 1707]) {
 test.describe("on a wide screen", () => {
   test.use({ viewport: { width: 2400, height: 1300 } });
 
-  test("the board is a kanban by default, with paused tasks under a divider inside In progress", async ({ page }) => {
+  // The Overlord, 2026-12-02: "in progress shouldn't have a paused section it
+  // should either go back to tasks" (#3119).
+  test("the board is a kanban by default, with paused tasks waiting in Tasks under a divider after the queue, and none in In progress", async ({ page }) => {
     await open(page);
     expect(await columns(page)).toBe(3);
     expect(await page.locator(".board-column").evaluateAll((sections) => sections.map((section) => section.getAttribute("aria-label")))).toEqual(["Tasks", "In progress", "Completed"]);
     const tops = await page.locator(".board-column").evaluateAll((sections) => sections.map((section) => Math.round(section.getBoundingClientRect().top)));
     expect(new Set(tops).size).toBe(1);
-    const paused = inProgress(page).getByRole("region", { name: "Paused", exact: true });
-    await expect(paused.getByRole("heading", { name: /^Paused/ })).toHaveText("Paused1");
+    const paused = tasksColumn(page).getByRole("region", { name: "Waiting", exact: true });
+    await expect(paused.getByRole("heading", { name: /^Waiting/ })).toHaveText("Waiting1");
+    await expect(tasksColumn(page).getByRole("heading", { name: /^Up next/ })).toHaveText("Up next1");
     await expect(paused.getByText("paused-one")).toBeVisible();
     await expect(paused.getByRole("button", { name: "Stop paused-one" })).toHaveCount(0);
-    const lastWorking = (await inProgress(page).locator(".task-card-shell").filter({ hasText: "working-two" }).boundingBox())!;
-    expect((await paused.boundingBox())!.y).toBeGreaterThan(lastWorking.y + lastWorking.height);
+    const lastQueued = (await tasksColumn(page).locator(".task-card-shell").filter({ hasText: "queued-one" }).boundingBox())!;
+    expect((await paused.boundingBox())!.y).toBeGreaterThan(lastQueued.y + lastQueued.height);
+    await expect(inProgress(page).getByText("paused-one")).toHaveCount(0);
+    await expect(inProgress(page).getByRole("region")).toHaveCount(0);
   });
 
   // The Overlord, 2026-10-16: "remove all pause, stop. buttons as well as
@@ -83,17 +89,18 @@ test.describe("on a wide screen", () => {
   // the actions live there alone.
   test("no goblin card carries an action button, in any column", async ({ page }) => {
     await open(page, [...BOARD, task("delivered-one", "done", { verified: true, merged: true, pr: "https://github.com/o/r/pull/9" })]);
-    for (const name of ["Tasks", "In progress", "Paused", "Completed"]) {
+    for (const name of ["Tasks", "In progress", "Completed"]) {
       const column = page.getByRole("region", { name, exact: true });
       await expect(column.locator(".task-card-shell").first()).toBeVisible();
       await expect(column.getByRole("button", { name: /^(Start|Adjust|Remove|Pause|Resume|Stop|Update|Cancel the update of) / })).toHaveCount(0);
     }
   });
 
-  test("with nothing paused there is no divider", async ({ page }) => {
+  test("with nothing paused or scheduled there is no divider", async ({ page }) => {
     await open(page, BOARD.filter((item) => item.phase !== "paused"));
     await expect(inProgress(page).locator(".task-card-shell")).toHaveCount(2);
-    await expect(page.getByRole("region", { name: "Paused", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Waiting", exact: true })).toHaveCount(0);
+    await expect(tasksColumn(page).getByRole("heading", { name: /^Up next/ })).toHaveCount(0);
   });
 
   test("the layout button switches to stacked and back, and the browser remembers it", async ({ page }) => {
@@ -201,16 +208,13 @@ test.describe("in a window 1707 px wide", () => {
   });
 });
 
-// In progress never pages, so past ten goblins the board scrolls and the
-// paused tasks follow the last working card.
-test("past ten goblins In progress still shows every card, with its paused tasks under the last", async ({ page }) => {
+// In progress never pages, so past ten goblins the board scrolls, and a
+// paused goblin waits in Tasks, never under the working cards.
+test("past ten goblins In progress still shows every card, and a paused one waits in Tasks", async ({ page }) => {
   await page.setViewportSize({ width: 2400, height: 1100 });
   const working = Array.from({ length: 12 }, (_, index) => task("working-" + (index + 1), "working"));
   await open(page, [...working, task("paused-one", "paused")]);
-  // The working list's cards; the Paused group under it drags its own.
-  await expect(inProgress(page).locator(".task-cards.ranked").first().locator("[data-sort-id]")).toHaveCount(12);
+  await expect(inProgress(page).locator("[data-sort-id]")).toHaveCount(12);
   await expect(inProgress(page).locator(".pager")).toHaveCount(0);
-  const last = (await inProgress(page).locator("[data-sort-id='working-12']").boundingBox())!;
-  const paused = (await inProgress(page).getByRole("region", { name: "Paused", exact: true }).boundingBox())!;
-  expect(paused.y).toBeGreaterThan(last.y + last.height);
+  await expect(tasksColumn(page).getByRole("region", { name: "Waiting", exact: true }).locator("[data-sort-id='paused-one']")).toHaveCount(1);
 });
