@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -437,7 +438,7 @@ func ownerPreflight(status, competing, clean string) string {
 		"predecessor_launch_nonce: ceo-launch",
 		"predecessor_validation_generation: policy-hash",
 		"intent_digest: sha256:intent",
-		`predecessor_launch_assertion_json: "{\"trusted_sha\":\"old\",\"apply\":true}"`,
+		`predecessor_launch_assertion_json: "{\"trusted_sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"profiles\":{\"primary\":[{\"harness\":\"codex\",\"model\":\"gpt-6.1-sol\",\"effort\":\"xhigh\"}]},\"apply\":true}"`,
 		"published_head_sha: null",
 		"push_generation: 0",
 		"push_target_fingerprint: null",
@@ -445,9 +446,10 @@ func ownerPreflight(status, competing, clean string) string {
 	}, "\n")
 }
 
-// The parked run is stopped first, and its correction is submitted under the
-// run's own launch with today's trusted commit.
-func TestOwnerAdmissionSubmitsTheRunsOwnLaunchWithTodaysTrustedCommit(t *testing.T) {
+// The parked run is stopped first, and its correction runs on the task's
+// current selection, proving the run's original one beside it: a run launched
+// on codex whose task now runs on pi is corrected on pi (#2173).
+func TestOwnerAdmissionRunsTheCorrectionOnTheTasksCurrentSelectionWithThePredecessorsAsProof(t *testing.T) {
 	// Arrange
 	worktree, dir := t.TempDir(), t.TempDir()
 	runner := &ownerRunner{preflight: ownerPreflight("cancelled", "false", "true")}
@@ -456,9 +458,14 @@ func TestOwnerAdmissionSubmitsTheRunsOwnLaunchWithTodaysTrustedCommit(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	pi := []Reviewer{{Harness: "pi", Model: "openrouter/anthropic/claude-opus-5-5", Effort: "high"}}
+	launch, err := LaunchSelection(handbackShip, GateRoles{Primary: pi, Reviewer: pi, Fixer: pi})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Act
-	file, err := Reader{Commands: runner}.OwnerAdmission(context.Background(), worktree, handbackShip, dir, run, selection, nil)
+	file, err := Reader{Commands: runner}.OwnerAdmission(context.Background(), worktree, dir, run, launch, selection, nil)
 
 	// Assert
 	if want := []string{"axi abort --run " + handbackRun, "axi terminal-preflight --predecessor " + handbackRun}; err != nil || !slices.Equal(runner.requests, want) {
@@ -482,9 +489,11 @@ func TestOwnerAdmissionSubmitsTheRunsOwnLaunchWithTodaysTrustedCommit(t *testing
 	if got.ControllerPolicy.SHA256 != selection.Hash || got.ControllerPolicy.Class != "high-risk" || got.ControllerPolicy.ReviewCycles != 3 {
 		t.Fatalf("controller policy = %+v, want the task's frozen selection", got.ControllerPolicy)
 	}
-	var assertion map[string]any
-	if err := json.Unmarshal(got.LaunchAssertion, &assertion); err != nil || assertion["trusted_sha"] != handbackShip || assertion["apply"] != true {
-		t.Fatalf("launch assertion = %v (%v), want the run's own with today's trusted commit", assertion, err)
+	if !bytes.Equal(got.LaunchAssertion, launch) {
+		t.Fatalf("launch assertion = %s, want the task's current selection %s", got.LaunchAssertion, launch)
+	}
+	if want := `{"trusted_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","profiles":{"primary":[{"harness":"codex","model":"gpt-6.1-sol","effort":"xhigh"}]},"apply":true}`; string(got.PredecessorLaunchAssertion) != want {
+		t.Fatalf("predecessor launch assertion = %s, want the run's original selection %s", got.PredecessorLaunchAssertion, want)
 	}
 	if !strings.Contains(got.Reason, "lint-failure") || !strings.Contains(got.Reason, "version 7") {
 		t.Fatalf("reason = %q, want the findings and the policy named", got.Reason)
@@ -510,7 +519,7 @@ func TestOwnerAdmissionSubmitsNothingTheNativePreflightDoesNotClear(t *testing.T
 			}
 
 			// Act
-			_, err = Reader{Commands: runner}.OwnerAdmission(context.Background(), t.TempDir(), handbackShip, dir, run, selection, nil)
+			_, err = Reader{Commands: runner}.OwnerAdmission(context.Background(), t.TempDir(), dir, run, []byte(`{"apply":true}`), selection, nil)
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), test.refusal) {
