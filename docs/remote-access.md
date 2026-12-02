@@ -10,8 +10,8 @@ owner account. No personal hostname, account or key is included in the build.
    PC and phone, using the same personal Tailscale account. A tagged PC cannot
    use owner-only access. Tailnet access rules must allow the phone to reach the
    PC on TCP port 4311.
-2. Open Code Goblins on the PC. Open the **CEO** panel, choose **Task**, expand
-   **Remote access**, and turn the **Tailscale** switch on. The board finds
+2. Open Code Goblins on the PC. Open **Settings** with the cog in the top bar,
+   open its **Devices** tab to **Remote access**, and turn the **Tailscale** switch on. The board finds
    Tailscale by itself and offers the switch once Tailscale is installed and
    signed in on the PC; until then a few words under it say what is missing,
    such as Not installed or Signed out. It reads Tailscale again whenever
@@ -30,7 +30,7 @@ owner account. No personal hostname, account or key is included in the build.
    To keep the board beside your apps, use Safari's **Share → Add to
    Home Screen** on an iPhone, or Chrome's menu **→ Add to Home screen** on
    Android: it becomes a Code Goblins app with the goblin icon. In that app,
-   turn **App badge** on under Remote access and allow its notifications: while
+   open **Settings**, turn **App badge** on in its **General** tab and allow its notifications: while
    the app is closed each new item shows as a notification and adds to the count
    on its icon, which the app corrects when you open it.
 
@@ -96,7 +96,7 @@ From then on each signs what it sends, so the board hears only machines it paire
 The other machine always calls the board through the board's private route on port 4311, and opens nothing itself.
 Nothing crosses the internet outside your tailnet.
 
-The CEO's Task panel lists each paired machine under Remote access.
+Settings lists each paired machine under Devices, below Remote access.
 It says Connected while the machine checked in within the last 35 seconds, with its goblins and free memory, and Out of reach otherwise.
 `goblins link remove <machine>` cuts a machine off.
 

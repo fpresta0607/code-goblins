@@ -203,3 +203,18 @@ test("each row belongs to the harness or account it comes from, and to OpenRoute
   assert.deepEqual(inAccount(rows, "openrouter").map((row) => row.origin), ["This PC", "acme", "Ivy - Window Painter in acme"]);
   assert.equal(inAccount(rows, "").length, rows.length);
 });
+
+test("the switch offers only Claude, Codex, Pi and OpenRouter, never another harness a goblin runs on", () => {
+  // Arrange: a goblin on a harness outside the four.
+  const view = parseConnectorSnapshot({
+    machine: { checked_at: AT, items: [item("account", "harness", "harness", "claude", "verified")] },
+    projects: [],
+    goblins: [{ task: "t-3", generation: "g-3", project: "acme", harness: "kimi", is_confirmed: true, checked_at: AT, items: [item("goblin", "carried", "service", "github", "set")] }],
+  });
+
+  // Act
+  const choices = accountChoices(allRows(view, nameOf));
+
+  // Assert
+  assert.deepEqual(choices, ["claude"]);
+});
