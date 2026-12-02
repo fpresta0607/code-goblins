@@ -1,6 +1,6 @@
 import { CEO_DOOR, expect, openTaskList, taskList, test, type Page } from "./site";
 import { fleet, play } from "./connectors-supervisor";
-import { card, NAME, open, snapshot } from "./session-board";
+import { at, card, NAME, open, snapshot } from "./session-board";
 
 // Settings (#3041): the top bar's cog, where the tour's question mark was,
 // opens one side panel that holds the board's settings in tabs, each setting
@@ -110,6 +110,42 @@ for (const width of [1440, 390]) {
 
     // Assert: narrow again.
     await expect.poll(async () => (await settings(page).boundingBox())!.width).toBe(Math.min(440, width));
+  });
+}
+
+// A repair from the Connectors tab that starts a run closes Settings, so the
+// run's card shows in the Command Center. The supervisor records the run, which
+// its stream carries, before it answers the fix with the run's id.
+const REPAIR = { id: "fix-run-1", identity: "f".repeat(64), title: "Store SUPABASE_KEY for globex", shell: "powershell", command: "goblins auth store globex SUPABASE_KEY", state: "ready", task: "", terminal: false, created_at: at };
+
+for (const width of [1440, 390]) {
+  test(`a repair that starts a run from the Connectors tab closes Settings and opens the Command Center on its card, at ${width}px`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+    const board = snapshot();
+    await open(page, board);
+    await play(page, fleet());
+    await serveSettings(page);
+    const fixes: unknown[] = [];
+    await page.route("**/api/connectors/fix", async (route) => {
+      fixes.push(route.request().postDataJSON());
+      await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), { ...board, revision: 2, runs: [REPAIR] });
+      await route.fulfill({ json: { message: "Store card is ready in the Command Center.", run_id: REPAIR.id } });
+    });
+    const commandCenter = page.locator("dialog.question-modal");
+    await cog(page).click();
+    await tab(page, "Connectors").click();
+    await shown(page).getByRole("region", { name: "Needs a look", exact: true }).locator(".connector-open").filter({ hasText: /^Supabase$/ }).click();
+    await expect(commandCenter).not.toBeVisible();
+
+    // Act
+    await shown(page).getByRole("button", { name: "Store SUPABASE_KEY from clipboard" }).click();
+
+    // Assert
+    await expect(settings(page)).toHaveCount(0);
+    await expect(commandCenter).toBeVisible();
+    await expect(commandCenter.locator(".run-card").getByRole("heading", { name: REPAIR.title })).toBeVisible();
+    expect(fixes).toEqual([{ project: "globex", connection: "service:supabase", action: "store:SUPABASE_KEY" }]);
   });
 }
 

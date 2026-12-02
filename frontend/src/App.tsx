@@ -478,8 +478,7 @@ export function App() {
   if ((terminalShown || messagesShown) && !terminalOpened) setTerminalOpened(true);
   if (boxOnScreen && messagesSource && messagesSource !== messagesOpened) setMessagesOpened(messagesSource);
   useSwitchKeys(snapshot ? switchOrder(snapshot.tasks) : [], ceoShown ? CEO_KEY : task?.id || "", switchTo);
-  const paneBeside = view === "Orchestration" ? "Orchestration" : "Board";
-  const maximizeView = maximizedView(paneBeside, shownView);
+  const maximizeView = maximizedView(view, shownView);
   const maximized = maximizedFor(maximizedChoice[maximizeView]);
   // Only a panel that shows something is maximized: with nothing chosen it
   // shows the review placeholder, which takes no view's choice, so a
@@ -512,7 +511,7 @@ export function App() {
   // when that is out of sight behind it.
   const backShown = showsPanel && !!selected;
   const back = () => {
-    if (maximized) setMaximizedChoice((prior) => ({ ...prior, [maximizedView(paneBeside, "terminal")]: "true" }));
+    if (maximized) setMaximizedChoice((prior) => ({ ...prior, [maximizedView(view, "terminal")]: "true" }));
     setSelected(null);
     setCeoOpen(true);
     requestAnimationFrame(() => {
@@ -520,9 +519,8 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  const paneShown = paneOpen;
-  const divided = paneShown && !panelWide && !compact;
-  const layout: CSSProperties | undefined = panelWide ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
+  const divided = paneOpen && !panelWide && !compact;
+  const layout: CSSProperties | undefined = panelWide ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
   // own, beside the board; a refusal says so beside the control for a moment.
   const shownWindow = snapshot && (terminalShown || messagesShown) && !child ? windowTarget(snapshot, ceoShown, selected ? task : undefined) : null;
@@ -576,7 +574,7 @@ export function App() {
     notice: windowFeedback && <span className="window-feedback"><ClickFeedback text={windowFeedback} /></span>,
   };
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
-    if (event.key === "Escape" && paneShown && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
+    if (event.key === "Escape" && paneOpen && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
     <header className="topbar" hidden={fillsPhone}>
       <a className="brand" href="/" aria-label="Code Goblins home">
@@ -588,9 +586,12 @@ export function App() {
       </div>
       <div className="topbar-controls">
         {/* The cog opens Settings, which holds the tour and Connectors
-            (#3041). A small screen has no room for the layout's button,
+            (#3041). It shows in first run too, where Settings opens over
+            the first-run screen and leaves it as it was, without the tour,
+            which lights a board first run does not show. A small screen
+            has no room for the layout's button,
             since a board that narrow is always stacked. */}
-        {snapshot && !firstRun && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
+        {snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -616,7 +617,7 @@ export function App() {
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => setFirstRunChoice("board")} />}
-    </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
+    </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
@@ -627,8 +628,8 @@ export function App() {
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
       {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
-      <aside ref={pane} className="context-pane" hidden={!paneShown} tabIndex={-1} aria-label={view === "Orchestration" ? "Goblin panel" : "Task review"}>
-        {snapshot && cardStart && paneShown && (!showsPanel
+      <aside ref={pane} className="context-pane" hidden={!paneOpen} tabIndex={-1} aria-label={view === "Orchestration" ? "Goblin panel" : "Task review"}>
+        {snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
             <section className="review-placeholder"><Avatar persona="reviewer" /><h2>Review the work</h2><p>Select a task to see what it is doing and what changed.</p></section></>
           : train ? <TrainPanel key={selectionEpoch + ":train:" + train.id} train={train} tasks={snapshot.tasks} row={row} />
@@ -665,7 +666,7 @@ export function App() {
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,
         which Settings would cover, so Settings closes for it. */}
-    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact} tab={settingsTab} onTab={setSettingsTab}
+    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact && !firstRun} tab={settingsTab} onTab={setSettingsTab}
       onClose={() => setSettingsTab(null)} onTour={() => { setSettingsTab(null); startTour(); }} onRepair={(key) => { setSettingsTab(null); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;

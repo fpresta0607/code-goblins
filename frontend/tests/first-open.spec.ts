@@ -164,6 +164,48 @@ test("reopening with the saved CEO running keeps the board and its Restart contr
   expect(setupRequests).toEqual([]);
 });
 
+// Every setting is two presses from any view the top bar shows (#3041), first
+// run too: the cog opens Settings over the first-run screen, with Connectors
+// one tab press away and no tour, which lights a board first run does not
+// show, and closing it leaves first run as it was.
+for (const width of [1440, 390]) {
+  test(`in first run the cog opens Settings without the tour and with Connectors a tab away, and closing it leaves first run as it was, at ${width}px`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, { ...running, ceo_runs: false, ceo_terminal: "", ceo_harness: "" });
+    await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toBeVisible();
+    const views = page.getByRole("group", { name: "Workspace view" }).getByRole("button");
+    const cog = page.getByRole("button", { name: "Settings", exact: true });
+    const settings = page.getByRole("dialog", { name: "Settings" });
+
+    // Act
+    await cog.click();
+
+    // Assert: General, without the tour, the chat style still there.
+    await expect(settings.getByRole("tab", { name: "General", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(settings.getByRole("radiogroup", { name: "Chat style" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Replay the tour" })).toHaveCount(0);
+
+    // Act
+    await settings.getByRole("tab", { name: "Connectors", exact: true }).click();
+
+    // Assert
+    await expect(settings.getByRole("tabpanel", { name: "Connectors" })).toBeVisible();
+
+    // Act
+    await page.keyboard.press("Escape");
+
+    // Assert: first run, unchanged, with the keyboard on the cog.
+    await expect(settings).toHaveCount(0);
+    await expect(cog).toBeFocused();
+    await expect(page.getByRole("main", { name: "First run" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toBeVisible();
+    await expect(views).toHaveText(["Board", "Orchestration"]);
+    for (const view of await views.all()) await expect(view).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("dialog.quick-tour")).toHaveCount(0);
+  });
+}
+
 // besideTheBoard is the default view: the Board with the CEO's panel on its
 // Chat view, its messages, to the right of it, neither covering the other,
 // its terminal connected behind the messages with nothing drawn until it is

@@ -1,4 +1,4 @@
-import { expect, openSettings, type Page, servePages, test } from "./site";
+import { expect, holdStream, openSettings, type Page, servePages, test } from "./site";
 
 const URL = "https://my-desktop.example.ts.net:4311";
 const SERVE = "tailscale serve --bg --https=4311 http://127.0.0.1:4310";
@@ -613,3 +613,25 @@ test("the board in a browser tab, not added to a Home Screen, has no App badge",
   await showGeneral(page);
   await expect(page.getByRole("switch", { name: "App badge" })).toHaveCount(0);
 });
+
+// An example board has no PC behind it to reach, pair or push from, so its
+// Settings has no Devices tab and its General no App badge, even in the Home
+// Screen app, where a board that is not an example offers both.
+for (const isExample of [false, true]) {
+  test(`in the Home Screen app, ${isExample ? "an example board's Settings has no Devices tab and no App badge" : "a board's Settings has its Devices tab and the App badge"}`, async ({ page }) => {
+    // Arrange
+    await installedApp(page);
+    await holdStream(page, { ...BOARD, example: isExample });
+    await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
+    await servePages(page.context(), URL);
+    await page.goto(URL + "/");
+
+    // Act
+    const settings = await openSettings(page);
+
+    // Assert
+    await expect(settings.getByRole("tab")).toHaveText(isExample ? ["General", "Connectors", "CEO"] : ["General", "Connectors", "CEO", "Devices"]);
+    await expect(settings.getByRole("radiogroup", { name: "Chat style" })).toBeVisible();
+    await expect(settings.getByRole("switch", { name: "App badge", exact: true })).toHaveCount(isExample ? 0 : 1);
+  });
+}
