@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -347,9 +348,10 @@ func skipIncreases(ctx context.Context, git execx.Runner, dir string, tallies ma
 
 // stillStanding reports whether HEAD still lacks what a gate commit removed:
 // the deleted test file, or a test under the removed test's exact name
-// anywhere in a test file, declared or named whole in quotes, as a subtest or
-// a table row names the test it runs (#3169). A later commit that puts the
-// test back, which is what a fix turn on this gate does, resolves it.
+// anywhere in a test file, declared or named by a whole string literal in
+// code, as a subtest or a table row names the test it runs (#3169). A name
+// quoted in a comment runs nothing, so it does not count. A later commit that
+// puts the test back, which is what a fix turn on this gate does, resolves it.
 func stillStanding(ctx context.Context, git execx.Runner, dir string, found Finding) (bool, error) {
 	switch {
 	case found.Test != "":
@@ -357,6 +359,7 @@ func stillStanding(ctx context.Context, git execx.Runner, dir string, found Find
 		if err != nil {
 			return false, err
 		}
+		read := map[string]bool{}
 		for _, match := range matches {
 			if !isTestFile(match.file) {
 				continue
@@ -364,10 +367,16 @@ func stillStanding(ctx context.Context, git execx.Runner, dir string, found Find
 			if name, ok := testName(match.line); ok && name == found.Test {
 				return false, nil
 			}
-			for _, quote := range []string{`"`, `'`, "`"} {
-				if strings.Contains(match.line, quote+found.Test+quote) {
-					return false, nil
-				}
+			if read[match.file] {
+				continue
+			}
+			read[match.file] = true
+			content, err := run(ctx, git, dir, "show", "HEAD:"+match.file)
+			if err != nil {
+				return false, err
+			}
+			if quotesWhole(match.file, content, found.Test) {
+				return false, nil
 			}
 		}
 		return true, nil
@@ -378,6 +387,24 @@ func stillStanding(ctx context.Context, git execx.Runner, dir string, found Find
 		}
 		return result.ExitCode != 0, nil
 	}
+}
+
+// quotesWhole reports whether content holds name as a whole string literal
+// in code: in quotes the lexer reads as code, around nothing but the
+// literal's inside, so a comment or a longer string that quotes the name does
+// not count.
+func quotesWhole(file, content, name string) bool {
+	source, code := []rune(content), []rune(blankLiterals(file, content))
+	for _, quote := range []string{`"`, `'`, "`"} {
+		quoted := []rune(quote + name + quote)
+		literal := []rune(quote + strings.Repeat(" ", len(quoted)-2) + quote)
+		for start := 0; start+len(quoted) <= len(source); start++ {
+			if slices.Equal(source[start:start+len(quoted)], quoted) && slices.Equal(code[start:start+len(quoted)], literal) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type grepMatch struct {

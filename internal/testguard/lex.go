@@ -16,20 +16,24 @@ import (
 // kept, leaving every line at its own number. A file in a language this does
 // not know keeps every line as it is, which can only count more.
 func codeLines(file, content string) []string {
-	var blanked string
+	return strings.Split(blankLiterals(file, content), "\n")
+}
+
+// blankLiterals is content with the inside of every string and comment
+// literal blanked, rune for rune, so each rune keeps its index.
+func blankLiterals(file, content string) string {
 	switch strings.ToLower(path.Ext(file)) {
 	case ".go":
-		blanked = lexGo(content)
+		return lexGo(content)
 	case ".py":
-		blanked = lexPython(content)
+		return lexPython(content)
 	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts":
-		blanked = lexJS(content)
+		return lexJS(content)
 	case ".ps1", ".psm1":
-		blanked = lexPowerShell(content)
+		return lexPowerShell(content)
 	default:
-		blanked = content
+		return content
 	}
-	return strings.Split(blanked, "\n")
 }
 
 // blanker builds the blanked copy of a file: code is copied as it is, and the

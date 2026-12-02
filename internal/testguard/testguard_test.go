@@ -191,6 +191,18 @@ func TestCheckTellsAMovedTestFromARemovedOne(t *testing.T) {
 			after:  "package x\n\nfunc TestNames(t *testing.T) {\n\tfor _, name := range []string{\"TestRefusesAnEmptyName\"} {\n\t\tt.Run(name, func(t *testing.T) {})\n\t}\n}\n",
 		},
 		{
+			name:   "a TypeScript test moved into a single-quoted table row",
+			file:   "a.test.ts",
+			before: "test('thinking before a call goes into its steps', () => {})\n",
+			after:  "for (const [name, want] of [\n  ['thinking before a call goes into its steps', 1],\n] as const) {\n  test(name, () => {})\n}\n",
+		},
+		{
+			name:   "a Go test moved into a backtick-quoted subtest",
+			file:   "guard_test.go",
+			before: "package x\n\nfunc TestRefusesAnEmptyName(t *testing.T) {}\n",
+			after:  "package x\n\nfunc TestNames(t *testing.T) {\n\tt.Run(`TestRefusesAnEmptyName`, func(t *testing.T) {})\n}\n",
+		},
+		{
 			name:   "a Go test renamed in place",
 			file:   "guard_test.go",
 			before: "package x\n\nfunc TestGuardRefusesTheCEO(t *testing.T) {}\n",
@@ -202,6 +214,20 @@ func TestCheckTellsAMovedTestFromARemovedOne(t *testing.T) {
 			before: "test(\"keeps the board\", () => {})\n",
 			after:  "\n",
 			want:   "removed the test keeps the board",
+		},
+		{
+			name:   "a TypeScript test deleted with a line comment that quotes its name",
+			file:   "a.test.ts",
+			before: "test(\"keeps the board\", () => {})\n",
+			after:  "// 'keeps the board' was removed: it raced the clock\n",
+			want:   "removed the test keeps the board",
+		},
+		{
+			name:   "a Go test deleted with a block comment that quotes its name",
+			file:   "guard_test.go",
+			before: "package x\n\nfunc TestKeepsTheBoard(t *testing.T) {}\n",
+			after:  "package x\n\n/* \"TestKeepsTheBoard\" raced the clock */\n",
+			want:   "removed the test TestKeepsTheBoard",
 		},
 		{
 			name:   "a test whose name runs on only inside a longer row",
