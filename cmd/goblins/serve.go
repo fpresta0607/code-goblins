@@ -155,9 +155,11 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	defer cancel()
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
-	// which leaves the fleet running. A quit that ended the fleet leaves it to
-	// end with this process, so the next supervisor finds it ended. An
-	// example board owns none.
+	// which leaves the fleet running. The supervisor leaves it before it lets
+	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
+	// ends before its supervisor runs leaves it here. A quit that ended the
+	// fleet leaves it to end with this process, so the next supervisor finds
+	// it ended. An example board owns none.
 	var fleet *supervisor.Fleet
 	var fleetEnded time.Time
 	leaveFleet := func() {}
@@ -292,6 +294,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	s, err := supervisor.Start(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
+		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
@@ -375,7 +378,11 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// After an update to a build that pins a newer speech model, the board
 	// replaces the earlier one now rather than at the first dictation.
 	handler.ReplaceDictation()
-	server := &http.Server{Handler: remoteaccess.NewGate(ctx, remote, handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
+	if remoteSetting != nil {
+		serveLink(ctx, h, remote, handler, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
+	}
+	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		select {
 		case <-ctx.Done():

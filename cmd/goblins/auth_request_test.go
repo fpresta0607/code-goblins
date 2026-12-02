@@ -14,6 +14,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
+	"github.com/fpresta0607/code-goblins/internal/verify"
 )
 
 // useScratchHome points goblins at a home of the test's own, so a request it
@@ -212,6 +213,33 @@ func TestAuthRequestFromNeitherTheCEONorTheGoblinIsRefused(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(root, "state", "credential-requests-inbox")); !os.IsNotExist(err) {
 		t.Fatal("a refused request reached the inbox")
+	}
+}
+
+// On 2026-11-12 a wait on the Overlord inside a heavy turn held the line for
+// 17 idle minutes while eight runs waited (#2409). Such a wait is refused
+// before anything is filed.
+func TestAuthRequestRefusesAWaitInsideAHeavyTurn(t *testing.T) {
+	for _, args := range [][]string{
+		{"request", "--project", "throwaway", "--task", "task-1", "--why", "Sign in to the scratch board", "--link", "https://example.com/sign-in", "--wait"},
+		{"request", "--task", "task-1", "--wait-on", "card-1"},
+	} {
+		t.Run(args[len(args)-1], func(t *testing.T) {
+			// Arrange
+			root := useScratchHome(t)
+			t.Setenv(verify.TurnVariable, "slot-1:token")
+
+			// Act
+			code, _, stderr := runCLI(t, args...)
+
+			// Assert
+			if code != 2 || !strings.Contains(stderr, "inside a turn of the heavy line") {
+				t.Fatalf("goblins auth %v inside a turn = %d %q, want it refused saying why", args, code, stderr)
+			}
+			if _, err := os.Stat(filepath.Join(root, "state", "credential-requests-inbox")); !os.IsNotExist(err) {
+				t.Fatal("a refused request reached the inbox")
+			}
+		})
 	}
 }
 

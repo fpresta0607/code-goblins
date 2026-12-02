@@ -125,7 +125,7 @@ func bringGoblinBack(ctx context.Context, h home.Home, runtime commandRuntime, i
 	// switch would leave it reading resuming. A failed pause his message
 	// wakes ends the same way, or it would go on reading failed.
 	if err == nil && (record.Phase == "resuming" || isFailedPause) {
-		reason, said := "the machine restarted", "back, with the resume the restart cut short finished"
+		reason, said := "the machine restarted or Code Goblins ended", "back, with the resume the restart cut short finished"
 		if isFailedPause {
 			reason, said = "the Overlord sent it a message", "back for his message, from the pause that failed"
 		}

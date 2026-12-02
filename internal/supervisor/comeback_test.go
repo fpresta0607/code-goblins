@@ -993,7 +993,7 @@ func TestTheEndOfTheFleetBeforeThisSupervisorsBringsBackWhatItEnded(t *testing.T
 			recorder := &comebackRecorder{}
 			service, h, _ := comebackBoard(t, recorder, [2]float64{8, 8})
 			service.Options.Comeback.FleetEnded = c.fleetEnded
-			if err := state.WriteComeback(h.State, state.Comeback{SignedIn: c.priorSince, Planned: c.priorSince.Add(time.Minute)}); err != nil {
+			if err := state.WriteComeback(h.State, state.Comeback{SignedIn: c.priorSince, SignInBegan: thisSignIn, Planned: c.priorSince.Add(time.Minute)}); err != nil {
 				t.Fatal(err)
 			}
 			closedCEO(t, h.State)
@@ -1011,10 +1011,34 @@ func TestTheEndOfTheFleetBeforeThisSupervisorsBringsBackWhatItEnded(t *testing.T
 				t.Errorf("came back %v, want %v", came, c.want)
 			}
 			record, err := state.ReadComeback(h.State)
-			if err != nil || !record.SignedIn.Equal(c.wantSince) {
-				t.Errorf("the comeback record is %+v, %v, want it to begin at %s", record, err, c.wantSince)
+			if err != nil || !record.SignedIn.Equal(c.wantSince) || !record.SignInBegan.Equal(thisSignIn) {
+				t.Errorf("the comeback record is %+v, %v, want it to begin at %s in the sign-in that began at %s", record, err, c.wantSince, thisSignIn)
 			}
 		})
+	}
+}
+
+// A CEO that outlived the end of the fleet in the sign-in before, its host
+// held outside the fleet's job, and that the restart then ended comes back.
+// The comeback that end planned began at it, but the CEO's terminal started
+// earlier in that sign-in, which is where the sign-in before begins.
+func TestARestartBringsBackTheCEOThatOutlivedAnEndOfTheFleetInTheSignInBefore(t *testing.T) {
+	// Arrange
+	recorder := &comebackRecorder{}
+	service, h, _ := comebackBoard(t, recorder, [2]float64{8, 8})
+	fleetEnded := lastSignIn.Add(2 * time.Hour)
+	if err := state.WriteComeback(h.State, state.Comeback{SignedIn: fleetEnded, SignInBegan: lastSignIn, Planned: fleetEnded.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	closedCEO(t, h.State)
+	terminalStarted(t, h, NativeCEOTerminal, lastSignIn.Add(time.Hour))
+
+	// Act
+	reading(t, service, 0)
+
+	// Assert
+	if came := recorder.came(); !slices.Equal(came, []string{NativeCEOTerminal}) {
+		t.Errorf("came back %v, want the CEO", came)
 	}
 }
 

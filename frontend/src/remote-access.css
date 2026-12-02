@@ -20,3 +20,12 @@
 .remote-machines { max-width: 100%; }
 /* The app badge's switch, under Remote access in an installed app. */
 .app-badge-setting { display: grid; justify-items: start; gap: 6px; margin-top: 12px; }
+/* The other machines that work for this board, under the Tailscale switch:
+   each one's name, how it stands and, while connected, what it runs. */
+.worker-machines { margin-top: 12px; min-width: 0; }
+.worker-machines ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.worker-machines li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.worker-machine-name { font-weight: 600; overflow-wrap: anywhere; }
+.worker-machine-state { color: var(--amber); font-size: .8125rem; }
+.worker-machine-state.connected { color: var(--accent-green); }
+.worker-machine-reading { color: var(--muted); font-size: .8125rem; }

@@ -38,9 +38,11 @@ const runEndWhatReach = 200
 // environment and dir is in one of its worktrees: a gate the goblin started
 // inherits that environment, and its steps run in the gate's own worktree.
 // A detached run (goblins gate turn --detach) is no background run of its
-// harness's, so a goblin of any harness is told of its end.
+// harness's, so a goblin of any harness is told of its end. When the line
+// ended the run, ended says why and what to do next, in place of the ask to
+// read its output.
 // What cannot be told is said on stderr and changes no exit code.
-func tellGoblinRunEnded(ctx context.Context, runtime commandRuntime, getenv func(string) string, name, dir, what string, isDetached bool, exit int, took time.Duration, stderr io.Writer) {
+func tellGoblinRunEnded(ctx context.Context, runtime commandRuntime, getenv func(string) string, name, dir, what string, isDetached bool, exit int, took time.Duration, ended string, stderr io.Writer) {
 	id, proof := getenv(host.IDVariable), getenv(host.ProofVariable)
 	if id == "" || proof == "" || state.ValidTaskID(id) != nil || runtime.resolveHome == nil || runtime.sendText == nil || runtime.idle == nil {
 		return
@@ -70,6 +72,9 @@ func tellGoblinRunEnded(ctx context.Context, runtime commandRuntime, getenv func
 		what = string(runes[:runEndWhatReach]) + "..."
 	}
 	text := fmt.Sprintf("Your run %s ended with exit %d after %s; read its output and carry on from it.", what, exit, took.Round(time.Second))
+	if ended != "" {
+		text = fmt.Sprintf("Your run %s ended with exit %d after %s: %s", what, exit, took.Round(time.Second), ended)
+	}
 	ctx, cancel := context.WithTimeout(ctx, runEndSendWait)
 	defer cancel()
 	// An interrupt that ended the send ends the run's telling with it.

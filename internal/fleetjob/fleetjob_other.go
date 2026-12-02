@@ -2,11 +2,6 @@
 
 package fleetjob
 
-import "time"
-
-// Join puts no process in a fleet: only Windows keeps one.
-func Join(stateDir string, pid int, started time.Time) error { return ErrNoFleet }
-
 // Contains finds no fleet: only Windows keeps one.
 func Contains(stateDir string, pid int) (bool, error) { return false, ErrNoFleet }
 

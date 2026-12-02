@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -61,9 +62,14 @@ type ProgressReader interface {
 type Options struct {
 	// HoldsWatchLock says the caller took the watcher lock with
 	// AcquireWatchLock, as serve does before it listens. Start then keeps it
-	// and lets it go as its own.
+	// and lets it go as its own, and a Start that fails leaves it to the
+	// caller.
 	HoldsWatchLock bool
-	RemoteAccess   *remoteaccess.Manager
+	// LeaveFleet leaves the fleet the caller owns running as the supervisor
+	// ends, before it lets the watcher lock go, so a supervisor that takes
+	// the lock after it owns the fleet alone; without it there is none.
+	LeaveFleet   func()
+	RemoteAccess *remoteaccess.Manager
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -254,6 +260,10 @@ type Service struct {
 	// on rather than reading the harness again for itself.
 	sessionStreamsMu sync.Mutex
 	sessionStreams   map[string]*heldStream
+	// repeatedCalls holds, by task, what the fleet wakes' reading counted of
+	// each live goblin's failing calls (repeated_calls.go). Only that reading
+	// touches it.
+	repeatedCalls map[string]*callWatch
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -534,12 +544,16 @@ func Start(ctx context.Context, h home.Home, options Options) (*Service, error) 
 	clearStopRequest(h.State)
 	store, err := Open(h)
 	if err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
-		_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		if !options.HoldsWatchLock {
+			_ = lock.ReleaseExclusiveNamed(h.State, ".watch.lock")
+		}
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -899,8 +913,12 @@ func (s *Service) watchForStop(ctx context.Context) {
 // letGoOfWatchLock gives the watcher lock up as the supervisor ends: to the
 // successor its stop request named, an update or an install restarting it,
 // which is handed the lock so that it is never free in between, or else by
-// releasing it. A successor that no longer runs is handed nothing.
+// releasing it. A successor that no longer runs is handed nothing. It leaves
+// the fleet running first (Options.LeaveFleet), unless a quit ended it.
 func (s *Service) letGoOfWatchLock() {
+	if s.Options.LeaveFleet != nil && !s.HasQuit() {
+		s.Options.LeaveFleet()
+	}
 	if successor := int(s.successor.Load()); successor != 0 {
 		if lock.HandOverExclusiveNamed(s.Store.Home.State, watchLock, successor) == nil {
 			return
@@ -1672,6 +1690,7 @@ type Task struct {
 	Model       string `json:"model"`
 	RouteLane   string `json:"route_lane,omitempty"`
 	RouteReason string `json:"route_reason,omitempty"`
+	Account     string `json:"account,omitempty"`
 	Effort      string `json:"effort"`
 	Mode        string `json:"mode"`
 	Generation  string `json:"generation"`
@@ -2189,7 +2208,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			title = id
 			untitled[id] = true
 		}
-		out.Tasks = append(out.Tasks, Task{ID: id, Title: title, GoblinName: meta.GoblinName, GoblinTitle: meta.GoblinTitle, Parent: meta.Parent, Project: filepath.Base(meta.Project), Harness: meta.Harness, Backend: meta.Backend, Model: meta.Model, Effort: meta.Effort, RouteLane: meta.RouteLane, RouteReason: meta.RouteReason, Mode: meta.Mode, Generation: meta.SpawnGen, Session: named.ID, Runtime: runtime, Activity: activity, LastReport: lastReport, ClosedIssue: state.DoneClosed(lastReport), KeptReport: state.DoneReport(lastReport), ReportedAt: lastReportedAt, Since: s.sessionStarted(meta), Report: reportKind(report), isBackAtWork: isBackAtWork, parkedBeforeReport: parkedBeforeReport, Evaluation: evaluation, Browser: s.screens.isRunning(id, meta.SpawnGen), BrowserInUse: s.screens.isInUse(id, meta.SpawnGen)})
+		out.Tasks = append(out.Tasks, Task{ID: id, Title: title, GoblinName: meta.GoblinName, GoblinTitle: meta.GoblinTitle, Parent: meta.Parent, Project: filepath.Base(meta.Project), Harness: meta.Harness, Backend: meta.Backend, Model: meta.Model, Effort: meta.Effort, RouteLane: meta.RouteLane, RouteReason: meta.RouteReason, Account: meta.Account, Mode: meta.Mode, Generation: meta.SpawnGen, Session: named.ID, Runtime: runtime, Activity: activity, LastReport: lastReport, ClosedIssue: state.DoneClosed(lastReport), KeptReport: state.DoneReport(lastReport), ReportedAt: lastReportedAt, Since: s.sessionStarted(meta), Report: reportKind(report), isBackAtWork: isBackAtWork, parkedBeforeReport: parkedBeforeReport, Evaluation: evaluation, Browser: s.screens.isRunning(id, meta.SpawnGen), BrowserInUse: s.screens.isInUse(id, meta.SpawnGen)})
 		if len(out.Tasks) >= maxSessions {
 			break
 		}
@@ -2208,6 +2227,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
+	unreadable := map[string]string{}
 	for _, row := range backlog.Queued {
 		if !row.Structured {
 			continue
@@ -2226,7 +2246,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			if _, err := s.queuedTask(row.ID); errors.Is(err, fleet.ErrNotQueued) {
 				continue
 			} else if err != nil {
-				return out, err
+				unreadable[row.ID] = "The queued task " + row.ID + " cannot be read: " + err.Error()
+				out.Issues = append(slices.Clone(out.Issues), unreadable[row.ID])
 			}
 			out.Tasks = append(out.Tasks, Task{ID: row.ID, Title: row.Title, Project: row.Repo, Since: s.created(filepath.Join(s.Store.Home.Data, row.ID, "brief.md")), Evaluation: Evaluation{Phase: "queued", Reason: row.BlockedReason}})
 		}
@@ -2278,7 +2299,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			}
 			_, briefErr := s.reads.look(filepath.Join(s.Store.Home.Data, task.ID, "brief.md"))
 			task.Brief = briefErr == nil
-			task.StartError = startErrors[task.ID]
+			task.StartError = cmp.Or(startErrors[task.ID], unreadable[task.ID])
 			task.Finished = s.finishedCard(finished, task.ID)
 		}
 		record, lifecycleErr := s.lifecycle(task.ID)
