@@ -52,6 +52,10 @@ func (s *Service) tasksCards(id string, items Items) ([]Question, []Review) {
 		if q.Task == id && q.Machine == "" {
 			q.Generation, q.Seq, q.ImageCount, q.AsksPageFile, q.PageSettled = "", 0, 0, "", nil
 			q.Text, q.Message = redact(q.Text), redact(q.Message)
+			q.Answer, q.ReplacedAnswer = redact(bounded(q.Answer, 2000)), redact(bounded(q.ReplacedAnswer, 2000))
+			if q.Mail != nil {
+				q.Mail = &Mail{To: redact(bounded(q.Mail.To, 254)), Subject: redact(bounded(q.Mail.Subject, maxMailSubject)), Body: redact(bounded(q.Mail.Body, maxMailBody))}
+			}
 			q.AsksPage = s.tailnetLink(q.AsksPage)
 			questions = append(questions, q)
 		}
@@ -60,7 +64,7 @@ func (s *Service) tasksCards(id string, items Items) ([]Question, []Review) {
 	for _, r := range items.Reviews {
 		if r.Task == id && r.Machine == "" {
 			r.Made, r.ImageCount, r.LavishPage, r.PageSettled = "", 0, "", nil
-			r.Title, r.Reason = redact(r.Title), redact(r.Reason)
+			r.Title, r.Reason, r.Answer = redact(r.Title), redact(r.Reason), redact(bounded(r.Answer, 2000))
 			r.Lavish, r.Link = s.tailnetLink(r.Lavish), s.tailnetLink(r.Link)
 			reviews = append(reviews, r)
 		}
@@ -288,7 +292,9 @@ func reviewReplied(r Review, replies []fleetlink.Reply) Review {
 
 // replyElsewhere sends a, his press on a card that a task on another
 // machine raised there, to that machine, and says whether a presses such a
-// card. A card of this board's own is never another machine's.
+// card. A card of this board's own is never another machine's. Once the
+// reply is kept, a refresh of the cards that fails is the board's error to
+// show, not the press's.
 func (s *Service) replyElsewhere(a Action) (bool, error) {
 	if s.Options.Link == nil {
 		return false, nil
@@ -322,5 +328,6 @@ func (s *Service) replyElsewhere(a Action) (bool, error) {
 	if err := s.Options.Link.Reply(task, a.ID, bytes.TrimSpace(data.Bytes())); err != nil {
 		return true, err
 	}
-	return true, s.ingestRemoteCards()
+	s.publish(s.ingestRemoteCards())
+	return true, nil
 }

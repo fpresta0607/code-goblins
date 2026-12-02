@@ -274,6 +274,7 @@ test("only an answer that reached its asker counts as answered", () => {
     ["a board answer on its way", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option" }, "answered", "You chose A (not yet delivered to the goblin)", "check-double"],
     ["a goblins answer with an empty answer_id", { status: "succeeded", answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo" }, "answered", "The CEO chose B", "check-double"],
     ["a failed board answer", { status: "failed", answer_id: "x", answer: "A", answer_kind: "option", message: "the CEO already handled this question; nothing was sent" }, "failed", "Your answer did not reach the goblin", "warning"],
+    ["a board answer another machine refused", { status: "failed", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", message: "desk did not take your answer: select one of the CEO's supplied choices" }, "failed", "desk did not take your answer: select one of the CEO's supplied choices", "warning"],
     ["an unconfirmed board answer", { status: "uncertain", answer_id: "x", answer: "A", answer_kind: "option" }, "uncertain", "Not confirmed: check the goblin's terminal", "warning"],
     ["a question cleared after a failure", { status: "cleared", answer_id: "x", answer: "A", answer_kind: "option" }, "cleared", "Closed without an answer", "close"],
     ["a superseded question without a message", { status: "superseded" }, "superseded", "Superseded. The asker was replaced.", "close"],

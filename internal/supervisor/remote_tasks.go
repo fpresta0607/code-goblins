@@ -105,13 +105,18 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 		}
 		row.Questions, row.Reviews = s.tasksCards(id, items)
 		data, err := json.Marshal(row)
-		// The newest closed cards go first, then the reviews, so the report
-		// fits.
+		// The oldest closed card of either list goes first, and an open one
+		// only once no closed card is left, so the report fits.
 		for err == nil && len(data) > fleetlink.MaxReport && len(row.Questions)+len(row.Reviews) > 0 {
-			if len(row.Reviews) > 0 {
-				row.Reviews = row.Reviews[:len(row.Reviews)-1]
-			} else {
+			isQuestionDropped := len(row.Reviews) == 0
+			if len(row.Questions) > 0 && len(row.Reviews) > 0 {
+				q, r := row.Questions[len(row.Questions)-1], row.Reviews[len(row.Reviews)-1]
+				isQuestionDropped = cmp.Or(compareOpen(r.isOpen(), q.isOpen()), q.CreatedAt.Compare(r.CreatedAt)) <= 0
+			}
+			if isQuestionDropped {
 				row.Questions = row.Questions[:len(row.Questions)-1]
+			} else {
+				row.Reviews = row.Reviews[:len(row.Reviews)-1]
 			}
 			data, err = json.Marshal(row)
 		}

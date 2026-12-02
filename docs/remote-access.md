@@ -124,6 +124,7 @@ If you later join that machine to another board, it tells that board nothing of 
 The questions and reviews the goblin raises there show here as cards too.
 Your answer here goes to that machine at its next check-in, which takes it as if you had pressed it on its own board.
 If that machine refuses it, the card closes here and says why, and the question still waits for you on that machine.
+A card's choices are not checked for keys, since that machine matches the one you pick against its own list.
 A review's Scrawl page opens here only when that machine has Scrawl reviews on.
 Otherwise its card shows without a link, and the page opens on that machine.
 A command to run, a sign-in or a key that a goblin there asks for stays a card on that machine's own board: commands run there, and secrets never cross machines.

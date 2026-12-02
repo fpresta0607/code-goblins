@@ -604,14 +604,22 @@ func (b *Board) Reply(task, id string, action json.RawMessage) error {
 	if len(replies) > 0 && !at.After(replies[len(replies)-1].At) {
 		at = replies[len(replies)-1].At.Add(time.Nanosecond)
 	}
-	data, err := json.Marshal(Reply{ID: id, Task: task, Action: action, Machine: placement.Machine, At: at})
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Join(b.Dir, repliesDir), 0o700); err != nil {
 		return err
 	}
-	return fsx.AtomicWriteFile(filepath.Join(b.Dir, repliesDir, replyFile(id)), data)
+	return b.writeReply(Reply{ID: id, Task: task, Action: action, Machine: placement.Machine, At: at})
+}
+
+// writeReply keeps reply with his press as he gave it, not with <, > and &
+// spelled out, so the same press again reads as the same.
+func (b *Board) writeReply(reply Reply) error {
+	var data bytes.Buffer
+	encoder := json.NewEncoder(&data)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(reply); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(filepath.Join(b.Dir, repliesDir, replyFile(reply.ID)), data.Bytes())
 }
 
 // Replies are the replies this board keeps, oldest first: those their
@@ -627,7 +635,13 @@ func (b *Board) Replies() ([]Reply, error) {
 	}
 	replies := []Reply{}
 	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".json") || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
 		data, err := fsx.ReadFile(filepath.Join(b.Dir, repliesDir, entry.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -663,10 +677,7 @@ func (b *Board) replied(machine string, replied Replied) error {
 		return os.Remove(path)
 	}
 	reply.Error = bounded(replied.Error)
-	if data, err = json.Marshal(reply); err != nil {
-		return err
-	}
-	return fsx.AtomicWriteFile(path, data)
+	return b.writeReply(reply)
 }
 
 // replyFile is the file of reply id, named by its digest, since the board's

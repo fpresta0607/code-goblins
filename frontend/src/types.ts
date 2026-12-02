@@ -638,6 +638,9 @@ export interface Question {
   answered_away: boolean; change_id: string; replaced_answer: string;
   // mail is a message the question gives him to send himself, null for none.
   mail: Mail | null;
+  // machine is the machine working for this board whose task asked, which
+  // takes his answer itself; "" for this board's own.
+  machine: string;
 }
 // A message a card gives the Overlord to send himself, such as an email:
 // where it goes, an email address or an https page ("" when the card does not
@@ -963,7 +966,7 @@ function itemLists(v: Record<string, unknown>) {
     questions: array(v.questions).map((value) => {
       const q = object(value);
       return { id: string(q.id), identity: string(q.identity), text: string(q.text), options: strings(q.options), recommended: string(q.recommended), answer: string(q.answer), answer_kind: string(q.answer_kind), created_at: string(q.created_at), answer_id: string(q.answer_id), status: string(q.status), message: string(q.message), answered_option: string(q.answered_option), answered_by: string(q.answered_by), answered_at: string(q.answered_at), task: string(q.task), image_count: number(q.image_count), generation: string(q.generation), answered_in: string(q.answered_in),
-        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), for_task: string(q.for_task), mail: parseMail(q.mail) };
+        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
     }),
     reviews: array(v.reviews).map((value) => {
       const r = object(value);

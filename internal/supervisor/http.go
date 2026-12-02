@@ -675,7 +675,6 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 			apiError(w, 409, err.Error())
 			return
 		}
-		h.Service.publish(nil)
 		a.Status = "queued"
 		respond(w, 202, a)
 		return

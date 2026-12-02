@@ -821,6 +821,7 @@ func TestTheBoardKeepsRepliesOnlyForTasksStartedElsewhere(t *testing.T) {
 	// Act
 	notStarted := f.board.Reply("waiting", "early", json.RawMessage(`{}`))
 	refusedAgain := f.board.Reply("task", "refused", json.RawMessage(`{}`))
+	tooLarge := f.board.Reply("task", "large", json.RawMessage(`"`+strings.Repeat("x", 20<<10)+`"`))
 	var full error
 	for i := range mostReplies + 1 {
 		if full = f.board.Reply("task", fmt.Sprintf("answer-%d", i), json.RawMessage(`{}`)); full != nil {
@@ -834,6 +835,9 @@ func TestTheBoardKeepsRepliesOnlyForTasksStartedElsewhere(t *testing.T) {
 	if notStarted == nil || !strings.Contains(notStarted.Error(), "no longer runs on a machine") {
 		t.Errorf("a reply to a task not started there = %v, want it refused", notStarted)
 	}
+	if tooLarge == nil || !strings.Contains(tooLarge.Error(), "at most 20 KiB") {
+		t.Errorf("a reply over 20 KiB = %v, want it refused", tooLarge)
+	}
 	if full == nil || !strings.Contains(full.Error(), "has not taken the last 16 replies") {
 		t.Errorf("a reply past what the desk may hold = %v, want it refused", full)
 	}
@@ -846,6 +850,104 @@ func TestTheBoardKeepsRepliesOnlyForTasksStartedElsewhere(t *testing.T) {
 	replies, err := f.board.Replies()
 	if err != nil || len(replies) != mostReplies+1 || !slices.ContainsFunc(replies, func(reply Reply) bool { return reply.ID == "refused" && reply.Error == "refused" }) {
 		t.Errorf("the board keeps %d replies (%v), want %d with the refused one", len(replies), err, mostReplies+1)
+	}
+}
+
+// A file a write left among the board's replies, whole or half written, is
+// no reply: the board still keeps his replies and sends them on.
+func TestAFileAWriteLeftAmongTheRepliesIsNoReply(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	var taken []string
+	desk.worker.Reply = func(_ string, action json.RawMessage) error {
+		taken = append(taken, string(action))
+		return nil
+	}
+	dir := filepath.Join(f.board.Dir, repliesDir)
+	writeJSON(t, filepath.Join(dir, ".goblins-tmp-1"), Reply{ID: "stray", Task: "task", Action: json.RawMessage(`{"text":"stray"}`), Machine: "desk"})
+	if err := os.WriteFile(filepath.Join(dir, ".goblins-tmp-2"), []byte(`{"id":"half`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	replyErr := f.board.Reply("task", "answer-1", json.RawMessage(`{"text":"Postgres"}`))
+	desk.beat(t)
+	desk.beat(t)
+	replies, err := f.board.Replies()
+
+	// Assert
+	if replyErr != nil || err != nil || len(replies) != 0 {
+		t.Errorf("the reply = %v, and the board then keeps %+v (%v), want it kept and taken", replyErr, replies, err)
+	}
+	if want := []string{`{"text":"Postgres"}`}; !slices.Equal(taken, want) {
+		t.Errorf("the desk took %q, want %q", taken, want)
+	}
+}
+
+// His reply with &, < or > in it is the same reply when it comes again: the
+// board keeps it once, and once the machine refused it, says why again.
+func TestTheSameReplyAgainIsTheSameWhateverItsCharacters(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	desk.worker.Reply = func(string, json.RawMessage) error { return errors.New("select one of the CEO's supplied choices") }
+	action := json.RawMessage(`{"text":"Use A & B, not <C>"}`)
+
+	// Act
+	first := f.board.Reply("task", "answer-1", action)
+	again := f.board.Reply("task", "answer-1", action)
+	kept, err := f.board.Replies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	desk.beat(t)
+	desk.beat(t)
+	refusedAgain := f.board.Reply("task", "answer-1", action)
+
+	// Assert
+	if first != nil || again != nil || len(kept) != 1 {
+		t.Errorf("the reply = %v, again = %v, and the board keeps %d, want it kept once", first, again, len(kept))
+	}
+	if refusedAgain == nil || refusedAgain.Error() != "desk did not take this answer: select one of the CEO's supplied choices" {
+		t.Errorf("the refused reply again = %v, want it refused with the desk's why", refusedAgain)
+	}
+}
+
+// A machine that takes no replies refuses each one it is sent, and takes
+// none from a board's answer that it cannot check.
+func TestAMachineTakesNoReplyItCannotCheck(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	if err := f.board.Reply("task", "answer-1", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	desk.beat(t)
+	desk.beat(t)
+	var taken []string
+	desk.worker.Reply = func(task string, _ json.RawMessage) error {
+		taken = append(taken, task)
+		return nil
+	}
+	long := strings.Repeat("x", 129)
+	writeJSON(t, filepath.Join(f.board.Dir, repliesDir, replyFile(long)), Reply{ID: long, Task: "task", Action: json.RawMessage(`{}`), Machine: "desk", At: f.clock.now()})
+
+	// Act
+	beatErr := desk.worker.Beat(context.Background())
+	replies, err := f.board.Replies()
+
+	// Assert
+	if err != nil || !slices.ContainsFunc(replies, func(reply Reply) bool {
+		return reply.ID == "answer-1" && reply.Error == "this machine takes no replies"
+	}) {
+		t.Errorf("the board keeps %+v (%v), want the reply refused by a machine that takes none", replies, err)
+	}
+	if beatErr == nil || !strings.Contains(beatErr.Error(), "which this machine cannot take") || len(taken) != 0 {
+		t.Errorf("a beat sent a reply whose id is too long = %v, and took %q, want it refused and none taken", beatErr, taken)
 	}
 }
 

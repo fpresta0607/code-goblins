@@ -241,7 +241,8 @@ export function answeredLabel(question: Question): string {
     // Superseded is a replaced asker; the backend's message says which.
     case "superseded": return question.message || "Superseded. The asker was replaced.";
     case "cleared": return question.message || "Closed without an answer";
-    case "failed": return "Your answer did not reach " + (question.task ? "the goblin" : "the CEO");
+    // Another machine that did not take his answer says why.
+    case "failed": return question.machine && question.message || "Your answer did not reach " + (question.task ? "the goblin" : "the CEO");
     case "uncertain": return "Not confirmed: check " + (question.task ? "the goblin's" : "the CEO's") + " terminal";
   }
   const who = question.answered_by === "ceo" ? "The CEO" : "You";
