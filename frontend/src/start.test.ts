@@ -239,7 +239,7 @@ test("the snapshot carries the restart of the PC, and none until one began", () 
 // and offers Quit only on a board that owns a fleet.
 test("the snapshot carries the quit and whether the board can quit, and neither until there is one", () => {
   // Arrange
-  const ended = { state: "ended", at: "2026-12-01T17:30:00Z", freed_bytes: 17825792000, report: "Ended 3 processes: 2 goblins.exe and 1 claude.exe." };
+  const ended = { state: "ended", at: "2026-12-01T17:30:00Z", report: "Ended 3 processes: 2 goblins.exe and 1 claude.exe. Free memory went from 3.0 GB to 19.6 GB, so 16.6 GB came back." };
 
   // Act
   const parsed = parseSnapshot({ healthy: true, quit: ended, quittable: true });

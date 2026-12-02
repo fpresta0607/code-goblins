@@ -2,6 +2,8 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -192,11 +194,19 @@ func TestQuitSavesEveryGoblinsPlaceThenEndsTheFleetAndSaysWhatCameBack(t *testin
 		t.Errorf("the goblin already paused = %+v, %v, want it left paused by the Overlord", record, err)
 	}
 	report := "Paused for the quit: first-goblin, helper-goblin, second-goblin. Ended in the machine's heavy line: go test ./... in C:\\work, task first-goblin (pid 4242). Ended 4 processes: 2 goblins.exe, 1 claude.exe and 1 node.exe. The WSL distribution Ubuntu was left running, since a program outside Code Goblins runs in it too. Free memory went from 3.0 GB to 19.0 GB, so 16.0 GB came back. When you open Code Goblins again, each goblin paused for the quit resumes where it stopped."
-	if quit.Report != report || quit.FreedBytes != 16*gigabyte {
+	if quit.Report != report {
 		t.Errorf("the quit = %+v, want it to say\n%s", quit, report)
 	}
 	if kept, err := ReadQuit(h.State); err != nil || kept.State != "ended" || kept.Report != report || !kept.At.Equal(quit.At) {
 		t.Errorf("the home keeps %+v, %v, want the quit as the board shows it", kept, err)
+	}
+	var kept map[string]json.RawMessage
+	data, err := os.ReadFile(quitPath(h.State))
+	if err == nil {
+		err = json.Unmarshal(data, &kept)
+	}
+	if keys := slices.Sorted(maps.Keys(kept)); err != nil || !slices.Equal(keys, []string{"at", "report", "state"}) {
+		t.Errorf("state/quit.json keeps %v, %v, want the state, its time and the report, which says how much memory came back", keys, err)
 	}
 	if pending, err := wake.Pending(h.State); err != nil || len(pending) != 1 || pending[0].Key != "quit" || !strings.Contains(pending[0].Detail, "waits for your turn to end, then ends every process the fleet started, your terminal among them") {
 		t.Errorf("the CEO's queue = %+v, %v, want it told what the quit does", pending, err)
@@ -295,32 +305,48 @@ func TestAPressOfQuitIsRefusedUnlessHisOwnBoardCanQuitNow(t *testing.T) {
 	}
 }
 
-// goblins quit quits from a terminal of the Overlord's own, and a terminal a
-// goblin runs in is refused in the quit's own words.
+// goblins quit asks over the supervisor's pipe, which reads the process at
+// its other end: it quits from a terminal of the Overlord's own, and a
+// terminal a goblin runs in is refused in the quit's own words.
 func TestGoblinsQuitQuitsOnlyFromATerminalOfTheOverlordsOwn(t *testing.T) {
-	started := time.Now().Add(-time.Hour)
-	ancestry := []proc.Entry{
-		{PID: 7001, ParentPID: 4242, ExeBase: "goblins.exe", Start: started},
-		{PID: 4242, ParentPID: 900, ExeBase: "powershell.exe", Start: started.Add(-time.Minute)},
-		{PID: 900, ExeBase: "explorer.exe", Start: started.Add(-time.Hour)},
-	}
-	s, _, log, _ := quitBoard(t)
-	environment := []string{"GOBLINS_ROLE=goblin"}
-	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return ancestry, environment, nil }
-	refusal := "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"
+	for _, c := range []struct {
+		name        string
+		environment []string
+		refusal     string
+	}{
+		{name: "his own shell", environment: []string{"USERNAME=overlord"}},
+		{name: "a goblin's terminal", environment: []string{"GOBLINS_ROLE=goblin"}, refusal: "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			s, h, log, _ := quitBoard(t)
+			s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+				started := time.Now().Add(-time.Hour)
+				return []proc.Entry{
+					{PID: pid, ParentPID: 4242, ExeBase: "goblins.exe", Start: started},
+					{PID: 4242, ParentPID: 900, ExeBase: "powershell.exe", Start: started.Add(-time.Minute)},
+					{PID: 900, ExeBase: "explorer.exe", Start: started.Add(-time.Hour)},
+				}, c.environment, nil
+			}
+			runPipe(t, s)
 
-	// Act: a goblin's terminal asks, then his own shell.
-	refused := s.quitFromTerminal(7001, time.Now())
-	hasBegun := s.quitView() != nil || len(log.recorded()) != 0
-	environment = []string{"USERNAME=overlord"}
-	err := s.quitFromTerminal(7001, time.Now())
+			// Act
+			err := RequestQuit(h)
 
-	// Assert
-	if refused == nil || !strings.Contains(refused.Error(), refusal) || hasBegun {
-		t.Errorf("quitFromTerminal from a goblin's terminal = %v, began %t, want it refused as %q", refused, hasBegun, refusal)
+			// Assert
+			if c.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), c.refusal) || s.quitView() != nil || len(log.recorded()) != 0 {
+					t.Errorf("goblins quit from %s = %v, began %+v doing %v, want it refused as %q", c.name, err, s.quitView(), log.recorded(), c.refusal)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("goblins quit from %s = %v, want it to quit", c.name, err)
+			}
+			awaitQuitState(t, s, "ended")
+			if !slices.Contains(log.recorded(), "end the fleet") {
+				t.Errorf("the quit did %v, want the fleet ended", log.recorded())
+			}
+		})
 	}
-	if err != nil {
-		t.Fatalf("quitFromTerminal from his own shell = %v, want it to quit", err)
-	}
-	awaitQuitState(t, s, "ended")
 }

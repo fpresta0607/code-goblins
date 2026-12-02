@@ -284,7 +284,8 @@ func TestAProcessJoinsTheFleetOnlyWhenItStartedWhenItWasRead(t *testing.T) {
 // supervisor held, which no later fleet can take in, so a quit ends it by its
 // host's record: the host and what its harness runs. A host of the fleet
 // that runs now, a process no host record names and a process the fleet did
-// not start are left to the rest of the quit, or running.
+// not start are left to the rest of the quit, or running. A host whose
+// record cannot be read is named as one that may still run.
 func TestAQuitEndsTheGoblinsAStoppedSupervisorLeftRunningByTheirRecords(t *testing.T) {
 	// Arrange
 	stateDir := filepath.Join(t.TempDir(), "state")
@@ -293,13 +294,25 @@ func TestAQuitEndsTheGoblinsAStoppedSupervisorLeftRunningByTheirRecords(t *testi
 	end(owner.Process.Pid)
 	_, _, running := startFleet(t, stateDir)
 	outsider := startOutsider(t, stateDir)
+	if err := os.WriteFile(filepath.Join(stateDir, "hosts", "unreadable.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
-	// Act
-	ended, err := EndOutsideFleet(stateDir)
+	// Act: the quit reads the hosts outside the fleet, then ends each.
+	trees, left, err := OutsideFleet(stateDir)
+	var ended []proc.Entry
+	for _, tree := range trees {
+		treeEnded, treeErr := proc.EndTree(tree)
+		ended = append(ended, treeEnded...)
+		err = errors.Join(err, treeErr)
+	}
 
 	// Assert
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(left) != 1 || !strings.HasPrefix(left[0], "The goblin host unreadable may still run, since its record could not be read: ") {
+		t.Errorf("the quit says it left %q, want the host whose record could not be read", left)
 	}
 	awaitEnded(t, stopped, "owner", "gate-daemon", "gate-agent")
 	for _, role := range []string{"host", "harness", "test"} {

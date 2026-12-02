@@ -924,7 +924,7 @@ func (s *Service) watchForStop(ctx context.Context) {
 // releasing it. A successor that no longer runs is handed nothing. It leaves
 // the fleet running first (Options.LeaveFleet), unless a quit ended it.
 func (s *Service) letGoOfWatchLock() {
-	if s.Options.LeaveFleet != nil && !s.HasQuit() {
+	if s.Options.LeaveFleet != nil && !s.hasQuit() {
 		s.Options.LeaveFleet()
 	}
 	if successor := int(s.successor.Load()); successor != 0 {

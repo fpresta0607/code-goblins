@@ -156,19 +156,19 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
 	// which leaves the fleet running. The supervisor leaves it before it lets
-	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
-	// ends before its supervisor runs leaves it here. A quit that ended the
-	// fleet leaves it to end with this process, so the next supervisor finds
-	// it ended. An example board owns none.
+	// the watcher lock go (supervisor.Options.LeaveFleet), unless a quit
+	// ended the fleet, which then ends with this process so the next
+	// supervisor finds it ended. A serve that ends before its supervisor
+	// runs leaves it here. An example board owns none.
 	var fleet *supervisor.Fleet
 	var fleetEnded time.Time
 	leaveFleet := func() {}
 	if !*example {
 		fleet, fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
 	}
-	hasQuit := false
+	isSupervised := false
 	defer func() {
-		if !hasQuit {
+		if !isSupervised {
 			leaveFleet()
 		}
 	}()
@@ -361,6 +361,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	isSupervised = true
 	defer s.Close()
 	// goblins finds the board through this record; the supervisor holds the
 	// singleton by now, so no other one can be writing it.
@@ -394,9 +395,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		_ = server.Shutdown(shutdownCtx)
 	}()
 	fmt.Fprintf(stdout, "Goblins native board: http://%s\nSupervisor PID %d; browser-independent; Ctrl-C stops this process.\n", listener.Addr(), os.Getpid())
-	err = server.Serve(listener)
-	hasQuit = s.HasQuit()
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

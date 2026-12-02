@@ -47,10 +47,9 @@ type FleetEnd struct {
 // fleet stops and ended once it has, with what it did in plain words. The
 // home keeps the latest in state/quit.json, which outlives the supervisor.
 type Quit struct {
-	State      string    `json:"state"`
-	At         time.Time `json:"at"`
-	FreedBytes int64     `json:"freed_bytes,omitempty"`
-	Report     string    `json:"report,omitempty"`
+	State  string    `json:"state"`
+	At     time.Time `json:"at"`
+	Report string    `json:"report,omitempty"`
 }
 
 func quitPath(stateDir string) string {
@@ -160,11 +159,11 @@ func (s *Service) beginQuit() error {
 	return nil
 }
 
-// HasQuit says a quit ended the fleet, so the supervisor ends without
+// hasQuit says a quit ended the fleet, so the supervisor ends without
 // letting it go: the next one finds that it ended, and the comeback brings
 // the CEO back. A supervisor stopped while a quit runs lets the fleet go, as
 // any stop does, and leaves what the quit had not yet ended running.
-func (s *Service) HasQuit() bool {
+func (s *Service) hasQuit() bool {
 	s.starts.Lock()
 	defer s.starts.Unlock()
 	return s.quit != nil && s.quit.State == "ended"
@@ -228,10 +227,10 @@ func (s *Service) quitFleet(ctx context.Context) {
 	if beforeErr != nil || afterErr != nil {
 		said = append(said, "How much memory came back could not be read: "+errors.Join(beforeErr, afterErr).Error()+".")
 	} else {
-		quit.FreedBytes = int64(after.Available) - int64(before.Available)
-		cameBack := fmt.Sprintf("%.1f GB came back", float64(quit.FreedBytes)/float64(1<<30))
-		if quit.FreedBytes <= 0 {
-			quit.FreedBytes, cameBack = 0, "no memory came back yet"
+		freed := int64(after.Available) - int64(before.Available)
+		cameBack := fmt.Sprintf("%.1f GB came back", float64(freed)/float64(1<<30))
+		if freed <= 0 {
+			cameBack = "no memory came back yet"
 		}
 		said = append(said, fmt.Sprintf("Free memory went from %.1f GB to %.1f GB, so %s.", gigabytes(before.Available), gigabytes(after.Available), cameBack))
 	}

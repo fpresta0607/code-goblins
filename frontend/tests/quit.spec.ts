@@ -73,9 +73,9 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       // does, and then what the quit did.
       await expect(dialog).toBeHidden();
       await expect.poll(() => sent).toEqual([{ body: {}, token: "fixture" }]);
-      await push({ quittable: true, quit: { state: "quitting", at: "2026-12-01T17:30:00Z", freed_bytes: 0 } });
+      await push({ quittable: true, quit: { state: "quitting", at: "2026-12-01T17:30:00Z" } });
       await expect(line.getByRole("button", { name: "Quitting…" })).toBeDisabled();
-      await push({ quittable: true, quit: { state: "ended", at: "2026-12-01T17:31:00Z", freed_bytes: 17825792000, report: REPORT } });
+      await push({ quittable: true, quit: { state: "ended", at: "2026-12-01T17:31:00Z", report: REPORT } });
       await expect(line.getByRole("status")).toHaveText(REPORT);
       await page.locator(".goblin-panel").screenshot({ path: testInfo.outputPath(`quit-report-${width}.png`) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

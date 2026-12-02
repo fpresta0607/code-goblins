@@ -18,7 +18,8 @@ const endTreePasses = 5
 // still the process that started when its entry did, so a reused pid never
 // ends another program, and returns those it ended. A process one of them
 // started before it ended is ended too, so a tree that grows while it ends
-// leaves nothing running.
+// leaves nothing running. Each process is tried once, so one that cannot be
+// ended is named once, for what kept it running.
 func EndTree(tree []ServiceProcess) ([]Entry, error) {
 	next := make([]Entry, 0, len(tree))
 	for _, process := range tree {
@@ -27,6 +28,7 @@ func EndTree(tree []ServiceProcess) ([]Entry, error) {
 	var ended []Entry
 	var failed []error
 	lived := map[int]struct{ start, end time.Time }{}
+	isTried := map[int]bool{}
 	for pass := 0; len(next) > 0; pass++ {
 		if pass == endTreePasses {
 			for _, process := range next {
@@ -35,6 +37,7 @@ func EndTree(tree []ServiceProcess) ([]Entry, error) {
 			break
 		}
 		for _, process := range next {
+			isTried[process.PID] = true
 			isEnded, err := endTreeMember(process)
 			if err != nil {
 				failed = append(failed, fmt.Errorf("%s (pid %d): %w", process.ExeBase, process.PID, err))
@@ -50,8 +53,7 @@ func EndTree(tree []ServiceProcess) ([]Entry, error) {
 		}
 		next = slices.DeleteFunc(running, func(process Entry) bool {
 			parent, isChild := lived[process.ParentPID]
-			_, isEnded := lived[process.PID]
-			return !isChild || isEnded || process.Start.Before(parent.start) || process.Start.After(parent.end)
+			return !isChild || isTried[process.PID] || process.Start.Before(parent.start) || process.Start.After(parent.end)
 		})
 	}
 	return ended, errors.Join(failed...)

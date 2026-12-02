@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
+	"github.com/fpresta0607/code-goblins/internal/gatehome"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/proc"
@@ -401,35 +405,263 @@ func TestAnUpdateLeavesASupervisorWhoseFleetCannotBeHeldRunning(t *testing.T) {
 }
 
 // A quit stops a WSL distribution only the fleet's wsl.exe ran in, so each
-// wsl.exe is read for the distribution it runs a command or shell in. An
-// option it does not read, as one that manages WSL, leaves every distribution.
+// wsl.exe is read for the distribution it runs a command or shell in, ""
+// for the default one. A ~ first, which wsl.exe reads as start in the home
+// folder, is read past. An option it does not read, as one that manages WSL,
+// leaves every distribution.
 func TestWSLDistributionIsTheOneAWSLCommandRunsIn(t *testing.T) {
 	for _, c := range []struct {
-		name             string
-		arguments        []string
-		named            string
-		isInDistribution bool
-		isUnreadable     bool
+		name         string
+		arguments    []string
+		named        string
+		isUnreadable bool
 	}{
-		{name: "a shell in the default", arguments: []string{"wsl.exe"}, isInDistribution: true},
-		{name: "a command in the default", arguments: []string{"wsl.exe", "bash", "-c", "make"}, isInDistribution: true},
-		{name: "a command after --", arguments: []string{"wsl.exe", "--", "make", "-d", "Other"}, isInDistribution: true},
-		{name: "a command after --exec", arguments: []string{"wsl.exe", "--exec", "make"}, isInDistribution: true},
-		{name: "a named distribution", arguments: []string{"wsl.exe", "-d", "Debian", "--", "make"}, named: "Debian", isInDistribution: true},
-		{name: "a distribution named in full", arguments: []string{"C:\\Windows\\System32\\wsl.exe", "--distribution", "Debian"}, named: "Debian", isInDistribution: true},
-		{name: "a user and a folder before the distribution", arguments: []string{"wsl.exe", "-u", "root", "--cd", "/work", "-d", "Debian", "make"}, named: "Debian", isInDistribution: true},
-		{name: "a user in the default", arguments: []string{"wsl.exe", "--user", "root", "make"}, isInDistribution: true},
+		{name: "a shell in the default", arguments: []string{"wsl.exe"}},
+		{name: "a command in the default", arguments: []string{"wsl.exe", "bash", "-c", "make"}},
+		{name: "a command after --", arguments: []string{"wsl.exe", "--", "make", "-d", "Other"}},
+		{name: "a command after --exec", arguments: []string{"wsl.exe", "--exec", "make"}},
+		{name: "a named distribution", arguments: []string{"wsl.exe", "-d", "Debian", "--", "make"}, named: "Debian"},
+		{name: "a distribution named in full", arguments: []string{"C:\\Windows\\System32\\wsl.exe", "--distribution", "Debian"}, named: "Debian"},
+		{name: "a user and a folder before the distribution", arguments: []string{"wsl.exe", "-u", "root", "--cd", "/work", "-d", "Debian", "make"}, named: "Debian"},
+		{name: "a user in the default", arguments: []string{"wsl.exe", "--user", "root", "make"}},
+		{name: "the home folder in a named distribution", arguments: []string{"wsl.exe", "~", "-d", "Debian"}, named: "Debian"},
+		{name: "the home folder in the default", arguments: []string{"wsl.exe", "~"}},
 		{name: "a list", arguments: []string{"wsl.exe", "--list", "--verbose"}, isUnreadable: true},
 		{name: "a distribution named by its id", arguments: []string{"wsl.exe", "--distribution-id", "{0b5c2c3e}"}, isUnreadable: true},
 		{name: "a distribution option with no name", arguments: []string{"wsl.exe", "-d"}, isUnreadable: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Act
-			named, isInDistribution, err := wslDistribution(c.arguments)
+			named, err := wslDistribution(c.arguments)
 
 			// Assert
-			if named != c.named || isInDistribution != c.isInDistribution || (err != nil) != c.isUnreadable {
-				t.Errorf("wslDistribution(%q) = %q, %t, %v, want %q, %t, unreadable %t", c.arguments, named, isInDistribution, err, c.named, c.isInDistribution, c.isUnreadable)
+			if named != c.named || (err != nil) != c.isUnreadable {
+				t.Errorf("wslDistribution(%q) = %q, %v, want %q, unreadable %t", c.arguments, named, err, c.named, c.isUnreadable)
+			}
+		})
+	}
+}
+
+// ubuntuPackage is the package family the Microsoft Store's Ubuntu installs
+// from, which its launcher, ubuntu.exe, runs from.
+const ubuntuPackage = "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc"
+
+// standInWSL is WSL on a machine the test plays: running is every process
+// that runs, each wsl.exe started with what wslArguments names for its pid,
+// each program running from the package wslPackages names for its pid, and
+// three distributions, Ubuntu the default, installed from ubuntuPackage,
+// Debian and docker-desktop from none. Its runner records each wsl
+// --terminate and runs none, and a distributions read that fails stands in
+// for WSL's record that cannot be read.
+func standInWSL(running []proc.Entry, isUnrecorded bool, runner *gateDaemonRunner) wslMachine {
+	wslArguments := map[int][]string{
+		201: {"wsl.exe", "-d", "Debian", "--", "make"},
+		202: {"wsl.exe", "bash", "-c", "make"},
+		203: {"wsl.exe", "-d", "docker-desktop"},
+		301: {"wsl.exe", "~", "-d", "Debian"},
+		401: {"wsl.exe", "-d", "Debian"},
+	}
+	wslPackages := map[int]string{402: ubuntuPackage}
+	return wslMachine{
+		processes: func() ([]proc.Entry, error) { return running, nil },
+		arguments: func(pid int) ([]string, error) {
+			if arguments, isRead := wslArguments[pid]; isRead {
+				return arguments, nil
+			}
+			return nil, errors.New("access is denied")
+		},
+		packageOf: func(pid int) (string, error) { return wslPackages[pid], nil },
+		distributions: func() (wslDistributions, error) {
+			if isUnrecorded {
+				return wslDistributions{}, errors.New("the system cannot find the file specified")
+			}
+			return wslDistributions{defaultName: "Ubuntu", packages: map[string]string{"ubuntu": ubuntuPackage, "debian": "", "docker-desktop": ""}}, nil
+		},
+		commands: runner,
+	}
+}
+
+// A quit stops each WSL distribution only the fleet's programs run in, since
+// ending a wsl.exe leaves its build inside running: one a wsl.exe in the
+// fleet's job runs in, or one a goblin a stopped supervisor left running
+// runs in, which the quit ends by its host's record. It leaves one a program
+// of the Overlord's own uses, a wsl.exe of his or the distribution's own
+// launcher opened from the Start menu, which starts no wsl.exe, and Docker
+// Desktop's, and it stops none when what a wsl.exe runs in or WSL's record of
+// its distributions cannot be read.
+func TestAQuitStopsOnlyTheWSLDistributionsTheFleetAloneUses(t *testing.T) {
+	supervisorProcess := proc.Entry{PID: 100, ExeBase: "goblins.exe"}
+	fleetDebian := proc.Entry{PID: 201, ParentPID: 100, ExeBase: "wsl.exe"}
+	fleetUbuntu := proc.Entry{PID: 202, ParentPID: 100, ExeBase: "wsl.exe"}
+	fleetDocker := proc.Entry{PID: 203, ParentPID: 100, ExeBase: "wsl.exe"}
+	leftHost := proc.Entry{PID: 300, ExeBase: "goblins.exe"}
+	leftDebian := proc.Entry{PID: 301, ParentPID: 300, ExeBase: "wsl.exe"}
+	hisDebian := proc.Entry{PID: 401, ExeBase: "wsl.exe"}
+	hisUbuntu := proc.Entry{PID: 402, ExeBase: "ubuntu.exe"}
+	unreadWSL := proc.Entry{PID: 403, ExeBase: "wsl.exe"}
+	leftTree := [][]proc.ServiceProcess{{{PID: leftHost.PID, ExeBase: leftHost.ExeBase}, {PID: leftDebian.PID, ParentPID: leftHost.PID, ExeBase: leftDebian.ExeBase}}}
+	for _, c := range []struct {
+		name         string
+		members      []proc.Entry
+		outside      [][]proc.ServiceProcess
+		others       []proc.Entry
+		isUnrecorded bool
+		wantStopped  []string
+		wantSaid     []string
+	}{
+		{name: "a distribution only the fleet runs in", members: []proc.Entry{supervisorProcess, fleetDebian}, wantStopped: []string{"Debian"}, wantSaid: []string{"Stopped the WSL distribution Debian, which only the fleet's programs used."}},
+		{name: "a distribution a wsl.exe of his runs in too", members: []proc.Entry{supervisorProcess, fleetDebian}, others: []proc.Entry{hisDebian}, wantSaid: []string{"The WSL distribution Debian was left running, since a program outside Code Goblins runs in it too."}},
+		{name: "a distribution only a goblin a stopped supervisor left runs in", members: []proc.Entry{supervisorProcess}, outside: leftTree, wantStopped: []string{"Debian"}, wantSaid: []string{"Stopped the WSL distribution Debian, which only the fleet's programs used."}},
+		{name: "a distribution the fleet and a goblin a stopped supervisor left run in", members: []proc.Entry{supervisorProcess, fleetDebian}, outside: leftTree, wantStopped: []string{"Debian"}, wantSaid: []string{"Stopped the WSL distribution Debian, which only the fleet's programs used."}},
+		{name: "the default distribution with his launcher of it open", members: []proc.Entry{supervisorProcess, fleetUbuntu}, others: []proc.Entry{hisUbuntu}, wantSaid: []string{"The WSL distribution Ubuntu was left running, since a program outside Code Goblins runs from the package it was installed from, as its own launcher does."}},
+		{name: "the default distribution with no launcher of it open", members: []proc.Entry{supervisorProcess, fleetUbuntu}, wantStopped: []string{"Ubuntu"}, wantSaid: []string{"Stopped the WSL distribution Ubuntu, which only the fleet's programs used."}},
+		{name: "Docker Desktop's", members: []proc.Entry{supervisorProcess, fleetDocker}},
+		{name: "a wsl.exe whose command line cannot be read", members: []proc.Entry{supervisorProcess, fleetDebian}, others: []proc.Entry{unreadWSL}, wantSaid: []string{"Every WSL distribution was left running, since what wsl.exe (pid 403) runs in could not be read: access is denied."}},
+		{name: "WSL's record that cannot be read", members: []proc.Entry{supervisorProcess, fleetDebian}, isUnrecorded: true, wantSaid: []string{"Every WSL distribution was left running, since WSL's record of its distributions could not be read: the system cannot find the file specified."}},
+		{name: "no wsl.exe in the fleet", members: []proc.Entry{supervisorProcess}, others: []proc.Entry{hisDebian, unreadWSL}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			running := slices.Concat(c.members, c.others)
+			for _, tree := range c.outside {
+				for _, process := range tree {
+					running = append(running, proc.Entry{PID: process.PID, ParentPID: process.ParentPID, ExeBase: process.ExeBase})
+				}
+			}
+			runner := &gateDaemonRunner{}
+
+			// Act
+			said := endFleetWSL(context.Background(), c.members, c.outside, standInWSL(running, c.isUnrecorded, runner))
+
+			// Assert
+			var stopped []string
+			for _, request := range runner.requests {
+				if request.Name != "wsl.exe" || len(request.Args) != 2 || request.Args[0] != "--terminate" {
+					t.Fatalf("the quit ran %s %q, want only wsl --terminate", request.Name, request.Args)
+				}
+				stopped = append(stopped, request.Args[1])
+			}
+			if !slices.Equal(stopped, c.wantStopped) {
+				t.Errorf("the quit stopped %q, want %q", stopped, c.wantStopped)
+			}
+			if !slices.Equal(said, c.wantSaid) {
+				t.Errorf("the quit said %q, want %q", said, c.wantSaid)
+			}
+		})
+	}
+}
+
+// A quit ends the gate daemon by the pid its home records, with every agent
+// under it, only while the process with that pid started before the pid was
+// recorded: one that started later took the pid of a daemon that ended, and
+// is another program, which the quit leaves running. A pid file that names
+// no process leaves the daemon running, and says so. The gate's home here is
+// the test's own, so no gate daemon of this machine is read or ended.
+func TestAQuitEndsTheGateDaemonOnlyWhileItsRecordedPidIsTheDaemons(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		isLater     bool
+		isUnnamed   bool
+		wantEnded   bool
+		wantSaidFor func(pid int) string
+	}{
+		{name: "a daemon that started before its pid was recorded", wantEnded: true, wantSaidFor: func(int) string { return "" }},
+		{name: "a program that started after the pid was recorded", isLater: true, wantSaidFor: func(pid int) string {
+			return fmt.Sprintf("The gate daemon was left alone, since the process with its recorded pid %d started after the pid was recorded, so it is another program.", pid)
+		}},
+		{name: "a pid file that names no process", isUnnamed: true, wantSaidFor: func(int) string {
+			return "The gate daemon was left running, since its pid file could not be read: pipeline: the gate daemon's pid file names no process."
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			gateRoot := t.TempDir()
+			t.Setenv(gatehome.Variable, gateRoot)
+			h := testHome(t)
+			daemon := hiddenLastingProgram(t)
+			agent := backgroundOf(t, daemon.pid)
+			pidFile := filepath.Join(gateRoot, "daemon.pid")
+			record := fmt.Sprintf(`{"pid":%d}`, daemon.pid)
+			if c.isUnnamed {
+				record = `{"pid":0}`
+			}
+			if err := os.WriteFile(pidFile, []byte(record), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if c.isLater {
+				recorded := daemon.start.Add(-time.Minute)
+				if err := os.Chtimes(pidFile, recorded, recorded); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			ended, said := endGateDaemon(context.Background(), h)
+
+			// Assert
+			if want := c.wantSaidFor(daemon.pid); said != want {
+				t.Errorf("the quit said %q, want %q", said, want)
+			}
+			for name, process := range map[string]serveProcess{"the daemon": daemon, "its agent": agent} {
+				isAmongEnded := slices.ContainsFunc(ended, func(entry proc.Entry) bool { return entry.PID == process.pid })
+				isEnded := !processIs(process)
+				if c.wantEnded {
+					isEnded = awaitExit(process, 30*time.Second)
+				}
+				if isEnded != c.wantEnded || isAmongEnded != c.wantEnded {
+					t.Errorf("%s (pid %d) ended: %t, among those ended: %t, want %t", name, process.pid, isEnded, isAmongEnded, c.wantEnded)
+				}
+			}
+		})
+	}
+}
+
+// A serve leaves its fleet running as it ends only while its supervisor never
+// ran. Once the supervisor runs, it alone lets the fleet go as it stops
+// (supervisor.Options.LeaveFleet), and one a quit ended keeps it, so the
+// fleet ends with the serve and the next supervisor finds it ended. The
+// supervisor here is given no LeaveFleet, as one a quit ended leaves nothing.
+func TestServeLeavesItsFleetToItsSupervisorOnceItRuns(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		isStarted    bool
+		wantReleased bool
+	}{
+		{name: "a supervisor that did not start", wantReleased: true},
+		{name: "a supervisor that kept the fleet as it ended", isStarted: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			h := testHome(t)
+			runtime := testCommandRuntimeForHome(h)
+			runtime.startSupervisor = func(ctx context.Context, h home.Home, _ supervisor.Options) (*supervisor.Service, error) {
+				if !c.isStarted {
+					return nil, errors.New("stop before serving")
+				}
+				s, err := supervisor.Start(ctx, h, supervisor.Options{HoldsWatchLock: true, Example: true})
+				if err != nil {
+					return nil, err
+				}
+				if err := supervisor.RequestStop(h.State, os.Getpid()); err != nil {
+					s.Close()
+					return nil, err
+				}
+				return s, nil
+			}
+			t.Cleanup(func() {
+				if held, err := fleetjob.Hold(h.State); err == nil {
+					_ = held.Release()
+					held.Close()
+				}
+			})
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			runServe([]string{"--listen", "127.0.0.1:0"}, &stdout, &stderr, runtime)
+
+			// Assert
+			if got := isFleetReleased(t, h.State); got != c.wantReleased {
+				t.Errorf("the fleet record says serve let the fleet go: %t, want %t (%s)", got, c.wantReleased, stderr.String())
 			}
 		})
 	}

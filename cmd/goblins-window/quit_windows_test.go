@@ -9,17 +9,19 @@ import (
 
 // The window follows a quit that ended after it started, and only that one:
 // a quit still under way, one that ended before the window started, as the
-// last quit before a relaunch did, and no quit at all leave it open.
+// last quit before a relaunch did, and no quit at all leave it open. The
+// window here is this test's own process, which started less than a day ago.
 func TestTheWindowFollowsOnlyAQuitThatEndedAfterItStarted(t *testing.T) {
-	started := time.Date(2026, 12, 1, 16, 0, 0, 0, time.UTC)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	dayAgo := time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339Nano)
 	for name, test := range map[string]struct {
 		record     string
 		wantReport string
 		wantEnded  bool
 	}{
-		"a quit that ended after the window started": {record: `{"state":"ended","at":"2026-12-01T16:05:00Z","report":"Ended 3 processes."}`, wantReport: "Ended 3 processes.", wantEnded: true},
-		"a quit still under way":                     {record: `{"state":"quitting","at":"2026-12-01T16:05:00Z"}`},
-		"a quit that ended before the window":        {record: `{"state":"ended","at":"2026-12-01T15:55:00Z","report":"Ended 3 processes."}`},
+		"a quit that ended after the window started": {record: `{"state":"ended","at":"` + now + `","report":"Ended 3 processes."}`, wantReport: "Ended 3 processes.", wantEnded: true},
+		"a quit still under way":                     {record: `{"state":"quitting","at":"` + now + `"}`},
+		"a quit that ended before the window":        {record: `{"state":"ended","at":"` + dayAgo + `","report":"Ended 3 processes."}`},
 		"a record that cannot be read":               {record: `{"state":`},
 		"no quit":                                    {},
 	} {
@@ -33,7 +35,7 @@ func TestTheWindowFollowsOnlyAQuitThatEndedAfterItStarted(t *testing.T) {
 			}
 
 			// Act
-			report, isEnded := quitReport(stateDir, started)
+			report, isEnded := quitReport(stateDir)
 
 			// Assert
 			if report != test.wantReport || isEnded != test.wantEnded {

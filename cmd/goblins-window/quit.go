@@ -4,19 +4,23 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/proc"
 )
 
 // quitReport reads the quit the board's Quit or goblins quit began, which
 // goblins serve keeps in quit.json in the fleet's state folder at stateDir,
-// and returns what it did once it ended after since. A quit that ended
-// before this window started is none of this window's.
-func quitReport(stateDir string, since time.Time) (string, bool) {
+// and returns what it did once it ended after this window started. A quit
+// that ended before, as the last one before a relaunch did, is none of this
+// window's.
+func quitReport(stateDir string) (string, bool) {
+	started, _ := proc.StartTime(os.Getpid())
 	data, err := fsx.ReadFile(filepath.Join(stateDir, "quit.json"))
 	if err != nil {
 		return "", false
@@ -26,7 +30,7 @@ func quitReport(stateDir string, since time.Time) (string, bool) {
 		At     time.Time `json:"at"`
 		Report string    `json:"report"`
 	}
-	if json.Unmarshal(data, &quit) != nil || quit.State != "ended" || !quit.At.After(since) {
+	if json.Unmarshal(data, &quit) != nil || quit.State != "ended" || !quit.At.After(started) {
 		return "", false
 	}
 	return quit.Report, true

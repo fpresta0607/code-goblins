@@ -10,6 +10,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
@@ -44,6 +45,8 @@ func runQuit(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		fmt.Fprintln(stdout, "Code Goblins is not running, so there is nothing to quit. If goblins stop left goblins running, open Code Goblins, then quit it.")
 		return 0
 	}
+	running := serveProcess{pid: record.PID}
+	running.start, _ = proc.StartTime(record.PID)
 	asked := time.Now()
 	if err := runtime.quitRequest()(h); err != nil {
 		fmt.Fprintln(stderr, "goblins quit: "+err.Error())
@@ -54,11 +57,12 @@ func runQuit(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		fmt.Fprintln(stdout, "This terminal is one the fleet started, so it ends with the fleet. The desktop window says what ended.")
 	}
 	for deadline := asked.Add(quitWait); time.Now().Before(deadline); time.Sleep(quitLook) {
+		isStopped := !processIs(running)
 		if quit, err := supervisor.ReadQuit(h.State); err == nil && quit.State == "ended" && quit.At.After(asked) {
 			fmt.Fprintln(stdout, quit.Report)
 			return 0
 		}
-		if record, err := readBoardRecord(h.State); err != nil || boardAlive(context.Background(), record) != nil {
+		if isStopped {
 			fmt.Fprintln(stderr, "goblins quit: the supervisor stopped before the quit ended, so what it had not ended yet runs on. Open Code Goblins, then quit it again.")
 			return 1
 		}

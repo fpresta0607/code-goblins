@@ -315,8 +315,8 @@ export interface PoolGrowth { tag: string; pool: string; grown: number; holds: n
 export interface PCRestart { state: "stopping" | "restarting" | "stopped"; problem: string; at: string }
 // Quit is the quit his Quit or goblins quit began: quitting while the fleet
 // stops, and ended once it has, with what it did and how much memory came
-// back.
-export interface Quit { state: "quitting" | "ended"; at: string; freed_bytes: number; report: string }
+// back in its report.
+export interface Quit { state: "quitting" | "ended"; at: string; report: string }
 // CIUsual is how long a repository's finished CI runs or deploys of one kind
 // took, the median of those measured.
 export interface CIUsual { repository: string; kind: string; seconds: number }
@@ -1137,7 +1137,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_configured: v.ceo_configured === undefined ? false : boolean(v.ceo_configured),
     inbox: number(v.inbox),
     pc_restart: v.pc_restart == null ? null : ((restart) => ({ state: pcRestartState(restart.state), problem: string(restart.problem), at: string(restart.at) }))(object(v.pc_restart)),
-    quit: v.quit == null ? null : ((quit) => ({ state: quitState(quit.state), at: string(quit.at), freed_bytes: number(quit.freed_bytes), report: quit.report === undefined ? "" : string(quit.report) }))(object(v.quit)),
+    quit: v.quit == null ? null : ((quit) => ({ state: quitState(quit.state), at: string(quit.at), report: quit.report === undefined ? "" : string(quit.report) }))(object(v.quit)),
     quittable: v.quittable === undefined ? false : boolean(v.quittable),
     ci_usual: array(v.ci_usual).map((value) => { const d = object(value); return { repository: string(d.repository), kind: string(d.kind), seconds: number(d.seconds) }; }),
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),

@@ -233,7 +233,7 @@ func main() {
 		for range time.Tick(3 * time.Second) {
 			// A quit ends the whole fleet, and the window with it: it says
 			// what the quit ended and how much memory came back.
-			if report, isEnded := quitReport(*stateDir, started); isEnded {
+			if report, isEnded := quitReport(*stateDir); isEnded {
 				window.Hide()
 				showQuit(report)
 				app.Quit()

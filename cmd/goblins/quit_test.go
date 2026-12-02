@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,17 +20,31 @@ import (
 
 const quitReport = "Paused for the quit: first-goblin. Ended 3 processes: 2 goblins.exe and 1 claude.exe. Free memory went from 3.0 GB to 19.0 GB, so 16.0 GB came back. When you open Code Goblins again, each goblin paused for the quit resumes where it stopped."
 
-// quitRuntime is a home whose supervisor runs, at a board that answers as
-// it, and whose quit request does quit, which writes what the quit did.
-// Who may quit is the supervisor's own proof, tested there.
-func quitRuntime(t *testing.T, quit func(h home.Home) error) (commandRuntime, home.Home, *int) {
+// quitRuntime is a home whose supervisor, a stand-in process, runs at a
+// board that answers as it, and whose quit request does quit, which writes
+// what the quit did. Who may quit is the supervisor's own proof, tested
+// there.
+func quitRuntime(t *testing.T, quit func(h home.Home, board *exec.Cmd) error) (commandRuntime, home.Home, *int) {
 	t.Helper()
 	dir := t.TempDir()
 	h := home.Home{Root: dir, State: filepath.Join(dir, "state"), Data: filepath.Join(dir, "data")}
 	if err := os.MkdirAll(h.State, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeBoardRecord(h.State, boardRecord{PID: fakeBoardPID, URL: fakeBoard(t, "{}")}); err != nil {
+	board := lastingProgram(120)
+	if err := board.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = board.Process.Kill(); _ = board.Wait() })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/alive" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"pid":%d}`, board.Process.Pid)
+	}))
+	t.Cleanup(server.Close)
+	if err := writeBoardRecord(h.State, boardRecord{PID: board.Process.Pid, URL: server.URL}); err != nil {
 		t.Fatal(err)
 	}
 	asks := 0
@@ -34,7 +52,7 @@ func quitRuntime(t *testing.T, quit func(h home.Home) error) (commandRuntime, ho
 		resolveHome: func() (home.Home, error) { return h, nil },
 		requestQuit: func(h home.Home) error {
 			asks++
-			return quit(h)
+			return quit(h, board)
 		},
 	}, h, &asks
 }
@@ -67,30 +85,48 @@ func waitBriefly(t *testing.T) {
 
 // The Overlord, 2026-12-01: "need an immediate easier way to quit goblins".
 // goblins quit asks the supervisor once, waits for the quit to end, and
-// prints what ended and how much memory came back.
+// prints what ended and how much memory came back. A board that stops
+// answering while its supervisor runs, as one slow to answer on a machine
+// short of memory does, is still quitting: the supervisor stopped only once
+// its process has.
 func TestGoblinsQuitPrintsWhatEndedAndHowMuchMemoryCameBack(t *testing.T) {
-	// Arrange
-	waitBriefly(t)
-	runtime, _, asks := quitRuntime(t, func(h home.Home) error {
-		go func() {
-			time.Sleep(50 * time.Millisecond)
-			writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC(), FreedBytes: 16 << 30, Report: quitReport})
-		}()
-		return nil
-	})
+	for _, c := range []struct {
+		name         string
+		isUnanswered bool
+	}{
+		{name: "a board that answers"},
+		{name: "a board that stops answering while its supervisor runs", isUnanswered: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			waitBriefly(t)
+			runtime, _, asks := quitRuntime(t, func(h home.Home, board *exec.Cmd) error {
+				if c.isUnanswered {
+					if err := writeBoardRecord(h.State, boardRecord{PID: board.Process.Pid, URL: "http://127.0.0.1:1"}); err != nil {
+						return err
+					}
+				}
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC(), Report: quitReport})
+				}()
+				return nil
+			})
 
-	// Act
-	exit, stdout, stderr := quitCommand(runtime)
+			// Act
+			exit, stdout, stderr := quitCommand(runtime)
 
-	// Assert
-	if exit != 0 || stderr != "" {
-		t.Fatalf("goblins quit = %d, stderr %q, want it to quit", exit, stderr)
-	}
-	if *asks != 1 {
-		t.Errorf("goblins quit asked the supervisor %d times, want once", *asks)
-	}
-	if want := "Code Goblins is quitting: each working goblin saves its place, then every process the fleet started ends.\n" + quitReport + "\n"; stdout != want {
-		t.Errorf("goblins quit printed\n%s\nwant\n%s", stdout, want)
+			// Assert
+			if exit != 0 || stderr != "" {
+				t.Fatalf("goblins quit = %d, stderr %q, want it to quit", exit, stderr)
+			}
+			if *asks != 1 {
+				t.Errorf("goblins quit asked the supervisor %d times, want once", *asks)
+			}
+			if want := "Code Goblins is quitting: each working goblin saves its place, then every process the fleet started ends.\n" + quitReport + "\n"; stdout != want {
+				t.Errorf("goblins quit printed\n%s\nwant\n%s", stdout, want)
+			}
+		})
 	}
 }
 
@@ -100,20 +136,26 @@ func TestGoblinsQuitPrintsWhatEndedAndHowMuchMemoryCameBack(t *testing.T) {
 // nothing to quit and nothing is asked.
 func TestGoblinsQuitSaysWhyItPrintedNoReport(t *testing.T) {
 	refusal := "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a terminal a goblin started"
-	none := func(home.Home) error { return nil }
+	none := func(home.Home, *exec.Cmd) error { return nil }
 	for _, c := range []struct {
 		name     string
-		quit     func(h home.Home) error
+		quit     func(h home.Home, board *exec.Cmd) error
 		arrange  func(t *testing.T, h home.Home)
 		wantExit int
 		wantAsks int
 		wantSaid string
 	}{
-		{name: "a refusal", quit: func(home.Home) error { return errors.New(refusal) }, wantExit: 1, wantAsks: 1, wantSaid: "goblins quit: " + refusal + "\n"},
+		{name: "a refusal", quit: func(home.Home, *exec.Cmd) error { return errors.New(refusal) }, wantExit: 1, wantAsks: 1, wantSaid: "goblins quit: " + refusal + "\n"},
 		{name: "an earlier quit", quit: none, arrange: func(t *testing.T, h home.Home) {
 			writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC().Add(-time.Hour), Report: "An earlier quit."})
 		}, wantExit: 1, wantAsks: 1, wantSaid: "the quit had not ended after 2s"},
-		{name: "a stop while it quits", quit: func(h home.Home) error { return os.Remove(boardRecordPath(h.State)) }, wantExit: 1, wantAsks: 1, wantSaid: "the supervisor stopped before the quit ended"},
+		{name: "a stop while it quits", quit: func(_ home.Home, board *exec.Cmd) error {
+			if err := board.Process.Kill(); err != nil {
+				return err
+			}
+			_, _ = board.Process.Wait()
+			return nil
+		}, wantExit: 1, wantAsks: 1, wantSaid: "the supervisor stopped before the quit ended"},
 		{name: "no supervisor", quit: none, arrange: func(t *testing.T, h home.Home) {
 			if err := writeBoardRecord(h.State, boardRecord{PID: fakeBoardPID, URL: "http://127.0.0.1:1"}); err != nil {
 				t.Fatal(err)

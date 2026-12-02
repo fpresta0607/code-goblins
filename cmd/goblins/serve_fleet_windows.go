@@ -119,12 +119,26 @@ func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervis
 	if gateLeft != "" {
 		end.Left = append(end.Left, gateLeft)
 	}
-	if members, err := owner.Members(); err == nil {
-		end.Left = append(end.Left, endFleetWSL(ctx, members)...)
+	outside, outsideLeft, outsideErr := host.OutsideFleet(h.State)
+	if members, err := owner.Members(); err != nil {
+		end.Left = append(end.Left, "Every WSL distribution was left running, since the fleet's processes could not be read: "+err.Error()+".")
+	} else {
+		end.Left = append(end.Left, endFleetWSL(ctx, members, outside, wslMachine{
+			processes:     proc.Processes,
+			arguments:     proc.Arguments,
+			packageOf:     proc.PackageFamily,
+			distributions: readWSLDistributions,
+			commands:      execx.OSRunner{},
+		})...)
 	}
 	ended, err := owner.EndOthers(ctx)
-	outside, outsideErr := host.EndOutsideFleet(h.State)
-	end.Ended = slices.Concat(gateEnded, ended, outside)
+	end.Ended = slices.Concat(gateEnded, ended)
+	for _, tree := range outside {
+		treeEnded, treeErr := proc.EndTree(tree)
+		end.Ended = append(end.Ended, treeEnded...)
+		outsideErr = errors.Join(outsideErr, treeErr)
+	}
+	end.Left = append(end.Left, outsideLeft...)
 	return end, errors.Join(err, outsideErr)
 }
 
@@ -134,7 +148,11 @@ func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervis
 // pid file was written, since a program that took the pid later started
 // later. A move of the gate's home stops and starts the daemon itself.
 func endGateDaemon(ctx context.Context, h home.Home) ([]proc.Entry, string) {
-	if isMoving, err := gatehome.IsMoving(filepath.Join(h.State, gateHomeMoveLock)); err != nil || isMoving {
+	isMoving, err := gatehome.IsMoving(filepath.Join(h.State, gateHomeMoveLock))
+	switch {
+	case err != nil:
+		return nil, "The gate daemon was left running, since whether the gate's home is moving could not be read: " + err.Error() + "."
+	case isMoving:
 		return nil, "The gate's home is moving, so the quit left the gate daemon running for the move."
 	}
 	root, err := pipeline.DefaultRoot()
@@ -142,10 +160,12 @@ func endGateDaemon(ctx context.Context, h home.Home) ([]proc.Entry, string) {
 		return nil, "The gate daemon was left running, since the gate's home could not be read: " + err.Error() + "."
 	}
 	daemon, err := gateDaemon{commands: execx.OSRunner{}}.reader(root).Daemon(ctx)
-	if daemon.State != pipeline.DaemonAlive {
-		if err != nil && daemon.State == pipeline.DaemonUnknown {
-			return nil, "The gate daemon was left running, since its pid file could not be read: " + err.Error() + "."
-		}
+	switch {
+	case daemon.State == pipeline.DaemonUnknown && daemon.PID == 0:
+		return nil, fmt.Sprintf("The gate daemon was left running, since its pid file could not be read: %v.", err)
+	case daemon.State == pipeline.DaemonUnknown:
+		return nil, fmt.Sprintf("The gate daemon was left running, since whether its process %d runs could not be read.", daemon.PID)
+	case daemon.State != pipeline.DaemonAlive:
 		return nil, ""
 	}
 	if isMember, err := fleetjob.Contains(h.State, daemon.PID); err == nil && isMember {
@@ -169,49 +189,95 @@ func endGateDaemon(ctx context.Context, h home.Home) ([]proc.Entry, string) {
 	return ended, ""
 }
 
-// endFleetWSL stops each WSL distribution a wsl.exe of the fleet runs in, since
-// ending that wsl.exe leaves its work inside running, unless a wsl.exe outside
-// the fleet runs in it too or it is Docker Desktop's. It stops none when what
-// a wsl.exe runs in cannot be read, and says what it stopped and left.
-func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
-	isMember := map[int]bool{}
+// wslMachine is what a quit reads of WSL on this machine, and how it stops a
+// distribution.
+type wslMachine struct {
+	processes     func() ([]proc.Entry, error)
+	arguments     func(pid int) ([]string, error)
+	packageOf     func(pid int) (string, error)
+	distributions func() (wslDistributions, error)
+	commands      execx.Runner
+}
+
+// wslDistributions are this user's WSL distributions as WSL records them:
+// the default one's name, "" when none is set, and by each one's name in
+// lower case the family of the package it was installed from, "" for one
+// installed from none.
+type wslDistributions struct {
+	defaultName string
+	packages    map[string]string
+}
+
+// endFleetWSL stops each WSL distribution a wsl.exe of the fleet runs in, one
+// among members, the fleet's job, or in outside, the trees of the hosts the
+// quit ends by their records, since ending that wsl.exe leaves its work
+// inside running. It leaves one a wsl.exe outside the fleet runs in too, one
+// whose package a program outside the fleet runs from, as the
+// distribution's own launcher does, and Docker Desktop's. It stops none when
+// what a wsl.exe runs in, what package a program runs from or WSL's record
+// of its distributions cannot be read, and says what it stopped and left.
+func endFleetWSL(ctx context.Context, members []proc.Entry, outside [][]proc.ServiceProcess, machine wslMachine) []string {
+	isFleet := map[int]bool{}
+	hasWSL := false
 	for _, member := range members {
-		if strings.EqualFold(member.ExeBase, "wsl.exe") {
-			isMember[member.PID] = true
+		isFleet[member.PID] = true
+		hasWSL = hasWSL || strings.EqualFold(member.ExeBase, "wsl.exe")
+	}
+	for _, tree := range outside {
+		for _, process := range tree {
+			isFleet[process.PID] = true
+			hasWSL = hasWSL || strings.EqualFold(process.ExeBase, "wsl.exe")
 		}
 	}
-	if len(isMember) == 0 {
+	if !hasWSL {
 		return nil
 	}
-	running, err := proc.Processes()
+	running, err := machine.processes()
 	if err != nil {
 		return []string{"Every WSL distribution was left running, since the machine's processes could not be read: " + err.Error() + "."}
 	}
-	defaultDistribution := defaultWSLDistribution()
+	distributions, err := machine.distributions()
+	if err != nil {
+		return []string{"Every WSL distribution was left running, since WSL's record of its distributions could not be read: " + err.Error() + "."}
+	}
 	fleetUses, othersUse := map[string]string{}, map[string]bool{}
 	for _, process := range running {
 		if !strings.EqualFold(process.ExeBase, "wsl.exe") {
 			continue
 		}
-		arguments, err := proc.Arguments(process.PID)
-		named, isInDistribution := "", false
+		arguments, err := machine.arguments(process.PID)
+		named := ""
 		if err == nil {
-			named, isInDistribution, err = wslDistribution(arguments)
+			named, err = wslDistribution(arguments)
 		}
 		if err != nil {
 			return []string{fmt.Sprintf("Every WSL distribution was left running, since what wsl.exe (pid %d) runs in could not be read: %v.", process.PID, err)}
 		}
-		if !isInDistribution {
-			continue
-		}
-		distribution := cmp.Or(named, defaultDistribution)
+		distribution := cmp.Or(named, distributions.defaultName)
 		if distribution == "" {
 			return []string{"Every WSL distribution was left running, since the default one could not be read."}
 		}
-		if key := strings.ToLower(distribution); isMember[process.PID] {
+		if key := strings.ToLower(distribution); isFleet[process.PID] {
 			fleetUses[key] = distribution
 		} else {
 			othersUse[key] = true
+		}
+	}
+	isPackaged := false
+	for key := range fleetUses {
+		isPackaged = isPackaged || distributions.packages[key] != ""
+	}
+	runsFrom := map[string]bool{}
+	for _, process := range running {
+		if !isPackaged || isFleet[process.PID] {
+			continue
+		}
+		family, err := machine.packageOf(process.PID)
+		if err != nil {
+			return []string{fmt.Sprintf("Every WSL distribution was left running, since the package %s (pid %d) runs from could not be read: %v.", process.ExeBase, process.PID, err)}
+		}
+		if family != "" {
+			runsFrom[strings.ToLower(family)] = true
 		}
 	}
 	var said []string
@@ -223,9 +289,12 @@ func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 		case othersUse[key]:
 			said = append(said, "The WSL distribution "+distribution+" was left running, since a program outside Code Goblins runs in it too.")
 			continue
+		case runsFrom[strings.ToLower(distributions.packages[key])]:
+			said = append(said, "The WSL distribution "+distribution+" was left running, since a program outside Code Goblins runs from the package it was installed from, as its own launcher does.")
+			continue
 		}
 		run, cancel := context.WithTimeout(ctx, wslTerminateWait)
-		result, err := execx.OSRunner{}.Run(run, execx.Request{Name: "wsl.exe", Args: []string{"--terminate", distribution}})
+		result, err := machine.commands.Run(run, execx.Request{Name: "wsl.exe", Args: []string{"--terminate", distribution}})
 		cancel()
 		if err == nil && result.ExitCode != 0 {
 			err = fmt.Errorf("wsl --terminate exited %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stderr)+string(result.Stdout)))
@@ -241,48 +310,73 @@ func endFleetWSL(ctx context.Context, members []proc.Entry) []string {
 
 // wslDistribution reads what a wsl.exe run with arguments, its program
 // first, runs a command or shell in: the distribution it names with -d or
-// --distribution, or "" for the default one. Any other option, as one that
+// --distribution, or "" for the default one. A ~ right after the program
+// starts it in the user's home and names none. Any other option, as one that
 // manages WSL or names a distribution another way, is an error, since what
 // it runs in cannot then be told.
-func wslDistribution(arguments []string) (named string, isInDistribution bool, err error) {
+func wslDistribution(arguments []string) (string, error) {
 	for index := 1; index < len(arguments); index++ {
-		switch argument := arguments[index]; strings.ToLower(argument) {
+		argument := arguments[index]
+		if index == 1 && argument == "~" {
+			continue
+		}
+		switch strings.ToLower(argument) {
 		case "-d", "--distribution":
 			if index+1 < len(arguments) {
-				return arguments[index+1], true, nil
+				return arguments[index+1], nil
 			}
-			return "", false, errors.New("wsl.exe names no distribution after " + argument)
+			return "", errors.New("wsl.exe names no distribution after " + argument)
 		case "-u", "--user", "--cd", "--shell-type":
 			index++
 		case "--", "-e", "--exec":
-			return "", true, nil
+			return "", nil
 		default:
 			if strings.HasPrefix(argument, "-") {
-				return "", false, errors.New("wsl.exe runs with the option " + argument)
+				return "", errors.New("wsl.exe runs with the option " + argument)
 			}
-			return "", true, nil
+			return "", nil
 		}
 	}
-	return "", true, nil
+	return "", nil
 }
 
-// defaultWSLDistribution is the distribution wsl.exe runs in when it names
-// none, as this user's WSL settings name it, or "" when none can be read.
-func defaultWSLDistribution() string {
-	lxss, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss`, registry.QUERY_VALUE)
+// readWSLDistributions reads this user's WSL distributions as WSL records
+// them. A key under WSL's that names no distribution is none.
+func readWSLDistributions() (wslDistributions, error) {
+	lxss, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss`, registry.QUERY_VALUE|registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
-		return ""
+		return wslDistributions{}, err
 	}
 	defer lxss.Close()
-	id, _, err := lxss.GetStringValue("DefaultDistribution")
-	if err != nil {
-		return ""
+	defaultID, _, err := lxss.GetStringValue("DefaultDistribution")
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return wslDistributions{}, err
 	}
-	distribution, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Lxss\`+id, registry.QUERY_VALUE)
+	ids, err := lxss.ReadSubKeyNames(-1)
 	if err != nil {
-		return ""
+		return wslDistributions{}, err
 	}
-	defer distribution.Close()
-	name, _, _ := distribution.GetStringValue("DistributionName")
-	return name
+	found := wslDistributions{packages: map[string]string{}}
+	for _, id := range ids {
+		distribution, err := registry.OpenKey(lxss, id, registry.QUERY_VALUE)
+		if err != nil {
+			return wslDistributions{}, err
+		}
+		name, _, nameErr := distribution.GetStringValue("DistributionName")
+		family, _, familyErr := distribution.GetStringValue("PackageFamilyName")
+		distribution.Close()
+		switch {
+		case errors.Is(nameErr, registry.ErrNotExist):
+			continue
+		case nameErr != nil:
+			return wslDistributions{}, nameErr
+		case familyErr != nil && !errors.Is(familyErr, registry.ErrNotExist):
+			return wslDistributions{}, familyErr
+		}
+		found.packages[strings.ToLower(name)] = family
+		if strings.EqualFold(id, defaultID) {
+			found.defaultName = name
+		}
+	}
+	return found, nil
 }

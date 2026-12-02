@@ -312,6 +312,32 @@ func TestRestartPCIsRefusedWhileThePoolsAreUnderTheLine(t *testing.T) {
 	}
 }
 
+// A quit ends the fleet already, so Restart PC is refused while one runs or
+// has ended, with why, and nothing pauses for a restart.
+func TestRestartPCIsRefusedWhileCodeGoblinsQuits(t *testing.T) {
+	for _, state := range []string{"quitting", "ended"} {
+		t.Run(state, func(t *testing.T) {
+			// Arrange
+			s, h, log, spawner := restartBoard(t, 8*gigabyte)
+			hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+			s.starts.Lock()
+			s.quit = &Quit{State: state, At: time.Now().UTC()}
+			s.starts.Unlock()
+
+			// Act
+			code, body := askTheBoard(t, s, "POST", "/api/pc/restart", "{}", nil)
+
+			// Assert
+			if code != http.StatusConflict || !strings.Contains(body, "Code Goblins is quitting, which ends the fleet already") {
+				t.Errorf("POST /api/pc/restart during a quit %s = %d %s, want it refused", state, code, body)
+			}
+			if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 || s.pcRestartView() != nil {
+				t.Errorf("a refused press ran %v and did %v, want nothing", calls, log.recorded())
+			}
+		})
+	}
+}
+
 // Only the PC's own board restarts it, as only it turns AFK mode on: a press
 // through his private board, through a proxy or from a browser an agent
 // started is refused, the CEO is told, and nothing pauses.
