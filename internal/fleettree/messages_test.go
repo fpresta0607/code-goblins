@@ -1161,6 +1161,40 @@ func TestAnAnswerSaysWhetherItCameFromTheBoardOrItsPage(t *testing.T) {
 	}
 }
 
+// Every line the board types to the CEO carries the Overlord's stamp, an
+// answer he gave included, so each answer reads back as his answer without the
+// stamp, from the board or from his page, while words of his own behind the
+// stamp stay his message with it (#3036).
+func TestAnAnswerTypedToTheCEOReadsAsHisAnswerBehindTheOverlordsStamp(t *testing.T) {
+	for _, tc := range []struct{ name, text, source string }{
+		{"a question's answer", "User answer to CEO question q-1. Question: Ship it? Answer: Yes", FromAnswer},
+		{"answers given together", "2 user answers to CEO questions, in the order he gave them. [1/2] User answer to CEO question q-1. Question: Ship it? Answer: Yes [2/2] User answer to CEO question q-2. Question: Today? Answer: No", FromAnswer},
+		{"a changed answer", "The Overlord changed the answer to your question q-1 on the board. Question: Ship it? Was: Yes. Now: No. Act on the new answer: undo or redo what the first answer started.", FromAnswer},
+		{"a review item's answer", "Answer to your review item plan-review-1 (Read the plan): Go with the grid", FromAnswer},
+		{"a goblin's review item it took over", "Answer to cg-docs's review item r-2 (Read the plan), which came to you because cg-docs restarted or ended: Go with the grid", FromAnswer},
+		{"a command's answer", "The Overlord answered your command run-3 (Deploy) instead of running it: Not today", FromAnswer},
+		{"his review page", "The Overlord answered on your review page C:/pages/fold.html: Ship it as shown", FromPage},
+		{"his own words", "keep the tests", FromOverlord},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: an answer reads without the stamp, and his own words keep it.
+			text := routing.OverlordPrefix + tc.text
+			want := tc.text
+			if tc.source == FromOverlord {
+				want = text
+			}
+
+			// Act
+			source, words := promptSource(text)
+
+			// Assert
+			if source != tc.source || words != want {
+				t.Errorf("promptSource(%q) = %q, %q; want %q, %q", text, source, words, tc.source, want)
+			}
+		})
+	}
+}
+
 // A message he typed to a goblin on the board reaches its terminal behind the
 // CEO's stamp and the board's, and reads back as his own words, so the board
 // can show it as his and as read. The CEO's own steer stays the CEO's, and a
@@ -1221,6 +1255,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 					prompted("u4", "User answer to CEO question q-1. Question: Ship it? Answer: Yes"),
 					prompted("u5", "Overlord: keep the tests\n<system-reminder>Claude Code's own note</system-reminder>"),
 					prompted("u6", harness.RESUME_LEAD+` Read C:\work\state\instruction.md and follow it exactly: it is your instruction from the CEO.`),
+					prompted("u7", routing.OverlordPrefix+"User answer to CEO question q-2. Question: Ship it? - A: yes - B: no Answer: A: yes"),
 				}
 			},
 			want: []Message{
@@ -1230,6 +1265,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 				prompt(3, "u4", FromAnswer, "User answer to CEO question q-1. Question: Ship it? Answer: Yes"),
 				prompt(4, "u5", FromOverlord, "Overlord: keep the tests"),
 				prompt(5, "u6", FromCEO, harness.RESUME_LEAD+` Read C:\work\state\instruction.md and follow it exactly: it is your instruction from the CEO.`),
+				prompt(6, "u7", FromAnswer, "User answer to CEO question q-2. Question: Ship it? - A: yes - B: no Answer: A: yes"),
 			},
 		},
 		{

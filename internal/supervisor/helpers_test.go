@@ -326,7 +326,7 @@ func TestAHelperStartHoldsTheStartSlotUntilItsSpawnEnds(t *testing.T) {
 	}
 	waitForCalls(t, spawner, 1)
 	_, second := s.acceptHelper(HelperRequest{Parent: "g1", Brief: helperBrief})
-	startErr := s.startQueued("next-task", true)
+	startErr := s.startQueued("next-task", true, "")
 	close(spawner.release)
 	waitStartEnds(t, s)
 

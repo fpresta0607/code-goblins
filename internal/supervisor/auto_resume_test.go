@@ -572,7 +572,7 @@ func TestTheSnapshotSaysWhoseStartIsUnderWay(t *testing.T) {
 			queueBriefedTask(t, h, "- **next-task** - Ship it", plainBrief)
 
 			// Act
-			err := handler.Service.startQueued("next-task", isOverlord)
+			err := handler.Service.startQueued("next-task", isOverlord, "")
 			waitForCalls(t, spawner, 1)
 			card := cardOf(t, handler, "next-task")
 			close(spawner.release)

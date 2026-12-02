@@ -45,6 +45,9 @@ export interface Task extends Evaluation {
   branch: string;
   // parent is the goblin a helper works for, empty for every other task.
   parent: string;
+  // machine is the machine that works for this board a task is placed on,
+  // which starts it with its own goblins spawn; absent for this PC's.
+  machine?: string;
   runtime?: RuntimeEvidence;
   id: string;
   title: string;
@@ -1190,6 +1193,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         finished: t.finished === undefined ? "" : string(t.finished),
         priority: t.priority === undefined ? "" : string(t.priority),
         parent: t.parent === undefined ? "" : string(t.parent),
+        ...(t.machine === undefined ? {} : { machine: string(t.machine) }),
         ...(t.progress == null ? {} : { progress: ((progress) => ({ at: string(progress.at), source: string(progress.source) }))(object(t.progress)) }),
         ...(t.ticket == null ? {} : { ticket: ((ticket) => ({ number: number(ticket.number), url: string(ticket.url), state: string(ticket.state) }))(object(t.ticket)) }),
         overlaps: array(t.overlaps).map((value) => { const o = object(value); return { ...parsePerson(o), what: string(o.what), url: string(o.url) }; }),

@@ -28,7 +28,10 @@ const isStartingUp = (task: Task, snapshot: Snapshot) =>
 // In the cloud once it is handed off to a cloud session with its packet out. A
 // goblin whose wait on the Overlord is in his Command Center reads as that
 // list's heading does.
+// A task placed on another machine reads as the board words it: waiting for
+// its machine, starting, running or not started there.
 export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
+  if (task.machine) return { text: task.reason, phase: task.phase };
   const trains = snapshot.merge_trains ?? [], phase = statusPhase(task, trains);
   const waits = turnStatus(task, snapshot.memory, snapshot.disk);
   if (waits) return { text: waits, phase: task.phase };
