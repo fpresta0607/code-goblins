@@ -1,6 +1,10 @@
 package spawn
 
 import (
+	"context"
+	"os"
+	"os/user"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -51,7 +55,10 @@ func TestSeedEnvironmentIsTheAccountLaunchdsPathAndTheTemporaryFolder(t *testing
 		want    []string
 	}{
 		{"with a temporary folder", loginSources{TempDir: "/var/folders/xy/abc/T/"}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "TMPDIR=/var/folders/xy/abc/T/", "USER=harbor"}},
-		{"without one", loginSources{}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a locale", loginSources{Locale: "en_US"}, []string{"HOME=/Users/harbor", "LANG=en_US.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with a locale's modifiers", loginSources{Locale: "en_GB@currency=EUR"}, []string{"HOME=/Users/harbor", "LANG=en_GB.UTF-8", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
+		{"with an agent socket", loginSources{AgentSocket: "/private/tmp/com.apple.launchd.abc/Listeners"}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "SSH_AUTH_SOCK=/private/tmp/com.apple.launchd.abc/Listeners", "USER=harbor"}},
+		{"without any", loginSources{}, []string{"HOME=/Users/harbor", "LOGNAME=harbor", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "SHELL=/bin/zsh", "USER=harbor"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -63,5 +70,89 @@ func TestSeedEnvironmentIsTheAccountLaunchdsPathAndTheTemporaryFolder(t *testing
 				t.Errorf("seedEnvironment = %q, %v; want %q", env, err, test.want)
 			}
 		})
+	}
+}
+
+// standInCommands puts on PATH, alone, a getconf, defaults and launchctl,
+// each of which prints what its body does when handed the arguments the
+// login reads it with, and exits 2 otherwise.
+func standInCommands(t *testing.T, getconf, defaults, launchctl string) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, command := range []struct{ name, args, body string }{
+		{"getconf", "DARWIN_USER_TEMP_DIR", getconf},
+		{"defaults", "read -g AppleLocale", defaults},
+		{"launchctl", "getenv SSH_AUTH_SOCK", launchctl},
+	} {
+		script := "#!/bin/sh\n[ \"$*\" = \"" + command.args + "\" ] || exit 2\n" + command.body + "\n"
+		writeFileWithFolders(t, filepath.Join(bin, command.name), script, 0o755)
+	}
+	t.Setenv("PATH", bin)
+}
+
+func TestReadLoginSourcesReadsTheTemporaryFolderLocaleAndAgentSocket(t *testing.T) {
+	// Oracle: getconf prints the folder with a newline, defaults(1) prints a
+	// preference and exits 1 for one never set, and launchctl getenv prints a
+	// variable launchd holds and nothing for one it does not.
+	tests := []struct {
+		name                         string
+		getconf, defaults, launchctl string
+		want                         loginSources
+	}{
+		{"all three", "echo /var/folders/xy/abc/T/", "echo en_GB@currency=EUR", "echo /private/tmp/com.apple.launchd.abc/Listeners", loginSources{TempDir: "/var/folders/xy/abc/T/", Locale: "en_GB@currency=EUR", AgentSocket: "/private/tmp/com.apple.launchd.abc/Listeners"}},
+		{"no locale and no agent", "echo /var/folders/xy/abc/T/", "echo 'does not exist' >&2; exit 1", "", loginSources{TempDir: "/var/folders/xy/abc/T/"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			standInCommands(t, test.getconf, test.defaults, test.launchctl)
+
+			// Act
+			got, err := readLoginSources(context.Background())
+
+			// Assert
+			if err != nil || got != test.want {
+				t.Errorf("readLoginSources = %+v, %v; want %+v", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestReadLoginSourcesFailsWithoutATemporaryFolder(t *testing.T) {
+	// Arrange
+	standInCommands(t, "exit 1", "echo en_US", "")
+
+	// Act
+	_, err := readLoginSources(context.Background())
+
+	// Assert
+	if err == nil {
+		t.Fatal("a getconf that failed gave login sources")
+	}
+}
+
+func TestUserEnvironmentIsThisUsersAccountAndTemporaryFolder(t *testing.T) {
+	// Arrange: the oracles are getpwuid through Directory Services, not
+	// dscacheutil, and the temporary folder launchd gave this test's process.
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := os.Getenv("TMPDIR")
+	if temp == "" {
+		t.Fatal("this test's process has no TMPDIR from launchd")
+	}
+
+	// Act
+	env, err := UserEnvironment()
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HOME=" + current.HomeDir, "USER=" + current.Username, "LOGNAME=" + current.Username, "TMPDIR=" + temp} {
+		if !slices.Contains(env, want) {
+			t.Errorf("environment %q lacks %s", env, want)
+		}
 	}
 }
