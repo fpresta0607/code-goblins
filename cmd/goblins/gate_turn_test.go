@@ -1505,6 +1505,43 @@ func TestGateTurnAdmitsARunThatStartsDockerOnlyWithRoomForDocker(t *testing.T) {
 	}
 }
 
+// On a line of one slot with 5.4 GB free, a run that names its memory waits
+// for that memory and the 2 GB desktop reserve when the two pass the 4 GB
+// floor, and one that names none, or names little, keeps the flat floor
+// (#3083).
+func TestGateTurnOnALineOfOneSlotWaitsForTheMemoryARunNames(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		flags     []string
+		wantExit  int
+		wantSaid  string
+		isStarted bool
+	}{
+		{name: "a run that names no memory", flags: []string{"--wait", "3s"}, wantExit: 6, isStarted: true},
+		{name: "a run that names 1 GiB", flags: []string{"--wait", "3s", "--memory", "1GiB"}, wantExit: 6, isStarted: true},
+		{name: "a run that names 6 GiB", flags: []string{"--wait", "3s", "--memory", "6GiB"}, wantExit: exitNoTurn, wantSaid: "5.4 GB of memory is available and the floor is 8.0 GB"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			turnLine(t)
+			dir := commandFolder(t)
+			runtime := turnRuntime()
+			runtime.availableMemory = func() (supervisor.Memory, error) {
+				return supervisor.Memory{Available: 5_850_000_000, CommitAvailable: 16 << 30}, nil
+			}
+			var stdout, stderr lockedBuffer
+
+			// Act
+			exit := gateTurn(runtime, &stdout, &stderr, append(test.flags, turnCommand(dir, "command", 6, false)...)...)
+
+			// Assert
+			if exit != test.wantExit || left(dir, "command", "started") != test.isStarted || !strings.Contains(stderr.String(), test.wantSaid) {
+				t.Fatalf("exit = %d, started = %v, stderr = %q; want exit %d, started %v, saying %q", exit, left(dir, "command", "started"), stderr.String(), test.wantExit, test.isStarted, test.wantSaid)
+			}
+		})
+	}
+}
+
 // A run of a task that starts Docker waits for the room its project's
 // services stack needs, as services.json declares it until a start measured
 // it, and none while a task holds the stack: 5.4 GB free is short of the 4 GB

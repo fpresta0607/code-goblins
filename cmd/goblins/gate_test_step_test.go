@@ -1762,13 +1762,15 @@ func TestGateTurnsShowsARunWaitingForMemory(t *testing.T) {
 // holder uses of what it is expected to use, what a waiting run is expected
 // to use, and the weighed floor the head waits for: here the holder's
 // remaining 2 GiB, the head's 6 GiB and the 2 GiB desktop reserve. One
-// slot's flat floor weighs nothing, so its line shows none of it.
+// slot shows no run's memory, and its floor weighs only the head's 6 GiB
+// and the reserve, which the supervisor holds for (#3083).
 func TestGateTurnsShowsEachRunsMemoryWhereItIsWeighed(t *testing.T) {
 	for capacity, want := range map[int][]string{
 		1: {
 			`^turn: a holder \(pid \d+\), for \d+s$`,
 			`^waiting:$`,
 			`^1\. a run that waits \(pid \d+\), for \d+s$`,
+			`^goblins: the supervisor starts and resumes none by itself, keeping the test slots open: 8\.0 GB of memory and commit is free; the next test run needs 8\.0 GB and a new goblin 1 GB$`,
 		},
 		2: {
 			`^turn: a holder \(pid \d+\), for \d+s, using 1\.0 GB of the 3\.0 GB it is expected to use$`,

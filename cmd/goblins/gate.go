@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -986,7 +987,7 @@ func readTurns(available func() (supervisor.Memory, error)) (turnsReport, error)
 func turnsRuns(standing []verify.Standing) []turnsRun {
 	runs := []turnsRun{}
 	for _, run := range standing {
-		runs = append(runs, turnsRun{Who: run.Who, PID: run.PID, Since: run.Since, BudgetSeconds: run.Budget.Seconds(), Now: run.Now, EstimateBytes: run.Estimate, UsedBytes: run.Used, IsLowPriority: run.IsLowPriority, IsTestStep: run.IsTestStep, Behind: run.Behind})
+		runs = append(runs, turnsRun{Who: run.Who, PID: run.PID, Since: run.Since, BudgetSeconds: run.Budget.Seconds(), Now: run.Now, EstimateBytes: cmp.Or(run.Estimate, verify.DefaultEstimate), UsedBytes: run.Used, IsLowPriority: run.IsLowPriority, IsTestStep: run.IsTestStep, Behind: run.Behind})
 	}
 	return runs
 }

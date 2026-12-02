@@ -210,7 +210,8 @@ type card struct {
 	BudgetSeconds float64 `json:"budget_seconds,omitempty"`
 	Now           string  `json:"now,omitempty"`
 	// EstimateBytes is the most memory the run is expected to use, and
-	// UsedBytes what its job commits now, as it last measured.
+	// UsedBytes what its job commits now, as it last measured. A waiting run
+	// says only the estimate it names, as a line of one slot weighs no other.
 	EstimateBytes uint64 `json:"estimate_bytes,omitempty"`
 	UsedBytes     uint64 `json:"used_bytes,omitempty"`
 	// IsDocker says the run starts Docker, and DockerBytes is the room
@@ -241,18 +242,19 @@ func (a Admission) estimate() uint64 {
 	return DefaultEstimate
 }
 
-// weighedFloor is HeadFloor for this run, with its estimate, its Docker and
-// its reserve.
+// weighedFloor is HeadFloor for this run, with the estimate it names, its
+// Docker and its reserve.
 func (a Admission) weighedFloor() (uint64, error) {
-	return HeadFloor(a.Dir, Standing{Estimate: a.estimate(), IsDocker: a.IsDocker, Docker: a.Docker}, max(a.Reserve.PhysicalAvailable, a.Reserve.CommitAvailable))
+	return HeadFloor(a.Dir, Standing{Estimate: a.Estimate, IsDocker: a.IsDocker, Docker: a.Docker}, max(a.Reserve.PhysicalAvailable, a.Reserve.CommitAvailable))
 }
 
 // headShort says how memory is short of the floor of the run at the head of
-// a line of capacity whose flat floor is floor, weighed for a line of two or
-// for a run that starts Docker, or nothing when it is not. A run that starts
-// Docker keeps its own floor under its estimate and Docker too.
+// a line of capacity whose flat floor is floor, weighed for a line of two,
+// for a run that starts Docker or for one that names its estimate, or
+// nothing when it is not. A run that starts Docker keeps its own floor under
+// its estimate and Docker too.
 func (a Admission) headShort(capacity int, floor uint64) (string, error) {
-	if capacity == 2 || a.IsDocker {
+	if capacity == 2 || a.IsDocker || a.Estimate > 0 {
 		weighed, err := a.weighedFloor()
 		if err != nil {
 			return "", err
@@ -269,7 +271,8 @@ func (a Admission) headShort(capacity int, floor uint64) (string, error) {
 // HeadFloor is the memory the run head, at the head of the line kept in dir,
 // needs free to take a slot, by its Estimate, zero for the default, and its
 // Docker, beside a desktop reserve of reserve. A line of one slot has its
-// flat floor. A line of two weighs what each holder may still use, its
+// flat floor, or a run's own estimate and the reserve when the run names an
+// estimate and the two ask more (#3083). A line of two weighs what each holder may still use, its
 // estimate less what it commits now, the light runs beside the slots
 // included, then the run's own estimate and the reserve, and never asks less
 // than one slot's 4 GiB. The reserve is the one the run's monitor keeps: the
@@ -285,11 +288,19 @@ func HeadFloor(dir string, head Standing, reserve uint64) (uint64, error) {
 		return 0, err
 	}
 	estimate := cmp.Or(head.Estimate, DefaultEstimate)
-	if capacity == 1 {
-		if head.IsDocker {
-			floor += estimate + head.Docker
-		}
+	if capacity == 1 && head.IsDocker {
+		return floor + estimate + head.Docker, nil
+	}
+	if capacity == 1 && head.Estimate == 0 {
 		return floor, nil
+	}
+	stored, err := DesktopReserve(dir)
+	if err != nil {
+		return 0, err
+	}
+	kept := max(reserve, stored.PhysicalAvailable, stored.CommitAvailable)
+	if capacity == 1 {
+		return max(floor, head.Estimate+kept), nil
 	}
 	remaining, err := holdersRemaining(dir)
 	if err != nil {
@@ -300,11 +311,6 @@ func HeadFloor(dir string, head Standing, reserve uint64) (uint64, error) {
 		return 0, err
 	}
 	remaining += light
-	stored, err := DesktopReserve(dir)
-	if err != nil {
-		return 0, err
-	}
-	kept := max(reserve, stored.PhysicalAvailable, stored.CommitAvailable)
 	if head.IsDocker {
 		return max(4<<30, kept) + remaining + estimate + head.Docker, nil
 	}
@@ -669,7 +675,7 @@ func (a Admission) Wait(ctx context.Context) (Turn, error) {
 		return Turn{}, err
 	}
 	defer func() { a.remove(line, place, owner) }()
-	says := card{Who: a.Who, EstimateBytes: a.estimate(), IsDocker: a.IsDocker, DockerBytes: a.Docker, Priority: a.Priority, Joined: owner.Acquired, IsTestStep: a.IsTestStep, IsLowPriority: a.IsLowPriority}
+	says := card{Who: a.Who, EstimateBytes: a.Estimate, IsDocker: a.IsDocker, DockerBytes: a.Docker, Priority: a.Priority, Joined: owner.Acquired, IsTestStep: a.IsTestStep, IsLowPriority: a.IsLowPriority}
 	if err := a.leave(line, place, says); err != nil {
 		return Turn{}, err
 	}
@@ -1343,8 +1349,9 @@ type Standing struct {
 	IsTestStep    bool
 	// IsLight says a run holds a light turn beside the slots, not a slot.
 	IsLight bool
-	// Estimate is the most memory it is expected to use, and Used what it
-	// commits now, as a run that holds a turn last measured it.
+	// Estimate is the most memory it is expected to use, zero for a waiting
+	// run that names none, and Used what it commits now, as a run that holds
+	// a turn last measured it.
 	Estimate uint64
 	Used     uint64
 	// Behind says why a waiting run stands behind the one before it in the

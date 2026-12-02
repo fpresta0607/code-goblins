@@ -451,6 +451,40 @@ func TestTheWeighedFloorNeverAsksLessThanOneSlots(t *testing.T) {
 	}
 }
 
+// A line of one slot keeps its flat 4 GiB floor for a run that names no
+// estimate, and asks a run that names one for it and the desktop reserve
+// when the two ask more (#3083).
+func TestTheFloorOfALineOfOneSlotWeighsTheEstimateARunNames(t *testing.T) {
+	for name, row := range map[string]struct {
+		estimate uint64
+		setting  string
+		want     uint64
+	}{
+		"no estimate":                     {want: 4 * gigabyte},
+		"an estimate of 1 GiB":            {estimate: gigabyte, want: 4 * gigabyte},
+		"an estimate of 6 GiB":            {estimate: 6 * gigabyte, want: 8 * gigabyte},
+		"an estimate of 6 GiB and 3 kept": {estimate: 6 * gigabyte, setting: `{"physical_gib": 3, "commit_gib": 1}`, want: 9 * gigabyte},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			dir := admissionWithCapacity(t, 1).Dir
+			if row.setting != "" {
+				if err := os.WriteFile(filepath.Join(dir, "reserve.json"), []byte(row.setting), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			floor, err := HeadFloor(dir, Standing{Estimate: row.estimate}, 0)
+
+			// Assert
+			if err != nil || floor != row.want {
+				t.Errorf("HeadFloor = %d, %v; want %d", floor, err, row.want)
+			}
+		})
+	}
+}
+
 // A holder's estimate and use go on its card, which the line reads, and
 // what it says it is doing keeps them. A use within 64 MiB of the card's is
 // not written again.

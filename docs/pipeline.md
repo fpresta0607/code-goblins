@@ -692,9 +692,10 @@ Every build orders the line by the names of its places and nothing else, so a ru
 An older build's run takes its place by when it asked and never moves to the front or ages.
 
 A command also waits while either physical or commit availability is under the shared floor.
-At capacity one the floor is 4 GiB.
+At capacity one the floor is 4 GiB, or the run's declared `--memory` and the desktop reserve when the two ask more (#3083).
 At capacity two it is weighed for the run at the head of the line: what each run holding a slot may still use, its expected memory less what it commits now and the room Docker needs for one that starts Docker, then the head's own expected memory and the desktop reserve, and never under 4 GiB.
-A run's expected memory is what `goblins gate turn --memory` declares, or 2.5 GiB without it, and a run's card in the line carries it with what the run commits, measured as it runs.
+A run's expected memory is what `goblins gate turn --memory` declares, or 2.5 GiB without it.
+A waiting run's card in the line carries the memory it declares, and a holder's card its expected memory with what the run commits, measured as it runs.
 At capacity two a run that fits the memory free goes past a run ahead of it that does not fit for its own floor, so a run that expects more than the machine has free holds back no run behind it.
 A run that fits goes past a run ahead that does not fit only during that run's first 20 minutes in line.
 After those 20 minutes no run passes it, and the slots drain for it.
@@ -788,7 +789,7 @@ Cleanup still uses the existing measured job owner and spares machine services, 
 Those cleanup and receipt operations can extend elapsed time past the execution deadline, and native Windows calls must return before their cancellation can be observed; the limit is not a guarantee that the wrapper exits at that exact instant.
 A cleanup that cannot be confirmed keeps its custody and reports uncertainty; later confirmed cleanup never makes the timed-out run pass.
 `--low-priority` has the run wait at the lowest priority: it takes its turn only while no ordinary run waits, and an ordinary run that joins the line after it still goes first, unless the low-priority run is already taking its turn or has waited the line's two hours, as the desktop's CI jobs wait, and `goblins gate turns` marks it.
-`--memory <size>`, as `--memory 7GiB` or `--memory 512MiB`, is the most memory the run is expected to use, which a line of two slots weighs before it starts the run beside another, as [Taking turns](#taking-turns) says.
+`--memory <size>`, as `--memory 7GiB` or `--memory 512MiB`, is the most memory the run is expected to use, which a line of two slots weighs before it starts the run beside another, and a line of one slot with the desktop reserve against its 4 GiB floor, as [Taking turns](#taking-turns) says.
 Without it a run is expected to use 2.5 GiB.
 A run whose command starts Docker, which `--docker` declares for a script whose words the run does not read and which the command says when the program it runs, or one a shell's command string among its arguments runs first or after `&`, `&&`, `|`, `||`, `;` or `(`, is the `docker` or `docker-compose` program or `goblins services up`, a light run's included, waits for the floor, its own expected memory and the room Docker needs, on top of what the runs holding a turn may still use on a line of two or beside the slots, since Docker's engine, its virtual machine and the stack on them take memory no process of the run's holds: the run's project's services stack's cost, measured or else declared in its `services.json`, nothing while a task holds that stack, and 2 GiB for the engine and virtual machine when the project declares no stack; while it waits it says so.
 `--light` has the run take a light turn beside the slots, which needs `--memory` and `--execution-limit`, as [Light runs beside the line](#light-runs-beside-the-line) says.
