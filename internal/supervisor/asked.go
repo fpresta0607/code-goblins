@@ -100,7 +100,7 @@ func (s *Service) runAsked() {
 	for {
 		s.starts.Lock()
 		s.isAskedAgain = false
-		if len(s.asked) == 0 || s.launching() != "" || s.isRestartingPC() {
+		if len(s.asked) == 0 || s.launching() != "" || s.isStoppingFleet() {
 			s.isAskedRunning = false
 			s.starts.Unlock()
 			return

@@ -316,6 +316,10 @@ export interface PoolGrowth { tag: string; pool: string; grown: number; holds: n
 // fleet stops, restarting once Windows was asked to, and stopped when it
 // stopped short, with the problem.
 export interface PCRestart { state: "stopping" | "restarting" | "stopped"; problem: string; at: string }
+// Quit is the quit his Quit or goblins quit began: quitting while the fleet
+// stops, and ended once it has, with what it did and how much memory came
+// back in its report.
+export interface Quit { state: "quitting" | "ended"; at: string; report: string }
 // CIUsual is how long a repository's finished CI runs or deploys of one kind
 // took, the median of those measured.
 export interface CIUsual { repository: string; kind: string; seconds: number }
@@ -571,6 +575,10 @@ export interface Snapshot {
   memory: Memory | null;
   // pc_restart is absent until the Overlord's Restart PC began one.
   pc_restart: PCRestart | null;
+  // quit is absent until the Overlord quit, and quittable says the board
+  // owns a fleet it can quit.
+  quit: Quit | null;
+  quittable: boolean;
   ci_usual: CIUsual[];
   // disk is absent on a board that cannot read it.
   disk: Disk | null;
@@ -861,6 +869,11 @@ export function number(value: unknown): number {
     throw new Error("Invalid response number");
   return value;
 }
+function quitState(value: unknown): Quit["state"] {
+  const state = string(value);
+  if (state !== "quitting" && state !== "ended") throw new Error("Invalid quit state");
+  return state;
+}
 function pcRestartState(value: unknown): PCRestart["state"] {
   const state = string(value);
   if (state !== "stopping" && state !== "restarting" && state !== "stopped") throw new Error("Invalid restart state");
@@ -1130,6 +1143,8 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_configured: v.ceo_configured === undefined ? false : boolean(v.ceo_configured),
     inbox: number(v.inbox),
     pc_restart: v.pc_restart == null ? null : ((restart) => ({ state: pcRestartState(restart.state), problem: string(restart.problem), at: string(restart.at) }))(object(v.pc_restart)),
+    quit: v.quit == null ? null : ((quit) => ({ state: quitState(quit.state), at: string(quit.at), report: quit.report === undefined ? "" : string(quit.report) }))(object(v.quit)),
+    quittable: v.quittable === undefined ? false : boolean(v.quittable),
     ci_usual: array(v.ci_usual).map((value) => { const d = object(value); return { repository: string(d.repository), kind: string(d.kind), seconds: number(d.seconds) }; }),
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
