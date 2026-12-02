@@ -2681,6 +2681,7 @@ func TestPipelineGoblinAcceptWhileCyclesRemainIsRefusedInTheFirstRoundOrForADefe
 		{name: "without a reason", gate: wording, args: []string{"--accept", "wording"}, want: "only with --accept-reason saying why, which the CEO is told; the CEO accepts without one"},
 		{name: "a reason with no accept", gate: wording, args: []string{"--accept-reason", reason}, want: "--accept-reason goes with --accept"},
 		{name: "a blank reason", gate: wording, args: []string{"--accept", "wording", "--accept-reason", " "}, want: "--accept-reason goes with --accept and says on one line why"},
+		{name: "a reason of two lines", gate: wording, args: []string{"--accept", "wording", "--accept-reason", "it is wording\nand more"}, want: "--accept-reason goes with --accept and says on one line why"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
