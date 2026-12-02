@@ -379,17 +379,21 @@ func TestRenderMarkdownShowsTheGateHomeTheJanitorMeasured(t *testing.T) {
 	}
 }
 
-// The janitor's record names each part of the gate's home with its size, and
-// what the sweep freed by kind (#3025).
-func TestRenderMarkdownNamesTheGateHomesPartsAndWhatWasFreed(t *testing.T) {
+// The janitor's record names every bucket outside the home with its size:
+// each part of the gate's home, each harness's data folder with the fleet's
+// conversations among it, and what the sweep freed by kind (#3025).
+func TestRenderMarkdownNamesTheGateHomesPartsTheHarnessesDataAndWhatWasFreed(t *testing.T) {
 	// Arrange
 	report := Build(systemPath(`C:\dev\code-goblins`), reportFixture())
 	report.Janitor = &janitor.Record{
 		Time: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC),
 		Gate: &janitor.GateHome{Folders: []string{systemPath(`C:\Users\o\.no-mistakes`)}, Bytes: 30 << 30, Parts: map[string]int64{"tmp": 18 << 30, "repos": 12 << 30}},
+		Buckets: janitor.Buckets{Harnesses: map[string]janitor.HarnessData{
+			"claude": {Folder: systemPath(`C:\Users\o\.claude`), Bytes: 2 << 30, Conversations: 1 << 30},
+		}},
 		Removed: []janitor.Item{
-			{Kind: "temp", Bytes: 3 << 30},
-			{Kind: "temp", Bytes: 1 << 30},
+			{Kind: "conversation", Bytes: 3 << 30},
+			{Kind: "conversation", Bytes: 1 << 30},
 			{Kind: "gate-move", Bytes: 16 << 30},
 		},
 	}
@@ -401,12 +405,41 @@ func TestRenderMarkdownNamesTheGateHomesPartsAndWhatWasFreed(t *testing.T) {
 	for _, line := range []string{
 		"| the gate's home: tmp | 18.0 GB |",
 		"| the gate's home: repos | 12.0 GB |",
-		"- freed from temp: 4.0 GB",
+		systemPath(`| claude's data at C:\Users\o\.claude, as the janitor measured it at 2026-12-01T06:00:00Z | 2.0 GB |`),
+		"| claude's conversations held in the fleet's working folders | 1.0 GB |",
+		"- freed from conversation: 4.0 GB",
 		"- freed from gate-move: 16.0 GB",
 	} {
 		if !strings.Contains(out, line) {
 			t.Errorf("output is missing %q\n%s", line, out)
 		}
+	}
+}
+
+// A harness's data folder the janitor could not read all of holds at least
+// the size it shows, as the gate's home does, and one read whole is shown as
+// it is.
+func TestRenderMarkdownSaysAHarnessesDataPartlyReadHoldsAtLeastItsSize(t *testing.T) {
+	const note = "Some of pi's data could not be read, so it, and the fleet's conversations among it, hold at least the size shown."
+	for name, isIncomplete := range map[string]bool{"partly read": true, "read whole": false} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			report := Build(systemPath(`C:\dev\code-goblins`), reportFixture())
+			report.Janitor = &janitor.Record{
+				Time: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC),
+				Buckets: janitor.Buckets{Harnesses: map[string]janitor.HarnessData{
+					"pi": {Folder: systemPath(`C:\Users\o\.pi\agent`), Bytes: 1 << 30, Conversations: 1 << 29, IsIncomplete: isIncomplete},
+				}},
+			}
+
+			// Act
+			out := render(t, report)
+
+			// Assert
+			if hasNote := strings.Contains(out, note); hasNote != isIncomplete {
+				t.Errorf("note shown = %v, want %v\n%s", hasNote, isIncomplete, out)
+			}
+		})
 	}
 }
 
