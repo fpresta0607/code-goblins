@@ -1762,13 +1762,15 @@ func TestGateTurnsShowsARunWaitingForMemory(t *testing.T) {
 // holder uses of what it is expected to use, what a waiting run is expected
 // to use, and the weighed floor the head waits for: here the holder's
 // remaining 2 GiB, the head's 6 GiB and the 2 GiB desktop reserve. One
-// slot's flat floor weighs nothing, so its line shows none of it.
+// slot shows no run's memory, and its floor weighs only the head's 6 GiB
+// and the reserve, which the supervisor holds for (#3083).
 func TestGateTurnsShowsEachRunsMemoryWhereItIsWeighed(t *testing.T) {
 	for capacity, want := range map[int][]string{
 		1: {
 			`^turn: a holder \(pid \d+\), for \d+s$`,
 			`^waiting:$`,
 			`^1\. a run that waits \(pid \d+\), for \d+s$`,
+			`^goblins: the supervisor starts and resumes none by itself, keeping the test slots open: 8\.0 GB of memory and commit is free; the next test run needs 8\.0 GB and a new goblin 1 GB$`,
 		},
 		2: {
 			`^turn: a holder \(pid \d+\), for \d+s, using 1\.0 GB of the 3\.0 GB it is expected to use$`,
@@ -1813,6 +1815,45 @@ func TestGateTurnsShowsEachRunsMemoryWhereItIsWeighed(t *testing.T) {
 				t.Errorf("exit=%d, goblins gate turns printed %q, stderr %q; want lines matching %q", exit, lines, stderr.String(), want)
 			}
 		})
+	}
+}
+
+// A waiting run's card carries only the memory it names (#3083), so at two
+// slots goblins gate turns shows a waiting run that names none expected to
+// use the published default of 2.5 GiB, in its text and as JSON.
+func TestGateTurnsShowsTheDefaultMemoryOfAWaitingRunThatNamesNone(t *testing.T) {
+	// Arrange
+	store := t.TempDir()
+	t.Setenv("GOBLINS_VERIFY_DIR", store)
+	slots := filepath.Join(store, "slots")
+	if err := os.MkdirAll(slots, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(slots, "capacity.json"), []byte(`{"capacity":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitInLine(t, verify.Admission{Dir: slots, Floor: 4 << 30, Available: func() (uint64, error) { return 1 << 30, nil }, Who: "a run that waits", Limit: time.Minute, Poll: 10 * time.Millisecond})
+	short := func() (supervisor.Memory, error) {
+		return supervisor.Memory{Available: 1 << 30, CommitAvailable: 16 << 30}, nil
+	}
+	var text, textErr, data, dataErr bytes.Buffer
+
+	// Act
+	textExit := gateTurns(short, &text, &textErr)
+	dataExit := runGateTurnsJSON(&data, &dataErr, short)
+
+	// Assert
+	waiter := regexp.MustCompile(`(?m)^1\. a run that waits \(pid \d+\), for \d+s, expected to use 2\.5 GB$`)
+	if textExit != 0 || !waiter.MatchString(text.String()) {
+		t.Errorf("exit=%d, goblins gate turns printed %q, stderr %q; want the waiting run expected to use 2.5 GB", textExit, text.String(), textErr.String())
+	}
+	var report struct {
+		Waiting []struct {
+			EstimateBytes uint64 `json:"estimate_bytes"`
+		} `json:"waiting"`
+	}
+	if err := json.Unmarshal(data.Bytes(), &report); dataExit != 0 || err != nil || len(report.Waiting) != 1 || report.Waiting[0].EstimateBytes != 5<<29 {
+		t.Errorf("goblins gate turns --json exited %d, printing %q (%v), and said %q; want the waiting run's estimate_bytes at 2.5 GiB", dataExit, data.String(), err, dataErr.String())
 	}
 }
 
