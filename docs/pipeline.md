@@ -713,6 +713,7 @@ A light run names its expected memory and its bound, as `goblins gate turn --lig
 At its bound it is ended with everything it started, and exits 124 with a last line that says the light run outlived its bound.
 At capacity two the head of the line weighs what each light run may still use, as it weighs each slot's holder.
 A run started inside a light turn, as `goblins gate test` under its wrapper is, runs inside that turn.
+The locked install of [`goblins gate prepare`](commands/gate/prepare.md) takes a light turn that expects 1 GiB and is bounded at a minute, and runs again at once in a full turn when the minute ends it, as one from a cold cache outlives it (#3064).
 
 While it waits, a run says which run holds the turn, for how long and under what budget, and where it stands in line, as it starts to wait, whenever its place in line changes and once a minute:
 
