@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -20,10 +21,13 @@ import (
 )
 
 const (
-	ownerRun    = "01M70OWNERRUNOFTHISTESTXYZ"
-	ownerRepo   = "c0ffee000002"
-	ownerBranch = "feat/handback"
-	ownerIntent = "ship safely"
+	ownerRun = "01M70OWNERRUNOFTHISTESTXYZ"
+	// ownerSuccessor is the run native's admission of a correction of
+	// ownerRun starts.
+	ownerSuccessor = "01M70OWNERSUCCESSORRUNXYZ"
+	ownerRepo      = "c0ffee000002"
+	ownerBranch    = "feat/handback"
+	ownerIntent    = "ship safely"
 	// ownerNoTurn is a Test step whose command native gave no turn, as for a
 	// missing required environment.
 	ownerNoTurn = `{"findings":[{"id":"test-command-no-turn","action":"ask-user","severity":"error","description":"The wrapper reported: goblins gate turn: the command did not start: required test environment: .venv is missing. Respond with fix to run it again."}]}`
@@ -125,11 +129,13 @@ func ownerRunHead(t *testing.T, nm, wt string) string {
 
 // ownerNative is a native engine that reattaches to a run, stops it, prints
 // its terminal preflight for the caller's own head, keeps the admission it is
-// given, and resumes a CI handback. Every other command runs for real.
+// given and calls admitted, as native records the run that continues its
+// predecessor, and resumes a CI handback. Every other command runs for real.
 type ownerNative struct {
 	validationGeneration string
 	native               []string
 	admission            []byte
+	admitted             func()
 }
 
 func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Result, error) {
@@ -168,8 +174,12 @@ func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Res
 		}, "\n"))}, nil
 	case len(request.Args) == 4 && request.Args[1] == "validate-authored":
 		data, err := os.ReadFile(request.Args[3])
+		if err != nil {
+			return execx.Result{}, err
+		}
 		n.admission = data
-		return execx.Result{Stdout: []byte("authored_validation:\n  automatic_repairs_remaining: 0\n")}, err
+		n.admitted()
+		return execx.Result{Stdout: []byte("authored_validation:\n  automatic_repairs_remaining: 0\n")}, nil
 	}
 	return execx.Result{}, fmt.Errorf("unexpected native command %q", request.Args)
 }
@@ -235,13 +245,16 @@ func ownerStage(t *testing.T, step string, version int) (home.Home, string, stri
 	}
 	findings := fmt.Sprintf(`{"findings":[{"id":"%s-failure","severity":"error","description":"the %s command failed"}]}`, step, step)
 	ownerSQL(t, nm, fmt.Sprintf(`CREATE TABLE repos(id TEXT,working_path TEXT,default_branch TEXT);
-CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,submitted_head_sha TEXT,intent TEXT,created_at INTEGER);
+CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,submitted_head_sha TEXT,intent TEXT,created_at INTEGER,last_pushed_sha TEXT,worktree_dir TEXT);
 CREATE TABLE step_results(run_id TEXT,step_name TEXT,step_order INTEGER,status TEXT,findings_json TEXT);
 INSERT INTO repos VALUES('%[1]s','%[2]s','main');
-INSERT INTO runs VALUES('%[3]s','%[1]s','%[4]s','running','%[5]s','%[5]s','%[9]s',1);
+INSERT INTO runs(id,repo_id,branch,status,head_sha,submitted_head_sha,intent,created_at) VALUES('%[3]s','%[1]s','%[4]s','running','%[5]s','%[5]s','%[9]s',1);
 INSERT INTO step_results VALUES('%[3]s','review',1,'completed',NULL);
 INSERT INTO step_results VALUES('%[3]s','%[6]s',3,'%[7]s','%[8]s');`, ownerRepo, project, ownerRun, ownerBranch, head, step, stepStatus, findings, ownerIntent))
-	return h, nm, wt, selection, &ownerNative{validationGeneration: selection.Hash}
+	successor := func() {
+		ownerSQL(t, nm, "INSERT INTO runs(id,repo_id,branch,status,head_sha,submitted_head_sha,intent,created_at) SELECT '"+ownerSuccessor+"',repo_id,branch,'running',head_sha,head_sha,intent,2 FROM runs WHERE id='"+ownerRun+"'")
+	}
+	return h, nm, wt, selection, &ownerNative{validationGeneration: selection.Hash, admitted: successor}
 }
 
 // Under version 7 a run that parks at a Test, Lint or CI failure starts no
@@ -508,9 +521,59 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 			if !strings.Contains(status, fmt.Sprintf("pipeline-owner-correction: run=%s step=%s findings=%s-failure by=task", ownerRun, step, step)) || !strings.Contains(status, "pipeline-admission: operation=validate-authored") {
 				t.Fatalf("status log %q, want the owner's correction and its admission recorded", lines)
 			}
-			// The correction is a small change of code, which its failed run
-			// moves up to full.
-			if want := fmt.Sprintf(`pipeline-check-size: branch=%s size=full rule=moved-up why="its run %s failed its %s step, so a change sized light by rule small is checked in full"`, ownerBranch, ownerRun, step); !strings.Contains(status, want) {
+			if want := fmt.Sprintf(`pipeline-check-size: branch=%s run=%s size=strongest rule=high-risk why="its task's class is high-risk"`, ownerBranch, ownerSuccessor); !strings.Contains(status, want) {
+				t.Fatalf("status log %q, want %s", lines, want)
+			}
+		})
+	}
+}
+
+// An ordinary task's owner correction is a small change of code, sized
+// light, which the failure its run handed back moves up to full: its gate
+// roles start on the task's own lane, not one tier lighter.
+func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
+	for _, step := range []string{"test", "lint"} {
+		t.Run(step, func(t *testing.T) {
+			// Arrange
+			h, nm, wt, _, native := ownerStage(t, step, 7)
+			freezeClass(t, h, "task", ownerPolicy(t, 7), "ordinary")
+			meta, err := state.ReadTaskMeta(h.State, "task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			native.validationGeneration = meta.PipelineHash
+			writeTestFile(t, filepath.Join(h.Data, "routing.json"), sizedRoutes)
+			ownerCommit(t, wt, map[string]string{"b.go": "b2\n"})
+			inGoblinTerminal(t, h.State, "task")
+			var out bytes.Buffer
+
+			// Act
+			err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", step + "-failure"}, &out)
+
+			// Assert
+			if err != nil {
+				t.Fatalf("validate-authored: %v\n%s", err, out.String())
+			}
+			var admission struct {
+				LaunchAssertion struct {
+					Profiles map[string][]map[string]string `json:"profiles"`
+				} `json:"launch_assertion"`
+			}
+			if err := json.Unmarshal(native.admission, &admission); err != nil {
+				t.Fatalf("admission %s: %v", native.admission, err)
+			}
+			own := []map[string]string{{"harness": "claude", "model": "claude-opus-5-5", "effort": "xhigh"}}
+			for _, role := range []string{"primary", "reviewer", "fixer"} {
+				if chain := admission.LaunchAssertion.Profiles[role]; !reflect.DeepEqual(chain, own) {
+					t.Errorf("%s runs %v, want the task's own %v, where light checks run on Sonnet", role, chain, own)
+				}
+			}
+			lines, err := state.TailStatus(h.State, "task", 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf(`pipeline-check-size: branch=%s run=%s size=full rule=moved-up why="its run %s failed its %s step, so a change sized light by rule small is checked in full"`, ownerBranch, ownerSuccessor, ownerRun, step)
+			if !strings.Contains(strings.Join(lines, "\n"), want) {
 				t.Fatalf("status log %q, want %s", lines, want)
 			}
 		})

@@ -52,9 +52,9 @@ func TestBranchSizeCountsWhatTheBranchChangesSinceItsMergeBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ChangedFile{{"hand.go", 30}, {"small.go", 5}, {"moved.go", 2}}
+	want := []ChangedFile{{Path: "hand.go", Lines: 30}, {Path: "small.go", Lines: 5}, {Path: "moved.go", Lines: 2, OldPath: "old.go"}}
 	if size.Lines != 37 || !slices.Equal(size.Files, want) {
-		t.Errorf("BranchSizeOf = %+v; want 37 lines in %+v, largest first, with the rename counted by what it changed", size, want)
+		t.Errorf("BranchSizeOf = %+v; want 37 lines in %+v, largest first, with the rename counted by what it changed and its old path kept", size, want)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestBranchSizeReadsGeneratedFilesFromTheDefaultBranchNotTheBranch(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ChangedFile{{"big.go", 2500}, {".gitattributes", 1}}
+	want := []ChangedFile{{Path: "big.go", Lines: 2500}, {Path: ".gitattributes", Lines: 1}}
 	if size.Lines != 2501 || !slices.Equal(size.Files, want) {
 		t.Errorf("BranchSizeOf = %+v; want 2501 lines in %+v, the branch's own generated marks ignored and the default branch's kept", size, want)
 	}

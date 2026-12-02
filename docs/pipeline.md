@@ -57,16 +57,17 @@ A run already started keeps the agents it started with.
 
 A new run's start sizes its checks by the files its branch changes, counted as the branch's size counts them, and moves every gate role along its harness's tiers (docs/contract/dispatch.md, Model routing).
 
-- **strongest**: a change that touches a path of credentials, merging, money or production, however small it is.
-  Each role runs on its harness's top tier, and a role already on it keeps its lane.
+- **strongest**: a change that touches a path of credentials, merging, money or production, however small it is, and any change of a task whose frozen class is high-risk, by the rule `high-risk`.
+  Each role runs on its harness's top tier, the first one the home's `data/routing.json` lists for the harness, so a home that lists Fable first runs strongest checks on Fable, and a role already on it keeps its lane.
 - **light**: a change of documentation, tests or both alone, or one that changes at most 50 lines of code besides them.
   Each role runs one tier lighter, so a role on Opus runs on Sonnet, and a role on its harness's last tier stays.
 - **full**: any other change, and one that changes no file the size counts.
   Each role runs on its own lane, as every role did before sizes.
 
 A mixed change takes the larger size: documentation with a deploy script is strongest, and documentation with a larger change of code is full.
+A high-risk task's rule comes ahead of every rule of its files and of the move up below, at a new run's start and at an owner's correction alike.
 A model the tiers do not rank, and a harness with no tiers, keeps its lane at every size.
-Documentation is a `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc` or `.txt` file, or any file under `docs/`.
+Documentation is a `.md`, `.mdx`, `.markdown`, `.rst` or `.adoc` file, or any file under `docs/`, so a `.txt` file such as `requirements.txt` or `CMakeLists.txt` is code.
 A test is a file test runners find by its name, such as `_test.go`, `test_*.py` or `.test.ts`, or a file under a `testdata`, `tests` or `__tests__` folder.
 
 The risk rules match paths as a `.gitignore` line does, ignoring case: a pattern with no slash, or only a trailing one, matches a file or folder name at any depth, and any other matches from the repository's top.
@@ -77,10 +78,11 @@ The record is the CEO's, so a branch cannot make its own change lighter.
 
 A run's agents are fixed when it starts, so a light run whose review finds an error-severity problem keeps its lighter agents to its end.
 The branch's next run starts full instead: once any earlier run of the branch found an error-severity problem in review, a change sized light is moved up to full by the rule `moved-up`.
+An owner's correction of a Test or Lint failure its run's gate handed back is moved up to full the same way.
 Moving a live run's agents up needs the gate itself, which no-mistakes issue 549 asks for.
 The Test step's commands are the project's own and do not change with the size, and this repository's `goblins gate test` already checks only what a change reaches.
 
-Each start prints `pipeline: branch <branch>'s checks are <size>, by rule <rule>: <why>`, names the tier a sized role moved to on its `pipeline gate` line, and records `pipeline-check-size: branch=<branch> size=<size> rule=<rule> why="<why>"` in the task's status log.
+Each start prints `pipeline: branch <branch>'s checks are <size>, by rule <rule>: <why>`, names the tier a sized role moved to on its `pipeline gate` line, and, once native accepts the start, records `pipeline-check-size: branch=<branch> run=<id> size=<size> rule=<rule> why="<why>"` in the task's status log, naming the run it sized, so a start native refuses records none.
 A routing table or project record the start cannot read starts no run.
 
 ### How a run carries its own agents

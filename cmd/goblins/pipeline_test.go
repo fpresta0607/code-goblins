@@ -85,6 +85,10 @@ type pipelineStartRunner struct {
 	reviewFindingsReads int
 }
 
+// startedRun is the run a gate start's native launch creates, which
+// pipelineStartRunner answers as the newest run of any branch it is asked of.
+const startedRun = "01STARTEDRUNOFTHISTESTXYZ"
+
 func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Result, error) {
 	const trusted = "0123456789abcdef0123456789abcdef01234567"
 	switch q.Name {
@@ -107,6 +111,11 @@ func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Res
 		}
 		if strings.Contains(sql, "FROM step_rounds") {
 			return execx.Result{Stdout: []byte(fmt.Sprintf(`[{"rounds":%d}]`, r.repairRounds))}, nil
+		}
+		if strings.Contains(sql, "AS worktree FROM runs") {
+			_, asked, _ := strings.Cut(sql, "runs.branch='")
+			branch, _, _ := strings.Cut(asked, "'")
+			return execx.Result{Stdout: []byte(`[{"id":"` + startedRun + `","repo_id":"repo","branch":"` + branch + `","status":"running","head":"` + trusted + `"}]`)}, nil
 		}
 		if strings.Contains(sql, "AS review_findings") {
 			r.reviewFindingsReads++

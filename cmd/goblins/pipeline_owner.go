@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -183,7 +184,7 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err != nil {
 		return err
 	}
-	checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, branch, changes, fmt.Sprintf("its run %s failed its %s step", run.RunID, run.Step), out)
+	checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, selection.Class, branch, changes, fmt.Sprintf("its run %s failed its %s step", run.RunID, run.Step), out)
 	if err != nil {
 		return err
 	}
@@ -198,5 +199,9 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err := state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-owner-correction: run=%s step=%s findings=%s by=%s", run.RunID, run.Step, strings.Join(open, ","), meta.ID)); err != nil {
 		return err
 	}
-	return pipelineAdmission(ctx, h, reader, meta, selection, worktree, branch, "validate-authored", file, out)
+	admitted := pipelineAdmission(ctx, h, reader, meta, selection, worktree, branch, "validate-authored", file, out)
+	if admitted == nil || errors.Is(admitted, pipeline.ErrUnresolved) {
+		recordCheckSize(ctx, h, reader, meta, branch, checks, out)
+	}
+	return admitted
 }

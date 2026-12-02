@@ -23,9 +23,11 @@ const ReviewLineLimit = 2000
 var lockFiles = []string{"go.sum", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "uv.lock", "Cargo.lock"}
 
 // ChangedFile is a file a branch changes and how many lines it changes.
+// OldPath is the path a renamed file had, and empty for any other.
 type ChangedFile struct {
-	Path  string
-	Lines int
+	Path    string
+	Lines   int
+	OldPath string
 }
 
 // BranchSize is how many lines a branch changes, and the files it counted,
@@ -70,12 +72,12 @@ func numstatSize(numstat string) (BranchSize, error) {
 		if len(counts) != 3 {
 			return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote %q, which is no file's change", records[at])
 		}
-		name := counts[2]
+		name, oldName := counts[2], ""
 		if name == "" {
 			if at+2 >= len(records) {
 				return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote a rename with no new path after %q", records[at])
 			}
-			name = records[at+2]
+			name, oldName = records[at+2], records[at+1]
 			at += 2
 		}
 		if counts[0] == "-" && counts[1] == "-" {
@@ -90,7 +92,7 @@ func numstatSize(numstat string) (BranchSize, error) {
 			return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote %q, whose counts are not numbers", records[at])
 		}
 		size.Lines += added + deleted
-		size.Files = append(size.Files, ChangedFile{Path: name, Lines: added + deleted})
+		size.Files = append(size.Files, ChangedFile{Path: name, Lines: added + deleted, OldPath: oldName})
 	}
 	slices.SortStableFunc(size.Files, func(a, b ChangedFile) int { return cmp.Compare(b.Lines, a.Lines) })
 	return size, nil

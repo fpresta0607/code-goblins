@@ -67,15 +67,20 @@ var riskRules = []pathRule{
 
 // SizeChecks sizes a gate run's checks by the files a branch changes, as
 // BranchSizeOf counts them, under riskRules and the project's own paths by
-// rule name. A change that touches a path of a rule is Strongest. Otherwise a
-// change of documentation, tests or both alone is Light, and so is one that
-// changes at most SmallChangeLines of code besides them, while a larger one,
-// or one with no file counted, is Full.
+// rule name. A change that touches a path of a rule, before or after a
+// rename, is Strongest. Otherwise a change of documentation, tests or both
+// alone is Light, and so is one that changes at most SmallChangeLines of code
+// besides them, while a larger one, or one with no file counted, is Full.
 func SizeChecks(changes BranchSize, projectPaths map[string][]string) CheckSize {
 	var docs, tests, code, codeLines int
 	for _, file := range changes.Files {
-		if rule, pattern, ok := riskOf(file.Path, projectPaths); ok {
-			return CheckSize{Size: Strongest, Rule: rule, Why: fmt.Sprintf("it changes %s, which %s matches", file.Path, pattern)}
+		for _, changed := range []string{file.Path, file.OldPath} {
+			if changed == "" {
+				continue
+			}
+			if rule, pattern, ok := riskOf(changed, projectPaths); ok {
+				return CheckSize{Size: Strongest, Rule: rule, Why: fmt.Sprintf("it changes %s, which %s matches", changed, pattern)}
+			}
 		}
 		switch {
 		case isDocumentation(file.Path):
@@ -147,7 +152,7 @@ func matchesPath(pattern, file string) bool {
 
 func isDocumentation(file string) bool {
 	switch strings.ToLower(path.Ext(file)) {
-	case ".md", ".mdx", ".markdown", ".rst", ".adoc", ".txt":
+	case ".md", ".mdx", ".markdown", ".rst", ".adoc":
 		return true
 	}
 	return strings.HasPrefix(strings.ToLower(file), "docs/")

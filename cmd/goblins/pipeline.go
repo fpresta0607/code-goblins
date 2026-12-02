@@ -492,6 +492,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	}
 	var nativeArgs []string
 	var scopeJournal *reviewScopeJournal
+	var checks pipeline.CheckSize
 	if args[0] == "respond" {
 		gate, err := reader.Gate(ctx, meta.Project, branch)
 		if err != nil {
@@ -633,7 +634,8 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			if err := pipeline.GateHarness(meta.Harness); err != nil {
 				return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
 			}
-			checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, branch, changes, "", out)
+			var tiers routing.Table
+			checks, tiers, err = sizeGateChecks(ctx, h, reader, meta, selection.Class, branch, changes, "", out)
 			if err != nil {
 				return err
 			}
@@ -666,6 +668,9 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	}
 	if len(result.Stderr) > 0 {
 		fmt.Fprint(out, string(result.Stderr))
+	}
+	if checks.Rule != "" && err == nil && (result.ExitCode == 0 || isGateWaitElapsed(result)) {
+		recordCheckSize(ctx, h, reader, meta, branch, checks, out)
 	}
 	if scopeJournal != nil {
 		if recordErr := scopeJournal.Record(h, meta.ID, result, err); recordErr != nil {
@@ -734,12 +739,13 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 
 // sizeGateChecks sizes a gate start's checks by what its branch changes,
 // under the project record's own risk paths, and loads the tiers its roles
-// move along. Since a run's agents are fixed when it starts, a light change
-// is checked in full once a run of the branch found a problem in it: found,
-// for a start that continues a run whose gate handed back a failure, or else
-// an earlier run's error-severity review finding. The size is said on out and
-// recorded in the task's status log.
-func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, branch string, changes pipeline.BranchSize, found string, out io.Writer) (pipeline.CheckSize, routing.Table, error) {
+// move along. A task whose frozen class is high-risk is checked strongest
+// whatever its change. Since a run's agents are fixed when it starts, a light
+// change is checked in full once a run of the branch found a problem in it:
+// found, for a start that continues a run whose gate handed back a failure,
+// or else an earlier run's error-severity review finding. The size is said on
+// out, and recordCheckSize records it once native accepts the start.
+func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, class, branch string, changes pipeline.BranchSize, found string, out io.Writer) (pipeline.CheckSize, routing.Table, error) {
 	manifest, _, err := projectcfg.LoadForCheckout(h.Data, meta.Project)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return pipeline.CheckSize{}, routing.Table{}, err
@@ -752,7 +758,10 @@ func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, me
 	if err != nil {
 		return pipeline.CheckSize{}, routing.Table{}, err
 	}
-	checks := pipeline.SizeChecks(changes, manifest.RiskPaths)
+	checks := pipeline.CheckSize{Size: pipeline.Strongest, Rule: "high-risk", Why: "its task's class is high-risk"}
+	if class != "high-risk" {
+		checks = pipeline.SizeChecks(changes, manifest.RiskPaths)
+	}
 	if checks.Size == pipeline.Light && found == "" {
 		run, err := reader.ReviewErrorRun(ctx, meta.Project, branch)
 		if err != nil {
@@ -766,10 +775,21 @@ func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, me
 		checks = pipeline.CheckSize{Size: pipeline.Full, Rule: "moved-up", Why: fmt.Sprintf("%s, so a change sized light by rule %s is checked in full", found, checks.Rule)}
 	}
 	fmt.Fprintf(out, "pipeline: branch %s's checks are %s, by rule %s: %s\n", branch, checks.Size, checks.Rule, checks.Why)
-	if err := state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-check-size: branch=%s size=%s rule=%s why=%q", branch, checks.Size, checks.Rule, checks.Why)); err != nil {
-		return pipeline.CheckSize{}, routing.Table{}, err
-	}
 	return checks, tiers, nil
+}
+
+// recordCheckSize records in the task's status log the size of the checks of
+// the run native accepted on branch, which is the branch's newest. That run
+// has started, so a record that cannot be written is said on out and leaves
+// the start's own outcome as native gave it.
+func recordCheckSize(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, branch string, checks pipeline.CheckSize, out io.Writer) {
+	run, err := reader.Interruption(ctx, meta.Project, branch)
+	if err == nil {
+		err = state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-check-size: branch=%s run=%s size=%s rule=%s why=%q", branch, run.ID, checks.Size, checks.Rule, checks.Why))
+	}
+	if err != nil {
+		fmt.Fprintf(out, "pipeline: the run native accepted on %s is checked %s, by rule %s, and that size could not be recorded in the task's status log: %v\n", branch, checks.Size, checks.Rule, err)
+	}
 }
 
 // checkBranchSize refuses a new gate run on a branch that changes more lines
