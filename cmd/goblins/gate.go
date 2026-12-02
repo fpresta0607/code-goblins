@@ -100,24 +100,24 @@ func runGate(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	ctx, cancel := context.WithTimeout(context.Background(), runtime.gatePlanLimit)
 	defer cancel()
-	plan, err := gatetest.Read(ctx, execx.OSRunner{}, dir, gatetest.Fast)
+	changes, err := gatetest.ReadChanges(ctx, execx.OSRunner{}, dir)
 	if err != nil {
 		fmt.Fprintf(stderr, "goblins gate prepare: %v\n", err)
 		return 2
 	}
-	if !slices.ContainsFunc(plan.Changed, func(file string) bool { return strings.HasPrefix(file, "frontend/") }) {
+	if !slices.ContainsFunc(changes.Changed, func(file string) bool { return strings.HasPrefix(file, "frontend/") }) {
 		fmt.Fprintln(stdout, "goblins gate prepare: no frontend change; no dependencies installed")
 		return 0
 	}
 	// The locked install is as heavy as the tests after it, so it waits for
 	// its turn and the memory floor as they do (#2367).
 	const label = "goblins gate prepare"
-	task, _ := gateTask(plan.Root, runtime)
-	who := fmt.Sprintf("%s at %.8s, preparation, in %s", path.Base(plan.Module), plan.Commit, plan.Root)
+	task, _ := gateTask(changes.Root, runtime)
+	who := fmt.Sprintf("preparation at %.8s in %s", changes.Commit, changes.Root)
 	if task != "" {
 		who += ", task " + taskLabel(task, runtime)
 	}
-	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, runtime.gateBudget(plan.Level), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
+	turn, err := takeGateTurn(context.Background(), label, stdout, stderr, runtime.availableMemory, who, taskPriority(label, task, stderr, runtime), task, runtime.gateBudget(gatetest.Fast), runtime.gateWaitLimit, gateLineLimit(runtime, os.Getenv, false), 0)
 	if err != nil {
 		return 1
 	}
@@ -128,7 +128,7 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 	if goruntime.GOOS == "windows" {
 		command = []string{"cmd.exe", "/d", "/c", "npm", "ci"}
 	}
-	exit, err := runtime.gateRun(command, filepath.Join(plan.Root, "frontend"), gatetest.Environment(os.Environ()), stdout, stderr)
+	exit, err := runtime.gateRun(command, filepath.Join(changes.Root, "frontend"), gatetest.Environment(os.Environ()), stdout, stderr)
 	fmt.Fprintf(stdout, "goblins gate prepare: locked install finished in %s\n", time.Since(start).Round(time.Millisecond))
 	if err != nil || exit != 0 {
 		fmt.Fprintf(stderr, "goblins gate prepare: npm ci: exit %d: %v\n", exit, err)

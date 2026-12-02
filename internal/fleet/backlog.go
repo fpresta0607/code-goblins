@@ -121,6 +121,9 @@ type BacklogRow struct {
 	// Detail is the trimmed continuation lines under a structured row of
 	// Queued or Parked, its notes, and is empty for any other row.
 	Detail string `json:"detail,omitempty"`
+	// Problem says, in plain words, why the row's own delivery cannot be read.
+	// It is empty for a row whose delivery can be read.
+	Problem string `json:"problem,omitempty"`
 }
 
 // IsCheckedOff says the row is a checkbox row marked done, as - [x] id - ...
@@ -248,6 +251,11 @@ func ReadBacklog(h home.Home) (BacklogRows, error) {
 	return result, nil
 }
 
+// ReadCurrentBacklog is the backlog with each queued row that the home already
+// dispatched or delivered left out. A row whose delivery evidence cannot be
+// read stays, with its Problem saying so, and every task blocker that waits on
+// it carries the same problem: one unreadable record never hides the rest of
+// the board. An unreadable backlog file or state directory is an error.
 func ReadCurrentBacklog(h home.Home) (BacklogRows, error) {
 	backlog, err := ReadBacklog(h)
 	if err != nil {
@@ -274,13 +282,15 @@ func ReadCurrentBacklog(h home.Home) (BacklogRows, error) {
 		}
 	}
 	queued := make([]BacklogRow, 0, len(backlog.Queued))
+	unreadable := make(map[string]string)
 	for _, row := range backlog.Queued {
 		if row.Structured && dispatched[row.ID] {
 			continue
 		}
 		if row.Structured && state.ValidTaskID(row.ID) == nil {
 			if _, isDelivered, err := state.DeliveredAt(h.State, row.ID); err != nil {
-				return BacklogRows{}, err
+				row.Problem = "The delivery of " + row.ID + " cannot be read: " + err.Error()
+				unreadable[row.ID] = row.Problem
 			} else if isDelivered {
 				continue
 			}
@@ -288,6 +298,15 @@ func ReadCurrentBacklog(h home.Home) (BacklogRows, error) {
 		queued = append(queued, row)
 	}
 	backlog.Queued = queued
+	for _, rows := range [][]BacklogRow{backlog.Queued, backlog.Parked} {
+		for _, row := range rows {
+			for index, blocker := range row.Blockers {
+				if problem, isUnreadable := unreadable[blocker.Target]; isUnreadable && blocker.Kind == "task" {
+					row.Blockers[index].Problem = problem
+				}
+			}
+		}
+	}
 	return backlog, nil
 }
 

@@ -183,8 +183,11 @@ func composeLong(h home.Home, current fleetSample, ew *werr) error {
 		fmt.Fprintf(&fleetState, "backlog.md: UNREADABLE (%s)\n", cutError(err, briefErrorWidth))
 	} else {
 		var queued []fleet.BacklogRow
+		var problems []string
 		for _, row := range backlog.Queued {
-			if row.Structured {
+			if row.Problem != "" {
+				problems = append(problems, row.Problem)
+			} else if row.Structured {
 				queued = append(queued, row)
 			}
 		}
@@ -197,6 +200,9 @@ func composeLong(h home.Home, current fleetSample, ew *werr) error {
 		fmt.Fprintf(&fleetState, "Queued: %d; parked: %d. First queued tasks (display only):\n", len(queued), parked)
 		if !backlog.Present {
 			fmt.Fprintln(&fleetState, "backlog.md: ABSENT")
+		}
+		for _, problem := range problems {
+			fmt.Fprintf(&fleetState, "Not counted: %s\n", cutError(errors.New(problem), briefErrorWidth))
 		}
 		for _, row := range queued[:min(5, len(queued))] {
 			line := row.Raw

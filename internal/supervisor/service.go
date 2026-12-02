@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -1666,6 +1667,7 @@ type Task struct {
 	Model       string `json:"model"`
 	RouteLane   string `json:"route_lane,omitempty"`
 	RouteReason string `json:"route_reason,omitempty"`
+	Account     string `json:"account,omitempty"`
 	Effort      string `json:"effort"`
 	Mode        string `json:"mode"`
 	Generation  string `json:"generation"`
@@ -2177,7 +2179,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			title = id
 			untitled[id] = true
 		}
-		out.Tasks = append(out.Tasks, Task{ID: id, Title: title, GoblinName: meta.GoblinName, GoblinTitle: meta.GoblinTitle, Parent: meta.Parent, Project: filepath.Base(meta.Project), Harness: meta.Harness, Backend: meta.Backend, Model: meta.Model, Effort: meta.Effort, RouteLane: meta.RouteLane, RouteReason: meta.RouteReason, Mode: meta.Mode, Generation: meta.SpawnGen, Session: named.ID, Runtime: runtime, Activity: activity, LastReport: lastReport, ClosedIssue: state.DoneClosed(lastReport), KeptReport: state.DoneReport(lastReport), ReportedAt: lastReportedAt, Since: s.sessionStarted(meta), Report: reportKind(report), isBackAtWork: isBackAtWork, parkedBeforeReport: parkedBeforeReport, Evaluation: evaluation, Browser: s.screens.isRunning(id, meta.SpawnGen), BrowserInUse: s.screens.isInUse(id, meta.SpawnGen)})
+		out.Tasks = append(out.Tasks, Task{ID: id, Title: title, GoblinName: meta.GoblinName, GoblinTitle: meta.GoblinTitle, Parent: meta.Parent, Project: filepath.Base(meta.Project), Harness: meta.Harness, Backend: meta.Backend, Model: meta.Model, Effort: meta.Effort, RouteLane: meta.RouteLane, RouteReason: meta.RouteReason, Account: meta.Account, Mode: meta.Mode, Generation: meta.SpawnGen, Session: named.ID, Runtime: runtime, Activity: activity, LastReport: lastReport, ClosedIssue: state.DoneClosed(lastReport), KeptReport: state.DoneReport(lastReport), ReportedAt: lastReportedAt, Since: s.sessionStarted(meta), Report: reportKind(report), isBackAtWork: isBackAtWork, parkedBeforeReport: parkedBeforeReport, Evaluation: evaluation, Browser: s.screens.isRunning(id, meta.SpawnGen), BrowserInUse: s.screens.isInUse(id, meta.SpawnGen)})
 		if len(out.Tasks) >= maxSessions {
 			break
 		}
@@ -2196,6 +2198,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
+	unreadable := map[string]string{}
 	for _, row := range backlog.Queued {
 		if !row.Structured {
 			continue
@@ -2214,7 +2217,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			if _, err := s.queuedTask(row.ID); errors.Is(err, fleet.ErrNotQueued) {
 				continue
 			} else if err != nil {
-				return out, err
+				unreadable[row.ID] = "The queued task " + row.ID + " cannot be read: " + err.Error()
+				out.Issues = append(slices.Clone(out.Issues), unreadable[row.ID])
 			}
 			out.Tasks = append(out.Tasks, Task{ID: row.ID, Title: row.Title, Project: row.Repo, Since: s.created(filepath.Join(s.Store.Home.Data, row.ID, "brief.md")), Evaluation: Evaluation{Phase: "queued", Reason: row.BlockedReason}})
 		}
@@ -2266,7 +2270,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			}
 			_, briefErr := s.reads.look(filepath.Join(s.Store.Home.Data, task.ID, "brief.md"))
 			task.Brief = briefErr == nil
-			task.StartError = startErrors[task.ID]
+			task.StartError = cmp.Or(startErrors[task.ID], unreadable[task.ID])
 			task.Finished = s.finishedCard(finished, task.ID)
 		}
 		record, lifecycleErr := s.lifecycle(task.ID)

@@ -223,7 +223,7 @@ func machineAt(env installbase.EnvStore, root, projects, program string) (cutove
 		Vault:        cutover.CredentialManager{},
 		Labels:       cutover.GitHubLabels{Client: githubapi.New(commands)},
 		Programs:     cutover.RunningPrograms{},
-		Link:         junction(commands),
+		Link:         harnessmap.Junction(commands),
 		Git: func(dir string, args ...string) ([]byte, error) {
 			result, err := commands.Run(context.Background(), execx.Request{Name: "git", Args: append([]string{"-C", dir}, args...)})
 			if err != nil {
