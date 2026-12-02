@@ -174,7 +174,8 @@ func TestDevToolsRefusesASecondWindowsUserOnAnIsolatedCIRunner(t *testing.T) {
 // of a second user is not a refusal of everyone. A fresh profile's Chrome
 // took up to 13.4 s to answer its first Storage.setCookies alone on a hosted
 // runner, 2 of 590 timed past 10 s, the bound this had when it failed by
-// chance (#1038), so it has the minute a Chrome's DevTools have to answer.
+// chance (#1038), and a later one took 27.2 s (#2213), so it has the minute a
+// Chrome's DevTools have to answer.
 func writeAndReadCookie(t *testing.T, process Process) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), devToolsWait)
@@ -257,9 +258,9 @@ func holdNetworkService(t *testing.T, process Process, hold time.Duration) time.
 }
 
 // Chrome's wait for its first cookie is inside its cookie store, which its
-// network service holds, so holding that service past the slowest first
-// Storage.setCookies timed on a hosted runner, 13.4 s, gives the cookie
-// check that wait on any machine.
+// network service holds, so holding that service past the slowest of the 590
+// first Storage.setCookies timed on a hosted runner for #1038, 13.4 s, gives
+// the cookie check that wait on any machine.
 func TestAChromeSlowToAnswerItsFirstCookieStillAnswersItsOwner(t *testing.T) {
 	// Arrange
 	const hold = 14 * time.Second
