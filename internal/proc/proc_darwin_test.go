@@ -197,11 +197,14 @@ func TestAnUnreadProcessIsReadAgainOnlyWhileItStartsAsThisUser(t *testing.T) {
 
 // replaceProcArgs makes the kernel's record of what a process was started
 // with read as failing with errno the first failures times it is read, as a
-// process part-way through its exec reads, until the test ends.
-func replaceProcArgs(t *testing.T, errno error, failures int) {
+// process part-way through its exec reads, until the test ends, and counts
+// each reading in the count it returns.
+func replaceProcArgs(t *testing.T, errno error, failures int) *int {
 	t.Helper()
 	read := readProcArgs
+	readings := 0
 	readProcArgs = func(pid int) ([]byte, error) {
+		readings++
 		if failures > 0 {
 			failures--
 			return nil, errno
@@ -209,6 +212,7 @@ func replaceProcArgs(t *testing.T, errno error, failures int) {
 		return read(pid)
 	}
 	t.Cleanup(func() { readProcArgs = read })
+	return &readings
 }
 
 // startSleep starts a sleep that the test ends.
@@ -249,8 +253,7 @@ func TestArgumentsOfAProcessPastItsStartThatCannotBeReadIsUnreadableAtOnce(t *te
 	// Arrange: a process over a second old, whose record cannot be read.
 	child := startSleep(t)
 	time.Sleep(1100 * time.Millisecond)
-	replaceProcArgs(t, unix.EIO, 1_000_000)
-	start := time.Now()
+	readings := replaceProcArgs(t, unix.EIO, 1_000_000)
 
 	// Act
 	_, err := Arguments(child.Process.Pid)
@@ -259,8 +262,8 @@ func TestArgumentsOfAProcessPastItsStartThatCannotBeReadIsUnreadableAtOnce(t *te
 	if !errors.Is(err, ErrCommandLineUnreadable) {
 		t.Fatalf("Arguments error = %v, want %v", err, ErrCommandLineUnreadable)
 	}
-	if took := time.Since(start); took > 500*time.Millisecond {
-		t.Errorf("Arguments read a process past its start again for %s", took)
+	if *readings != 1 {
+		t.Errorf("Arguments read a process past its start %d times, want once", *readings)
 	}
 }
 
