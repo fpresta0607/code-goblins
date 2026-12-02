@@ -478,6 +478,9 @@ func (s *Service) acceptCredentialRequest(r CredentialRequest) (CredentialReques
 	// filed before the board kept it (see Open).
 	r.Held = []string{}
 	if len(r.Names) > 0 {
+		if s.Options.Credentials == nil {
+			return r, errors.New("no credential store is configured, so the names its scope holds cannot be listed")
+		}
 		store, err := s.Options.Credentials()
 		if err != nil {
 			return r, fmt.Errorf("the credential store cannot be opened to list the names its scope holds: %s", bounded(err.Error(), 300))

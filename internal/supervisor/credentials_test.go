@@ -399,6 +399,7 @@ func TestCredentialFilingIsRefusedWhenTheStoreCannotBeListed(t *testing.T) {
 	}{
 		{name: "a store that cannot be opened", open: func() (auth.Store, error) { return nil, errors.New("the vault is locked") }, want: "cannot be opened"},
 		{name: "a store that cannot be listed", open: func() (auth.Store, error) { return unlistableStore{}, nil }, want: "cannot be listed"},
+		{name: "no store configured", open: nil, want: "no credential store"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
