@@ -71,6 +71,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// harnesses is the harness each start or resume would run on, which the
 	// room prices it by.
 	harnesses := map[string]string{}
+	readSpend := s.lastResortReading(ctx)
 	for _, id := range queuedCandidates(s.Store.Home) {
 		plan, err := planStart(s.Store.Home, id, finished, reading)
 		harnesses[id] = room.startHarness(plan.harness)
@@ -91,7 +92,7 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			record.Waiting = append(record.Waiting, WaitingWork{ID: id, Why: err.Error()})
 			continue
 		}
-		if startHeldByAllowance(s.Store.Home, plan, watched, now) {
+		if startHeldByAllowance(s.Store.Home, plan, watched, readSpend, now) {
 			continue
 		}
 		isHeldByFold, foldErr := s.startHeldByFold(plan)

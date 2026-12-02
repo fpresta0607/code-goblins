@@ -111,6 +111,17 @@ func TestReadingNamesTheKeysOwnSpendInTheWindowItsLimitResetsOver(t *testing.T) 
 			if spent == nil || *spent != test.spent {
 				t.Errorf("spent = %v, want %v", spent, test.spent)
 			}
+			// The month's spend is OpenRouter's own, whatever window the
+			// key's limit has, for the fleet's monthly cap.
+			var month struct {
+				UsageMonthly float64 `json:"usage_monthly"`
+			}
+			if err := json.Unmarshal([]byte(test.document), &month); err != nil {
+				t.Fatal(err)
+			}
+			if reading.MonthUSD == nil || *reading.MonthUSD != month.UsageMonthly {
+				t.Errorf("month = %v, want %v", reading.MonthUSD, month.UsageMonthly)
+			}
 			if test.limit == 0 {
 				if limit != nil {
 					t.Errorf("limit = %v, want none", *limit)

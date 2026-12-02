@@ -154,3 +154,65 @@ func TestChooseExecutionStaysOnTheDefaultWithoutAnEscalationLane(t *testing.T) {
 		t.Errorf("lane = %+v, want the default rather than an empty escalation", l)
 	}
 }
+
+// The last resort lane, a Pi lane over OpenRouter, runs only the work of the
+// lanes it names, and only once every other lane is unusable (#3033).
+func TestChooseTakesTheLastResortLaneOnlyForItsLanesAfterEveryOther(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		assessment Assessment
+		want       []string
+	}{
+		{"scout", Assessment{Class: Scout}, []string{"scout", "build", "deep", "openrouter"}},
+		{"mechanical", Assessment{Class: Mechanical}, []string{"mechanical", "build", "deep", "openrouter"}},
+		{"ordinary", Assessment{Class: Implementation}, []string{"build", "deep"}},
+		{"high risk", Assessment{Class: Debug, Risk: "high"}, []string{"deep"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			table := fleetTable()
+			table.Lanes["openrouter"] = ExecutionLane{Name: "openrouter", Harness: "pi", Model: "openrouter/a-model", Effort: "low"}
+			table.LastResort = LastResort{Lane: "openrouter", For: []string{"scout", "mechanical"}}
+			var tried []string
+
+			// Act
+			choice, err := Choose(test.assessment, table, func(lane ExecutionLane) (bool, string) {
+				tried = append(tried, lane.Name)
+				return lane.Harness == "pi", "at its weekly floor"
+			})
+
+			// Assert
+			if !reflect.DeepEqual(tried, test.want) {
+				t.Fatalf("tried %v, want %v", tried, test.want)
+			}
+			if isLastResort := test.want[len(test.want)-1] == "openrouter"; isLastResort != (err == nil && choice.Name == "openrouter") {
+				t.Fatalf("choice %+v, err %v; want the last resort taken %v", choice, err, isLastResort)
+			}
+		})
+	}
+}
+
+func TestLaneTableRefusesALastResortThatNamesNoLane(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		lastResort LastResort
+	}{
+		{"an undefined lane", LastResort{Lane: "nowhere", For: []string{"build"}}},
+		{"lanes without a lane", LastResort{For: []string{"build"}}},
+		{"an undefined lane it backs", LastResort{Lane: "build", For: []string{"nowhere"}}},
+		{"itself", LastResort{Lane: "build", For: []string{"build"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			policy := Policy{Lanes: map[string]Lane{"build": {Harness: "claude"}}, DefaultLane: "build", LastResort: test.lastResort}
+
+			// Act
+			_, err := policy.LaneTable()
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), "last_resort") {
+				t.Fatalf("err = %v, want the last resort refused", err)
+			}
+		})
+	}
+}
