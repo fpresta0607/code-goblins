@@ -70,7 +70,7 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 5. Inspect **Task → Changes** and the pull request, give feedback and tell the CEO when to merge.
    Closing a panel or the window leaves the work running.
 
-The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO in **Modern Chat**.
+The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO, and a goblin you pick there, in **Modern Chat**.
 For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
 You can also choose Classic under **Task → Workspace → Chat**.
 The hero above shows Modern selected.
