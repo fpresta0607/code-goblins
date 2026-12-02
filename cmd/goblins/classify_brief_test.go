@@ -63,8 +63,8 @@ func TestClassifyBriefTakesTheModelsClassAndRecordsItUnderTheTask(t *testing.T) 
 	record, err := os.ReadFile(filepath.Join(h.State, "decide", "calls.jsonl"))
 
 	// Assert
-	if assessment.Class != routing.Security || assessment.Risk != "high" || classBy != "test/model-served@0.90" || *calls != 1 {
-		t.Errorf("assessment = %+v by %q after %d calls; want the model's security", assessment, classBy, *calls)
+	if assessment.Class != routing.Security || assessment.Risk != "high" || classBy != "test/model-served@0.90" || len(*calls) != 1 {
+		t.Errorf("assessment = %+v by %q after %d calls; want the model's security", assessment, classBy, len(*calls))
 	}
 	if err != nil || !strings.Contains(string(record), `"item":"g1"`) || strings.Contains(string(record), decideTestKey) {
 		t.Errorf("record = %s, %v; want the call under the task and no key", record, err)

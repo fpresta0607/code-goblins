@@ -181,6 +181,53 @@ func TestScoringCountsTheWorstCaseForACallThatReportsNoCostAndNeverRecordsTheKey
 	}
 }
 
+func TestScoringCountsNothingForAnItemItHadNoKeyToAsk(t *testing.T) {
+	// Arrange
+	server := newStub(t, http.StatusOK, chatReply("debug", 0.9))
+	record := filepath.Join(t.TempDir(), "calls.jsonl")
+	run := scoring(server.server, record, 1)
+	run.Client.Getenv = func(string) string { return "" }
+
+	// Act
+	report, err := run.Run(context.Background(), []Item{{ID: "a", Input: "one", Label: "debug"}})
+	records, readErr := ReadRecords(record)
+
+	// Assert
+	if err != nil || report.Failed != 1 || report.SpentUSD != 0 || len(server.paths) != 0 {
+		t.Errorf("report = %+v, %v after %d requests; want one failure, no request and nothing spent", report, err, len(server.paths))
+	}
+	if readErr != nil || len(records) != 1 || records[0].Reason != "no-key" || records[0].CountedUSD != 0 {
+		t.Errorf("records = %+v, %v; want one no-key failure counted at $0", records, readErr)
+	}
+}
+
+func TestPercentileIsTheNearestRank(t *testing.T) {
+	// Arrange: the nearest-rank worked example of the Wikipedia article
+	// "Percentile", its list given here out of order.
+	values := []int64{40, 15, 50, 20, 35}
+	for _, test := range []struct {
+		rank int
+		want int64
+	}{
+		{rank: 5, want: 15},
+		{rank: 30, want: 20},
+		{rank: 40, want: 20},
+		{rank: 50, want: 35},
+		{rank: 100, want: 50},
+	} {
+		// Act
+		got := percentile(values, test.rank)
+
+		// Assert
+		if got != test.want {
+			t.Errorf("percentile(%v, %d) = %d, want %d", values, test.rank, got, test.want)
+		}
+	}
+	if got := percentile(nil, 50); got != 0 {
+		t.Errorf("percentile of no values = %d, want 0", got)
+	}
+}
+
 func TestScoringRefusesARunWithNoBudget(t *testing.T) {
 	// Arrange
 	run := Scoring{Question: testQuestion, State: strings.ToLower, Record: filepath.Join(t.TempDir(), "calls.jsonl"), WorstUSD: 0.25}

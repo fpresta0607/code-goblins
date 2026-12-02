@@ -34,7 +34,7 @@ func TestAMachineThatCannotHaveADevDriveIsToldWhy(t *testing.T) {
 			report := Describe(m, home.Home{Root: `C:\Users\op\AppData\Local\CodeGoblins`}, "")
 
 			// Assert
-			if report.State != StateUnavailable || !strings.Contains(report.Line, test.says) || !strings.Contains(report.Line, "keeps its worktrees and caches in the home, as always") {
+			if report.State != StateUnavailable || !strings.Contains(report.Line, test.says) || !strings.Contains(report.Line, "keeps its working copies and caches in the home, as always") {
 				t.Errorf("report = %+v, want unavailable saying %q and that nothing changes", report, test.says)
 			}
 		})

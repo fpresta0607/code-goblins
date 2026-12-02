@@ -81,6 +81,9 @@ func ValidateBriefReadiness(content []byte) error {
 	if _, err := goblinname.GivenTitle(text); err != nil {
 		return fmt.Errorf("%w: %v", ErrBriefNotReady, err)
 	}
+	if _, err := BriefSkills(text); err != nil {
+		return fmt.Errorf("%w: %v", ErrBriefNotReady, err)
+	}
 	if !isReadySeen {
 		return fmt.Errorf("%w: finish the requirements and launch choices, then run goblins brief ready <id>", ErrBriefNotReady)
 	}

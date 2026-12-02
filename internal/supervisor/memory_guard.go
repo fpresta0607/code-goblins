@@ -245,7 +245,7 @@ func (s *Service) guardedGoblins() ([]guardedGoblin, error) {
 // dipAllowance of it is a dip it waits out.
 func (s *Service) pauseOneForMemory(live []guardedGoblin, growth map[string]uint64, memory Memory, floor uint64, wasUnder bool, now time.Time) error {
 	s.starts.Lock()
-	isBusy := s.isRestartingPC() || s.starting != "" || len(s.changing) > 0
+	isBusy := s.isStoppingFleet() || s.starting != "" || len(s.changing) > 0
 	s.starts.Unlock()
 	if isBusy {
 		return nil

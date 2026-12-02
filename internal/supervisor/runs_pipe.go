@@ -109,6 +109,10 @@ func (s *Service) answerRunRequest(ctx context.Context, pid int, identified erro
 					reply.Browser = &lease
 				}
 			}
+		case "quit":
+			// A quit takes no item, and the supervisor proves the terminal
+			// that asked is the Overlord's own before it begins.
+			err = s.quitFromTerminal(pid, connected)
 		case "credential-step":
 			if req.Step == nil {
 				err = errors.New("a card step names no card")
@@ -148,7 +152,7 @@ func (s *Service) answerRunRequest(ctx context.Context, pid int, identified erro
 		switch {
 		case err != nil:
 			reply.Error = err.Error()
-		case req.Kind != "reported" && req.Kind != "browser" && req.Kind != "recall":
+		case req.Kind != "reported" && req.Kind != "browser" && req.Kind != "recall" && req.Kind != "quit":
 			s.publish(nil)
 		}
 	}

@@ -48,6 +48,10 @@ type Verification struct {
 	MaxFastSeconds int       `json:"max_fast_seconds,omitempty"`
 	MaxFullSeconds int       `json:"max_full_seconds,omitempty"`
 	Reuse          *Reuse    `json:"reuse,omitempty"`
+	// IsEveryTestInCI says the project's CI runs every test, its browser
+	// suite too, on each pull request, so its no-mistakes goblins run the
+	// named tests of their change and leave whole suites to CI (#3066).
+	IsEveryTestInCI bool `json:"ci_runs_every_test,omitempty"`
 }
 
 type TestEnvironment struct {

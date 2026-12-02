@@ -79,13 +79,13 @@ func (s Scoring) Run(ctx context.Context, items []Item) (Report, error) {
 		if ok {
 			answer = s.Client.Settings.settle(answer)
 		} else {
-			if report.SpentUSD+s.WorstUSD > s.BudgetUSD || ctx.Err() != nil {
+			if report.SpentUSD+s.WorstUSD > s.BudgetUSD {
 				report.Unasked, report.IsStoppedAtLimit = len(items)-index, true
 				break
 			}
 			answer = s.Client.Ask(ctx, s.Question, state)
 			counted := answer.CostUSD
-			if !answer.IsCostReported && answer.Reason != "no-key" && answer.Reason != "settings" {
+			if !answer.IsCostReported && answer.Reason != "no-key" {
 				counted = s.WorstUSD
 			}
 			report.SpentUSD += counted

@@ -73,7 +73,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
       await expect(dialog).toBeVisible();
       await dialog.screenshot({ path: testInfo.outputPath(`restart-pc-question-${width}.png`) });
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
-      await expect(dialog).toContainText("The kernel's pools hold 11.0 GB, past the 7.5 GB line where free memory can no longer hold the fleet.");
+      await expect(dialog).toContainText("Windows holds 11.0 GB of memory for itself, past the 7.5 GB line where free memory can no longer hold the fleet.");
       await expect(dialog.getByRole("listitem")).toHaveText([
         "The CEO is told first.",
         "Every working goblin writes its handoff and pauses until the PC has restarted.",

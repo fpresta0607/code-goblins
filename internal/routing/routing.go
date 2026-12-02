@@ -596,9 +596,6 @@ func Load(dataDir string) (Policy, error) {
 		return Policy{}, fmt.Errorf("routing: %s: %w", path, err)
 	}
 	policy.Path = path
-	if err := policy.Decide.Check(); err != nil {
-		return Policy{}, fmt.Errorf("routing: %s: %w", path, err)
-	}
 	for index, rule := range policy.Rules {
 		if rule.Fault == "" {
 			return Policy{}, fmt.Errorf("routing: %s: rule %d has no fault", path, index)

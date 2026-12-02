@@ -20,6 +20,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/axi"
 	"github.com/fpresta0607/code-goblins/internal/boardweb"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatedb"
@@ -156,15 +157,22 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// This supervisor owns the fleet: whatever it and the goblins start ends
 	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
 	// which leaves the fleet running. The supervisor leaves it before it lets
-	// the watcher lock go (supervisor.Options.LeaveFleet), and a serve that
-	// ends before its supervisor runs leaves it here. An example board owns
-	// none.
+	// the watcher lock go (supervisor.Options.LeaveFleet), unless a quit
+	// ended the fleet, which then ends with this process so the next
+	// supervisor finds it ended. A serve that ends before its supervisor
+	// runs leaves it here. An example board owns none.
+	var fleet *supervisor.Fleet
 	var fleetEnded time.Time
 	leaveFleet := func() {}
 	if !*example {
-		fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
+		fleet, fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
 	}
-	defer leaveFleet()
+	isSupervised := false
+	defer func() {
+		if !isSupervised {
+			leaveFleet()
+		}
+	}()
 	config := watch.ConfigFromEnv(h)
 	if config.Cleanup != nil {
 		config.Cleanup()
@@ -282,13 +290,17 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	remote := boardRemoteAccess(h, "http://"+listener.Addr().String())
 	var remoteSetting *remoteaccess.Manager
+	var link *fleetlink.Board
+	var worker *fleetlink.Worker
 	if !*example {
 		remoteSetting = remote
+		link, worker = homeLink(h, remote.Self, spawnFromBoard, nil)
 	}
 	s, err := runtime.startSupervisor(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
 		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
+		Link:             link,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
 		Example:          *example,
@@ -348,11 +360,13 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		KeyPages:       keyPages,
 		RestartWindows: restartWindows,
 		EndHeavyRuns:   supervisor.EndHeavyRuns,
+		Fleet:          fleet,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	isSupervised = true
 	defer s.Close()
 	// goblins finds the board through this record; the supervisor holds the
 	// singleton by now, so no other one can be writing it.
@@ -373,7 +387,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	handler.ReplaceDictation()
 	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
 	if remoteSetting != nil {
-		serveLink(ctx, h, remote, handler, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
+		serveLink(ctx, s, worker, remoteGate, func(line string) { fmt.Fprintln(stderr, line) })
 	}
 	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {

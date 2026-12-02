@@ -17,7 +17,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/routing"
 )
 
-const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--worst-usd <dollars>] [--base-url <address>]"
+const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]"
 
 // decideUse is one question goblins decide asks, with what it sends for its
 // input: the same text its caller sends.
@@ -67,6 +67,10 @@ func runDecide(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		fmt.Fprintf(stderr, "goblins decide: off: name a model and the environment variable of its key under decide in %s\n", policy.Path)
 		return 1
 	}
+	if err := policy.Decide.Check(); err != nil {
+		fmt.Fprintf(stderr, "goblins decide: %s: %v\n", policy.Path, err)
+		return 1
+	}
 	text, err := fsx.ReadFile(*brief)
 	if err != nil {
 		fmt.Fprintf(stderr, "goblins decide: %v\n", err)
@@ -111,14 +115,14 @@ func runDecideScore(args []string, stdout, stderr io.Writer) int {
 	budget := f.Float64("budget-usd", 0, "the most the record may count, all runs together")
 	api := f.String("api", decide.APIChat, "chat or system-one")
 	floor := f.Float64("floor", 0, "the certainty below which an answer is an abstention")
-	worst := f.Float64("worst-usd", 0.005, "what one call may cost at most")
+	worst := f.Float64("worst-usd", 0, "what one call may cost at most")
 	baseURL := f.String("base-url", "", "another address serving the same protocol")
 	if len(args) == 0 {
 		f.Usage()
 		return 2
 	}
 	use, ok := decideUses[args[0]]
-	if err := f.Parse(args[1:]); !ok || err != nil || *set == "" || *model == "" || *keyEnv == "" || *record == "" || *budget <= 0 || f.NArg() > 0 {
+	if err := f.Parse(args[1:]); !ok || err != nil || *set == "" || *model == "" || *keyEnv == "" || *record == "" || *budget <= 0 || *worst <= 0 || f.NArg() > 0 {
 		f.Usage()
 		return 2
 	}

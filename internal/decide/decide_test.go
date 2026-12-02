@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testKey = "test-key-not-a-real-one"
@@ -176,6 +177,7 @@ func TestAskFailsWithAReasonAndNoValueOnAnyBadReply(t *testing.T) {
 		{name: "no choices", api: APIChat, status: http.StatusOK, reply: `{"choices":[]}`, wantReason: "schema"},
 		{name: "a value outside the set", api: APIChat, status: http.StatusOK, reply: chatReply("security", 0.95), wantReason: "schema"},
 		{name: "a certainty above one", api: APIChat, status: http.StatusOK, reply: chatReply("debug", 1.5), wantReason: "schema"},
+		{name: "a certainty below zero", api: APISystemOne, status: http.StatusOK, reply: systemOneReply("debug", -0.1), wantReason: "schema"},
 		{name: "no answer to the question", api: APISystemOne, status: http.StatusOK, reply: `{"answers":{}}`, wantReason: "schema"},
 		{name: "a choice outside the set", api: APISystemOne, status: http.StatusOK, reply: systemOneReply("security", 0.95), wantReason: "schema"},
 		{name: "a reply too long", api: APIChat, status: http.StatusOK, reply: strings.Repeat(" ", maxReplyBytes+1), wantReason: "too-long"},
@@ -244,6 +246,24 @@ func TestAskFailsAsUnreachableWhenNothingAnswersAndAsCancelledWhenItsCallerStops
 	}
 	if stopped.Outcome != Failed || stopped.Reason != "cancelled" {
 		t.Errorf("caller stopped: %+v, want failed as cancelled", stopped)
+	}
+}
+
+func TestAskFailsAsTimeoutWhenItsCallersDeadlinePassesFirst(t *testing.T) {
+	// Arrange
+	unreached := &stub{server: httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		t.Error("a request reached the server after its caller's deadline had passed")
+	}))}
+	t.Cleanup(unreached.server.Close)
+	deadline, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	// Act
+	answer := unreached.client(APIChat).Ask(deadline, testQuestion, "state")
+
+	// Assert
+	if answer.Outcome != Failed || answer.Reason != "timeout" || answer.Value != "" {
+		t.Errorf("answer = %+v, want failed as timeout with no value", answer)
 	}
 }
 

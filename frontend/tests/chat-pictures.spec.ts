@@ -226,7 +226,7 @@ for (const width of [1440, 390]) {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     const { talk } = await openPictured(page);
-    const thumbnails = page.locator('[data-message="m3"] details.message-call > summary .call-picture');
+    const thumbnails = page.locator('[data-message="m3"] details.message-call', { hasText: "shots/old" }).locator("> summary .call-picture");
     const kept = page.locator('[data-message="m5"] .message-picture');
     const place = viewer(page).getByRole("status");
 
@@ -276,7 +276,8 @@ for (const width of [1440, 390]) {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     await openPictured(page);
-    const many = page.locator('[data-message="m4"] details.message-call');
+    // m4 opens with its call, so it is drawn in m3's row (#3036).
+    const many = page.locator('[data-message="m3"] details.message-call', { hasText: "npx playwright test" });
     const place = viewer(page).getByRole("status");
 
     // Assert: three thumbnails and a count of the other two, on one line

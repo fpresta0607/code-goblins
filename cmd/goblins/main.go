@@ -78,6 +78,7 @@ commands:
   attach    show a native terminal in this console, the CEO's unless one is named; --state <dir> names the fleet's state folder; Ctrl-] leaves it running
   status    whether the supervisor runs: its board, what the fleet is doing, naming each task handed off to a cloud session with the pull request its packet is in, and its pid; exits 1 when none runs
   stop      ask the supervisor to stop and wait until it has, or with --force end its process tree instead, and leave every goblin running
+  quit      quit Code Goblins from a terminal of your own: each working goblin saves its place, then every process the fleet started ends, and it says what ended and how much memory came back. Opening Code Goblins again brings each goblin back where it stopped
   setup     as goblins setup: run the quick start again and choose the agent the CEO starts as
   resume    with no task named, as goblins resume: restart a running CEO in its terminal on its conversation, or bring a closed one back, then bring back every goblin whose terminal ended. goblins resume --harness <claude|codex|pi> starts fresh when the harness changes and remembers the choice. Run outside the CEO's own terminal. goblins resume <id> resumes a paused task
   update    run as the home's own build: update the home from the newest published release, checked against its SHA256SUMS (--check only says how this build stands; --to <tag> refuses a newer one published since); run by a verified candidate build: install it as this home's bin\goblins.exe, restart only the supervisor on it, and put the previous build back and restart that instead if anything fails; bin keeps the current build alone, the previous one kept in state\update for the rollback; --recover finishes an update that stopped part way by putting the previous build back
@@ -145,7 +146,7 @@ commands:
   goblins allowance-floor [<claude|codex> <percent>]   say each provider's weekly allowance floor, the percent of its week the fleet keeps back (5 unless set), or set one in the home's config/fleet.json; 0 keeps none, so goblins run until the provider refuses
   goblins accounts [add <name> | sign-in <name>]   say each Claude account the home's config/fleet.json names and whether its folder holds a sign-in; add readies its own Claude Code folder, ~/.claude-<name>, sharing your conversations, skills and settings but never your sign-in, records it once the folder is ready, and raises the run card on which the Overlord signs it in; sign-in raises that card again. A Claude goblin then starts on the account with the most week left above its floor
   goblins openrouter-cap [<monthly-usd> <task-usd> | off]   say the dollars goblins may spend over OpenRouter, or set them in the home's config/fleet.json: the month's cap past which the routing table's last resort lane takes no work, and one task's, past which its Pi goblin is told to stop at a safe point and ask; off takes them out, and with none set that lane takes no work
-  goblins decide kind --brief <file> | score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--worst-usd <dollars>] [--base-url <address>]   ask the small model the home's routing.json names under decide which kind of task a brief asks for, as one closed-set question whose answer below its floor, or any failure, is none; off until decide names a model and the environment variable of the user's own key. score asks it of a labelled set with any model, inside a budget its record keeps across runs, and prints how often the model was right and what its certainty means
+  goblins decide kind --brief <file> | score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]   ask the small model the home's routing.json names under decide which kind of task a brief asks for, as one closed-set question whose answer below its floor, or any failure, is none; off until decide names a model and the environment variable of the user's own key. score asks it of a labelled set with any model, inside a budget its record keeps across runs, and prints how often the model was right and what its certainty means
   goblins start-hook accept <task-id> <file> [--fleet]   accept a start hook a goblin's seal stopped once you judged it safe: the file, by its name, its exact content and the distribution whose RECORD installs it, for the goblins of the task's project, or of every project with --fleet; their seals let it through at every install from then on and still stop it once any of the three differs
   goblins merge-local <id>
   goblins cleanup <id> [--force-archive] [--keep-issue-open <issue>... --reason "<why>"]   return a finished task's worktree, every extra worktree it recorded and its scratch folder, refusing while any of them holds uncommitted work and keeping work that is not on the default branch as a local archive tag, and refusing while an issue the task names is open or gone on GitHub unless --keep-issue-open <issue> --reason "<why>" keeps it open, which the task records
@@ -351,6 +352,9 @@ type commandRuntime struct {
 	// log a decision made under it; nil is the supervisor's pipe.
 	switchAFK func(h home.Home, on bool, asked string) error
 	logAFK    func(h home.Home, entry afk.Entry) error
+	// requestQuit asks the supervisor to quit Code Goblins, over the
+	// supervisor's pipe when it is nil.
+	requestQuit func(h home.Home) error
 	// checkRunCommand checks with its shell a command the Overlord runs,
 	// for goblins afk log --run; nil is supervisor.CheckRunCommand.
 	checkRunCommand func(shell, command string) error
@@ -428,6 +432,31 @@ func (r commandRuntime) resolveProject(arg string) (string, error) {
 	return projectcfg.Resolve(arg, r.projectsRoot)
 }
 
+// startShortfall is this home's own check of a goblin's start on harness, ""
+// pricing it as the costliest: why its free memory, the room the starts
+// under way leave, or its free disk has no room for it, "" when it has, or
+// an error when one of them cannot be read. goblins spawn admits its start
+// with it, and a home that works for a board takes a task placed on it
+// unless it says there is no room.
+func startShortfall(h home.Home, harness string) (string, error) {
+	memory, err := supervisor.MachineMemory()
+	if err != nil {
+		return "", err
+	}
+	room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
+	if err != nil {
+		return "", fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
+	}
+	disk, err := supervisor.MachineDisk(h)
+	if err != nil {
+		return "", fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
+	}
+	if err := supervisor.CheckLaunch(memory, room, harness, disk); err != nil {
+		return err.Error(), nil
+	}
+	return "", nil
+}
+
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
 	return commandRuntime{
@@ -459,19 +488,11 @@ func defaultCommandRuntime() commandRuntime {
 				CEOSession:   func() (string, string) { return supervisor.RegisteredCEOSession(h.State) },
 				Progress:     os.Stderr,
 				Admit: func() error {
-					memory, err := supervisor.MachineMemory()
-					if err != nil {
-						return err
+					short, err := startShortfall(h, string(request.Harness))
+					if short != "" {
+						return errors.New(short)
 					}
-					room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
-					if err != nil {
-						return fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
-					}
-					disk, err := supervisor.MachineDisk(h)
-					if err != nil {
-						return fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
-					}
-					return supervisor.CheckLaunch(memory, room, string(request.Harness), disk)
+					return err
 				},
 			}
 			return service.Spawn(ctx, request)
@@ -733,6 +754,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runStatus(args[1:], stdout, stderr, runtime)
 	case "stop":
 		return runStop(args[1:], stdout, stderr, runtime)
+	case "quit":
+		return runQuit(args[1:], stdout, stderr, runtime)
 	case "serve":
 		return runServe(args[1:], stdout, stderr, runtime)
 	case "remote":
