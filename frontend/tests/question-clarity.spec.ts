@@ -65,7 +65,7 @@ for (const width of [320, 375, 1440]) {
     await expect(body).toContainText(SCREENSHOT_END);
     await expect(body.getByRole("listitem")).toHaveCount(8);
     await expect(card.locator(".question-details")).toHaveCount(0);
-    await expect(card.getByRole("radio", { name: /Authorize managed review repair/ })).toBeVisible();
+    await expect(card.getByRole("button", { name: /Authorize managed review repair/ })).toBeVisible();
     expect(await overflow(page)).toEqual([0, 0, 0]);
     await page.screenshot({ path: testInfo.outputPath(`screenshot-question-${width}.png`) });
   });
@@ -130,11 +130,11 @@ test.describe("on a phone", () => {
 
     // Act
     await details.locator("> summary").tap();
-    await card.getByRole("button", { name: "Send decision" }).scrollIntoViewIfNeeded();
+    await card.getByRole("button", { name: "Skip this card" }).scrollIntoViewIfNeeded();
 
     // Assert
     await expectFolded(page, details, true);
-    await expect(card.getByRole("button", { name: "Send decision" })).toBeInViewport();
+    await expect(card.getByRole("button", { name: "Skip this card" })).toBeInViewport();
     expect(await content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     expect(await dialog.evaluate((element) => element.scrollTop)).toBe(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -143,12 +143,11 @@ test.describe("on a phone", () => {
   });
 });
 
-test("his choice, the open evidence and Skip survive a new snapshot, and Send answers the question it shows", async ({ page }) => {
+test("the open evidence and Skip survive a new snapshot, and a choice's press answers the question it shows", async ({ page }) => {
   // Arrange
   const sent = await record(page);
   const card = await openCard(page, "Open the clear question");
   const details = card.locator(".question-details");
-  await card.getByRole("radio", { name: /Keep Review parked/ }).check();
   await details.locator("> summary").click();
 
   // Act
@@ -156,12 +155,10 @@ test("his choice, the open evidence and Skip survive a new snapshot, and Send an
   await page.evaluate(() => window.refresh?.());
 
   // Assert
-  await expect(card.getByRole("radio", { name: /Keep Review parked/ })).toBeChecked();
   await expectFolded(page, details, true);
   await expect(card.getByRole("button", { name: "Skip this card" })).toBeEnabled();
   await details.locator("> summary").click();
-  await expect(card.getByRole("radio", { name: /Keep Review parked/ })).toBeChecked();
-  await card.getByRole("button", { name: "Send decision" }).click();
+  await card.getByRole("button", { name: /Keep Review parked/ }).click();
   await expect.poll(() => sent).toEqual([expect.objectContaining({ kind: "ceo_answer", question_id: "ci-review-repair", generation: "b".repeat(64), answer_kind: "option", text: "Keep Review parked" })]);
 });
 

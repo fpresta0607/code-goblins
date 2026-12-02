@@ -73,7 +73,7 @@ func NewPlan(ctx context.Context, m Machine, choices Choices) (Plan, error) {
 		{GroupWork, func(ctx context.Context) ([]Item, error) { return m.work(ctx, kept, choices) }},
 		{GroupFleetData, func(ctx context.Context) ([]Item, error) { return m.fleetData(kept, choices) }},
 		{GroupCheckouts, func(ctx context.Context) ([]Item, error) { return m.checkouts(ctx, choices) }},
-		{GroupDevDrive, m.devDrive},
+		{GroupDevDrive, func(ctx context.Context) ([]Item, error) { return m.devDrive(ctx, choices) }},
 		{GroupCredentials, m.credentials},
 		{GroupHarnesses, m.harnesses},
 		{GroupShortcuts, m.shortcuts},

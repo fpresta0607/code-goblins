@@ -128,7 +128,7 @@ See [conversations, terminal navigation and controls](docs/native-board.md).
 
 Open **Command Center** in the top bar for the items waiting on you.
 A decision card explains the question, offers named choices and accepts your own answer through **Other**.
-Pick an answer and press **Send decision**.
+Press a choice, or its number key 1 to 4, to send it at once; a written answer under **Other** is sent with **Send decision**.
 
 <p align="center">
   <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with a recommended answer, two other choices, Other and Send decision" width="560" />

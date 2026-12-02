@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { crumbsTo } from "./connector-place.ts";
-import { checkedWords, hasChecked, isStale, repairLabel, repairWords, scopeOf, statusTone, statusWord } from "./connector-status.ts";
+import { backTo, placeTitle, type Place } from "./connector-place.ts";
+import { hasChecked, isStale, repairLabel, repairWords, scopeOf, statusTone, statusWord } from "./connector-status.ts";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -48,7 +48,7 @@ test("a project's check is stale after an hour, this PC's and the account's afte
   assert.equal(stale("goblin", 10_000), false);
 });
 
-test("a check that never ended is not stale and says so, and Go's zero time is no time", () => {
+test("a check that never ended is not stale, and Go's zero time is no time", () => {
   // Arrange
   const zero = "0001-01-01T00:00:00Z";
 
@@ -57,15 +57,6 @@ test("a check that never ended is not stale and says so, and Go's zero time is n
   assert.equal(hasChecked(""), false);
   assert.equal(hasChecked(minutesAgo(1)), true);
   assert.equal(isStale("project", zero, NOW), false);
-  assert.equal(checkedWords(zero, NOW), "not checked yet");
-});
-
-test("the age of a check is told in minutes, hours and days", () => {
-  // Arrange and Act
-  const words = [0, 4, 61, 25 * 60].map((minutes) => checkedWords(minutesAgo(minutes), NOW));
-
-  // Assert
-  assert.deepEqual(words, ["checked just now", "checked 4 minutes ago", "checked 1 hour ago", "checked 1 day ago"]);
 });
 
 test("a repair's words name what it does, and a variable it stores", () => {
@@ -78,22 +69,20 @@ test("a repair's words name what it does, and a variable it stores", () => {
   assert.equal(repairLabel("store:SUPABASE_KEY", "Supabase"), "Store SUPABASE_KEY from clipboard");
 });
 
-test("a goblin sits under its project, which sits under Projects, in the breadcrumb", () => {
+test("the way back goes from a connector to where it was opened, from a goblin to its project, from a project to Projects and from a scope home", () => {
   // Arrange
-  const goblin = { name: "Zeke - Touch Wrangler", project: "acme" };
+  const nameOf = (task: string) => task === "t-1" ? "Zeke - Touch Wrangler" : task;
+  const goblin: Place = { kind: "goblin", task: "t-1" };
+  const titleBack = (place: Place) => { const back = backTo(place, "acme"); return back ? placeTitle(back, nameOf) : ""; };
 
   // Act
-  const goblinCrumbs = crumbsTo({ kind: "goblin", task: "t-1" }, goblin).map((crumb) => crumb.label);
-  const projectCrumbs = crumbsTo({ kind: "project", project: "acme" }, goblin).map((crumb) => crumb.label);
-  const homeCrumbs = crumbsTo({ kind: "home" }, goblin).map((crumb) => crumb.label);
+  const ways = [
+    titleBack({ kind: "connector", key: "goblin|t-1|failed:docs", from: goblin }), titleBack(goblin), titleBack({ kind: "project", project: "acme" }),
+    titleBack({ kind: "connector", key: "pc||cli:gh", from: { kind: "home" } }), titleBack({ kind: "look" }), titleBack({ kind: "discover" }), titleBack({ kind: "home" }),
+  ];
 
   // Assert
-  assert.deepEqual(goblinCrumbs, ["Connectors", "Projects", "acme", "Zeke - Touch Wrangler"]);
-  assert.deepEqual(projectCrumbs, ["Connectors", "Projects", "acme"]);
-  assert.deepEqual(homeCrumbs, ["Connectors"]);
-  for (const [kind, label] of [["look", "Needs a look"], ["pc", "This PC"], ["yours", "Your Claude and Codex"], ["projects", "Projects"]] as const) {
-    assert.deepEqual(crumbsTo({ kind }, goblin).map((crumb) => crumb.label), ["Connectors", label]);
-  }
+  assert.deepEqual(ways, ["Zeke - Touch Wrangler", "acme", "Projects", "Connectors", "Connectors", "Connectors", ""]);
 });
 
 for (const [level, group, scope] of [
