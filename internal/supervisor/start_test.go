@@ -676,7 +676,7 @@ func TestAStartTheSupervisorCommitsReachesTheBoardAtOnceAsStarting(t *testing.T)
 	before := handler.Service.Revision()
 
 	// Act
-	if err := handler.Service.startQueued("next-task", false); err != nil {
+	if err := handler.Service.startQueued("next-task", false, ""); err != nil {
 		t.Fatal(err)
 	}
 	published := handler.Service.Revision()
