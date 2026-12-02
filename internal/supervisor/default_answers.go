@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"slices"
 	"strconv"
@@ -39,14 +40,11 @@ const defaultAnswerKey = "default-answer:"
 // question and its choices: one that would accept a defect, widen the change
 // beyond its brief, spend money or credits, or touch production, which is a
 // deploy, production data, a credential or a merge.
-var mustAsk = []struct {
-	kind  string
-	words *regexp.Regexp
-}{
-	{"a defect", regexp.MustCompile(`(?i)\b(findings?|defects?|bugs?|regressions?|security|vulnerab\w*|correctness|fail\w*|errors?|flaky|broken)\b`)},
-	{"a change beyond the brief", regexp.MustCompile(`(?i)\b(scope|brief|widen\w*|beyond|outside)\b`)},
-	{"spending money or credits", regexp.MustCompile(`(?i)(\$\s?\d|\b(spend\w*|cost\w*|credits?|billing|bills?|pay\w*|purchas\w*|buy\w*|subscri\w*|usd|dollars?|budget\w*)\b)`)},
-	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`)},
+var mustAsk = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\b(findings?|defects?|bugs?|regressions?|security|vulnerab\w*|correctness|fail\w*|errors?|flaky|broken)\b`),
+	regexp.MustCompile(`(?i)\b(scope|brief|widen\w*|beyond|outside)\b`),
+	regexp.MustCompile(`(?i)(\$\s?\d|\b(spend\w*|cost\w*|credits?|billing|bills?|pay\w*|purchas\w*|buy\w*|subscri\w*|usd|dollars?|budget\w*)\b)`),
+	regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`),
 }
 
 // defectCategories are the gate finding categories that are defects whatever
@@ -91,11 +89,19 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 			continue
 		}
 		_, recommended := questionChoices(options)
-		if recommended == "" || s.mustWaitForCEO(ctx, record.Key, asked, options) != "" {
+		if recommended == "" || s.mustWaitForCEO(ctx, record.Key, asked, options) {
+			continue
+		}
+		isAnswerable, err := s.isAnswerable(record)
+		if err != nil {
+			problems = errors.Join(problems, fmt.Errorf("default answer to notify %d: %w", record.Seq, err))
+			continue
+		}
+		if !isAnswerable {
 			continue
 		}
 		explain := fmt.Sprintf("Taken by default: the CEO left your question unanswered for %d minutes, so carry on with your own recommendation. The CEO may still change it.", settings.DefaultAnswerMinutes)
-		_, _, err := s.Options.CEO.answerGoblin(ctx, strconv.Itoa(record.Seq), recommended, "", wake.AnsweredByDefault, explain, func(q Question, id, chosen, answer string, awaiting *Awaiting) error {
+		_, _, err = s.Options.CEO.answerGoblin(ctx, strconv.Itoa(record.Seq), recommended, "", wake.AnsweredByDefault, explain, func(q Question, id, chosen, answer string, awaiting *Awaiting) error {
 			return s.Store.recordCEOAnswer(ceoAnswer{QuestionID: id, Option: answeredOption(q, chosen), Answer: answer, Awaiting: awaiting, At: now, ByDefault: true})
 		})
 		if err != nil {
@@ -123,30 +129,41 @@ func (s *Service) tellDefaultAnswer(w *fleetWakes, record wake.Record, now time.
 	return nil
 }
 
-// mustWaitForCEO names why the question asked of task, with its options,
-// waits for the CEO, or is empty when it may be taken by default: its words
-// name a kind that always waits, or the task's gate run is parked on a defect
-// or cannot be read.
-func (s *Service) mustWaitForCEO(ctx context.Context, task, asked string, options []string) string {
-	words := asked + "\n" + strings.Join(options, "\n")
-	for _, kind := range mustAsk {
-		if kind.words.MatchString(words) {
-			return kind.kind
-		}
-	}
-	isDefect, err := s.gateParkedOnDefect(ctx, task)
+// isAnswerable reports whether record's question can still be answered by
+// default: the goblin that asked it runs in the generation that asked, and
+// the Overlord is not answering it on the board. One that cannot is passed
+// over without an error, as an ordinary reason to leave it to the CEO.
+func (s *Service) isAnswerable(record wake.Record) (bool, error) {
+	q, err := readQuestion(s.Store.Home.State, fmt.Sprintf("notify-%s-%d", record.Key, record.Seq))
 	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if q, err = askerOf(s.Store.Home.State, record); err != nil {
+			return false, nil
+		}
 	case err != nil:
-		return "a gate run that cannot be read: " + err.Error()
-	case isDefect:
-		return "a gate run parked on a defect"
+		return false, err
+	case q.Status == "superseded" || q.AnswerID != "" && q.Status != "failed":
+		return false, nil
 	}
-	return ""
+	meta, err := readAnswerRecipient(s.Store.Home.State, q.Task)
+	return err == nil && goblinIdentity(meta) == q.Identity, nil
 }
 
-// gateParkedOnDefect reports whether task's gate run is parked on a step with
-// an error, correctness, security or regression finding, or failed: a
-// question it asks then may be about accepting one.
+// mustWaitForCEO reports whether the question asked of task, with its
+// options, waits for the CEO: its words name a kind that always waits, or the
+// task's gate run is on a defect or cannot be read.
+func (s *Service) mustWaitForCEO(ctx context.Context, task, asked string, options []string) bool {
+	words := asked + "\n" + strings.Join(options, "\n")
+	if slices.ContainsFunc(mustAsk, func(kind *regexp.Regexp) bool { return kind.MatchString(words) }) {
+		return true
+	}
+	isDefect, err := s.gateParkedOnDefect(ctx, task)
+	return err != nil || isDefect
+}
+
+// gateParkedOnDefect reports whether task's gate run failed or is parked on a
+// step with an error, correctness, security or regression finding, or a
+// failed step: a question it asks then may be about accepting one.
 func (s *Service) gateParkedOnDefect(ctx context.Context, task string) (bool, error) {
 	meta, err := state.ReadTaskMeta(s.Store.Home.State, task)
 	if err != nil {
@@ -171,6 +188,9 @@ func (s *Service) gateParkedOnDefect(ctx context.Context, task string) (bool, er
 	}
 	if err != nil {
 		return false, err
+	}
+	if p.Status == "failed" {
+		return true, nil
 	}
 	if p.IsTerminal() {
 		return false, nil

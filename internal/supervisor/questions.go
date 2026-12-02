@@ -1142,6 +1142,8 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 	if a.In != "" {
 		q.Message, q.AnsweredBy, q.AnsweredIn = "You answered in "+a.In+"; the CEO recorded it.", "overlord", a.In
 		s.closePageQuestionAsks(*q, "overlord", "You answered its question in "+a.In+": "+a.Answer)
+	} else if a.ByDefault {
+		s.closePageQuestionAsks(*q, "ceo", "Taken by default, the goblin's own recommendation: "+a.Answer)
 	} else {
 		s.closePageQuestionAsks(*q, "ceo", "The CEO answered its question: "+a.Answer)
 	}

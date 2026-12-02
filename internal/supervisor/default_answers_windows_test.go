@@ -217,6 +217,7 @@ func TestAQuestionThatMustWaitForTheCEOIsNeverTakenByDefault(t *testing.T) {
 		{"its gate run is parked on a correctness finding", storeQuestion, parkedOn("fix_review", `{"findings":[{"id":"r1","severity":"warning","category":"correctness","description":"x"}]}`)},
 		{"its gate run failed a step", storeQuestion, parkedOn("failed", "")},
 		{"its gate run cannot be read", storeQuestion, parkedGate{err: errors.New("the gate's database is locked")}},
+		{"its gate run ended failed", storeQuestion, parkedGate{progress: pipeline.Progress{Status: "failed"}}},
 		{"its gate run's findings cannot be read", storeQuestion, parkedOn("awaiting_approval", "not json")},
 		{"it names no recommendation", "blocked: Which store? options: Postgres | SQLite", noRun},
 	}
@@ -231,6 +232,83 @@ func TestAQuestionThatMustWaitForTheCEOIsNeverTakenByDefault(t *testing.T) {
 			// Assert
 			assertUntouched(t, s, h, record, goblin)
 		})
+	}
+}
+
+// A question that can no longer be answered by default, because its goblin
+// restarted or the Overlord's own answer is on its way, is passed over
+// without an error: the minute check must not report an ordinary reason to
+// leave a question to the CEO as a supervisor failure every minute.
+func TestAQuestionThatCanNoLongerBeAnsweredIsPassedOverWithoutAnError(t *testing.T) {
+	cases := []struct {
+		name    string
+		arrange func(t *testing.T, s *Service, h home.Home)
+	}{
+		{"its goblin restarted", func(t *testing.T, _ *Service, h home.Home) {
+			meta, err := state.ReadTaskMeta(h.State, "task-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta.SpawnGen = "g2"
+			if err := state.WriteTaskMeta(h.State, meta); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"the Overlord's answer is on its way", func(t *testing.T, s *Service, _ home.Home) {
+			q := s.Store.Snapshot().Questions[0]
+			if _, err := s.Store.Queue(Action{ID: "his-answer", Kind: "goblin_answer", Generation: q.Identity, QuestionID: q.ID, Text: "Postgres", AnswerKind: "option"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s, h, record, goblin, _ := askingGoblin(t, storeQuestion, noRun)
+			tc.arrange(t, s, h)
+
+			// Act
+			readAfter(t, s, record, 10, 11)
+
+			// Assert
+			if typed := goblin.lines(t); len(typed) != 0 {
+				t.Errorf("the goblin was typed %q, want nothing", typed)
+			}
+			if got := questionRecord(t, h, record); got.Answered != "" {
+				t.Errorf("notify = %+v, want it unanswered", got)
+			}
+			if told := defaultAnswerWakes(t, h); len(told) != 0 {
+				t.Errorf("the CEO was told %+v, want nothing", told)
+			}
+		})
+	}
+}
+
+// A default answer closes the page asks and the waits that follow its
+// question as taken by default, not as answered by the CEO, who never
+// answered it.
+func TestADefaultAnswerClosesTheItemsBehindItAsTakenByDefault(t *testing.T) {
+	// Arrange
+	store, _ := testStore(t)
+	asked := time.Now().UTC().Add(-time.Hour)
+	q := Question{ID: "notify-task-1-7", Task: "task-1", Identity: "goblin", Text: "Which store?", Options: []string{"Postgres", "SQLite"}, Status: "pending", Seq: 7, AsksPage: "store.html", CreatedAt: asked}
+	store.db.Questions = append(store.db.Questions, q)
+	store.db.Reviews = append(store.db.Reviews,
+		Review{ID: "page", Task: "task-1", Identity: "goblin", Lavish: "store.html", State: "open", CreatedAt: asked.Add(-time.Minute)},
+		Review{ID: "wait", Task: "task-1", Identity: "goblin", Follows: q.ID, State: "open", CreatedAt: asked},
+	)
+
+	// Act
+	err := store.recordCEOAnswer(ceoAnswer{QuestionID: q.ID, Option: "SQLite", Answer: "SQLite", At: asked.Add(10 * time.Minute), ByDefault: true})
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range store.Snapshot().Reviews {
+		if r.State != "answered" || !strings.Contains(strings.ToLower(r.Reason), "taken by default") || strings.Contains(r.Reason, "The CEO answered") {
+			t.Errorf("%s = %+v, want it closed as taken by default", r.ID, r)
+		}
 	}
 }
 
