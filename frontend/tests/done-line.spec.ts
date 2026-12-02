@@ -49,7 +49,7 @@ for (const width of [1440, 390]) {
         await expect(line).toHaveText("Complete");
         expect(await line.evaluate((element) => element.getBoundingClientRect().height <= parseFloat(getComputedStyle(element).lineHeight) * 1.5)).toBe(true);
       }
-      await page.screenshot({ path: testInfo.outputPath(`done-line-${name}-${width}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`done-line-${name}-${width}.png`), animations: "disabled" });
 
       // Act: one press on its History row.
       await page.clock.resume();
