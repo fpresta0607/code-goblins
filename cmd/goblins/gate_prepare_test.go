@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
+	"github.com/fpresta0607/code-goblins/internal/verify"
 )
 
 func TestGatePrepareConfiguredCommandReadiesFrontendBeforeTest(t *testing.T) {
@@ -45,7 +48,7 @@ func TestGatePrepareConfiguredCommandReadiesFrontendBeforeTest(t *testing.T) {
 	t.Chdir(dir)
 	runtime := standIn()
 	installs := 0
-	runtime.gateRun = func(command []string, where string, _ []string, _, _ io.Writer) (int, error) {
+	runtime.prepareRun = func(_ context.Context, command []string, where string, _ []string, _, _ io.Writer) (int, error) {
 		installs++
 		if !slices.Equal(command, wantCommand) || fsx.LongPath(where) != fsx.LongPath(filepath.Join(dir, "frontend")) {
 			t.Fatalf("installer = %q in %s", command, where)
@@ -99,7 +102,7 @@ func TestGatePrepareInstallsOnlyForFrontendChanges(t *testing.T) {
 			}
 			runtime := standIn()
 			installs := 0
-			runtime.gateRun = func(command []string, where string, env []string, _, _ io.Writer) (int, error) {
+			runtime.prepareRun = func(_ context.Context, command []string, where string, env []string, _, _ io.Writer) (int, error) {
 				installs++
 				if !slices.Equal(command, wantCommand) || fsx.LongPath(where) != fsx.LongPath(filepath.Join(dir, "frontend")) {
 					t.Fatalf("installer = %q in %s", command, where)
@@ -162,7 +165,7 @@ func TestGatePrepareDecidesWithoutListingPackages(t *testing.T) {
 			t.Setenv("PATH", lister+string(os.PathListSeparator)+os.Getenv("PATH"))
 			runtime := standIn()
 			installs := 0
-			runtime.gateRun = func([]string, string, []string, io.Writer, io.Writer) (int, error) {
+			runtime.prepareRun = func(context.Context, []string, string, []string, io.Writer, io.Writer) (int, error) {
 				installs++
 				return 0, nil
 			}
@@ -179,10 +182,11 @@ func TestGatePrepareDecidesWithoutListingPackages(t *testing.T) {
 	}
 }
 
-// A gate's preparation installs only once the machine has the memory, as the
-// test after it does, never under the floor (#2367): a locked install under the
-// floor failed an approved run's Test step before any test ran.
-func TestGatePrepareWaitsForTheMemoryFloorBeforeItInstalls(t *testing.T) {
+// A gate's preparation installs only once the machine has the memory, never
+// short of it (#2367): a locked install short of memory failed an approved
+// run's Test step before any test ran. Its light turn waits until free memory
+// covers the 1 GiB its install is expected to use (#3064).
+func TestGatePrepareWaitsForMemoryBeforeItInstalls(t *testing.T) {
 	// Arrange
 	dir := testStepModule(t, map[string]string{
 		".gitignore":                 "frontend/node_modules/\n",
@@ -194,13 +198,13 @@ func TestGatePrepareWaitsForTheMemoryFloorBeforeItInstalls(t *testing.T) {
 	runtime := standIn()
 	runtime.availableMemory = func() (supervisor.Memory, error) {
 		if readings.Add(1) <= 2 {
-			return supervisor.Memory{Available: 1 << 30, CommitAvailable: 16 << 30}, nil
+			return supervisor.Memory{Available: 512 << 20, CommitAvailable: 16 << 30}, nil
 		}
 		return supervisor.Memory{Available: 16 << 30, CommitAvailable: 16 << 30}, nil
 	}
 	var stdout, stderr bytes.Buffer
 	saidBeforeInstall := ""
-	runtime.gateRun = func([]string, string, []string, io.Writer, io.Writer) (int, error) {
+	runtime.prepareRun = func(context.Context, []string, string, []string, io.Writer, io.Writer) (int, error) {
 		saidBeforeInstall = stdout.String()
 		return 0, nil
 	}
@@ -209,7 +213,7 @@ func TestGatePrepareWaitsForTheMemoryFloorBeforeItInstalls(t *testing.T) {
 	exit := runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime)
 
 	// Assert
-	waited := "goblins gate prepare: waiting for its turn (0s so far): 1.0 GB of memory is available and the floor is 4.0 GB"
+	waited := "goblins gate prepare: waiting for its turn (0s so far): a light run waits beside the line for memory: 0.5 GB of memory is available"
 	took := "goblins gate prepare: took its turn after "
 	if exit != 0 || !strings.Contains(saidBeforeInstall, waited) || !strings.Contains(saidBeforeInstall, took) {
 		t.Fatalf("exit=%d; said before the install %q, want %q and then %q; stderr=%s", exit, saidBeforeInstall, waited, took, &stderr)
@@ -217,15 +221,15 @@ func TestGatePrepareWaitsForTheMemoryFloorBeforeItInstalls(t *testing.T) {
 }
 
 // A preparation that can take no turn installs nothing and fails, as
-// docs/commands/gate/prepare.md says, rather than install under the floor.
+// docs/commands/gate/prepare.md says, rather than install short of memory.
 func TestGatePrepareInstallsNothingWhenItCanTakeNoTurn(t *testing.T) {
 	for _, test := range []struct {
 		name            string
 		availableMemory func() (supervisor.Memory, error)
 	}{
 		{"memory unreadable", func() (supervisor.Memory, error) { return supervisor.Memory{}, errors.New("memory unavailable") }},
-		{"floor never met within the wait", func() (supervisor.Memory, error) {
-			return supervisor.Memory{Available: defaultMemoryFloor - 1, CommitAvailable: 16 << 30}, nil
+		{"memory for the install never free within the wait", func() (supervisor.Memory, error) {
+			return supervisor.Memory{Available: 512 << 20, CommitAvailable: 16 << 30}, nil
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -240,7 +244,7 @@ func TestGatePrepareInstallsNothingWhenItCanTakeNoTurn(t *testing.T) {
 			runtime.availableMemory = test.availableMemory
 			runtime.gateWaitLimit = 20 * time.Millisecond
 			installs := 0
-			runtime.gateRun = func([]string, string, []string, io.Writer, io.Writer) (int, error) {
+			runtime.prepareRun = func(context.Context, []string, string, []string, io.Writer, io.Writer) (int, error) {
 				installs++
 				return 0, nil
 			}
@@ -281,7 +285,7 @@ func TestGatePreparePropagatesLockedInstallerFailures(t *testing.T) {
 			t.Chdir(dir)
 			runtime := standIn()
 			installs := 0
-			runtime.gateRun = func(command []string, _ string, _ []string, _, stderr io.Writer) (int, error) {
+			runtime.prepareRun = func(_ context.Context, command []string, _ string, _ []string, _, stderr io.Writer) (int, error) {
 				installs++
 				if !slices.Equal(command, wantCommand) {
 					t.Fatalf("unlocked install: %q", command)
@@ -354,7 +358,7 @@ func TestGatePrepareRefusesAnUnreadablePlanWithoutInstalling(t *testing.T) {
 	t.Chdir(t.TempDir())
 	runtime := standIn()
 	installs := 0
-	runtime.gateRun = func([]string, string, []string, io.Writer, io.Writer) (int, error) {
+	runtime.prepareRun = func(context.Context, []string, string, []string, io.Writer, io.Writer) (int, error) {
 		installs++
 		return 0, nil
 	}
@@ -366,5 +370,190 @@ func TestGatePrepareRefusesAnUnreadablePlanWithoutInstalling(t *testing.T) {
 	// Assert
 	if exit != 2 || installs != 0 || !strings.Contains(stderr.String(), "goblins gate prepare:") {
 		t.Fatalf("exit=%d installs=%d stdout=%s stderr=%s", exit, installs, &stdout, &stderr)
+	}
+}
+
+// npmOnPath puts a stand-in npm first on PATH whose ci adds a line to npm-runs
+// in its folder, makes node_modules and says the locked installer ran. Given
+// seconds, its first ci, as from a cold cache, first runs that long.
+func npmOnPath(t *testing.T, seconds int) {
+	t.Helper()
+	bin := t.TempDir()
+	name, script := "npm", "#!/bin/sh\n[ \"$*\" = ci ] || exit 91\necho run >> npm-runs\n"
+	if seconds > 0 {
+		script += fmt.Sprintf("if [ ! -e cold-started ]; then : > cold-started; sleep %d; fi\n", seconds)
+	}
+	script += "mkdir -p node_modules\necho locked installer ran\n"
+	if runtime.GOOS == "windows" {
+		name, script = "npm.cmd", "@echo off\r\nif not \"%*\"==\"ci\" exit /b 91\r\necho run>>npm-runs\r\n"
+		if seconds > 0 {
+			script += fmt.Sprintf("if exist cold-started goto install\r\necho.>cold-started\r\nping -n %d 127.0.0.1 >nul\r\n:install\r\n", seconds+1)
+		}
+		script += "if not exist node_modules mkdir node_modules\r\necho locked installer ran\r\nexit /b 0\r\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// npmRuns is how many times the stand-in npm ran its ci in the frontend of dir.
+func npmRuns(dir string) int {
+	data, _ := os.ReadFile(filepath.Join(dir, "frontend", "npm-runs"))
+	return strings.Count(string(data), "run")
+}
+
+// preparationTurn is the turn goblins gate prepare holds in the line slots
+// keeps, or none when it holds no turn there.
+func preparationTurn(t *testing.T, slots string) verify.Standing {
+	t.Helper()
+	holding, _, err := verify.Line(slots)
+	if err != nil {
+		t.Errorf("line: %v", err)
+	}
+	index := slices.IndexFunc(holding, func(run verify.Standing) bool { return strings.HasPrefix(run.Who, "preparation at ") })
+	if index < 0 {
+		return verify.Standing{}
+	}
+	return holding[index]
+}
+
+// A locked install from a warm cache takes seconds, so it takes a light turn
+// beside a long run that holds the line and does not wait behind it (#3064):
+// in the gate's Test step logs a warm install of 2.5 to 12 s waited up to 50
+// minutes for its turn. That turn expects the install to use 1 GiB and is
+// bounded at a minute, as docs/commands/gate/prepare.md says.
+func TestGatePrepareInstallsBesideALongRunThatHoldsTheLine(t *testing.T) {
+	// Arrange
+	dir := testStepModule(t, map[string]string{
+		".gitignore":                 "frontend/node_modules/\n",
+		"frontend/package.json":      `{"name":"board","version":"1.0.0"}`,
+		"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
+	}, map[string]string{"frontend/board.ts": "changed\n"})
+	t.Chdir(dir)
+	npmOnPath(t, 0)
+	slots := filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots")
+	holdHeavyTurn(t, slots)
+	runtime := standIn()
+	run := runtime.prepareRun
+	var turn verify.Standing
+	runtime.prepareRun = func(ctx context.Context, command []string, where string, env []string, stdout, stderr io.Writer) (int, error) {
+		turn = preparationTurn(t, slots)
+		return run(ctx, command, where, env, stdout, stderr)
+	}
+	var stdout, stderr lockedBuffer
+	exited := make(chan int, 1)
+
+	// Act
+	go func() { exited <- runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime) }()
+
+	// Assert
+	select {
+	case exit := <-exited:
+		if _, err := os.Stat(filepath.Join(dir, "frontend", "node_modules")); exit != 0 || npmRuns(dir) != 1 || err != nil {
+			t.Fatalf("exit=%d runs=%d dependencies=%v, want 0, one run and node_modules; stdout=%s stderr=%s", exit, npmRuns(dir), err, stdout.String(), stderr.String())
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the install had not run 30 s after it asked for its turn, behind the long run that holds the line; stdout=%s", stdout.String())
+	}
+	if !turn.IsLight || turn.Estimate != 1<<30 || turn.Budget != time.Minute {
+		t.Fatalf("the install ran in turn %+v; want a light turn expected to use 1 GiB and bounded at a minute", turn)
+	}
+}
+
+// A locked install that outlives its light turn's bound, as one from a cold
+// cache does, is ended there with everything it started and runs again at
+// once in a full turn in the line, whose end is the preparation's (#3064). The
+// time it reports holds both runs and leaves out the wait for the full turn
+// behind a long run that holds the line.
+func TestGatePrepareRunsAgainInAFullTurnAnInstallThatOutlivesItsLightBound(t *testing.T) {
+	// Arrange
+	dir := testStepModule(t, map[string]string{
+		".gitignore":                 "frontend/node_modules/\n",
+		"frontend/package.json":      `{"name":"board","version":"1.0.0"}`,
+		"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
+	}, map[string]string{"frontend/board.ts": "changed\n"})
+	t.Chdir(dir)
+	npmOnPath(t, 60)
+	slots := filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots")
+	holder := holdHeavyTurn(t, slots)
+	const held = 3 * time.Second
+	runtime := standIn()
+	runtime.prepareLight = lightInstall{Memory: 768 << 20, Limit: 2 * time.Second}
+	run := runtime.prepareRun
+	var turns []verify.Standing
+	runtime.prepareRun = func(ctx context.Context, command []string, where string, env []string, stdout, stderr io.Writer) (int, error) {
+		turns = append(turns, preparationTurn(t, slots))
+		exit, err := run(ctx, command, where, env, stdout, stderr)
+		if len(turns) == 1 {
+			// stall-accepted: the timer sets only the least time the holder keeps the line; a later release lengthens the full turn's wait, which raises took and leaves the reported install time alone.
+			time.AfterFunc(held, func() { holder.Release() })
+		}
+		return exit, err
+	}
+	var stdout, stderr bytes.Buffer
+	start := time.Now()
+
+	// Act
+	exit := runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime)
+
+	// Assert
+	took := time.Since(start)
+	rerun := "goblins gate prepare: the light install outlived its bound of 2s, so it runs again in a full turn"
+	_, err := os.Stat(filepath.Join(dir, "frontend", "node_modules"))
+	if exit != 0 || npmRuns(dir) != 2 || err != nil || !strings.Contains(stdout.String(), rerun) || took >= 45*time.Second {
+		t.Fatalf("exit=%d runs=%d dependencies=%v after %s, want 0, two runs, node_modules and %q well within the cold install's 60 s; stdout=%s stderr=%s", exit, npmRuns(dir), err, took, rerun, &stdout, &stderr)
+	}
+	if len(turns) != 2 || !turns[0].IsLight || turns[0].Estimate != 768<<20 || turns[0].Budget != 2*time.Second || turns[1].Who == "" || turns[1].IsLight {
+		t.Fatalf("the runs held turns %+v; want a light turn expected to use 768 MiB and bounded at 2s, then a full turn in the line", turns)
+	}
+	_, figure, _ := strings.Cut(stdout.String(), "goblins gate prepare: locked install finished in ")
+	figure, _, _ = strings.Cut(figure, "\n")
+	installed, err := time.ParseDuration(strings.TrimSpace(figure))
+	if err != nil || installed < 2*time.Second || installed+held > took {
+		t.Fatalf("reported install time %q (%v) after %s; want both runs, at least the 2s bound, and not the %s the full turn waited behind the long run", figure, err, took, held)
+	}
+}
+
+// A locked install that outlives its light bound and then can take no full
+// turn installs no more and fails, as docs/commands/gate/prepare.md says,
+// rather than run again with no turn.
+func TestGatePrepareFailsWhenTheRerunOfAnOutlivedInstallCanTakeNoTurn(t *testing.T) {
+	// Arrange
+	dir := testStepModule(t, map[string]string{
+		".gitignore":                 "frontend/node_modules/\n",
+		"frontend/package.json":      `{"name":"board","version":"1.0.0"}`,
+		"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
+	}, map[string]string{"frontend/board.ts": "changed\n"})
+	t.Chdir(dir)
+	runtime := standIn()
+	runtime.prepareLight = lightInstall{Memory: 1 << 30, Limit: 100 * time.Millisecond}
+	runtime.gateWaitLimit = 500 * time.Millisecond
+	var isInstalled atomic.Bool
+	runtime.availableMemory = func() (supervisor.Memory, error) {
+		if isInstalled.Load() {
+			return supervisor.Memory{Available: 512 << 20, CommitAvailable: 16 << 30}, nil
+		}
+		return plenty()
+	}
+	installs := 0
+	runtime.prepareRun = func(ctx context.Context, _ []string, _ string, _ []string, _, _ io.Writer) (int, error) {
+		installs++
+		isInstalled.Store(true)
+		if installs > 1 {
+			return 0, nil
+		}
+		<-ctx.Done()
+		return 1, ctx.Err()
+	}
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime)
+
+	// Assert
+	noTurn := "goblins gate prepare: this run takes no turn"
+	if exit != 1 || installs != 1 || !strings.Contains(stderr.String(), noTurn) {
+		t.Fatalf("exit=%d installs=%d stderr=%q; want 1, the one ended install and %q", exit, installs, stderr.String(), noTurn)
 	}
 }

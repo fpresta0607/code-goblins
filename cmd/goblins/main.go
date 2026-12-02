@@ -385,6 +385,11 @@ type commandRuntime struct {
 	gateRun       func(command []string, dir string, env []string, stdout, stderr io.Writer) (int, error)
 	gateProgress  time.Duration
 	gatePlanLimit time.Duration
+	// prepareRun runs goblins gate prepare's locked install in dir and returns
+	// its exit code, ending it with everything it started when its context
+	// ends, and prepareLight bounds the light turn the install takes first.
+	prepareRun   func(ctx context.Context, command []string, dir string, env []string, stdout, stderr io.Writer) (int, error)
+	prepareLight lightInstall
 	// gateReadSource reads the source a gate check runs on, with its turn
 	// held, as the check starts and once it has ended.
 	gateReadSource func(ctx context.Context, dir string) (verify.Source, error)
@@ -670,6 +675,8 @@ func defaultCommandRuntime() commandRuntime {
 		gateReadSource: func(ctx context.Context, dir string) (verify.Source, error) {
 			return verify.ReadSource(ctx, execx.OSRunner{}, dir)
 		},
+		prepareRun:     runPushCommand,
+		prepareLight:   gatePrepareLight,
 		pushRun:        runPushCommand,
 		pushMemoryPoll: 2 * time.Second,
 		pushAgain:      5 * time.Minute,
