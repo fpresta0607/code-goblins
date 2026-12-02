@@ -486,6 +486,7 @@ func TestGatePrepareRunsAgainInAFullTurnAnInstallThatOutlivesItsLightBound(t *te
 		turns = append(turns, preparationTurn(t, slots))
 		exit, err := run(ctx, command, where, env, stdout, stderr)
 		if len(turns) == 1 {
+			// stall-accepted: the timer sets only the least time the holder keeps the line; a later release lengthens the full turn's wait, which raises took and leaves the reported install time alone.
 			time.AfterFunc(held, func() { holder.Release() })
 		}
 		return exit, err
