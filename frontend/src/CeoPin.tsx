@@ -7,6 +7,7 @@ import { SubscriptionDials } from "./subscription-dials";
 import "./ceo-pin.css";
 import { ReopenCeoButton } from "./reopen-ceo-button";
 import { ActionsSpendHeader } from "./actions-spend-header";
+import { ScheduledAsks } from "./scheduled-asks";
 import { AfkToggle } from "./afk-toggle";
 import { ceoDoor, useChatStyle } from "./chat-style";
 import { messagesQuery } from "./session-messages";
@@ -63,11 +64,13 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
       <p>{snapshot.ceo_closed ? "The CEO is closed." : "The CEO is not running."}</p>
       <ReopenCeoButton snapshot={snapshot} />
       <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
+      <ScheduledAsks asks={snapshot.scheduled_asks} />
       {shouldKeepSwitch && afkSwitch}
     </div> : !absent && waiting > 0 && !away ? <DialogueBox persona="ceo" speaker="CEO" label="CEO" portrait={{ label: door.label, onClick: onOpen }}
       actions={<>
         {dials}
         <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
+        <ScheduledAsks asks={snapshot.scheduled_asks} />
         <button className="pixel-button ceo-command" aria-label={waits} onClick={onCommand}>{command}<span className="ceo-command-count" aria-hidden="true">{waiting}</span></button>
         <div className="ceo-pin-end">
           {afkSwitch}
@@ -82,6 +85,7 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
       {status}
       {dials}
       <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
+      <ScheduledAsks asks={snapshot.scheduled_asks} />
       {absent && <button className="labelled-button primary" onClick={onStart}><Icon name="play" />Start the CEO</button>}
       {absent && shouldKeepSwitch && afkSwitch}
       {!absent && waiting > 0 && <button className="pixel-button outline ceo-command" aria-label={waits} onClick={onCommand}>{command}<span className="ceo-command-count" aria-hidden="true">{waiting}</span></button>}

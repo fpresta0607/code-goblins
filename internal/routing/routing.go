@@ -558,8 +558,20 @@ type Policy struct {
 	Roles map[string]map[string][]string `json:"roles,omitempty"`
 	// Tiers orders each harness's lanes strongest first (tiers.go).
 	Tiers map[string][]string `json:"tiers,omitempty"`
+	// LastResort is the lane tried after every other one, for the lanes it
+	// names, such as a Pi lane over OpenRouter that runs small work once
+	// every Claude account is at its floor (#3033).
+	LastResort LastResort `json:"last_resort,omitzero"`
 	// Path is where it was loaded from; not serialized.
 	Path string `json:"-"`
+}
+
+// LastResort names the lane a spawn wanting one of the For lanes takes once
+// that lane, its fallbacks, the default and the escalation lane are all
+// unusable.
+type LastResort struct {
+	Lane string   `json:"lane"`
+	For  []string `json:"for"`
 }
 
 // Load reads the policy from a CEO home's data directory. A missing file is
@@ -604,6 +616,8 @@ type Table struct {
 	// Tiers holds each harness's lanes, strongest first, that a role moves
 	// up once its work failed verification.
 	Tiers map[string][]ExecutionLane
+	// LastResort is the lane tried after every other one, as Policy names it.
+	LastResort LastResort
 	// Source says where the table came from, for the spawn report.
 	Source string
 }
@@ -640,6 +654,14 @@ func (p Policy) LaneTable() (Table, error) {
 	if _, ok := p.Lanes[p.EscalateTo]; p.EscalateTo != "" && !ok {
 		return Table{}, fmt.Errorf("routing: %s: escalate_to %q is not a defined lane", p.Path, p.EscalateTo)
 	}
+	if _, ok := p.Lanes[p.LastResort.Lane]; p.LastResort.Lane != "" && !ok || p.LastResort.Lane == "" && len(p.LastResort.For) > 0 {
+		return Table{}, fmt.Errorf("routing: %s: last_resort lane %q is not a defined lane", p.Path, p.LastResort.Lane)
+	}
+	for _, name := range p.LastResort.For {
+		if _, ok := p.Lanes[name]; !ok || name == p.LastResort.Lane {
+			return Table{}, fmt.Errorf("routing: %s: last_resort for %q must name another defined lane", p.Path, name)
+		}
+	}
 	roles, err := p.roleTable()
 	if err != nil {
 		return Table{}, err
@@ -648,7 +670,7 @@ func (p Policy) LaneTable() (Table, error) {
 	if err != nil {
 		return Table{}, err
 	}
-	t := Table{Lanes: map[string]ExecutionLane{}, DefaultLane: p.DefaultLane, EscalateTo: p.EscalateTo, Fallbacks: p.Fallbacks, StartFloorPercent: p.StartFloorPercent, Roles: roles, Tiers: tiers, Source: "fleet table " + p.Path}
+	t := Table{Lanes: map[string]ExecutionLane{}, DefaultLane: p.DefaultLane, EscalateTo: p.EscalateTo, Fallbacks: p.Fallbacks, StartFloorPercent: p.StartFloorPercent, Roles: roles, Tiers: tiers, LastResort: p.LastResort, Source: "fleet table " + p.Path}
 	for name, lane := range p.Lanes {
 		t.Lanes[name] = ExecutionLane{Name: name, Harness: lane.Harness, Model: lane.Model, Effort: lane.Effort, Note: lane.Note}
 	}

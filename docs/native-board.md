@@ -3017,7 +3017,10 @@ Each value must also have the shape of the credential its name names, the check 
 The kinds a name says are Stripe secret and restricted keys (`sk_` or `rk_`, with `test_` or `live_` when the name says TEST or LIVE), Stripe publishable keys (`pk_`), Stripe webhook secrets (`whsec_`), GitHub tokens (`ghp_`, `github_pat_`, `gho_`, `ghu_` or `ghs_`), and OpenRouter (`sk-or-`), Anthropic (`sk-ant-`), OpenAI (`sk-`) and Resend (`re_`) keys.
 A refusal names the name and why, never any of the value, and ends `Nothing was stored.`: the Overlord's `STRIPE_TEST_SECRET_KEY` once arrived as the single Ctrl+V character a paste with nothing to paste types into a terminal, and still showed stored.
 Each name takes one save: a save of a name the request already stored is refused.
-A request closes as saved once every name it asks for is in the scope, stored by its saves or held before, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
+A request closes as saved only once it has saved every name it asks for, or the scope came to hold that name after the card was filed, so it takes its names one row at a time, and a request nobody finishes expires after 24 hours, when the CEO is told the names still unsaved so it can ask again.
+A name the scope held before the card was filed is one the asker wants replaced, so it keeps the card open until its new value is saved: a two-key card whose other key was stored before stays open after the first key's save (#3029).
+A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
+When a save or a terminal's open finds every name the card asks for stored, it closes the card then as saved, as a save would, ends its goblin's wait, tells the CEO the names stored outside it, and is refused saying the card closed, so no open card is left with nothing to ask.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.
@@ -3026,6 +3029,7 @@ The board holds at most 64 requests, never drops an open one to make room, and p
 A taken save goes straight into the project's scope of the credential store through the same store `goblins auth store` writes, Windows Credential Manager or the file store.
 For a card naming a task, a secret saved on the board or typed in its terminal also grants the service that declares that name to the card's recorded task generation, through the same grant path as `goblins auth grant`.
 Each saved name must identify exactly one service, unchanged since filing, and the task must still belong to the card's project and generation; otherwise the value stays in the vault and the card's reason and CEO notice say why no grant was made.
+The goblin's re-source notice names each key that save stored and each the card still asks for, so it never reads a value held from before as the new one.
 These task saves and terminal opens require the Overlord's own board, as connector grants do, and an automated key fetch grants nothing.
 No other task gains a service.
 The request closes before the board answers, and then the board runs `goblins auth store`'s own refresh: each live goblin of the project gets its `auth.ps1` regenerated from the store, for the services its task carries and no other, and the one-line re-source notice, and the CEO gets a `review` wake naming the names stored, the project and the goblins told.
@@ -3050,7 +3054,7 @@ A value `goblins auth store` refuses is asked for again, three times at most, an
 His keys travel from the board's own page on this PC through the supervisor to that terminal, as they do into every terminal the board draws, and are stored nowhere: `goblins auth store` does not show them, so the screen the item keeps when it ends holds none of them.
 It takes the save's checks (this machine only, the open request and its generation), its terminal's view opens only on the board's own page on this PC, and it opens one terminal at a time per request; with nothing left to type but names the scope holds, it is refused naming them to confirm.
 When the terminal finishes, the board checks each row it provably stored, a name the scope did not hold before and holds now, or every name it ran for when it finished cleanly, and tells the CEO the names; `goblins auth store` refreshed the project's goblins itself.
-A clean finish closes the request as saved, like a save; a terminal that failed or was stopped leaves it open with what it stored recorded, unless every name is stored.
+The request closes as saved, like a save, only once every name is saved: a terminal that failed or was stopped, or that skipped a name the scope held because he did not confirm replacing it, leaves it open with what it stored recorded.
 
 On the board each open request is a card in the Command Center, counted under Open Command Center and eligible for a Windows notification only while the tab is hidden or the window is minimized.
 The card says who asks, and its header says what the values are for and how to get them: the page to open, then each step, numbered in order, each starting with a capital.
@@ -3068,6 +3072,7 @@ Nothing blocks pasting into a field, and its value is in neither the field nor t
 A paste stores its row at once, and a typed value stores when he presses Enter or the row's lock: the card sends it once from its memory, in a save of that one name.
 A row's field empties once its save is answered, taken or refused, except while the card asks **Replace a stored credential?** about a name the scope holds: **Cancel** sends nothing and keeps the pasted value, and **Replace and save** sends the same value with that name confirmed.
 A refused value's reason shows under its row, which stays open with no check.
+Enter saves its own row alone, and finishes the card only when that row is the last one still needed: once some rows are in, a line under the table says **Still needed:** with the rest, a stored-before key among them until its new value is saved.
 A value that does not start the way its format hint expects, or starts the way a hint warns about, shows the hint's words under its field, muted, after a warning icon: a paste of it waits for his Enter or the lock instead of storing at once, and either still stores it.
 Below the table the exact `goblins auth store` lines have **Copy** and **Run**: Run opens the terminal for the names the scope does not hold, and asks the same question before a terminal that would type a stored one; while that terminal is open it runs on the card, where he types each value, and Save and Run wait for it to end.
 A board opened from anywhere but 127.0.0.1, localhost or ::1, such as through `tailscale serve`, shows the card read-only: no field, no Save and no Run, only the commands to copy, which a page without the clipboard selects for Ctrl+C.
@@ -3231,6 +3236,7 @@ A fetch that carries on and stops wakes the CEO with why.
 ### Fetch it for me
 
 A request of a goblin whose link a recipe reads offers **Fetch it for me** above its paste fields, saying what it reads, from which page, with which login.
+A fetch never replaces a key the scope holds, so the offer hides once the only keys still needed are ones the scope held when the card was filed, which he pastes and confirms with Replace.
 His click on the board on this PC starts the same fetch for the request's goblin and shows it running.
 Keys stored close the card as a save does, and a sign-in needed brings his sign-in card, after which the card shows the fetch carrying on.
 A fetch that stopped, from his click or after his sign-in, wakes the CEO with why and shows **Fetch stopped** with the reason in muted words beside it.

@@ -464,8 +464,31 @@ export interface ActionsSpend {
   problem?: { kind: string; action: string; account: string; credential: string };
   recovery?: { run_id: string; state: string };
 }
+export interface ScheduledRun {
+  planned: string;
+  count: number;
+  at: string;
+  result: string;
+}
+export interface ScheduledAsk {
+  name: string;
+  project: string;
+  ask: string;
+  schedule: string;
+  paused: boolean;
+  next: string;
+  last?: ScheduledRun;
+}
+export function parseScheduledAsk(value: unknown): ScheduledAsk {
+  const ask = object(value);
+  return {
+    name: string(ask.name), project: string(ask.project), ask: string(ask.ask), schedule: string(ask.schedule), paused: ask.paused === true, next: string(ask.next),
+    ...(ask.last == null ? {} : { last: ((last) => ({ planned: string(last.planned), count: number(last.count), at: string(last.at), result: string(last.result) }))(object(ask.last)) }),
+  };
+}
 export interface Snapshot {
   actions_spend?: ActionsSpend;
+  scheduled_asks?: ScheduledAsk[];
   subscriptions?: SubscriptionUsage[];
   key_spend?: KeySpend[];
   activity?: BoardActivity[];
@@ -713,6 +736,9 @@ export interface CredentialRequest {
   received: string[];
   // existing are the names the scope already held when the board last looked.
   existing: string[];
+  // held are the names the scope held when the card was filed, each asked
+  // for until its new value is saved; one it came to hold later is done.
+  held: string[];
   hints: CredentialHint[];
   // services are the auth.json services that read each name.
   services: Record<string, string[]>;
@@ -891,7 +917,7 @@ function parseCredentialRequest(value: unknown): CredentialRequest {
     task_generation: string(c.task_generation), grant_service: string(c.grant_service),
     project: string(c.project), env_file: string(c.env_file), names: strings(c.names), plain: strings(c.plain), labels, why: string(c.why), link: string(c.link), steps: strings(c.steps),
     window: c.window === undefined ? false : boolean(c.window), window_state: string(c.window_state), received: strings(c.received),
-    existing: strings(c.existing), services,
+    existing: strings(c.existing), held: strings(c.held), services,
     hints: array(c.hints).map((hint) => {
       const h = object(hint);
       return { name: string(h.name), prefixes: strings(h.prefixes), warn: array(h.warn).map((warning) => { const w = object(warning); return { prefix: string(w.prefix), say: string(w.say) }; }) };
@@ -1057,6 +1083,7 @@ export function parseSnapshot(value: unknown): Snapshot {
   const v = object(value);
   return {
     actions_spend: v.actions_spend == null ? undefined : parseActionsSpend(v.actions_spend),
+    scheduled_asks: array(v.scheduled_asks).map(parseScheduledAsk),
     key_spend: array(v.key_spend).flatMap((value) => { const spend = parseKeySpend(value); return spend ? [spend] : []; }),
     subscriptions: array(v.subscriptions).flatMap((value): SubscriptionUsage[] => {
       const usage = object(value);
