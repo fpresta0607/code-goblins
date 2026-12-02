@@ -87,7 +87,9 @@ Every check that decides a removal refuses when it cannot read what it checks, a
   A folder holding a git repository is never trimmed and is reported.
 - `state\backups` keeps the newest two backups of each kind.
 - What an earlier move of the gate's home onto the Dev Drive left there and no gate home uses goes: the copy a move ended outright or undone left in the gate's folder on the Dev Drive, which the move's marker names, less every folder a link of the gate's home leads to, and each `no-mistakes.left-*` folder a move set aside beside it.
-  Nothing goes while a move holds its lock, while the gate's home is on the Dev Drive or is a junction to it, or when no marker says the copy is a move's: a copy a move by hand made stays.
+  Nothing goes while a move holds its lock, while the gate's home is on the Dev Drive or is a junction to it, or while the user's `NM_HOME` names the Dev Drive.
+  The copy goes only when the move's marker names it and it holds none of a daemon's own files, `socket`, `daemon.pid` or `daemon.lock`: a copy a move by hand made stays, and so does one a daemon has run in.
+  A `no-mistakes.left-*` folder needs no marker, since it holds only what a move set aside, which the old home holds newer.
   A move that fails removes such a copy rather than putting it back.
 - A local services stack `goblins services` started that no live task holds is stopped, keeping its named volumes, and so is the Docker engine goblins started for it once nothing it did not start runs on it.
 - A browser session's folder under `.chrome-devtools-axi\sessions` in the user's profile goes once the bridge its pid file names no longer runs and nothing wrote to it for a day.
