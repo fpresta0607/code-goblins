@@ -45,6 +45,14 @@ for (const width of [1440, 390]) {
     await expect(shown(page).getByRole("button", { name: "Replay the tour" })).toHaveCount(width === 1440 ? 1 : 0);
     expect(loaded.length).toBeGreaterThan(0);
     expect(await sidewaysScroll(page)).toBe(false);
+
+    // Act: the wheel over Settings.
+    await page.mouse.move(width - 40, 450);
+    await page.mouse.wheel(0, 600);
+
+    // Assert: the board behind it holds still and draws no scrollbar beside it.
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.clientWidth)).toBe(width);
     await page.screenshot({ path: testInfo.outputPath(`settings-${width}.png`) });
 
     // Act: the arrow keys walk the tabs, as a tab row's do.

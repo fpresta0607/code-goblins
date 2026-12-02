@@ -5,6 +5,7 @@
    page keeps its places at its left; the page lays out by its tab's width,
    and its own frame and title give way to the panel's, its search taking
    the title's room. */
+html:has(.settings-panel[open]) { overflow: hidden; overscroll-behavior: none; }
 .settings-panel { position: fixed; inset: 0 0 0 auto; width: min(440px, 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: auto; border: 0; border-left: 1px solid var(--glass-border-hover); color: #edf4f3; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
 .settings-panel.is-wide { width: min(960px, 100vw); }
 .settings-panel::backdrop { background: #03050aba; }
