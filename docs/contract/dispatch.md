@@ -265,6 +265,7 @@ Keeping off half of the performance cores costs the fleet speed only while its w
 Your own terminal keeps every core, and so does a machine with one performance core or with more than 64 processor threads.
 The work that waits is named with the reason where the scheduler says what waits, and the `idle` wake tells you of it.
 A Start or Resume the Overlord clicks, a reported production defect and a `goblins spawn` you type do not wait on the processors.
+A task whose project runs on another machine waits on none of this PC's admission, disk floor, processors or test slots, since that machine's own start check admits it ([another machine works for this board](../remote-access.md#another-machine-works-for-this-board)).
 The board's Tasks box shows the same reading as **CPU free**, with the two apps using the processor most in its tip, and each graphics adapter as **GPU free**, on which no start waits.
 The fleet's own controls run one priority class above normal and never higher, so they answer while goblins fill the cores: the supervisor, each terminal's host, and the commands that are a short conversation with one of them or with the home's own records, which are `status`, `stop`, `attach`, `send`, `answer`, `peek`, `fleet-view`, `drain`, `watch`, `notify`, `question`, `register`, `pause`, `resume`, `kill`, `update`, `process-plan`, `session-start` and every hook from its first act.
 Each gives the class back when its work ends, and a process that is not at normal priority is left as it is.
@@ -394,6 +395,11 @@ An escalation lane tries only its declared fallbacks, never an unrelated lighter
 Other lanes try their declared fallbacks, then the default and escalation.
 The shipped strong fallback is Claude Opus, and the small fallback is Haiku.
 No usable candidate means no dispatch.
+`last_resort` names a Pi lane over OpenRouter, `lane`, and the lanes it backs, `for`, and it is tried for those lanes only after every other candidate, so it takes their work once every Claude account is spent.
+It takes work only while [goblins openrouter-cap](../commands/openrouter-cap.md) sets a monthly cap and the key's spend this month can be read and is under it: past it a spawn, a route and a resume are refused and a queued start waits.
+A goblin counts as on that lane by the lane name its record carries, whatever model the table now gives that lane, or by the lane's harness and model under any lane name, so one a resume rerouted there is held to the cap too.
+The shipped table names none, and a home adds one, such as `"last_resort": {"lane": "<its Pi lane>", "for": ["scout", "mechanical"]}`, listing a lane that holds build work only once the Overlord chose to send build work there.
+Its lane is a Pi lead that implements its own work, so it never names an implement role.
 
 `start_floor_percent` is the remaining allowance reserved from new starts, 10 in the shipped policy and disabled at 0.
 A fresh session, weekly or model window at that floor makes a candidate unavailable before it is exhausted.

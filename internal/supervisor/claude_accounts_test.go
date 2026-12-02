@@ -118,8 +118,8 @@ func TestANewClaudeGoblinWaitsOnlyOnceEveryClaudeAccountIsAtItsFloor(t *testing.
 			}
 
 			// Act
-			isHeld := startHeldByAllowance(h, startPlan{harness: "claude"}, watched, now)
-			isCodexHeld := startHeldByAllowance(h, startPlan{harness: "codex"}, watched, now)
+			isHeld := startHeldByAllowance(h, startPlan{harness: "claude"}, watched, nil, now)
+			isCodexHeld := startHeldByAllowance(h, startPlan{harness: "codex"}, watched, nil, now)
 			isAccountHeld := allowanceBlocked(watched, quota.Allowance("claude", "one"), "", now)
 
 			// Assert
