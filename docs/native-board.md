@@ -1784,7 +1784,7 @@ The CEO's own panel shows the indicator at its reply's end while it works, as a 
 ### The Messages view
 
 A Claude Code, Codex or pi session's panel offers Modern messages and the Classic native terminal in the same conversation area.
-Classic is what a browser that saved no choice draws, for the CEO and every goblin, until Modern Chat is ready to be the default (the Overlord, 2026-10-28: "the classic terminal worked well ... It should be the default for now"); a saved choice of either is kept in this browser as `ceo-chat-style` (`frontend/src/chat-style.ts`).
+Modern is what a browser that saved no choice draws, for the CEO and every goblin (the Overlord, 2026-10-29: "Modern chat looks better", and on 2026-12-01 to making it the default: "Yes, build it"; #3036); a saved choice of either is kept in this browser as `ceo-chat-style` (`frontend/src/chat-style.ts`), so a browser that chose Classic keeps it.
 Classic draws the session's terminal alone, as the board drew it before Modern Chat: no message box under it, while it is held, busy or reconnecting included, and no Copy terminal text beside it, so a held terminal says Typing is paused and the terminal's own microphone shows.
 A box with work of its own stays under Classic's terminal as [The message box](#the-message-box) describes.
 The session's picture in the panel's header opens the choice of style, Modern chat or Terminal, with the style shown checked (#1987).
