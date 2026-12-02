@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -251,6 +252,10 @@ type Service struct {
 	// on rather than reading the harness again for itself.
 	sessionStreamsMu sync.Mutex
 	sessionStreams   map[string]*heldStream
+	// repeatedCalls holds, by task, what the fleet wakes' reading counted of
+	// each live goblin's failing calls (repeated_calls.go). Only that reading
+	// touches it.
+	repeatedCalls map[string]*callWatch
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -2197,6 +2202,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	if err != nil {
 		return out, err
 	}
+	unreadable := map[string]string{}
 	for _, row := range backlog.Queued {
 		if !row.Structured {
 			continue
@@ -2215,7 +2221,8 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			if _, err := s.queuedTask(row.ID); errors.Is(err, fleet.ErrNotQueued) {
 				continue
 			} else if err != nil {
-				return out, err
+				unreadable[row.ID] = "The queued task " + row.ID + " cannot be read: " + err.Error()
+				out.Issues = append(slices.Clone(out.Issues), unreadable[row.ID])
 			}
 			out.Tasks = append(out.Tasks, Task{ID: row.ID, Title: row.Title, Project: row.Repo, Since: s.created(filepath.Join(s.Store.Home.Data, row.ID, "brief.md")), Evaluation: Evaluation{Phase: "queued", Reason: row.BlockedReason}})
 		}
@@ -2267,7 +2274,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			}
 			_, briefErr := s.reads.look(filepath.Join(s.Store.Home.Data, task.ID, "brief.md"))
 			task.Brief = briefErr == nil
-			task.StartError = startErrors[task.ID]
+			task.StartError = cmp.Or(startErrors[task.ID], unreadable[task.ID])
 			task.Finished = s.finishedCard(finished, task.ID)
 		}
 		record, lifecycleErr := s.lifecycle(task.ID)
