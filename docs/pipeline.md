@@ -108,7 +108,7 @@ It also carries pull requests 46, 49, 52, 56, 60, 61 and 72, and the change that
 It also carries pull request 345, which sets the variables an `axi run --agent-env` names for every agent and step command of that run and of the runs started from it.
 It also carries pull request 496, which lets an authored admission name a current agent selection for its successor while it proves the predecessor's original one.
 The checked-in `config/pipeline.json` is v7, which needs the same build.
-no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` refuses one switched to it.
+no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` and an owner correction refuse one switched to it, the owner correction before it stops the parked run.
 
 ### A gate that only checks
 
