@@ -171,9 +171,8 @@ export async function roomForATest({ free, limit, pause, ci }: Room = MACHINE): 
 
 // Every test waits for room before it starts. A test's own context has its
 // pages served, with hadTour and chatStyle passed to servePages; a test that
-// opens another context serves that one itself. Modern Chat's specs predate
-// Classic as the board's default, so a test's browser chose Modern unless it
-// says otherwise.
+// opens another context serves that one itself. A test's browser chose
+// Modern unless it says otherwise.
 // The board's button to the CEO, named for what it opens in the saved chat
 // style.
 export const CEO_DOOR = /^Open the CEO's (chat|terminal)$/;
