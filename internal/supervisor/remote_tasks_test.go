@@ -18,7 +18,8 @@ import (
 // for it stands, as the machine's own board reads it, with its words
 // redacted and nothing that names its files, terminals or sessions. Once
 // cleanup retired the task, it sends the task's row in Completed and says it
-// finished.
+// finished. A task gone with no row of this placement only says it
+// finished, even when an earlier run of the same name left one.
 func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 	// Arrange
 	store, h := testStore(t)
@@ -27,18 +28,22 @@ func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	placed := time.Now().UTC().Add(-time.Minute)
+
 	// Act
-	live, liveErr := service.RemoteReports([]string{"task-1", "never-started"})
+	live, liveErr := service.RemoteReports(map[string]time.Time{"task-1": placed})
 	if err := os.Remove(state.TaskMetaPath(h.State, "task-1")); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.AppendStatus(h.State, "task-1", "done: PR https://github.com/example/demo/pull/7"); err != nil {
-		t.Fatal(err)
+	for id, report := range map[string]string{"task-1": "done: PR https://github.com/example/demo/pull/7", "earlier-run": "done: PR https://github.com/example/demo/pull/3"} {
+		if err := state.AppendStatus(h.State, id, report); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := service.refreshHistory(context.Background(), time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	finished, finishedErr := service.RemoteReports([]string{"task-1"})
+	finished, finishedErr := service.RemoteReports(map[string]time.Time{"task-1": placed, "gone": placed, "earlier-run": time.Now().UTC().Add(time.Hour)})
 
 	// Assert
 	if liveErr != nil || finishedErr != nil {
@@ -60,6 +65,11 @@ func TestAMachineReportsItsOwnRowOfEachTaskItStarted(t *testing.T) {
 	var row remoteTask
 	if err := json.Unmarshal(finished["task-1"].Task, &row); err != nil || !finished["task-1"].IsFinished || row.PR != "https://github.com/example/demo/pull/7" || row.Phase != "done" {
 		t.Errorf("the finished report is %+v, %+v (%v); want it finished with its pull request", finished["task-1"], row, err)
+	}
+	for _, id := range []string{"gone", "earlier-run"} {
+		if report, isReported := finished[id]; !isReported || !report.IsFinished || report.Task != nil {
+			t.Errorf("the report of %s is %+v (%t), want it finished with no row", id, report, isReported)
+		}
 	}
 }
 
@@ -104,6 +114,10 @@ func TestTheBoardShowsATaskAsItsMachineSaysItStands(t *testing.T) {
 			phase: "working", reason: "Runs on desk, which said what cannot be read",
 		},
 		"nothing said yet": {phase: "working", reason: "Runs on desk"},
+		"a merge it says it saw": {
+			said:  `{"phase":"merged","reason":"Merged","merged":true,"closed":true,"pr":"https://github.com/example/demo/pull/7"}`,
+			phase: "done", reason: "On desk: Merged", pr: "https://github.com/example/demo/pull/7",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -117,10 +131,17 @@ func TestTheBoardShowsATaskAsItsMachineSaysItStands(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var shown []Task
 			for _, task := range snapshot.Tasks {
-				if task.ID == "task" && (task.Phase != c.phase || !strings.HasPrefix(task.Reason, c.reason) || task.Report != c.report || task.PR != c.pr || task.GoblinName != c.goblin || task.Machine != "desk") {
-					t.Errorf("the board shows %q %q, report %q, PR %q, goblin %q on %q; want %q %q %q %q %q on desk", task.Phase, task.Reason, task.Report, task.PR, task.GoblinName, task.Machine, c.phase, c.reason, c.report, c.pr, c.goblin)
+				if task.ID == "task" {
+					shown = append(shown, task)
 				}
+			}
+			if len(shown) != 1 {
+				t.Fatalf("the board shows the task %d times, want once", len(shown))
+			}
+			if task := shown[0]; task.Phase != c.phase || !strings.HasPrefix(task.Reason, c.reason) || task.Report != c.report || task.PR != c.pr || task.GoblinName != c.goblin || task.Machine != "desk" || task.Merged || task.Closed {
+				t.Errorf("the board shows %q %q, report %q, PR %q, goblin %q on %q, merged %t, closed %t; want %q %q %q %q %q on desk, and its merge GitHub's to say", task.Phase, task.Reason, task.Report, task.PR, task.GoblinName, task.Machine, task.Merged, task.Closed, c.phase, c.reason, c.report, c.pr, c.goblin)
 			}
 		})
 	}

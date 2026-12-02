@@ -3,11 +3,14 @@ package supervisor
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleetlink"
+	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
 // remoteTask is what a machine that works for another board tells that
@@ -33,28 +36,44 @@ type remoteTask struct {
 	RetiredAt   time.Time `json:"retired_at,omitzero"`
 	PR          string    `json:"pr,omitempty"`
 	Verified    bool      `json:"verified,omitempty"`
-	Merged      bool      `json:"merged,omitempty"`
-	Closed      bool      `json:"closed,omitempty"`
 	At          time.Time `json:"at,omitzero"`
 }
 
-// RemoteReports says, for each of ids that this home started for the board
-// it works for, how the task stands as this home's board reads it, and
-// whether it finished here: its live row, or once cleanup retired it, its
-// row in Completed. A task with neither yet is left out.
-func (s *Service) RemoteReports(ids []string) (map[string]fleetlink.Report, error) {
+// RemoteReports says, for each task that this home started for the board
+// it works for, placed at the time given, how it stands as this home's
+// board reads it: its row while its record is here, and once cleanup
+// retired it, that it finished, with its row in Completed of that
+// placement while this home has it. A task whose record is here with no
+// row yet is left out.
+func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetlink.Report, error) {
+	finished := map[string]bool{}
+	for id := range started {
+		_, err := os.Stat(state.TaskMetaPath(s.Store.Home.State, id))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		finished[id] = err != nil
+	}
 	snapshot, err := s.Snapshot()
 	if err != nil {
 		return nil, err
 	}
 	reports := map[string]fleetlink.Report{}
-	for _, id := range ids {
-		at := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == id && !task.Archived })
-		isFinished := at < 0
+	for id, placedAt := range started {
+		isFinished := finished[id]
+		at := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == id })
 		if isFinished {
-			at = slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == "finished:"+id })
+			// A row of the same name from before this placement is another
+			// run's, allowing for the two machines' clocks.
+			at = slices.IndexFunc(snapshot.Tasks, func(task Task) bool {
+				return task.ID == "finished:"+id && !task.At.Before(placedAt.Add(-2*time.Minute))
+			})
 		}
-		if at < 0 {
+		switch {
+		case at < 0 && isFinished:
+			reports[id] = fleetlink.Report{IsFinished: true}
+			continue
+		case at < 0:
 			continue
 		}
 		task := snapshot.Tasks[at]
@@ -62,7 +81,7 @@ func (s *Service) RemoteReports(ids []string) (map[string]fleetlink.Report, erro
 			GoblinName: task.GoblinName, GoblinTitle: task.GoblinTitle, Harness: task.Harness, Model: task.Model, Effort: task.Effort, Mode: task.Mode, Branch: task.Branch,
 			Phase: task.Phase, Reason: redact(bounded(task.Reason, 1000)), WaitingOn: task.WaitingOn,
 			Activity: redact(bounded(task.Activity, 2000)), Report: task.Report, LastReport: redact(bounded(task.LastReport, 2000)), ClosedIssue: task.ClosedIssue,
-			ReportedAt: task.ReportedAt, RetiredAt: task.RetiredAt, PR: task.PR, Verified: task.Verified, Merged: task.Merged, Closed: task.Closed, At: task.At,
+			ReportedAt: task.ReportedAt, RetiredAt: task.RetiredAt, PR: task.PR, Verified: task.Verified, At: task.At,
 		})
 		if err != nil {
 			return nil, err
@@ -76,7 +95,7 @@ func (s *Service) RemoteReports(ids []string) (map[string]fleetlink.Report, erro
 // board; any other reads as working. remoteReports are the kinds of report
 // it may say the task made.
 var (
-	remotePhases  = []string{"working", "waiting", "review", "idle", "blocked", "failed", "needs-decision", "done", "merged", "stopped", "unavailable", "paused"}
+	remotePhases  = []string{"working", "waiting", "review", "idle", "blocked", "failed", "needs-decision", "done", "stopped", "unavailable", "paused"}
 	remoteReports = []string{"", "working", "blocked", "failed", "done", "needs-decision", "checks-passed", "checks_passed", "waiting"}
 )
 
@@ -97,7 +116,12 @@ func remoteRow(link *fleetlink.Board, id string, task *Task) error {
 	task.Harness, task.Model = cmp.Or(bounded(remote.Harness, 40), task.Harness), cmp.Or(bounded(remote.Model, 100), task.Model)
 	task.Effort, task.Mode = cmp.Or(bounded(remote.Effort, 40), task.Effort), cmp.Or(bounded(remote.Mode, 40), task.Mode)
 	task.Phase = "working"
-	if slices.Contains(remotePhases, remote.Phase) {
+	switch {
+	case remote.Phase == "merged":
+		// Whether its pull request merged is GitHub's to say, as this board
+		// reads it.
+		task.Phase = "done"
+	case slices.Contains(remotePhases, remote.Phase):
 		task.Phase = remote.Phase
 	}
 	task.Reason = "On " + task.Machine
@@ -113,7 +137,7 @@ func remoteRow(link *fleetlink.Board, id string, task *Task) error {
 	if strings.HasPrefix(remote.PR, "https://") && len(remote.PR) <= 500 {
 		task.PR = remote.PR
 	}
-	task.Verified, task.Merged, task.Closed = remote.Verified, remote.Merged, remote.Closed
+	task.Verified = remote.Verified
 	if !remote.At.IsZero() {
 		task.At = remote.At
 	}

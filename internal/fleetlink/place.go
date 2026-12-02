@@ -1,6 +1,7 @@
 package fleetlink
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -339,7 +340,13 @@ func (b *Board) Forget(id string) error {
 			return fmt.Errorf("%s took %s already, and started work never moves by itself", placement.Machine, id)
 		}
 	}
-	return os.Remove(path)
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(b.Dir, reportsDir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // take moves a task waiting for machine into its hands, once: the rename
@@ -403,7 +410,17 @@ func (b *Board) placedOn(machine string) (beatAnswer, error) {
 	}
 	slices.Sort(answer.Waiting)
 	answer.Waiting = answer.Waiting[:min(len(answer.Waiting), mostWaiting)]
-	slices.Sort(answer.Following)
+	// The tasks it said least lately of go first, so past the cap each task
+	// it runs is heard of in turn.
+	heardAt := map[string]time.Time{}
+	for _, id := range answer.Following {
+		if info, err := os.Stat(filepath.Join(b.Dir, reportsDir, id+".json")); err == nil {
+			heardAt[id] = info.ModTime()
+		}
+	}
+	slices.SortFunc(answer.Following, func(one, other string) int {
+		return cmp.Or(heardAt[one].Compare(heardAt[other]), strings.Compare(one, other))
+	})
 	answer.Following = answer.Following[:min(len(answer.Following), mostFollowing)]
 	return answer, nil
 }
@@ -466,7 +483,17 @@ func (b *Board) Prune(before time.Time) error {
 		if err := os.MkdirAll(filepath.Join(b.Dir, finishedDir), 0o700); err != nil {
 			return err
 		}
-		if err := os.Rename(filepath.Join(b.Dir, placedDir, placement.ID+".json"), filepath.Join(b.Dir, finishedDir, placement.ID+".json")); err != nil {
+		// What it keeps of a finished task is only what keeps its brief out
+		// of the queue, so the brief goes.
+		placement.Brief = ""
+		data, err := json.Marshal(placement)
+		if err != nil {
+			return err
+		}
+		if err := fsx.AtomicWriteFile(filepath.Join(b.Dir, finishedDir, placement.ID+".json"), data); err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(b.Dir, placedDir, placement.ID+".json")); err != nil {
 			return err
 		}
 		if err := os.Remove(filepath.Join(b.Dir, reportsDir, placement.ID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
