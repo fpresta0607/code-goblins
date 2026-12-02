@@ -17,7 +17,7 @@ export type SettingsTab = "General" | "Connectors" | "CEO" | "Devices";
 // itself, for which the panel widens so its places stay at its left (the
 // Overlord, 2026-12-02: "connectors will just be apart of the settings" and
 // "clean settings tbss"). The panel arrives the first time it opens, never
-// with Home. A tab is drawn the first time it is shown and kept while
+// with the board. A tab is drawn the first time it is shown and kept while
 // Settings is open, so a choice not yet saved, as the CEO's harness, outlasts
 // a look at another tab. It is a modal dialog, so X, Escape or a press beside
 // it closes it, and the keyboard goes back to what opened it. A question a tab
