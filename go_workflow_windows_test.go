@@ -7,6 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
@@ -183,7 +187,8 @@ func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 		t.Errorf("the rest job leaves out %v, and the other jobs run %v: want the same packages", except, own)
 	}
 	for _, dir := range own {
-		if tests, err := filepath.Glob(filepath.Join(filepath.FromSlash(dir), "*_test.go")); err != nil || len(tests) == 0 {
+		goPackage, err := build.ImportDir(filepath.FromSlash(dir), 0)
+		if err != nil || len(goPackage.TestGoFiles)+len(goPackage.XTestGoFiles) == 0 {
 			t.Errorf("%s has a job of its own and no tests (%v)", dir, err)
 		}
 		in := jobs[dir]
@@ -198,19 +203,23 @@ func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 		if len(in) < 2 {
 			continue
 		}
-		sources, err := filepath.Glob(filepath.Join(filepath.FromSlash(dir), "*_test.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		testFunction := regexp.MustCompile(`(?m)^func (Test\w*)\(\w* ?\*testing\.T\)`)
 		names := map[string]bool{}
-		for _, source := range sources {
-			text, err := os.ReadFile(source)
+		files := token.NewFileSet()
+		for _, source := range slices.Concat(goPackage.TestGoFiles, goPackage.XTestGoFiles) {
+			file, err := parser.ParseFile(files, filepath.Join(goPackage.Dir, source), nil, parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, match := range testFunction.FindAllStringSubmatch(string(text), -1) {
-				names[match[1]] = true
+			for _, declaration := range file.Decls {
+				function, isFunction := declaration.(*ast.FuncDecl)
+				if !isFunction || function.Recv != nil || !strings.HasPrefix(function.Name.Name, "Test") || len(function.Type.Params.List) != 1 {
+					continue
+				}
+				if pointer, isPointer := function.Type.Params.List[0].Type.(*ast.StarExpr); isPointer {
+					if selector, isSelector := pointer.X.(*ast.SelectorExpr); isSelector && selector.Sel.Name == "T" {
+						names[function.Name.Name] = true
+					}
+				}
 			}
 		}
 		// As go test reads them, an empty run runs every test and an empty
