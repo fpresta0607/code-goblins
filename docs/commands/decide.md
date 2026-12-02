@@ -1,0 +1,24 @@
+# goblins decide
+
+`goblins decide kind --brief <file>`
+
+`goblins decide score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--worst-usd <dollars>] [--base-url <address>]`
+
+Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
+`kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
+An answer below the floor, 0.6 unless the settings raise it, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, a timeout, an unreachable server, or a reply outside the question's answers.
+It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
+
+It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
+No key ships with the product and none is read from anywhere else, and a `decide` block that names a model but no `key_env` is refused when the table loads.
+`api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
+`floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
+
+Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
+The key goes only in the request's authorization header and is never recorded or printed.
+
+`score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
+The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
+Each call is added to `--record`, and a later run with the same record asks only what that model has not answered yet, so a run stopped at the budget continues where it stopped.
+Every call the record holds, of any model, counts against `--budget-usd` at the cost its reply reported, or at `--worst-usd` when it reported none, and no call is made that could cross it.
+It prints how many items were answered, abstained and failed, how many answers were right, how often the model's choice was right below the floor too, its Brier score over those choices, what the record has spent, and the median and 90th percentile time of a call, and exits 3 when the budget stopped it.

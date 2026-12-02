@@ -385,6 +385,7 @@ Narrow or mechanical work uses `mechanical`, search and reading use `scout`, and
 A lane named for another class takes that class.
 High risk, architecture, migration, security, deep complexity and repeated attempts use `escalate_to`, even for a scout.
 Constraints, verification, credentials and delivery boilerplate are excluded from the classifier.
+The table's `decide` block names the small model [goblins decide](../commands/decide.md) asks which kind of task a brief asks for, and is off until it names a model and the environment variable of the user's own key.
 The shipped default and escalation use Codex `gpt-6-astra` at `xhigh`, with `gpt-6-luna` at `medium` for small work.
 Pass `--harness`, `--model` or `--effort` only for the Supreme Overlord's stated preference.
 Explicit choices are recorded as such.
