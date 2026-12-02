@@ -15,6 +15,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/disk"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/janitor"
 	"github.com/fpresta0607/code-goblins/internal/reap"
@@ -363,6 +364,63 @@ func TestTheJanitorPassSweepsTheGatesTmpAndAnEarlierMovesCopy(t *testing.T) {
 	}
 	if !kinds["temp"] || !kinds["gate-move"] {
 		t.Errorf("removed %+v, want a temp and a gate-move item", swept.Removed)
+	}
+}
+
+// The watcher's janitor pass sweeps the conversations the harnesses found in
+// the user's profile hold for the fleet's working folders, a finished task's
+// and a finished gate run's under NM_HOME alike, and measures each harness's
+// data folder (#3025).
+func TestTheJanitorPassSweepsTheHarnessesConversationsOfTheFleet(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	h := home.Home{Root: root, State: filepath.Join(root, "state"), Data: filepath.Join(root, "data")}
+	profile := filepath.Join(root, "profile")
+	gate := filepath.Join(profile, ".no-mistakes")
+	claude := filepath.Join(profile, ".claude")
+	t.Setenv("USERPROFILE", profile)
+	t.Setenv("HOME", profile)
+	t.Setenv("NM_HOME", gate)
+	if err := os.MkdirAll(h.State, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	written := time.Now().Add(-8 * 24 * time.Hour)
+	var conversations []string
+	for _, cwd := range []string{filepath.Join(h.Worktrees(), "app", "done-task"), filepath.Join(gate, "worktrees", "a1", "run-1")} {
+		conversation := filepath.Join(claude, "projects", fleettree.ClaudeProjectFolder(cwd))
+		session := filepath.Join(conversation, "0b7a1c2d-0000-4000-8000-000000000009.jsonl")
+		if err := os.MkdirAll(conversation, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(session, []byte(`{"type":"user"}`+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{session, conversation} {
+			if err := os.Chtimes(path, written, written); err != nil {
+				t.Fatal(err)
+			}
+		}
+		conversations = append(conversations, conversation)
+	}
+
+	// Act
+	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
+
+	// Assert
+	swept, err := janitor.ReadRecord(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, conversation := range conversations {
+		if _, err := os.Lstat(conversation); !os.IsNotExist(err) {
+			t.Errorf("%s stayed (%v); removed %+v, notes %q", conversation, err, swept.Removed, swept.Notes)
+		}
+		if !slices.ContainsFunc(swept.Removed, func(item janitor.Item) bool { return item.Kind == "conversation" && item.Path == conversation }) {
+			t.Errorf("removed %+v, want %s recorded", swept.Removed, conversation)
+		}
+	}
+	if measured := swept.Buckets.Harnesses["claude"]; measured.Folder != claude {
+		t.Errorf("claude = %+v, want its data folder %s measured", measured, claude)
 	}
 }
 
