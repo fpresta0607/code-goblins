@@ -4,12 +4,13 @@ import { ceoStatus } from "./task-status";
 
 // The goblin's picture for each phase the CEO's status reads, so the picture
 // and the word under it say the same thing: amber eyes while it waits, red
-// once its session ended or its registration went stale, and calm while it
-// waits for his next message.
+// while it is not running, once its session ended, its registration went
+// stale or no fresh evidence says what it does, and calm while it waits for
+// his next message.
 const PICTURES: Record<string, CeoState> = {
   busy: "working", working: "working", active: "working", started: "thinking",
   idle: "idle", interrupted: "idle", done: "done", settled: "done",
-  waiting: "waiting", blocked: "waiting", ended: "failed", stale: "failed", failed: "failed",
+  waiting: "waiting", blocked: "waiting", ended: "failed", stale: "failed", unavailable: "failed", failed: "failed",
 };
 
 // The CEO on Home (#3053): the 3D goblin in its state (#3054) with its name

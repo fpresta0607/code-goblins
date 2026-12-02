@@ -303,7 +303,7 @@ export function App() {
   // saved one: a step out of Classic's terminal to read back. It holds while
   // the panel shows that session, and nothing switches it back by itself.
   const [sessionStyle, setSessionStyle] = useState<{ session: string; style: ChatStyle } | null>(null);
-  const styleOf = (key: string): ChatStyle => view === "Home" && key === CEO_KEY ? "modern" : sessionStyle?.session === key ? sessionStyle.style : chatStyle;
+  const styleOf = (key: string, isOnHome = isHome): ChatStyle => isOnHome && key === CEO_KEY ? "modern" : sessionStyle?.session === key ? sessionStyle.style : chatStyle;
   const isBoxWorking = composerActivity.terminal === terminalKey && composerActivity.isActive && composerTerminal === terminalKey;
   // A choice of style, from the session's picture in the panel's header or
   // the Workspace setting, redraws the open panel in that style at once. It
@@ -316,7 +316,7 @@ export function App() {
     return () => window.removeEventListener(CHAT_STYLE_CHANGED, follow);
   }, []);
   const shouldKeepComposer = needsQueue || isBoxWorking;
-  const keyboardTo = (key: string) => {
+  const keyboardTo = (key: string, isOnHome = isHome) => {
     // The keyboard goes to whatever that session will actually show: the box
     // the panel draws for it, or its terminal. Classic draws the terminal
     // alone in the conversation's place, so a switch there reaches the
@@ -324,7 +324,7 @@ export function App() {
     const target = key === CEO_KEY ? undefined : snapshot?.tasks.find((each) => each.id === key);
     const hasMessages = !!snapshot && !!messagesQuery(snapshot, target);
     const takes = !!target && takesMessages(target);
-    const isClassicHere = styleOf(key) === "classic" && !takes;
+    const isClassicHere = styleOf(key, isOnHome) === "classic" && !takes;
     const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? isBoxWorking : shouldKeepComposer);
     if (showsBox) setBoxFocus((prior) => prior + 1);
     else setSwitchFocus((prior) => prior + 1);
@@ -343,7 +343,7 @@ export function App() {
   // A CEO starting in its terminal has not registered yet and may be asking
   // something there, such as Claude Code's sign-in, so the board opens that
   // terminal by itself, once.
-  if (snapshot?.ceo_starting && !startingShown) { setStartingShown(true); setView("Board"); switchTo(CEO_KEY); }
+  if (snapshot?.ceo_starting && !startingShown) { setStartingShown(true); setView("Board"); switchTo(CEO_KEY, false); keyboardTo(CEO_KEY, false); }
   // A CEO that was closed starts again in its terminal when it is reopened,
   // and that terminal opens by itself once more.
   if (snapshot?.ceo_closed && startingShown) setStartingShown(false);
@@ -546,10 +546,16 @@ export function App() {
   const paneShown = paneOpen && (view !== "Connectors" || showsPanel);
   // choose shows the view he picked from the top bar, or from Home's menu on
   // a phone. Home is the CEO's panel with the keyboard in its box, but a
-  // phone's keyboard would cover it, so there Home takes none.
+  // phone's keyboard would cover it, so there Home takes none, and a phone's
+  // Board, which has no room for the CEO's panel beside it, shows alone.
   const choose = (name: typeof view) => {
     if (firstRun) setFirstRunChoice("board");
-    if (name === "Home") switchTo(CEO_KEY, !compact);
+    if (name === "Home") {
+      setSelected(null);
+      setCeoOpen(!compact);
+      setPaneOpen(true);
+      if (!compact) keyboardTo(CEO_KEY, true);
+    }
     if (name === "Connectors") openConnectors(); else setView(name);
   };
   // Home shows once the board has its snapshot. Until then the canvas says
@@ -657,7 +663,7 @@ export function App() {
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
-      {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => setFirstRunChoice("board")} />}
+      {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
