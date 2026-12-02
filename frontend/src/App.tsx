@@ -675,7 +675,7 @@ export function App() {
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
           {!compact && <HomeCrew snapshot={snapshot} onOpen={selectTask} />}
-          {chatState.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
+          {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
             <section className="review-placeholder"><Avatar persona="reviewer" /><h2>Review the work</h2><p>Select a task to see what it is doing and what changed.</p></section></>

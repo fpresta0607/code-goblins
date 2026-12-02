@@ -1922,6 +1922,7 @@ A connector's call, an MCP tool's, wears that connector's logo in place of an ic
 A tool search wears a wrench and says how many tools it loaded ("for tool search the icon should be the wrench tool"), and a fold of one connector's calls counts them by its name, as Used Supabase 3 times.
 What the call was called on is cut before its tool's words are, and the opened row keeps the call as its harness named it and a tool search's whole query (`frontend/tests/connector-call-rows.spec.ts`).
 A running call has a quiet static mark so the end of the reply in progress remains the conversation's one animation.
+Beside the mark it says how long it has run since its harness recorded the call, as 1m 15s, counting each second until it ends, so a long command never reads as stalled (#3188).
 A long command never wraps into a column (the Overlord's phone, 2026-10-28, showed one PowerShell row over 14 lines); a tap, or Enter, opens the row to all it was called on, a command and what came back in one terminal block, what any other call brought back in one of its own, an edit's diff and its pictures, and under a command that drives the goblin's browser Open screen, as above (`frontend/tests/phone-text.spec.ts`).
 What opens is as wide as its row and starts under the row's arrow, at every width (the Overlord, 2026-11-13: "can we make it the full width of the dropdown"; #2524).
 Terminal text reads one way wherever the board shows any: a row's command and what it printed, what any other call brought back, a [run item](#run-items)'s command and what its terminal showed, what the [Update item](#update-code-goblins) printed, and a block a question fences ("Just have a better way to format terminal text ... consistent across terminals"; `frontend/src/terminal-text.ts`, `frontend/src/terminal-block.tsx`).
@@ -2008,6 +2009,7 @@ Selecting another session opens at the latest response; the board keeps only the
 A plain line above the conversation says Connecting until its first server page arrives, including while cached content is shown, and never covers the message box; a session without a cached page waits for that page.
 A stream that drops reconnects by itself and says Reconnecting meanwhile.
 A stream the supervisor ends says why, and one that drops five times, or that the supervisor refuses, says the messages cannot be read, each with Reconnect.
+A CEO's stream never ends while the CEO runs in no terminal, as between the end of one of its processes and the start of the next under the same registration, nor refuses to open then: the panel's header says the CEO is not running in its terminal now, the stream waits for the next process, and once the CEO is back the header says Picked up the session again for a moment, with a green dot in place of the amber one, and the conversation goes on with no reload and no click (#3188).
 What the board could not parse goes to the CEO.
 
 #### The message box
@@ -2172,7 +2174,8 @@ A command, a line starting with `/` or `!`, that its harness would not run at on
 It has its Send now once a try finds it held for that turn, and each press of it tries once to run the command at once with the harness's send-now key (#1915).
 One queued behind a message he may send now has Send now from the moment the board takes it, as his words to the CEO do in their undo window, and its press is the try that finds whether its harness runs it at once (#2759).
 A line starting with `$` is words for the session, like any other.
-The reason is the bubble's description for a screen reader, not a line of words or a tip, and the box's queue control is a quiet count that reveals the entry rather than a second copy.
+The reason is the bubble's description for a screen reader, never a tip, and the box's queue control is a quiet count that reveals the entry rather than a second copy.
+While a message in the conversation is held, a quiet line under its Queued says that reason too, in the supervisor's own words, or for one its harness holds that its session takes it at its next tool call or as its turn ends, so a held message reads as held rather than stalled (#3188).
 Each act goes once however often he presses it (the Overlord, 2026-10-28: "lack of indmepotent click on teh queue"): Send now on one the board holds stays pressed until the message leaves the queue, and a second Send now of a message already sent now is no error, even once it has gone on its way; Edit or Up takes a message back once; and a Cancel goes once, its request ID the message's own, so a Cancel sent again from another screen withdraws nothing twice.
 The entry shows the moment he presses Enter, before the board answers, at the bottom of the conversation (`frontend/src/pending-sends.ts`), and a send the board refuses takes it back and returns his words to the box as he wrote them.
 It becomes an ordinary message in its place once the session's record shows his words as he typed them, a command with its `!`, in a row of his own, never one the CEO or the fleet wrote, whichever of the record and the board's own answer arrives first, and the queue control in the message box offers the same entry and the same three actions.

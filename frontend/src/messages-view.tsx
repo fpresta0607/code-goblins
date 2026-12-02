@@ -22,7 +22,7 @@ import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
 import { harnessInk } from "./harness-ink";
-import { QueuedMessage } from "./queued-message";
+import { HARNESS_HOLDS, QueuedMessage } from "./queued-message";
 import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { usePendingSends, type PendingSend } from "./pending-sends";
@@ -78,10 +78,14 @@ type Composing = Pick<MessagePage, "usage"> & { history: string[]; handedOver: s
 // where the box draws what the harness's own screen asks (#2223).
 // ChatState is what keeps the conversation a view shows from being the
 // session's own now, which its panel's header says (#2438): a dropped
-// connection while it reconnects, and why the conversation drawn is stale or
-// its stream cannot be kept, or nothing.
-export interface ChatState { isReconnecting: boolean; trouble: string }
-export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "" };
+// connection while it reconnects, and why the conversation drawn is stale,
+// its stream cannot be kept or its CEO is away, or nothing; and note, a
+// passing word that the view picked its session up again (#3188).
+export interface ChatState { isReconnecting: boolean; trouble: string; note: string }
+export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "", note: "" };
+// What a view says once it picked its session up again, and for how long.
+const PICKED_UP = "Picked up the session again.";
+const PICKED_UP_MS = 8000;
 export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
   pages: Map<string, MessagePage>;
@@ -123,6 +127,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // working indicator: never the board's snapshot of the terminal, which can
   // say a finished turn still works.
   const [report, setReport] = useState<SessionReport | null>(null);
+  // Why the CEO is away from its terminal, as between two of its processes,
+  // which its stream waits through, and whether the view just picked its
+  // session up again once it was back (#3188).
+  const [away, setAway] = useState("");
+  const [isPickedUp, setPickedUp] = useState(false);
   // Behind and working are read from the stream's word and the view's own
   // place: the conversation drawn against what the stream sent and what its
   // head names. The working indicator is that word as it is now, never kept
@@ -304,6 +313,16 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
       // closed view offers the Reconnect, never an indicator for a turn that
       // is not running.
       setReport(null);
+      setAway("");
+    };
+    // The CEO between two of its processes is away: its stream says why and
+    // waits for the next, and says it is back with an empty word or, opened
+    // anew as each is every ten minutes, with its page (#3188).
+    let isAway = false;
+    const awayFor = (why: string) => {
+      if (isAway && !why) setPickedUp(true);
+      isAway = !!why;
+      setAway(why);
     };
     const take = (change: (prior: MessagePage) => MessagePage) => {
       failures = 0;
@@ -346,7 +365,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         // turn before it is drawn over it; its own session event follows.
         setReport(null);
         take((prior) => pageMessages(prior, page));
+        awayFor("");
       } catch { invalid(); }
+    });
+    stream.addEventListener("away", (event: MessageEvent<string>) => {
+      try { awayFor(string(JSON.parse(event.data))); } catch { invalid(); }
     });
     stream.addEventListener("messages", (event: MessageEvent<string>) => {
       try { const data = object(JSON.parse(event.data)); const conversation = parseConversation(data.conversation); const changed = parseMessages(data.messages); const waiting = parseWaiting(data.waiting); take((prior) => { if (prior.conversation !== conversation) throw new Error("Invalid conversation"); return { ...prior, messages: changeMessages(prior.messages, changed), waiting }; }); } catch { invalid(); }
@@ -834,11 +857,17 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // stream has run past says nothing, since Jump to latest shows wherever he
   // reads up and catches it up.
   const isDropped = shown && phase !== "closed" && (isReconnecting || !visible || !!link?.isReconnecting);
-  const trouble = shown ? report?.stale || report?.problem || "" : "";
+  const trouble = shown ? away || report?.stale || report?.problem || "" : "";
+  const note = shown && isPickedUp ? PICKED_UP : "";
   useEffect(() => {
-    onState({ isReconnecting: isDropped, trouble });
+    onState({ isReconnecting: isDropped, trouble, note });
     return () => onState(QUIET_CHAT);
-  }, [isDropped, trouble, onState]);
+  }, [isDropped, trouble, note, onState]);
+  useEffect(() => {
+    if (!isPickedUp) return;
+    const timer = setTimeout(() => setPickedUp(false), PICKED_UP_MS);
+    return () => clearTimeout(timer);
+  }, [isPickedUp]);
   const toEnd = useCallback((box: HTMLElement) => {
     isJumping.current = true;
     following.current = true;
@@ -995,6 +1024,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               : <div key={"waiting-" + prompt.id} className={"queued-message pane " + prompt.source} data-queued={prompt.id}>
                 <div className={"message-bubble queued-bubble" + (prompt.sending ? "" : " waiting")}>{linkedText(prompt.text)}</div>
                 <p className="queued-state">{prompt.sending ? "Sending" : "Queued"}</p>
+                {!prompt.sending && <p className="queued-why">{HARNESS_HOLDS}</p>}
               </div>;
           })}
           {queued.map((action) => <QueuedMessage key={"queued-" + action.id} action={action} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />)}

@@ -1,4 +1,5 @@
 import { BabyGoblin } from "./BabyGoblin";
+import { CallClock } from "./call-clock";
 import { CallOpens } from "./call-opens";
 import { CallPictures } from "./call-pictures";
 import { callWords, commandLanguage } from "./call-words";
@@ -26,8 +27,8 @@ const RESULTS: Partial<Record<CallState, Omit<TerminalResult, "icon">>> = { runn
 // ellipsis, and at its end an edit's added and removed lines and the mark of
 // its outcome, before them the thumbnails of the pictures it read, took or
 // produced (CallPictures), a quiet static mark while it runs so the end of the reply in
-// progress stays the conversation's one animation, with its state's word for
-// a reader. A connector's call wears that connector's logo and reads as its
+// progress stays the conversation's one animation, beside how long it has run
+// (CallClock, #3188), with its state's word for a reader. A connector's call wears that connector's logo and reads as its
 // name and its tool in words, as Supabase · List projects, and a tool search
 // wears a wrench and says how many tools it loaded (#2302). The line opens in
 // the board's one Disclosure, which mounts what it holds only while it is
@@ -83,6 +84,7 @@ export function MessageCall({ call, task, picture, onChild, open, onOpenChange }
     <span className="call-end">
       <CallPictures pictures={callPictures([call], picture)} />
       {call.edit && <><span className="call-added">+{call.edit.added}</span><span className="call-removed">−{call.edit.removed}</span></>}
+      {call.state === "running" && call.started && <CallClock since={call.started} />}
       <span className={"call-mark " + call.state}>{mark && <Icon name={mark} />}</span>
       {STATE_WORDS[call.state] && <span className="sr-only">{STATE_WORDS[call.state]}</span>}
     </span>

@@ -147,7 +147,7 @@ func TestACodexRolloutIsReadAsItsConversation(t *testing.T) {
 		{ID: "user-1", Seq: 0, Kind: MessagePrompt, At: at, Source: FromCEO, Text: "Read the brief at C:\\state\\brief.md and follow it exactly: it is your instruction from the CEO."},
 		{ID: "@", Seq: 1, Kind: MessageReply, At: at, Model: "gpt-6-astra", Blocks: []Block{
 			{Kind: BlockText, Text: "I will read the brief first."},
-			{Kind: BlockCall, CallID: "call-1", Tool: "exec", Subject: "exec", Input: "text(await tools.exec_command({cmd:\"Get-Content brief.md\"}));", State: "done", Result: "Script completed\nWall time 0.4 seconds\nOutput:\n{\"exit_code\":0}"},
+			{Kind: BlockCall, CallID: "call-1", Tool: "exec", Subject: "exec", Input: "text(await tools.exec_command({cmd:\"Get-Content brief.md\"}));", State: "done", Started: at, Result: "Script completed\nWall time 0.4 seconds\nOutput:\n{\"exit_code\":0}"},
 		}},
 		{ID: "user-1", Seq: 2, Kind: MessagePrompt, At: at, Source: FromCEO, Text: "steer left"},
 		{ID: "@", Seq: 3, Kind: MessageReply, At: at, Model: "gpt-6-luna", Blocks: []Block{{Kind: BlockText, Text: "Both done."}}},
