@@ -403,7 +403,7 @@ It does not change the order of the layers: it adds to 8m and 8, and brings one 
 - **The release page, in 8r.** The release notes open with one installer per platform and one plain install line each: `CodeGoblinsSetup.exe` for Windows, the disk image for macOS, and `install.sh` for Linux, which picks the archive for its architecture.
   The checksums follow, then short notes grouped by what changed.
 - **What leaves the download list, in 8r.** v0.5.22 lists 15 downloads, and each leaves unless an install step still reads it; 8r names in its pull request those that stay and why.
-  As read on main on 2026-12-02: `cfo.exe` and `cfo-hook.exe` are what a home on v0.5.18 or earlier, from before the rename to goblins, downloads when it updates, so they stay while such a home may still update; `cg-ci-runner.exe` and `ci-runner-install.ps1` are what the CI runner's install (`internal/cirunner/install.go`) downloads; `defender-scan.txt` is read by no install step, so its record moves into the notes; the licence and the notices are read by no install step, and 8r decides whether they ride inside each platform's download instead.
+  As read on main on 2026-12-02: `cfo.exe` and `cfo-hook.exe` are what a home on v0.5.18 or earlier, from before the rename to goblins, downloads when it updates, so they stay while such a home may still update; `ci-runner-install.ps1` is the script a person downloads to install the CI runner, which `internal/cirunner/install.go` requires, and it downloads `cg-ci-runner.exe` through `releases/latest/download`, so both stay and `cg-ci-runner.exe` also keeps a stable name; `defender-scan.txt` is read by no install step, so its record moves into the notes; the licence and the notices are read by no install step, and 8r decides whether they ride inside each platform's download instead.
 - **One stable download name per platform, in 8r.** Each platform's installer keeps the same asset name in every release, with no version in it, so a link to `releases/latest/download/<name>` always fetches the newest.
   Windows keeps `CodeGoblinsSetup.exe` and `install.ps1`; macOS and Linux take theirs in 8m and 8, and 8r names all of them in its pull request.
 
@@ -449,7 +449,8 @@ Nothing is dropped in silence: each of these but the last says what it lacks whe
 4. 8m: the Mac installer, window and updater, signed and notarized, with the `install.sh` Linux shares.
 5. 8: the Linux installer, in the same `install.sh`.
    The one macOS/Linux entry says coming soon until both have landed.
-6. 9 and 10.
+6. 8r: the release that adds macOS and Linux, with its release page and one stable download name per platform.
+7. 9 and 10.
 
 ## How it was measured
 
