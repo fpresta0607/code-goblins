@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
@@ -32,14 +34,24 @@ func linkReading(h home.Home) func() fleetlink.Reading {
 	}
 }
 
+// homeLink is both sides of h's link with the owner's other homes: the
+// board's, whose tailnet self reads, which its supervisor lists machines
+// and places tasks through, and the worker's, which beats to the board h
+// works for through caller, nil calling it directly, and starts each task
+// it takes with spawn once h's own start check passes.
+func homeLink(h home.Home, self func(context.Context) (remoteaccess.Self, error), spawn func(context.Context, []string) (string, error), caller *http.Client) (*fleetlink.Board, *fleetlink.Worker) {
+	board := &fleetlink.Board{Dir: linkDir(h), Self: self}
+	worker := &fleetlink.Worker{Dir: linkDir(h), DataDir: h.Data, StateDir: h.State, Read: linkReading(h), Admit: func() error { return admitStart(h, "") }, Spawn: spawn, Caller: caller}
+	return board, worker
+}
+
 // serveLink links the board this serve answers with the owner's other homes
 // that work for it, and this home with the board it works for: gate hands
-// their calls to service's side of the link, and this home beats to its
-// board through caller, nil calling it directly, and starts what it takes,
-// until ctx ends.
-func serveLink(ctx context.Context, h home.Home, service *supervisor.Service, gate *remoteaccess.Gate, caller *http.Client, say func(string)) {
+// their calls to service's side of the link, and worker beats to the board
+// this home works for until ctx ends.
+func serveLink(ctx context.Context, service *supervisor.Service, worker *fleetlink.Worker, gate *remoteaccess.Gate, say func(string)) {
 	gate.Link = service.Options.Link
-	go (&fleetlink.Worker{Dir: linkDir(h), DataDir: h.Data, StateDir: h.State, Read: linkReading(h), Spawn: spawnFromBoard, Caller: caller}).Run(ctx, say)
+	go worker.Run(ctx, say)
 }
 
 // pairingRefused refuses a pairing in a goblin's or a gate agent's
@@ -155,13 +167,12 @@ func runLinkChange(board *fleetlink.Board, args []string, stdout, stderr io.Writ
 // placeElsewhere sends the task a goblins spawn starts to the machine its
 // project runs on, when that is not this PC, and says so. A task placed on
 // a machine already is refused wherever its project runs now, and one
-// whose start failed there is taken back first. A delivery exception is
-// approved on the machine that runs the task, so none goes with it.
+// whose start failed there is taken back, once this spawn is not refused.
+// A delivery exception is approved on the machine that runs the task, so
+// none goes with it, and a task with a record on this PC runs here already,
+// so it goes to no other.
 func placeElsewhere(h home.Home, placement fleetlink.Placement, hasException bool, stdout io.Writer) (bool, error) {
 	board := &fleetlink.Board{Dir: linkDir(h)}
-	if err := board.Clear(placement.ID); err != nil {
-		return false, err
-	}
 	machine := placement.Machine
 	if machine == "" {
 		var free uint64
@@ -174,10 +185,16 @@ func placeElsewhere(h home.Home, placement fleetlink.Placement, hasException boo
 		}
 	}
 	if machine == "" {
-		return false, nil
+		return false, board.Clear(placement.ID)
 	}
 	if hasException {
 		return false, fmt.Errorf("%s runs on %s, which approves its own delivery exceptions: start it without --delivery-exception", placement.ID, machine)
+	}
+	switch _, err := os.Stat(state.TaskMetaPath(h.State, placement.ID)); {
+	case err == nil:
+		return false, fmt.Errorf("%s runs on this PC already, so it goes to no other machine", placement.ID)
+	case !errors.Is(err, os.ErrNotExist):
+		return false, err
 	}
 	placement.Machine = machine
 	if err := board.Place(placement); err != nil {

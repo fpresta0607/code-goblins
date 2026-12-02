@@ -168,3 +168,49 @@ test("a task placed on another machine says where it stands there and offers no 
   await expect(page.locator(".goblin-panel").getByRole("group", { name: "Controls for Train history" })).toHaveCount(0);
   expect(posted).toEqual([]);
 });
+
+// A task placed on another machine that did not start there says what its
+// start said, under its status on its card and behind its panel's Details,
+// and offers no log of this PC's to open.
+test("a task that did not start on another machine says what its start said on its card and its panel", async ({ page }) => {
+  // Arrange
+  const said = `goblins spawn: project "code-goblins" is not under the projects root`;
+  await open(page, zane({ phase: "failed", reason: "Did not start on desk", start_error: said, machine: "desk" }));
+
+  // Act
+  await card(page).locator(".task-card").click();
+  await expect(page.locator("#panel-title")).toHaveText(ZANE);
+  await openTaskList(page);
+  await details(page).locator("details.raw-details > summary").click();
+
+  // Assert
+  await expect(card(page).locator(".card-status-text")).toHaveText("Did not start on desk");
+  await expect(card(page).locator(".card-activity")).toHaveText(said);
+  await expect(details(page).locator(".panel-status")).toHaveText("Did not start on desk");
+  await expect(details(page).locator(".raw-details-text")).toHaveText(said);
+  await expect(details(page).getByRole("button", { name: "Open the log" })).toHaveCount(0);
+});
+
+// A task placed on another machine is that machine's to change: its panel's
+// Harness names the harness and model it was given and offers no choice of
+// them and no Restart, nor reads this PC's engines.
+test("a task placed on another machine names its harness and model and offers no engine control", async ({ page }) => {
+  // Arrange
+  const engines: string[] = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/engines") engines.push(request.url()); });
+  await open(page, zane({ phase: "working", reason: "Runs on desk", machine: "desk" }));
+  await card(page).locator(".task-card").click();
+  await expect(page.locator("#panel-title")).toHaveText(ZANE);
+  await openTaskList(page);
+  const harness = page.locator(".goblin-panel details.harness");
+
+  // Act
+  await harness.locator("> summary").click();
+
+  // Assert
+  await expect(harness.getByRole("list", { name: "Harness and model" })).toContainText("Claude Code");
+  await expect(harness.getByRole("list", { name: "Harness and model" })).toContainText("claude-opus-5-5");
+  await expect(harness.getByRole("combobox", { name: "Harness" })).toHaveCount(0);
+  await expect(harness.getByRole("button", { name: /^Restart/ })).toHaveCount(0);
+  expect(engines).toEqual([]);
+});

@@ -74,10 +74,13 @@ type Machine struct {
 }
 
 // Reading is how a home that works for this board stands, which it sends
-// with each beat: how many goblins run on it and its free memory.
+// with each beat: how many goblins run on it, its free memory, and whether
+// its own start check refused the next task waiting for it, which then
+// waits for room.
 type Reading struct {
 	Goblins    int    `json:"goblins"`
 	FreeMemory uint64 `json:"free_memory,omitempty"`
+	IsFull     bool   `json:"full,omitempty"`
 }
 
 // MachineState is how a paired machine stands now: connected, while it beat

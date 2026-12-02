@@ -294,6 +294,40 @@ func TestAStartThatFailsOnItsMachineIsSaidOnTheBoard(t *testing.T) {
 	}
 }
 
+// A machine whose own start check refuses a goblin, as its goblins spawn
+// would, takes nothing: the task waits for room on it, and the board hears
+// why, rather than failing it for good. Once the check passes, the next
+// beat takes it and starts it.
+func TestAMachineWithNoRoomTakesNothingAndTheTaskWaitsForIt(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	room := errors.New("Only 1.0 GB of memory is free")
+	desk.worker.Admit = func() error { return room }
+	f.place(t, "task", "desk")
+
+	// Act
+	for range 3 {
+		desk.beat(t)
+	}
+	full, fullMachines, fullStarts := f.placed(t, "task"), f.machines(t), desk.started()
+	room = nil
+	for range 3 {
+		desk.beat(t)
+	}
+
+	// Assert
+	if full.State != Waiting || len(fullStarts) != 0 {
+		t.Errorf("with no room the task is %s and the desk ran %q, want it waiting and nothing run", full.State, fullStarts)
+	}
+	if len(fullMachines) != 1 || fullMachines[0].State != "connected" || !fullMachines[0].IsFull {
+		t.Errorf("with no room the board lists %+v, want the desk connected and full", fullMachines)
+	}
+	if got := f.placed(t, "task"); got.State != Started || len(desk.started()) != 1 || f.machines(t)[0].IsFull {
+		t.Errorf("with room the task is %s, the desk ran %q and is listed %+v; want it started once and the desk not full", got.State, desk.started(), f.machines(t))
+	}
+}
+
 // A machine takes one task at a time, and starts each once however often
 // it beats, while another machine's task is never its to take.
 func TestAMachineTakesItsOwnTasksOneAtATimeAndStartsEachOnce(t *testing.T) {
@@ -425,6 +459,37 @@ func TestAMachineRefusesAnAnswerNamingNoTask(t *testing.T) {
 	}
 }
 
+// A task travels only with a project's name every home takes as one, the
+// name of a credential scope, which never starts with a dot, ends with a
+// dot or a space, or starts with a dash a spawn would read as a flag: the
+// board places none with another name, and a machine refuses an answer
+// that names one, writing nothing.
+func TestAProjectsNameNoHomeTakesNeverTravels(t *testing.T) {
+	for _, project := range []string{".demo", "demo.", "demo ", "-demo"} {
+		t.Run(project, func(t *testing.T) {
+			// Arrange
+			f := newFleet(t)
+			desk := f.pairedHome(t, deskHost, Reading{}, nil)
+			writeJSON(t, filepath.Join(f.board.Dir, "placed", "sent.json"), Placement{ID: "sent", Machine: "desk", Project: project, PlacedAt: f.clock.now(), State: Waiting})
+
+			// Act
+			placeErr := f.board.Place(Placement{ID: "task", Machine: "desk", Project: project, Brief: "# Brief"})
+			beatErr := desk.worker.Beat(context.Background())
+
+			// Assert
+			if _, isPlaced, _ := f.board.Placed("task"); placeErr == nil || !strings.Contains(placeErr.Error(), "is not a project's name") || isPlaced {
+				t.Errorf("Place = %v, placed %t; want it refused", placeErr, isPlaced)
+			}
+			if beatErr == nil || !strings.Contains(beatErr.Error(), "the board's answer names") {
+				t.Errorf("Beat = %v, want the answer refused", beatErr)
+			}
+			if entries, _ := os.ReadDir(filepath.Join(desk.worker.Dir, tookDir)); len(entries) != 0 || len(desk.started()) != 0 {
+				t.Errorf("the desk kept %d records and ran %q, want nothing", len(entries), desk.started())
+			}
+		})
+	}
+}
+
 // While a machine's goblins spawn still runs, it takes no other task,
 // however often it beats, and takes the next once that start ends.
 func TestAMachineTakesNoOtherTaskWhileAStartRuns(t *testing.T) {
@@ -469,7 +534,7 @@ func TestABeatsAnswerStaysWithinWhatAMachineReads(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
 	f.pairedHome(t, deskHost, Reading{}, nil)
-	for i := range mostWaiting + 1 {
+	for i := range mostWaiting + 3 {
 		f.place(t, fmt.Sprintf("task-%03d", i), "desk")
 	}
 	f.board.take("desk", "task-000")
@@ -479,8 +544,8 @@ func TestABeatsAnswerStaysWithinWhatAMachineReads(t *testing.T) {
 	answer, err := f.board.placedOn("desk")
 
 	// Assert
-	if err != nil || len(answer.Taken) != 1 || len(answer.Waiting) != mostWaiting-1 {
-		t.Errorf("the answer carries %d taken and %d waiting, %v; want 1 and %d", len(answer.Taken), len(answer.Waiting), err, mostWaiting-1)
+	if err != nil || len(answer.Taken) != 1 || len(answer.Waiting) != mostWaiting {
+		t.Errorf("the answer carries %d taken and %d waiting of %d, %v; want 1 and %d", len(answer.Taken), len(answer.Waiting), mostWaiting+1, err, mostWaiting)
 	}
 }
 

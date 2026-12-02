@@ -75,6 +75,47 @@ func TestTheBoardShowsEachTaskPlacedOnAnotherMachine(t *testing.T) {
 	}
 }
 
+// A task waiting for a machine that beat within the last three beats goes
+// to it at its next call, unless that machine's own start check refused it
+// at its last beat, when it waits for room there.
+func TestAWaitingTaskSaysWhetherItsMachineHasRoomForIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		isFull bool
+		want   string
+	}{
+		"room on the desk":    {isFull: false, want: "Goes to desk at its next call"},
+		"no room on the desk": {isFull: true, want: "Waits for room on desk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			store, h := testStore(t)
+			link := &fleetlink.Board{Dir: fleetlink.Dir(h.State)}
+			writeFile(t, filepath.Join(link.Dir, "machines", "desk.json"), `{"name":"desk","host":"desk.example.ts.net"}`)
+			heard, err := json.Marshal(map[string]any{"at": time.Now().UTC(), "goblins": 2, "full": c.isFull})
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(link.Dir, "heard", "desk.json"), string(heard))
+			if err := link.Place(fleetlink.Placement{ID: "waits", Machine: "desk", Project: "demo", Title: "Fix the total"}); err != nil {
+				t.Fatal(err)
+			}
+			service := &Service{Store: store, Instance: "instance", Options: Options{Link: link}}
+
+			// Act
+			snapshot, err := service.Snapshot()
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == "waits" })
+			if i < 0 || snapshot.Tasks[i].Phase != "waiting" || snapshot.Tasks[i].Reason != c.want || snapshot.Tasks[i].Machine != "desk" {
+				t.Fatalf("the board shows %+v, want waits waiting with %q", snapshot.Tasks, c.want)
+			}
+		})
+	}
+}
+
 // A start of a task whose project runs on another machine goes there, which
 // has room of its own, so it waits for none of this PC's: goblins spawn
 // runs even with this PC's memory short.

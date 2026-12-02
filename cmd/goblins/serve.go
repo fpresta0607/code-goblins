@@ -284,9 +284,10 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	remote := boardRemoteAccess(h, "http://"+listener.Addr().String())
 	var remoteSetting *remoteaccess.Manager
 	var link *fleetlink.Board
+	var worker *fleetlink.Worker
 	if !*example {
 		remoteSetting = remote
-		link = &fleetlink.Board{Dir: linkDir(h), Self: remote.Self}
+		link, worker = homeLink(h, remote.Self, spawnFromBoard, nil)
 	}
 	s, err := supervisor.Start(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
@@ -376,7 +377,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	handler.ReplaceDictation()
 	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
 	if remoteSetting != nil {
-		serveLink(ctx, h, s, remoteGate, nil, func(line string) { fmt.Fprintln(stderr, line) })
+		serveLink(ctx, s, worker, remoteGate, func(line string) { fmt.Fprintln(stderr, line) })
 	}
 	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {

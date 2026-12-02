@@ -419,6 +419,26 @@ func (r commandRuntime) resolveProject(arg string) (string, error) {
 	return projectcfg.Resolve(arg, r.projectsRoot)
 }
 
+// admitStart is this home's own check of a goblin's start on harness, ""
+// pricing it as the costliest: its free memory, the room the starts under
+// way leave, and its free disk. goblins spawn admits its start with it, and
+// a home that works for a board takes a task placed on it once it passes.
+func admitStart(h home.Home, harness string) error {
+	memory, err := supervisor.MachineMemory()
+	if err != nil {
+		return err
+	}
+	room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
+	}
+	disk, err := supervisor.MachineDisk(h)
+	if err != nil {
+		return fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
+	}
+	return supervisor.CheckLaunch(memory, room, harness, disk)
+}
+
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
 	return commandRuntime{
@@ -449,21 +469,7 @@ func defaultCommandRuntime() commandRuntime {
 				PromptSince:  nativePromptSince(h),
 				CEOSession:   func() (string, string) { return supervisor.RegisteredCEOSession(h.State) },
 				Progress:     os.Stderr,
-				Admit: func() error {
-					memory, err := supervisor.MachineMemory()
-					if err != nil {
-						return err
-					}
-					room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
-					if err != nil {
-						return fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
-					}
-					disk, err := supervisor.MachineDisk(h)
-					if err != nil {
-						return fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
-					}
-					return supervisor.CheckLaunch(memory, room, string(request.Harness), disk)
-				},
+				Admit:        func() error { return admitStart(h, string(request.Harness)) },
 			}
 			return service.Spawn(ctx, request)
 		},

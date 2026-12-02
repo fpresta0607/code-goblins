@@ -103,11 +103,12 @@ It says Connected while the machine checked in within the last 35 seconds, with 
 Each project runs on this PC unless you say otherwise.
 `goblins link runs-on <project> <machine>` runs its new tasks on that machine, and `automatic` on the machine with the most free memory, this PC or one in reach.
 `goblins spawn` then sends the task's brief to that machine and starts nothing here.
-The machine takes one task at a time at its next check-in and starts it with its own `goblins spawn`, in its own checkout of the project, with its own gate and its own sign-ins.
+The machine takes one task at a time at its next check-in, once its own start check finds room for a goblin, and starts it with its own `goblins spawn`, in its own checkout of the project, with its own gate and its own sign-ins.
+While the machine has no room, the task waits for it there.
 So the machine needs its own checkout of the project under its projects root, and its own credentials for it.
 Automatic does not know which projects a machine holds, so set a project to automatic only when every machine has its checkout and its sign-ins.
 While the machine is out of reach the task waits for it, and never starts on this PC instead.
-The board shows the task waiting, starting, running or not started on that machine.
+The board shows the task waiting for that machine or for room on it, starting, running, or not started there with what its start said.
 `goblins link cancel <task>` takes back a task still waiting, or one that did not start.
 A task the machine took stays there, until you remove that machine.
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -152,9 +152,11 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
 	boardRemote := boardRemoteAccess(board, address.URL)
 	boardRemote.Commands = boardTailscale
-	boardHTTP := supervisor.NewHTTP(&supervisor.Service{Options: supervisor.Options{Link: &fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self}}}, strings.TrimPrefix(address.URL, "http://"), nil)
+	placesNothing := func(context.Context, []string) (string, error) { return "", errors.New("this test places no task") }
+	boardLink, boardWorker := homeLink(board, boardRemote.Self, placesNothing, nil)
+	boardHTTP := supervisor.NewHTTP(&supervisor.Service{Options: supervisor.Options{Link: boardLink}}, strings.TrimPrefix(address.URL, "http://"), nil)
 	boardGate := remoteaccess.NewGate(ctx, boardRemote, boardHTTP)
-	serveLink(ctx, board, boardHTTP.Service, boardGate, nil, func(string) {})
+	serveLink(ctx, boardHTTP.Service, boardWorker, boardGate, func(string) {})
 	tailnet := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Tailscale-User-Login", "owner@example.com")
 		boardGate.ServeHTTP(w, r)
@@ -169,7 +171,8 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	deskTailscale := linkTailscale{host: deskHost, peer: boardHost}
 	deskRemote := boardRemoteAccess(desk, "http://127.0.0.1:4310")
 	deskRemote.Commands = deskTailscale
-	deskHTTP := supervisor.NewHTTP(&supervisor.Service{Options: supervisor.Options{Link: &fleetlink.Board{Dir: linkDir(desk), Self: deskRemote.Self}}}, "127.0.0.1:4310", nil)
+	deskLink, deskWorker := homeLink(desk, deskRemote.Self, placesNothing, caller)
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{Options: supervisor.Options{Link: deskLink}}, "127.0.0.1:4310", nil)
 	var deskSaid atomic.Value
 	deps := testCommandRuntimeForHome(board)
 	deps.tailscale = boardTailscale
@@ -182,7 +185,7 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	_, printed, _ := strings.Cut(stdout.String(), "goblins join ")
 	link, _, _ := strings.Cut(printed, "\n")
 	joinExit := runWithRuntime([]string{"join", link}, &joined, &joinStderr, deskDeps)
-	serveLink(ctx, desk, deskHTTP.Service, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), caller, func(line string) { deskSaid.Store(line) })
+	serveLink(ctx, deskHTTP.Service, deskWorker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(line string) { deskSaid.Store(line) })
 	var listed struct {
 		Machines []struct {
 			Name       string `json:"name"`

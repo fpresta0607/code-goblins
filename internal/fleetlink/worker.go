@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -81,14 +82,17 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 }
 
 // Worker is a home's side of its link with the board it works for. Read
-// says how this home stands, and Spawn runs this home's own goblins with
-// args, as its supervisor starts a queued task, for a task placed on it,
-// whose brief it keeps under DataDir and whose record StateDir holds.
+// says how this home stands, Admit is this home's own start check, which
+// a task waiting for it waits on before it takes it, and Spawn runs this
+// home's own goblins with args, as its supervisor starts a queued task,
+// for a task placed on it, whose brief it keeps under DataDir and whose
+// record StateDir holds.
 type Worker struct {
 	Dir      string
 	DataDir  string
 	StateDir string
 	Read     func() Reading
+	Admit    func() error
 	Spawn    func(ctx context.Context, args []string) (string, error)
 	Now      func() time.Time
 	Caller   *http.Client
@@ -156,7 +160,7 @@ func (w *Worker) Beat(ctx context.Context) error {
 		return fmt.Errorf("the board's answer cannot be read: %w", err)
 	}
 	for _, placement := range answer.Taken {
-		if state.ValidTaskID(placement.ID) != nil || !validProject(placement.Project) {
+		if state.ValidTaskID(placement.ID) != nil || !auth.ValidProjectName(placement.Project) || strings.HasPrefix(placement.Project, "-") {
 			return fmt.Errorf("the board's answer names the task %q of the project %q, which this machine cannot take", placement.ID, placement.Project)
 		}
 	}
@@ -172,8 +176,9 @@ func (w *Worker) Beat(ctx context.Context) error {
 }
 
 // beatCall is how this home stands, the waiting task it takes when it
-// starts no other, and how the starts of the tasks the board last said it
-// took went.
+// starts no other and its start check passes, and how the starts of the
+// tasks the board last said it took went. A start check that refuses takes
+// nothing, so the task waits on the board for room here rather than fails.
 func (w *Worker) beatCall() (beatCall, error) {
 	call := beatCall{Reading: w.Read()}
 	w.mu.Lock()
@@ -192,7 +197,11 @@ func (w *Worker) beatCall() (beatCall, error) {
 		}
 	}
 	if !isBusy && len(w.answer.Waiting) > 0 {
-		call.Take = w.answer.Waiting[:1]
+		if w.Admit() != nil {
+			call.IsFull = true
+		} else {
+			call.Take = w.answer.Waiting[:1]
+		}
 	}
 	return call, nil
 }

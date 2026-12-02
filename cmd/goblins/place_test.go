@@ -76,19 +76,21 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 	var mu sync.Mutex
 	var deskStart *spawn.Request
 	deskSaid := &bytes.Buffer{}
-	worker := &fleetlink.Worker{Dir: linkDir(desk), DataDir: desk.Data, StateDir: desk.State, Read: func() fleetlink.Reading { return fleetlink.Reading{} }, Caller: caller,
-		Spawn: func(_ context.Context, args []string) (string, error) {
-			runtime := testCommandRuntimeForHome(desk)
-			runtime.projectsRoot = func() (string, error) { return deskRoot, nil }
-			request := captureSpawn(&runtime, "spawned task")
-			exit := runWithRuntime(args, deskSaid, deskSaid, runtime)
-			mu.Lock()
-			defer mu.Unlock()
-			if exit == 0 {
-				deskStart = request
-			}
-			return deskSaid.String(), nil
-		}}
+	_, worker := homeLink(desk, nil, func(_ context.Context, args []string) (string, error) {
+		runtime := testCommandRuntimeForHome(desk)
+		runtime.projectsRoot = func() (string, error) { return deskRoot, nil }
+		request := captureSpawn(&runtime, "spawned task")
+		exit := runWithRuntime(args, deskSaid, deskSaid, runtime)
+		mu.Lock()
+		defer mu.Unlock()
+		if exit == 0 {
+			deskStart = request
+		}
+		return deskSaid.String(), nil
+	}, caller)
+	// The desk's own memory and room are this PC's in a test, which a
+	// fixture cannot set: the desk has room.
+	worker.Admit = func() error { return nil }
 	// The desk beats, at most a hundred times, until the board hears its
 	// start ended: it hears the task waits, takes and starts it, then says
 	// how the start went.
@@ -223,6 +225,66 @@ func TestSpawnSendsATaskToTheMachineItNames(t *testing.T) {
 			}
 			if err != nil || isPlaced != (c.machine != "") || placed.Machine != c.machine {
 				t.Errorf("placed %t on %q, %v; want on %q", isPlaced, placed.Machine, err, c.machine)
+			}
+		})
+	}
+}
+
+// A goblins spawn refused before it sends a task to the machine its
+// project runs on leaves what was placed as it was: a task with a record
+// on this PC runs here already, so it goes to no other machine, and one
+// whose start failed there keeps its failure and what its start said when
+// a delivery exception, which that machine approves itself, is refused.
+func TestARefusedSpawnPlacesNothingAndKeepsWhatWasPlaced(t *testing.T) {
+	const failedStart = `goblins spawn: project "demo" is not under the projects root`
+	for name, c := range map[string]struct {
+		before func(t *testing.T, board home.Home)
+		flags  []string
+		said   string
+		want   fleetlink.Placement
+	}{
+		"a task with a record on this PC": {
+			before: func(t *testing.T, board home.Home) {
+				writeTestFile(t, state.TaskMetaPath(board.State, "task"), "{}")
+			},
+			said: "task runs on this PC already",
+		},
+		"a delivery exception for a task whose start failed there": {
+			before: func(t *testing.T, board home.Home) {
+				data, err := json.Marshal(fleetlink.Placement{ID: "task", Machine: "desk", Project: "demo", PlacedAt: time.Date(2026, 12, 1, 18, 0, 0, 0, time.UTC), State: fleetlink.Failed, Error: failedStart})
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeTestFile(t, filepath.Join(linkDir(board), "placed", "task.json"), string(data))
+			},
+			flags: []string{"--delivery-exception", "the Overlord said so"},
+			said:  "approves its own delivery exceptions",
+			want:  fleetlink.Placement{Machine: "desk", State: fleetlink.Failed, Error: failedStart},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			board := isolatedHome(t)
+			actAs(t, board)
+			checkout := filepath.Join(t.TempDir(), "demo")
+			paired(t, board, "desk")
+			brief, _ := readyBrief(t, board, checkout)
+			if exit := runWithRuntime([]string{"link", "runs-on", checkout, "desk"}, &bytes.Buffer{}, &bytes.Buffer{}, testCommandRuntimeForHome(board)); exit != 0 {
+				t.Fatalf("runs-on exit %d", exit)
+			}
+			c.before(t, board)
+
+			// Act
+			exit, said, started := spawnTaskSaying(t, board, checkout, brief, c.flags...)
+
+			// Assert
+			placed, _, err := (&fleetlink.Board{Dir: linkDir(board)}).Placed("task")
+			if exit != 1 || started.ID != "" || !strings.Contains(said, c.said) {
+				t.Errorf("spawn exit %d, started %+v, said %q; want exit 1, nothing started, and %q said", exit, started, said, c.said)
+			}
+			if err != nil || placed.Machine != c.want.Machine || placed.State != c.want.State || placed.Error != c.want.Error {
+				t.Errorf("placed %+v, %v; want %+v", placed, err, c.want)
 			}
 		})
 	}

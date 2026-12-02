@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
@@ -111,10 +112,11 @@ type beatAnswer struct {
 }
 
 // RunsOn says where a project's tasks run: ThisPC, Automatic, or a paired
-// machine's name.
+// machine's name. A project whose name cannot hold a setting runs on this
+// PC.
 func (b *Board) RunsOn(project string) (string, error) {
-	if !validProject(project) {
-		return "", fmt.Errorf("%q is not a project's name", project)
+	if !auth.ValidProjectName(project) {
+		return ThisPC, nil
 	}
 	data, err := fsx.ReadFile(filepath.Join(b.Dir, runsOnDir, project))
 	if errors.Is(err, os.ErrNotExist) {
@@ -129,7 +131,7 @@ func (b *Board) RunsOn(project string) (string, error) {
 // SetRunsOn sets where a project's new tasks run. Tasks already placed or
 // started stay where they are.
 func (b *Board) SetRunsOn(project, where string) error {
-	if !validProject(project) {
+	if !auth.ValidProjectName(project) {
 		return fmt.Errorf("%q is not a project's name", project)
 	}
 	path := filepath.Join(b.Dir, runsOnDir, project)
@@ -182,7 +184,7 @@ func (b *Board) Place(placement Placement) error {
 	if err := state.ValidTaskID(placement.ID); err != nil {
 		return err
 	}
-	if !validProject(placement.Project) {
+	if !auth.ValidProjectName(placement.Project) || strings.HasPrefix(placement.Project, "-") {
 		return fmt.Errorf("%q is not a project's name", placement.Project)
 	}
 	if _, err := b.machine(placement.Machine); err != nil {
@@ -386,12 +388,6 @@ func (b *Board) read(path string) (Placement, error) {
 		placement.State = Taken
 	}
 	return placement, nil
-}
-
-// validProject reports whether name can be a project's name, the folder
-// name of its checkout, which every home looks up under its projects root.
-func validProject(name string) bool {
-	return name != "" && len(name) <= 100 && name != "." && name != ".." && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, `/\:*?"<>|`)
 }
 
 // bounded keeps the end of what a failed start printed, where its reason

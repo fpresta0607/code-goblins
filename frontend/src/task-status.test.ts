@@ -6,7 +6,7 @@ import { withClicks } from "./task-clicks.ts";
 import { idleView } from "./terminalOrder.ts";
 import { taskSummary } from "./task-words.ts";
 import { parseSnapshot, type Snapshot } from "./types.ts";
-import { nodeStatus, taskColumn, workflowNodes } from "./workflow.ts";
+import { cardActivity, nodeStatus, taskColumn, workflowNodes } from "./workflow.ts";
 
 // The Overlord, 2026-10-08, of a Tasks card reading "Not started" with Start
 // while the supervisor had already started Zane, and of Zane's panel with no
@@ -387,3 +387,23 @@ for (const [phase, reason] of [
     assert.equal(taskColumn(task), "In progress");
   });
 }
+
+// A task placed on another machine that did not start there says what its
+// start said: on its card's line under its status, and behind its panel's
+// Details, with no log of this PC's to open.
+test("a task placed on another machine that did not start says what its start said", () => {
+  // Arrange
+  const said = `goblins spawn: project "demo" is not under the projects root`;
+  const snapshot = board({ phase: "failed", reason: "Did not start on desk", start_error: said, machine: "desk", generation: "" });
+  const task = zane(snapshot);
+
+  // Act
+  const status = taskStatus(task, snapshot);
+  const line = cardActivity(task);
+  const summary = taskSummary(task, snapshot.tasks, status.text);
+
+  // Assert
+  assert.deepEqual(status, { text: "Did not start on desk", phase: "failed" });
+  assert.equal(line, said);
+  assert.deepEqual({ sentence: summary.sentence, details: summary.details, isFailure: summary.isFailure }, { sentence: "", details: [said], isFailure: false });
+});
