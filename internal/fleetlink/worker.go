@@ -14,10 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
 // boardFile is, in a home that works for a board, that board: its private
@@ -79,12 +82,24 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 }
 
 // Worker is a home's side of its link with the board it works for. Read
-// says how this home stands.
+// says how this home stands, Admit is this home's own start check, which
+// says why it has no room for another goblin, "" when it has, or an error
+// when it cannot tell, which leaves the task's own start to say why, and
+// Spawn runs this home's own goblins with args, as its supervisor starts a
+// queued task, for a task placed on it, whose brief it keeps under DataDir
+// and whose record StateDir holds.
 type Worker struct {
-	Dir    string
-	Read   func() Reading
-	Now    func() time.Time
-	Caller *http.Client
+	Dir      string
+	DataDir  string
+	StateDir string
+	Read     func() Reading
+	Admit    func() (string, error)
+	Spawn    func(ctx context.Context, args []string) (string, error)
+	Now      func() time.Time
+	Caller   *http.Client
+	mu       sync.Mutex
+	answer   beatAnswer
+	running  string
 }
 
 // Run beats now and every beatEvery until ctx ends, while this home works
@@ -114,8 +129,9 @@ func (w *Worker) Run(ctx context.Context, say func(string)) {
 	}
 }
 
-// Beat tells the board this home works for how it stands. A home that
-// works for no board does nothing.
+// Beat tells the board this home works for how it stands, takes the next
+// task waiting for it once it starts no other, and starts the task it took.
+// A home that works for no board does nothing.
 func (w *Worker) Beat(ctx context.Context) error {
 	data, err := fsx.ReadFile(filepath.Join(w.Dir, boardFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -128,12 +144,182 @@ func (w *Worker) Beat(ctx context.Context) error {
 	if err := json.Unmarshal(data, &paired); err != nil {
 		return fmt.Errorf("the board this machine works for cannot be read; run goblins join with a new link: %w", err)
 	}
-	body, err := json.Marshal(w.Read())
+	call, err := w.beatCall()
 	if err != nil {
 		return err
 	}
-	_, err = w.call(ctx, paired, "beat", body)
-	return err
+	body, err := json.Marshal(call)
+	if err != nil {
+		return err
+	}
+	data, err = w.call(ctx, paired, "beat", body)
+	if err != nil {
+		return err
+	}
+	var answer beatAnswer
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return fmt.Errorf("the board's answer cannot be read: %w", err)
+	}
+	for _, placement := range answer.Taken {
+		if state.ValidTaskID(placement.ID) != nil || !auth.ValidProjectName(placement.Project) || strings.HasPrefix(placement.Project, "-") {
+			return fmt.Errorf("the board's answer names the task %q of the project %q, which this machine cannot take", placement.ID, placement.Project)
+		}
+	}
+	for _, id := range answer.Waiting {
+		if state.ValidTaskID(id) != nil {
+			return fmt.Errorf("the board's answer names %q, which is not a task's name", id)
+		}
+	}
+	w.mu.Lock()
+	w.answer = answer
+	w.mu.Unlock()
+	return w.startTaken()
+}
+
+// beatCall is how this home stands, the waiting task it takes when it
+// starts no other and its start check finds room, and how the starts of the
+// tasks the board last said it took went. A start check that finds no room
+// takes nothing, so the task waits on the board for room here rather than
+// fails.
+func (w *Worker) beatCall() (beatCall, error) {
+	call := beatCall{Reading: w.Read()}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	isBusy := w.running != ""
+	for _, placement := range w.answer.Taken {
+		record, err := w.took(placement)
+		if err != nil {
+			return beatCall{}, err
+		}
+		switch {
+		case record == nil || !record.IsDone:
+			isBusy = true
+		default:
+			call.Results = append(call.Results, Result{ID: placement.ID, PlacedAt: placement.PlacedAt, Error: record.Error})
+		}
+	}
+	if !isBusy && len(w.answer.Waiting) > 0 {
+		if short, err := w.Admit(); short != "" && err == nil {
+			call.IsFull = true
+		} else {
+			call.Take = w.answer.Waiting[:1]
+		}
+	}
+	return call, nil
+}
+
+// tookDir holds, in a home that works for a board, one record for each task
+// placed on it that it took, so it starts each once.
+const tookDir = "took"
+
+// tookRecord is how the start of a task this home took went.
+type tookRecord struct {
+	PlacedAt time.Time `json:"placed_at"`
+	IsDone   bool      `json:"done"`
+	Error    string    `json:"error,omitempty"`
+}
+
+// took is this home's record of placement, or nil before it took it.
+func (w *Worker) took(placement Placement) (*tookRecord, error) {
+	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, placement.ID+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var record tookRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, err
+	}
+	if !record.PlacedAt.Equal(placement.PlacedAt) {
+		return nil, nil
+	}
+	return &record, nil
+}
+
+// startTaken starts the task the board says this home took, once: a start
+// a stop of this home cut short counts as started when the task's record
+// is here, and failed otherwise.
+func (w *Worker) startTaken() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, placement := range w.answer.Taken {
+		record, err := w.took(placement)
+		if err != nil {
+			return err
+		}
+		switch {
+		case record != nil && record.IsDone:
+		case record != nil && w.running != placement.ID:
+			result := tookRecord{PlacedAt: placement.PlacedAt, IsDone: true}
+			if _, err := os.Stat(state.TaskMetaPath(w.StateDir, placement.ID)); err != nil {
+				result.Error = "Code Goblins on this machine stopped while it started the task"
+			}
+			if err := w.keep(placement.ID, result); err != nil {
+				return err
+			}
+		case record == nil && w.running == "":
+			if err := w.keep(placement.ID, tookRecord{PlacedAt: placement.PlacedAt}); err != nil {
+				return err
+			}
+			w.running = placement.ID
+			go w.start(placement)
+		}
+	}
+	return nil
+}
+
+// start runs this home's own goblins spawn for placement to its end, which
+// confirms the goblin works before it returns, so it is never cut short.
+func (w *Worker) start(placement Placement) {
+	result := tookRecord{PlacedAt: placement.PlacedAt, IsDone: true}
+	if output, err := w.spawn(placement); err != nil {
+		result.Error = bounded(output + "\n" + err.Error())
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.running = ""
+	// A record that cannot be written leaves the start to count as cut
+	// short, by the task's record, at the next beat.
+	_ = w.keep(placement.ID, result)
+}
+
+// spawn keeps placement's brief in this home and runs its goblins spawn.
+func (w *Worker) spawn(placement Placement) (string, error) {
+	if _, err := os.Stat(state.TaskMetaPath(w.StateDir, placement.ID)); err == nil {
+		return "", fmt.Errorf("this machine has a task named %s already", placement.ID)
+	}
+	brief := filepath.Join(w.DataDir, placement.ID, "brief.md")
+	if err := os.MkdirAll(filepath.Dir(brief), 0o755); err != nil {
+		return "", err
+	}
+	if err := fsx.AtomicWriteFile(brief, []byte(placement.Brief)); err != nil {
+		return "", err
+	}
+	args := []string{"spawn", placement.ID, "--project", placement.Project, "--brief", brief}
+	for _, flag := range [][2]string{{"title", placement.Title}, {"harness", placement.Harness}, {"model", placement.Model}, {"effort", placement.Effort}, {"class", placement.Class}, {"mode", placement.Mode}, {"overlap-ok", placement.OverlapOK}} {
+		if flag[1] != "" {
+			args = append(args, "--"+flag[0]+"="+flag[1])
+		}
+	}
+	if placement.IsYolo {
+		args = append(args, "--yolo")
+	}
+	return w.Spawn(context.Background(), args)
+}
+
+// keep writes this home's record of the task id it took.
+func (w *Worker) keep(id string, record tookRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(w.Dir, tookDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(filepath.Join(dir, id+".json"), data)
 }
 
 // call sends body to the board's name call, signed with this home's key,

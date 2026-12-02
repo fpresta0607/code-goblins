@@ -69,7 +69,7 @@ func TestAStartThatMeetsAHandRunSpawnTriesAgainOnceTheLockFrees(t *testing.T) {
 			name: "a queued task's", command: "spawn",
 			start: func(t *testing.T, s *Service, h home.Home) {
 				queueBriefedTask(t, h, "- **next-task** - Ship it", plainBrief)
-				if err := s.startQueued("next-task", true); err != nil {
+				if err := s.startQueued("next-task", true, ""); err != nil {
 					t.Fatal(err)
 				}
 			},

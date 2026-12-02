@@ -212,10 +212,10 @@ test.describe("in the desktop window", () => {
     await open(page);
 
     // Assert: the first open's layout, with no tour over it. A browser that
-    // keeps nothing has no saved style either, so the CEO opens in Classic,
-    // the default, with the keyboard in the CEO's terminal.
+    // keeps nothing has no saved style either, so the CEO opens in Modern,
+    // the default, with the keyboard in its message box.
     await expect(page.locator("#panel-title")).toHaveText("CEO");
-    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+    await expect(ceoBox(page)).toBeFocused();
     await expect(tour(page)).toHaveCount(0);
 
     // Act

@@ -103,6 +103,10 @@ type Reading struct {
 	ByokUSD *float64 `json:"byok_usd"`
 	// IncludesByok is whether the key's limit counts that BYOK spend.
 	IncludesByok bool `json:"includes_byok"`
+	// MonthUSD is the key's spend this UTC calendar month as OpenRouter
+	// counts it, whatever window its limit has, which the fleet's monthly
+	// OpenRouter cap is read against (#3033). It never reaches the snapshot.
+	MonthUSD *float64 `json:"-"`
 	// Blocking is a budget layer that is not this key's own and that stops
 	// requests before the key's limit does, absent when the key's own limit
 	// is what blocks.
@@ -479,6 +483,7 @@ func fingerprint(key string) string {
 // build cannot count.
 func readSpend(reading *Reading, data keyData) {
 	reading.Status = StatusAvailable
+	reading.MonthUSD = data.UsageMonthly
 	reading.LimitUSD = data.Limit
 	if data.IncludeByokInLimit != nil {
 		reading.IncludesByok = *data.IncludeByokInLimit

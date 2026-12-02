@@ -13,12 +13,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
+	"github.com/fpresta0607/code-goblins/internal/openrouter"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
 	"github.com/fpresta0607/code-goblins/internal/quota"
@@ -70,6 +73,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	auto := fs.Bool("auto", false, "route from the lane table; the default without --harness, kept as an alias")
 	overlapOK := fs.String("overlap-ok", "", "start although a teammate has work in the same area, and say why; the reason goes on the task's ticket and status log")
 	givenTitle := fs.String("title", "", "the task's short title for the board and its ticket; omitted, its backlog row's title")
+	machine := fs.String("machine", "", "send the task to this machine paired with the board, whatever its project's setting; the supervisor names the machine it chose")
 	parent := fs.String("parent", "", "start the task as a helper of this running goblin: on a branch cut from its last commit, in local-only mode, reporting to it; the supervisor starts helpers for goblins helper start")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -140,6 +144,30 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	if named := fleet.BriefDelivery(briefText)["mode"]; *parent == "" && *mode != "" && *mode != named {
 		fmt.Fprintf(stderr, "goblins spawn: --mode %s differs from the brief's Delivery mode %s: change the mode: line under the brief's Delivery heading, or leave --mode out\n", *mode, named)
 		return 1
+	}
+	// A task keeps the short title it was dispatched under for the board and
+	// its ticket: the one given with --title, else its backlog row's, cut to
+	// a ticket's short title. A task with neither is named by its id; its
+	// brief's text is never its title. The title only names the task, so a
+	// backlog that cannot be read spawns it without one.
+	if title == "" {
+		if backlog, err := fleet.ReadBacklog(h); err != nil {
+			fmt.Fprintf(stderr, "goblins spawn: the backlog could not be read for the task's title: %v\n", err)
+		} else if i := slices.IndexFunc(backlog.Queued, func(row fleet.BacklogRow) bool { return row.Structured && row.ID == args[0] }); i >= 0 {
+			title = tickets.ShortTitle(backlog.Queued[i].Title)
+		}
+	}
+	// A task of a project that runs on another machine is sent there, whose
+	// own goblins spawn starts it, and nothing starts here.
+	if *parent == "" {
+		isPlaced, err := placeElsewhere(h, fleetlink.Placement{ID: args[0], Project: filepath.Base(filepath.Clean(checkout)), Brief: string(briefText), Title: title, Harness: *harnessName, Model: *model, Effort: *effort, Class: *class, Mode: *mode, OverlapOK: *overlapOK, IsYolo: *yolo, Machine: *machine}, *deliveryException != "", stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
+			return 1
+		}
+		if isPlaced {
+			return 0
+		}
 	}
 	var delivery *projectcfg.DeliverySelection
 	if *parent == "" {
@@ -258,7 +286,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			}
 			inputs.Table.Lanes[name] = lane
 		}
-		usable := usableLane(report, skipped, settings, now, inputs.Table.StartFloorPercent)
+		usable := usableLane(report, skipped, settings, now, inputs.Table, lastResortSpend(runtime, h.Data, *project))
 		choice, err := routing.Choose(assessment, inputs.Table, usable)
 		if err != nil {
 			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
@@ -276,6 +304,9 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		}
 		if choice.Wanted != choice.Name {
 			routeReason += " (fallback from " + choice.Wanted + ")"
+			if choice.Name == inputs.Table.LastResort.Lane {
+				routeReason = "OpenRouter, because no other lane could take " + string(assessment.Class) + " work"
+			}
 			routeNotice = "Started " + args[0] + " on " + choice.Harness + " " + choice.Model + " in lane " + choice.Name + " instead of " + choice.Wanted + ": " + strings.Join(choice.Notes, ", ")
 		}
 		route = routeLine(choice, assessment, inputs.Table.Source, skipped)
@@ -399,18 +430,6 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			return augmented, nil
 		}
 	}
-	// A task keeps the short title it was dispatched under for the board and
-	// its ticket: the one given with --title, else its backlog row's, cut to
-	// a ticket's short title. A task with neither is named by its id; its
-	// brief's text is never its title. The title only names the task, so a
-	// backlog that cannot be read spawns it without one.
-	if title == "" {
-		if backlog, err := fleet.ReadBacklog(h); err != nil {
-			fmt.Fprintf(stderr, "goblins spawn: the backlog could not be read for the task's title: %v\n", err)
-		} else if i := slices.IndexFunc(backlog.Queued, func(row fleet.BacklogRow) bool { return row.Structured && row.ID == args[0] }); i >= 0 {
-			title = tickets.ShortTitle(backlog.Queued[i].Title)
-		}
-	}
 	result, err := runtime.spawn(context.Background(), h, spawn.Request{
 		ID:          args[0],
 		Project:     *project,
@@ -492,20 +511,43 @@ func quotaClock(runtime commandRuntime) time.Time {
 // whose provider or model scope is exhausted now, or at the weekly floor
 // settings keep for its provider, is unusable; no evidence is usable. A
 // Claude lane is usable while one of the Claude accounts the home names is.
-// A skipped check means no check at all.
-func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, startFloor float64) routing.Usable {
-	if skipped != "" {
+// A lane that runs as table's last resort lane is usable only while
+// supervisor.LastResortOpen says so of the spend readSpend reads. A skipped
+// quota check checks nothing else.
+func usableLane(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, table routing.Table, readSpend func() openrouter.Reading) routing.Usable {
+	if skipped != "" && table.LastResort.Lane == "" {
 		return nil
 	}
 	return func(lane routing.ExecutionLane) (bool, string) {
-		if lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0 {
+		if supervisor.IsLastResortLane(table, lane) {
+			if isOpen, note := supervisor.LastResortOpen(settings.OpenRouterCap, readSpend); !isOpen {
+				return false, note
+			}
+		}
+		switch {
+		case skipped != "":
+			return true, ""
+		case lane.Harness == string(harness.Claude) && len(settings.ClaudeAccounts) > 0:
 			account, notes := claudeAccount(report, settings, now, func(allowance string) (bool, string) {
-				return usableAllowance(report, settings, allowance, lane.Model, now, startFloor)
+				return usableAllowance(report, settings, allowance, lane.Model, now, table.StartFloorPercent)
 			})
 			return account != "", notes
 		}
-		return usableAllowance(report, settings, lane.Harness, lane.Model, now, startFloor)
+		return usableAllowance(report, settings, lane.Harness, lane.Model, now, table.StartFloorPercent)
 	}
+}
+
+// lastResortSpend reads once, within a bound, the spend of the OpenRouter key
+// a goblin of project on the last resort lane would run on.
+func lastResortSpend(runtime commandRuntime, dataDir, project string) func() openrouter.Reading {
+	return sync.OnceValue(func() openrouter.Reading {
+		if runtime.keySpend == nil {
+			return openrouter.Reading{Status: "unavailable", Detail: "no reader of the key's spend"}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return runtime.keySpend(ctx, supervisor.LastResortSource(dataDir, project))
+	})
 }
 
 // usableAllowance is whether a goblin on model may start on allowance, a

@@ -219,6 +219,19 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("switch: resolve worktree manifest: %w", err)
 	}
+	isEveryTestInCI, err := s.isEveryTestInCI(project)
+	if err != nil {
+		return SwitchResult{}, fmt.Errorf("%w; task %s was left running as it was", err, req.ID)
+	}
+	mode := meta.Mode
+	if isEveryTestInCI && meta.Parent != "" {
+		parent, err := state.ReadTaskMeta(s.StateDir, meta.Parent)
+		if err != nil {
+			return SwitchResult{}, fmt.Errorf("switch: read the record of the helper's parent %s: %w; task %s was left running as it was", meta.Parent, err, req.ID)
+		}
+		mode = parent.Mode
+	}
+	namedTests := namedTestsInstruction(isEveryTestInCI, mode)
 	// A Codex goblin turns off the operator's MCP servers, and a server it
 	// cannot turn off is refused while the old harness still runs.
 	codexServers, err := codexMCPServers(target.Harness)
@@ -459,7 +472,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	}
 	launchMeta.SpawnGen = meta.SpawnGen
 	resumed, gone := resumesConversation(launchMeta, target, adapter, worktreePath, req)
-	handoff, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, string(brief), dirty, req.ID, manifest.Env, cooldown, preflight, userEnv, mcp.Held, skills, req, resumed, endTurn)
+	handoff, nativeHost, packNote, err := s.relaunchHarness(ctx, launchMeta, target, adapter, launch, worktreePath, briefPath, string(brief), dirty, req.ID, namedTests, manifest.Env, cooldown, preflight, userEnv, mcp.Held, skills, req, resumed, endTurn)
 	if err != nil {
 		// The failure may have come after the new harness was already
 		// running, so the terminal is checked again before it is described.
@@ -608,11 +621,12 @@ func resumesConversation(meta state.TaskMeta, target switchTarget, adapter harne
 // starts the new harness, ending the relaunch's turn once its host runs.
 // Every step after the old harness has stopped lives here, so any failure
 // returns through the same empty-terminal recovery. Anything knowable before
-// the stop is resolved by Switch and handed in: the built launch, the
-// project's redirects, the release cooldown, its credentials, the user's
-// environment, the MCP servers withheld from the task, its brief and the
-// skills it names, and whether it resumes its conversation in place.
-func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, brief, dirty, id string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld, skills []string, request SwitchRequest, resumed bool, endTurn func() error) (handoff string, nativeHost host.Record, packNote string, err error) {
+// the stop is resolved by Switch and handed in: the built launch, what a new
+// conversation is told of the project's CI (namedTests), the project's
+// redirects, the release cooldown, its credentials, the user's environment,
+// the MCP servers withheld from the task, its brief and the skills it names,
+// and whether it resumes its conversation in place.
+func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, target switchTarget, adapter harness.Adapter, launch harness.Launch, worktreePath, briefPath, brief, dirty, id, namedTests string, redirects, cooldown map[string]string, preflight auth.Result, userEnv, mcpHeld, skills []string, request SwitchRequest, resumed bool, endTurn func() error) (handoff string, nativeHost host.Record, packNote string, err error) {
 	launch.Dir = worktreePath
 	// The launch is rebuilt from scratch, so the project's declared
 	// environment redirects have to be re-applied or the new harness runs
@@ -648,7 +662,7 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 		if err != nil {
 			return "", host.Record{}, "", err
 		}
-		launch.Instruction = handoffInstruction(handoff, briefPath, meta) + cooldownInstruction(cooldown)
+		launch.Instruction = handoffInstruction(handoff, briefPath, meta) + namedTests + cooldownInstruction(cooldown)
 	}
 	packInstruction, recordPack, err := s.writeContextPack(ctx, meta, brief, resumed)
 	if err != nil {

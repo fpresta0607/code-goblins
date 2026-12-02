@@ -265,6 +265,10 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return Result{}, err
 	}
+	isEveryTestInCI, err := s.isEveryTestInCI(project)
+	if err != nil {
+		return Result{}, err
+	}
 	var selection *pipeline.Selection
 	if req.Class == "" {
 		req.Class = "ordinary"
@@ -611,6 +615,11 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		return fail(result, err)
 	}
 	launch.Instruction = spawnInstruction(req.BriefPath, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
+	mode := result.Meta.Mode
+	if result.Meta.Parent != "" {
+		mode = helper.parent.Mode
+	}
+	launch.Instruction += namedTestsInstruction(isEveryTestInCI, mode)
 	launch.Instruction += cooldownInstruction(cooldown)
 	launch.Instruction += sandboxInstruction(result.Meta)
 	launch.Instruction += launch.SubagentInstruction
@@ -1196,6 +1205,35 @@ func (s Service) briefNeedsServices(data []byte, project string) (bool, error) {
 		return false, fmt.Errorf("spawn: the brief needs %s's local services: %w", auth.ProjectName(project), err)
 	}
 	return true, nil
+}
+
+// isEveryTestInCI reports whether the record of the project checkout says
+// its CI runs every test. A project with no record says nothing of it, and
+// one whose record cannot be read refuses the spawn or the switch, as
+// routing refuses it.
+func (s Service) isEveryTestInCI(checkout string) (bool, error) {
+	manifest, path, err := project.LoadForCheckout(s.Worktrees.DataDir, checkout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("spawn: read %s: %w", path, err)
+	}
+	return manifest.Verification.IsEveryTestInCI, nil
+}
+
+// namedTestsInstruction tells a no-mistakes goblin of a project whose CI runs
+// every test that a whole suite of its own repeats CI and only holds the
+// machine's one heavy line, so it runs the named tests of its change and
+// leaves the rest to CI (#3066). A direct-PR goblin runs goblins verify
+// before each push as before, and a local-only one has no CI. mode is the
+// goblin's own, or for a helper its parent's, whose pull request takes the
+// helper's work to CI.
+func namedTestsInstruction(isEveryTestInCI bool, mode string) string {
+	if !isEveryTestInCI || mode != "no-mistakes" {
+		return ""
+	}
+	return " This project's CI runs every test, its browser suite too, on each pull request. Run the named tests of your change, which need no turn, and never goblins gate test, a whole package tree or the browser suite by hand: CI runs them, and your pipeline's Test step runs the baseline."
 }
 
 // servicesInstruction tells a goblin whose brief needs its project's local

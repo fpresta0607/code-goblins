@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lock"
@@ -287,6 +288,13 @@ func (backlog BacklogRows) ReadQueuedTask(h home.Home, id string) (QueuedTask, e
 	if _, isDelivered, err := state.DeliveredAt(h.State, id); err != nil {
 		return QueuedTask{}, err
 	} else if isDelivered {
+		return QueuedTask{}, ErrNotQueued
+	}
+	// A task placed on another machine is that machine's to start, as one
+	// started here is no longer queued, whether a row or a brief queued it.
+	if isPlaced, err := fleetlink.IsPlaced(h.State, id); err != nil {
+		return QueuedTask{}, err
+	} else if isPlaced {
 		return QueuedTask{}, ErrNotQueued
 	}
 	if backlog.duplicates[id] {

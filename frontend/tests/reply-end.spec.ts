@@ -101,8 +101,9 @@ test("each text of a turn in progress has its own Copy shown with no pointer ove
   // Assert: every text has one Copy, and none of the calls or the dither has one.
   await expect(working(page)).toHaveCount(1);
   await expect(copies).toHaveCount(5);
-  for (const id of ["r1", "r3", "r5", "r6", "r7"]) await expect(row(page, id).locator(".message-copy")).toHaveCount(1);
-  await expect(row(page, "r2").locator(".message-copy")).toHaveCount(0);
+  // r2 and r6 open with a call, so each is drawn in the row before it (#3036).
+  for (const [id, count] of [["r1", 1], ["r3", 1], ["r5", 2], ["r7", 1]] as const) await expect(row(page, id).locator(".message-copy")).toHaveCount(count);
+  for (const id of ["r2", "r6"]) await expect(row(page, id)).toHaveCount(0);
   await expect(working(page).locator(".message-copy")).toHaveCount(0);
   for (const opacity of await copies.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).opacity))) expect(opacity, "shown without hover").toBe("1");
   await expect(row(page, "r7").locator("time")).toHaveCount(0);
