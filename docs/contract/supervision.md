@@ -146,7 +146,7 @@
   Ask the Overlord its question, "<account>'s week is at its floor until <reset>. <N> goblins paused. Move them to <next account> until then?", with "Move them to <next account>" and "Wait for the reset"; under [AFK mode](afk.md) you answer it in his place, as any question.
   On the move run `goblins switch <id> --account <next account> --force-dirty` for each goblin it names, which carries the uncommitted work the pause left and goes on from its handoff on the next account; on the wait the goblins resume at the reset as before.
   With no other account above its floor no move is offered until one is, and a second reading of the same account and reset raises no second wake.
-  A goblin paused at that floor after the offer is not offered again, and waits for the reset.
+  A goblin paused at that floor after the offer raises no second one, and waits for the reset.
 - **Every Claude account spent offers OpenRouter once.** When every Claude account is at its weekly floor and the lane table names a `last_resort` lane, one `allowance` wake that begins `claude_spent:` asks you to put one question to the Overlord: go on over OpenRouter up to the monthly cap, or set one with `goblins openrouter-cap` first, send build work there too, or wait for the resets.
   A reading of the same resets raises no second wake.
   A live Pi goblin whose session spent the cap's `task_usd` is told once in its generation to stop at a safe point and ask whether to go on.
