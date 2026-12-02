@@ -21,7 +21,7 @@ That time leaves out every wait for a turn, the full turn's included.
 
 Every failure is explicit and ends preparation before the baseline.
 An unreadable change list, such as one with no merge base, refuses with exit 2 and starts no installer.
-A turn that cannot be taken refuses with exit 1 and starts no installer.
+A turn that cannot be taken refuses with exit 1 and starts no installer, and a full turn that cannot be taken after the light install outlived its bound refuses with exit 1 and runs no install again.
 Missing tooling and a nonzero installer exit refuse with exit 1 after naming the install's exit code and error.
 A missing or invalid lockfile is rejected by `npm ci` itself rather than validated here.
 No failure falls back to an unlocked install, to a resolved version the lock does not name, or to a later Test agent invocation that installs its own dependencies.

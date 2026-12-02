@@ -1083,7 +1083,7 @@ commands:
   test: "goblins gate test"
 ```
 
-[`goblins gate prepare`](commands/gate/prepare.md) says what it installs, how it takes its own turn in the line, how it fails and what activates it.
+[`goblins gate prepare`](commands/gate/prepare.md) says what it installs, how it takes its own turns, how it fails and what activates it.
 
 An existing verified Python environment can be required by the project's machine-local `data/projects/<checkout folder>/project.json`:
 
