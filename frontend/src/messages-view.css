@@ -130,6 +130,8 @@ button.message-baby:focus-visible { outline: var(--focus-ring); outline-offset: 
 .disclosure.message-thinking[open] .thinking-preview { display: none; }
 .disclosure.message-thinking > .disclosure-content { margin: .35em 0 0 .5em; padding-left: 1em; border-left: 2px solid var(--border); color: #9fb0ba; font-style: italic; }
 .thinking-label { flex: none; color: #9fb0ba; font-weight: 700; }
+/* Thinking among the calls it came before lines up with their rows (#3036). */
+.message-steps .disclosure.message-thinking > summary { padding: .3em .5em; }
 .message-compaction { position: relative; align-self: stretch; padding: 0 40px; }
 .message-compaction > .disclosure > summary { margin: 0 auto; }
 .message-notice, .message-interrupt { align-self: center; max-width: 46em; margin: 0; color: var(--muted); font-size: .9375em; text-align: center; white-space: pre-line; overflow-wrap: anywhere; }

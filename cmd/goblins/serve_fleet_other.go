@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
-// serveFleet owns no fleet: only Windows keeps one, so a board elsewhere
-// leaves every goblin running when it ends, as before.
-func serveFleet(context.Context, home.Home, io.Writer) (time.Time, func()) {
-	return time.Time{}, func() {}
+// serveFleet owns no fleet: only Windows keeps one, so a board elsewhere has
+// no Quit and its end leaves every goblin running, as before.
+func serveFleet(context.Context, home.Home, io.Writer) (*supervisor.Fleet, time.Time, func()) {
+	return nil, time.Time{}, func() {}
 }

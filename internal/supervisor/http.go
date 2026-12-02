@@ -26,7 +26,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/browserlogin"
 	"github.com/fpresta0607/code-goblins/internal/clipboard"
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/herdr"
 	"github.com/fpresta0607/code-goblins/internal/install"
@@ -45,10 +44,7 @@ type HTTP struct {
 	// GoblinHooks serves the hooks a Claude Code goblin posts to the board
 	// under install.GoblinHookPrefix, and proves each came from the goblin's
 	// own terminal: its Claude Code sends no Origin and holds no board token.
-	GoblinHooks http.Handler
-	// Link is this board's side of its link with the owner's other homes
-	// that work for it, whose machines the board lists; nil lists none.
-	Link          *fleetlink.Board
+	GoblinHooks   http.Handler
 	mu            sync.Mutex
 	cache         map[string]cachedResponse
 	gitSlots      chan struct{}
@@ -283,6 +279,8 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.afkReportFile(w, r)
 	case r.URL.Path == "/api/pc/restart" && r.Method == "POST":
 		h.restartPCFromBoard(w, r)
+	case r.URL.Path == "/api/quit" && r.Method == "POST":
+		h.quitFromBoard(w, r)
 	case r.URL.Path == "/api/afk" && r.Method == "POST":
 		h.switchAFKFromBoard(w, r)
 	case r.URL.Path == "/api/tasks/start" && r.Method == "POST":

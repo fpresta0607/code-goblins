@@ -139,3 +139,27 @@ func TestSpawnAdmitsAHelpersBriefOnlyForAHelper(t *testing.T) {
 		})
 	}
 }
+
+// A helper's brief, which the helper contract admits without the brief
+// readiness check, is still refused before anything starts when its Delivery
+// skills: line names no skill (#3067).
+func TestSpawnRefusesAHelperBriefWhoseSkillsLineNamesNoSkill(t *testing.T) {
+	// Arrange
+	fixture := newFixture(t)
+	fixture.request.Parent, fixture.request.ID, fixture.request.Mode = "g1", "g1-h1", "local-only"
+	writeFile(t, fixture.request.BriefPath, helperOfferBrief+"## Delivery\nskills: {the table's row}\n")
+
+	// Act
+	_, err := fixture.service.Spawn(t.Context(), fixture.request)
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "the brief's skills line says") {
+		t.Fatalf("spawn = %v, want the brief's skills line refused", err)
+	}
+	if len(fixture.events) != 0 {
+		t.Fatalf("refused brief reached collaborators: %v", fixture.events)
+	}
+	if _, err := os.Stat(filepath.Join(fixture.stateDir, fixture.request.ID+".meta")); !os.IsNotExist(err) {
+		t.Fatalf("refused brief published a task: %v", err)
+	}
+}

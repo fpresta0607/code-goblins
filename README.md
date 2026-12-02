@@ -70,9 +70,9 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 5. Inspect **Task → Changes** and the pull request, give feedback and tell the CEO when to merge.
    Closing a panel or the window leaves the work running.
 
-The desktop opens with **Classic**, the harness's native terminal.
-For **Modern Chat**, click the session's picture in the panel header and choose **Modern chat**; **Terminal** in the same menu goes back to the native terminal.
-You can also choose Modern under **Task → Workspace → Chat**.
+The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it.
+For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
+You can also choose Classic under **Task → Workspace → Chat**.
 The hero above shows Modern selected.
 
 ## Using the board
@@ -114,7 +114,7 @@ The native terminal keeps the harness's own keyboard controls and prompts.
 <p align="center">
   <img src="docs/images/goblin-panel.webp" alt="Example task in Classic, maximized: the goblin's native Claude Code terminal with a passing test run, beside its Task details with Pause, Stop, Workspace, Harness, Connectors, Changes, Activity and History" width="1000" />
   <br />
-  <sub>Example workspace: Classic shows the harness's terminal; Modern is a saved display choice.</sub>
+  <sub>Example workspace: Classic, a saved display choice, shows the harness's terminal.</sub>
 </p>
 
 To change direction, send a short follow-up to the relevant conversation.
@@ -131,7 +131,7 @@ A decision card explains the question, offers named choices and accepts your own
 Press a choice, or its number key 1 to 4, to send it at once; a written answer under **Other** is sent with **Send decision**.
 
 <p align="center">
-  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with a recommended answer, two other choices, Other and Send decision" width="560" />
+  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with its title, a recommended answer and two other choices numbered 1 to 3, each sent with one press, and Other" width="560" />
   <br />
   <sub>Example workspace: answer a concrete decision and let the CEO continue.</sub>
 </p>

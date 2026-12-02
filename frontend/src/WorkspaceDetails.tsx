@@ -34,11 +34,15 @@ export function WorkspaceDetails({ task, node, snapshot, connected, onConnectors
   const unlinked = !!node && !task;
   const resource = useResource(!queued && !unlinked && !isArchived ? path : null, parse);
   const details = resource.data;
-  const harness = details ? harnessName(child ? node.harness : details.harness) : "";
+  // A task placed on another machine is that machine's to change, so its
+  // harness and model are read here alone, as it was given them.
+  const placed = task?.machine ? task : undefined;
+  const harnessId = placed ? placed.harness : details ? child ? node.harness : details.harness : "";
+  const harness = harnessId ? harnessName(harnessId) : "";
   // A task's own session and the CEO's name no model here, as their box's
   // model button shows it; a child session names the model it reported of
   // itself.
-  const model = details && child ? sessionModel(node, task) : "";
+  const model = placed ? placed.model : details && child ? sessionModel(node, task) : "";
   const provider = modelMark(model);
   const isCeo = !task && !node;
   const hasConnectors = !child && !!task && !queued && !isArchived;
@@ -55,9 +59,9 @@ export function WorkspaceDetails({ task, node, snapshot, connected, onConnectors
     </Disclosure>
     {isCeo && !snapshot.example && <Disclosure kind="remote-access" title="Remote access"><RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} /><WorkerMachines /><AppBadgeSetting instance={snapshot.instance} /></Disclosure>}
     <Disclosure kind="harness" title="Harness">
-      {task && !child ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <>
+      {task && !child && !placed ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <>
         {!(isCeo && isCeoRestartOffered(snapshot)) && <ul className="connection-list" aria-label="Harness and model">
-          {harness && <li><ConnectorMark mark={harnessMark(child ? node.harness : details?.harness || "")} label={harness} /><span className="connection-name">{harness}</span></li>}
+          {harness && <li><ConnectorMark mark={harnessMark(harnessId)} label={harness} /><span className="connection-name">{harness}</span></li>}
           {model && <li><ConnectorMark mark={provider.mark} label={provider.provider} /><span className="connection-name">{model}<span className="chip">Model</span></span></li>}
         </ul>}
         {isCeo && <RestartCeoButton snapshot={snapshot} />}

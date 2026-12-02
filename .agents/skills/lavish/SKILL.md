@@ -71,7 +71,7 @@ Combine them freely inside `<main class="page">`; `lavish-axi design` prints eac
 
 ### Choices
 
-When the page asks him to pick, declare the question as data and Scrawl draws it where the declaration sits, as the Command Center draws a question: who asks, a plain radio list with the recommended option first and marked, Other for a written answer, and Send decision.
+When the page asks him to pick, declare the question as data and Scrawl draws it where the declaration sits: who asks, a plain radio list with the recommended option first and marked, Other for a written answer, and Send decision.
 
 ```html
 <script type="application/json" data-lavish-choices>

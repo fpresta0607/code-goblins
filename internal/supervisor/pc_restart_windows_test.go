@@ -68,13 +68,13 @@ func restartBoard(t *testing.T, pools uint64, failing ...string) (*Service, home
 		}
 		log.add("pause " + args[1])
 		if slices.Contains(failing, args[1]) {
-			writeRestartPause(t, h, args[1], "failed", args[slices.Index(args, "--until")+1])
+			writePause(t, h, args[1], "failed", "restart", args[slices.Index(args, "--until")+1])
 			return
 		}
-		writeRestartPause(t, h, args[1], "paused", args[slices.Index(args, "--until")+1])
+		writePause(t, h, args[1], "paused", "restart", args[slices.Index(args, "--until")+1])
 		for _, helper := range []string{"helper-goblin"} {
 			if meta, err := state.ReadTaskMeta(h.State, helper); err == nil && meta.Parent == args[1] {
-				writeRestartPause(t, h, helper, "paused", args[slices.Index(args, "--until")+1])
+				writePause(t, h, helper, "paused", "restart", args[slices.Index(args, "--until")+1])
 			}
 		}
 	}
@@ -100,24 +100,24 @@ func restartBoard(t *testing.T, pools uint64, failing ...string) (*Service, home
 	return s, h, log, spawner
 }
 
-// writeRestartPause writes what goblins pause leaves of id's pause until the PC
-// restarts: the handoff its goblin wrote first, then its lifecycle record,
-// in phase.
-func writeRestartPause(t *testing.T, h home.Home, id, phase, until string) {
+// writePause writes what goblins pause leaves of id's pause for reason,
+// until until: the handoff its goblin wrote first, then its lifecycle
+// record, in phase.
+func writePause(t *testing.T, h home.Home, id, phase, reason, until string) {
 	t.Helper()
 	meta, err := state.ReadTaskMeta(h.State, id)
 	if err != nil {
 		t.Error(err)
 		return
 	}
-	condition, err := state.NewPauseCondition("restart", until, time.Now().UTC())
+	condition, err := state.NewPauseCondition(reason, until, time.Now().UTC())
 	if err != nil {
 		t.Error(err)
 		return
 	}
-	record := state.Lifecycle{ID: id, Generation: meta.SpawnGen, RequestGeneration: meta.SpawnGen, Operation: "restart-pause", Action: "pause", Phase: phase, Pause: &condition, Reason: "restart", Started: time.Now().UTC(), Updated: time.Now().UTC()}
+	record := state.Lifecycle{ID: id, Generation: meta.SpawnGen, RequestGeneration: meta.SpawnGen, Operation: reason + "-pause", Action: "pause", Phase: phase, Pause: &condition, Reason: reason, Started: time.Now().UTC(), Updated: time.Now().UTC()}
 	if phase == "paused" {
-		record.Handoff = filepath.Join(meta.TaskTmp, "pause-restart-pause.md")
+		record.Handoff = filepath.Join(meta.TaskTmp, "pause-"+reason+"-pause.md")
 		writeFile(t, record.Handoff, "# Handoff of "+id+"\n")
 		record.HandoffSaved = true
 	}
@@ -309,6 +309,32 @@ func TestRestartPCIsRefusedWhileThePoolsAreUnderTheLine(t *testing.T) {
 	}
 	if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 || s.pcRestartView() != nil {
 		t.Errorf("a refused press ran %v and did %v, want nothing", calls, log.recorded())
+	}
+}
+
+// A quit ends the fleet already, so Restart PC is refused while one runs or
+// has ended, with why, and nothing pauses for a restart.
+func TestRestartPCIsRefusedWhileCodeGoblinsQuits(t *testing.T) {
+	for _, state := range []string{"quitting", "ended"} {
+		t.Run(state, func(t *testing.T) {
+			// Arrange
+			s, h, log, spawner := restartBoard(t, 8*gigabyte)
+			hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+			s.starts.Lock()
+			s.quit = &Quit{State: state, At: time.Now().UTC()}
+			s.starts.Unlock()
+
+			// Act
+			code, body := askTheBoard(t, s, "POST", "/api/pc/restart", "{}", nil)
+
+			// Assert
+			if code != http.StatusConflict || !strings.Contains(body, "Code Goblins is quitting, which ends the fleet already") {
+				t.Errorf("POST /api/pc/restart during a quit %s = %d %s, want it refused", state, code, body)
+			}
+			if calls := spawner.recorded(); len(calls) != 0 || len(log.recorded()) != 0 || s.pcRestartView() != nil {
+				t.Errorf("a refused press ran %v and did %v, want nothing", calls, log.recorded())
+			}
+		})
 	}
 }
 

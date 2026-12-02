@@ -31,7 +31,7 @@ export function StopTaskDialog({ task, canPause, onPause, onStop, onClose }: {
     <Avatar persona={personaFor(task)} />
     <h2 id={title}>{isQueued ? "Remove this task?" : "Stop this task?"}</h2>
     <p className="muted">{withoutHarness(task.title) || task.id}</p>
-    <p id={description}>{isQueued ? "It leaves the queue and will not start." : "End this session and every process it started. Remove the worktree when its work is safe."}</p>
+    <p id={description}>{isQueued ? "It leaves the queue and will not start." : "End this session and every process it started. Remove the working copy when its work is safe."}</p>
     <p className="preservation-notice"><Icon name="shield" />{isQueued ? "Its brief is kept." : "Pushed branches stay. Unpushed and uncommitted work is kept."}</p>
     <div className="stop-task-choices">
       {canPause && <button className="primary" autoFocus onClick={onPause}>Pause instead (Recommended)</button>}

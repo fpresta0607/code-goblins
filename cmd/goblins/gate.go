@@ -161,7 +161,8 @@ func approvedHeads(ctx context.Context) ([]string, error) {
 // and leaves a report only for the test step. With no --level or --focused,
 // test runs fast, or changed when its environment says the project's hosted
 // CI is its test evidence (testEvidenceVariable), as goblins gate turn tells a
-// gate's Test step of such a project; lint vets at the required level. CI
+// gate's Test step of such a project; lint vets at the required level, or
+// takes a goblins gate test run's matching vet pass in its place (testVetPass). CI
 // checks the level the
 // change requires: the changed packages, the packages that
 // import them directly or transitively and the packages a contract of the
