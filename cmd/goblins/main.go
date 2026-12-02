@@ -130,6 +130,7 @@ commands:
   goblins runtime [--json]   what is running on this machine and who owns it: containers by owner, the local services stacks goblins holds for tasks, listening dev servers and whether each is safe to stop, machine headroom, each project's deploy target, and how to run each project locally
   goblins services up <project> --task <id> [--wait <duration>] | down <project> --task <id>   start the local services a project declares for a task's full-stack check, or share them with the tasks that hold them, only while memory and commit stay above the floor with their cost added, waiting up to --wait and saying why. down releases the hold, and the last release stops what goblins started and the engine when goblins started it
   goblins shared [--json]   read the gate daemon, the heavy-run line, the Docker engine and the Scrawl server as the supervisor last checked them: busy, never stopped, for a live daemon that missed a reply, whether to go, wait or ask, and who holds and waits on each; it only reads, under any harness, and starts, stops or restarts nothing
+  goblins schedule add|list|pause|resume|remove   keep the asks the supervisor wakes the CEO with on a schedule; a new rule starts paused, and a scheduled ask carries no authority to merge or deliver
   goblins sandbox run -- <program> [<argument>...]   for a task whose brief carries sandbox: needed, run the command in a container of its project's devcontainer image with only its worktree and scratch folder mounted and its .git link read-only, in the machine's heavy line as goblins gate turn runs it, and remove the container once it ended; exit 125 means it ran nowhere, never on the host instead, and goblins help sandbox says why it does
   goblins tickets <project> [--brief <file>] [--files <paths>] [--json]   read-only report of what others have in flight in the project's GitHub repository: whether it is collaborative, its active contributors, open issues, open and draft PRs with their files, and branches others pushed in the last 14 days; with --brief or --files it names the PRs, branches and issues that overlap that area
   goblins tickets <project> --allow-public-tickets   let the supervisor keep each task's ticket in the project's repository although it is public, where every issue is public; asked once per repository
@@ -230,6 +231,9 @@ type commandRuntime struct {
 	// a detached supervisor and a browser tab.
 	startServe func(home.Home) (<-chan struct{}, error)
 	openURL    func(string) error
+	// startSupervisor starts the supervisor goblins serve runs, with the
+	// options serve hands it.
+	startSupervisor func(context.Context, home.Home, supervisor.Options) (*supervisor.Service, error)
 	// openWindow shows the board in the desktop window, and returns
 	// errNoWindow when none sits beside this binary.
 	openWindow func(board, stateDir string, background bool) error
@@ -388,6 +392,9 @@ type commandRuntime struct {
 	// turnHold is how long goblins gate turn holds a heavy turn
 	// (heavyTurnHold).
 	turnHold verify.Hold
+	// lightByRecord is when goblins gate turn runs a command light by the
+	// line's records of it (isQuickByRecord).
+	lightByRecord recordedLight
 	// pushRun runs one check of goblins gate prepush in dir and returns its exit
 	// code, ending the check when its context ends. pushMemoryPoll is how
 	// often a run that waits for the memory floor reads memory again, and
@@ -602,6 +609,7 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		startSupervisor:    supervisor.Start,
 		startNativeCEO:     startNativeCEO,
 		attachNative:       attachNative,
 		nativeTerminalRuns: supervisor.NativeTerminalRuns,
@@ -631,6 +639,7 @@ func defaultCommandRuntime() commandRuntime {
 		gateWaitLimit:      time.Hour,
 		agentLineLimit:     gateAgentLineLimit,
 		turnHold:           verify.Hold{Work: turnWork, Idle: turnIdle, Cap: turnCap, Busy: turnBusy, Overtime: turnOvertime},
+		lightByRecord:      lightByRecord,
 		gateBudget:         gateBudget,
 		gateRun:            runGateCommand,
 		gateProgress:       5 * time.Second,
@@ -824,6 +833,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServices(args[1:], stdout, stderr, runtime)
 	case "shared":
 		return runShared(args[1:], stdout, stderr, runtime)
+	case "schedule":
+		return runSchedule(args[1:], stdout, stderr, runtime)
 	case "sandbox":
 		return runSandbox(args[1:], stdout, stderr, runtime)
 	case "runtime":

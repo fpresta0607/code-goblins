@@ -1,0 +1,12 @@
+/* Scheduled asks wear the Actions spend window's size, surface and title,
+   and list each rule as a row (#3038). */
+.scheduled-asks-list { margin: 20px 0 0; padding: 0; list-style: none; }
+.scheduled-asks-list > li { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.scheduled-asks-name { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.scheduled-asks-running { color: var(--bone); font-size: .8125rem; }
+.scheduled-asks-paused { color: var(--amber); font-size: .8125rem; }
+.scheduled-asks-list dl { margin: 4px 0 0; font-size: .875rem; }
+.scheduled-asks-list dl > div { display: flex; gap: 12px; }
+.scheduled-asks-list dt { flex: none; width: 3.5em; color: var(--muted); }
+.scheduled-asks-list dd { margin: 0; }
+.scheduled-asks-note { margin-top: 16px; font-size: .8125rem; }

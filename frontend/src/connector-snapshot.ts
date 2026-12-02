@@ -1,7 +1,7 @@
 import { parseBrowserLogins, type BrowserLogin } from "./browser-logins.ts";
 import { array, object, string, strings } from "./types.ts";
 
-// What GET /api/connectors answers: the saved snapshot of three levels, read
+// What GET /api/connectors answers: the catalog Discover offers and the saved snapshot of three levels, read
 // at once with nothing checked to answer it. The machine is checked once, each
 // project once however many goblins it has, and each goblin is read from its
 // own session record. Names and states only, never a credential's value.
@@ -27,7 +27,20 @@ export interface ConnectorGoblin extends ConnectorLevelResult {
   task: string; generation: string; project: string; harness: string; isConfirmed: boolean; note: string;
 }
 
-export interface ConnectorSnapshot { machine: ConnectorLevelResult; projects: ConnectorProject[]; goblins: ConnectorGoblin[] }
+// A well-known connector Discover offers from the supervisor's catalog: a
+// service by the names of its credentials and the page its key is made on, or
+// an MCP server by its URL. Its id is the connection id a project's row of it
+// would carry.
+export interface CatalogEntry { id: string; name: string; kind: "service" | "mcp"; credentials: string[]; url: string }
+
+export interface ConnectorSnapshot { machine: ConnectorLevelResult; projects: ConnectorProject[]; goblins: ConnectorGoblin[]; catalog: CatalogEntry[] }
+
+function parseCatalogEntry(value: unknown): CatalogEntry {
+  const entry = object(value);
+  const kind = string(entry.kind);
+  if (kind !== "service" && kind !== "mcp") throw new Error("Invalid catalog entry");
+  return { id: string(entry.id), name: string(entry.name), kind, credentials: strings(entry.credentials), url: string(entry.url) };
+}
 
 const LEVELS: readonly string[] = ["pc", "account", "project", "goblin"];
 
@@ -71,6 +84,7 @@ export function parseConnectorSnapshot(value: unknown): ConnectorSnapshot {
         isConfirmed: goblin.is_confirmed === true, note: string(goblin.note),
       };
     }),
+    catalog: array(snapshot.catalog).map(parseCatalogEntry),
   };
 }
 
