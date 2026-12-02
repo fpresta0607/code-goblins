@@ -346,9 +346,10 @@ func skipIncreases(ctx context.Context, git execx.Runner, dir string, tallies ma
 }
 
 // stillStanding reports whether HEAD still lacks what a gate commit removed:
-// the deleted test file, or a test declared under the removed test's exact
-// name anywhere in a test file. A later commit that puts the test back, which
-// is what a fix turn on this gate does, resolves it.
+// the deleted test file, or a test under the removed test's exact name
+// anywhere in a test file, declared or named whole in quotes, as a subtest or
+// a table row names the test it runs (#3169). A later commit that puts the
+// test back, which is what a fix turn on this gate does, resolves it.
 func stillStanding(ctx context.Context, git execx.Runner, dir string, found Finding) (bool, error) {
 	switch {
 	case found.Test != "":
@@ -357,8 +358,16 @@ func stillStanding(ctx context.Context, git execx.Runner, dir string, found Find
 			return false, err
 		}
 		for _, match := range matches {
-			if name, ok := testName(match.line); ok && name == found.Test && isTestFile(match.file) {
+			if !isTestFile(match.file) {
+				continue
+			}
+			if name, ok := testName(match.line); ok && name == found.Test {
 				return false, nil
+			}
+			for _, quote := range []string{`"`, `'`, "`"} {
+				if strings.Contains(match.line, quote+found.Test+quote) {
+					return false, nil
+				}
 			}
 		}
 		return true, nil

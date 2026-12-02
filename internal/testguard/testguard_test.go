@@ -166,6 +166,75 @@ func TestCheckReportsARemovedTestWhoseNameAnotherTestExtends(t *testing.T) {
 	}
 }
 
+// A gate commit that moves a test into a table row or a subtest under the
+// same name keeps the test, so the check reports nothing, while a test that
+// no longer runs under any name is still reported (#3169). The TypeScript row
+// is the shape of 6288f6e8, which the check reported on 2026-12-01.
+func TestCheckTellsAMovedTestFromARemovedOne(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		file   string
+		before string
+		after  string
+		want   string
+	}{
+		{
+			name:   "a TypeScript test moved into a table row",
+			file:   "a.test.ts",
+			before: "test(\"thinking before a call goes into its steps\", () => {})\n",
+			after:  "for (const [name, want] of [\n  [\"thinking before a call goes into its steps\", 1],\n  [\"thinking after the last call stays apart\", 2],\n] as const) {\n  test(name, () => {})\n}\n",
+		},
+		{
+			name:   "a Go test moved into a subtest",
+			file:   "guard_test.go",
+			before: "package x\n\nfunc TestRefusesAnEmptyName(t *testing.T) {}\n",
+			after:  "package x\n\nfunc TestNames(t *testing.T) {\n\tfor _, name := range []string{\"TestRefusesAnEmptyName\"} {\n\t\tt.Run(name, func(t *testing.T) {})\n\t}\n}\n",
+		},
+		{
+			name:   "a Go test renamed in place",
+			file:   "guard_test.go",
+			before: "package x\n\nfunc TestGuardRefusesTheCEO(t *testing.T) {}\n",
+			after:  "package x\n\nfunc TestGuardRefusesTheRegisteredCEO(t *testing.T) {}\n",
+		},
+		{
+			name:   "a test deleted",
+			file:   "a.test.ts",
+			before: "test(\"keeps the board\", () => {})\n",
+			after:  "\n",
+			want:   "removed the test keeps the board",
+		},
+		{
+			name:   "a test whose name runs on only inside a longer row",
+			file:   "a.test.ts",
+			before: "test(\"keeps the board\", () => {})\n",
+			after:  "for (const [name] of [[\"keeps the board when it reloads\"]]) {\n  test(name, () => {})\n}\n",
+			want:   "removed the test keeps the board",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			dir, git, write := scratchRepo(t, "package x\n")
+			write(test.file, test.before)
+			git("add", ".")
+			git("commit", "-qm", "feat: cover it")
+			write(test.file, test.after)
+			git("commit", "-qam", "no-mistakes(review): fold the test into its table")
+
+			// Act
+			result, err := Check(context.Background(), execx.OSRunner{}, dir, nil, CallLimit)
+
+			// Assert
+			var got []string
+			for _, removal := range result.Removals {
+				got = append(got, removal.What)
+			}
+			if err != nil || strings.Join(got, "\n") != test.want {
+				t.Fatalf("removals = %q, %v; want %q", got, err, test.want)
+			}
+		})
+	}
+}
+
 func TestCheckReportsARemovedTestWhoseNameAnotherTestsNameContains(t *testing.T) {
 	dir, git, write := scratchRepo(t, "package x\n")
 	write("a.test.ts", "it(\"returns 404\", () => {})\n")
