@@ -17,6 +17,7 @@ An existing `node_modules` directory does not authorize reuse: every frontend-af
 On Windows it invokes npm through `cmd.exe /d /c npm ci`, so standard `npm.cmd` installations work.
 The installer runs without `GOBLINS_HOME`, `GOBLINS_STATE_OVERRIDE` and `NO_MISTAKES_GATE`, which a gate step inherits from the goblin's pane, as `goblins gate test` runs its checks, so a fixture's installer cannot reach the running fleet.
 It reports the locked install's elapsed time once the installer ends, both runs included when the install ran again.
+That time leaves out every wait for a turn, the full turn's included.
 
 Every failure is explicit and ends preparation before the baseline.
 An unreadable change list, such as one with no merge base, refuses with exit 2 and starts no installer.

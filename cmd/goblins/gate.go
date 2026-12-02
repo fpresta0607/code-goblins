@@ -137,6 +137,7 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 	fmt.Fprintf(stdout, "goblins gate prepare: npm ci in this worktree's frontend, in a light turn bounded at %s\n", light.Limit)
 	bounded, stop := context.WithTimeout(context.Background(), light.Limit)
 	exit, err := runtime.prepareRun(bounded, command, frontend, environment, stdout, stderr)
+	installed := time.Since(start)
 	isOutlived := bounded.Err() != nil && (err != nil || exit != 0)
 	stop()
 	turn.Release()
@@ -147,9 +148,11 @@ func runGatePrepare(dir string, stdout, stderr io.Writer, runtime commandRuntime
 			return 1
 		}
 		defer turn.Release()
+		start = time.Now()
 		exit, err = runtime.prepareRun(context.Background(), command, frontend, environment, stdout, stderr)
+		installed += time.Since(start)
 	}
-	fmt.Fprintf(stdout, "goblins gate prepare: locked install finished in %s\n", time.Since(start).Round(time.Millisecond))
+	fmt.Fprintf(stdout, "goblins gate prepare: locked install finished in %s\n", installed.Round(time.Millisecond))
 	if err != nil || exit != 0 {
 		fmt.Fprintf(stderr, "goblins gate prepare: npm ci: exit %d: %v\n", exit, err)
 		return 1

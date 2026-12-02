@@ -19,6 +19,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
+	"github.com/fpresta0607/code-goblins/internal/verify"
 )
 
 func TestGatePrepareConfiguredCommandReadiesFrontendBeforeTest(t *testing.T) {
@@ -402,10 +403,26 @@ func npmRuns(dir string) int {
 	return strings.Count(string(data), "run")
 }
 
+// preparationTurn is the turn goblins gate prepare holds in the line slots
+// keeps, or none when it holds no turn there.
+func preparationTurn(t *testing.T, slots string) verify.Standing {
+	t.Helper()
+	holding, _, err := verify.Line(slots)
+	if err != nil {
+		t.Errorf("line: %v", err)
+	}
+	index := slices.IndexFunc(holding, func(run verify.Standing) bool { return strings.HasPrefix(run.Who, "preparation at ") })
+	if index < 0 {
+		return verify.Standing{}
+	}
+	return holding[index]
+}
+
 // A locked install from a warm cache takes seconds, so it takes a light turn
 // beside a long run that holds the line and does not wait behind it (#3064):
 // in the gate's Test step logs a warm install of 2.5 to 12 s waited up to 50
-// minutes for its turn.
+// minutes for its turn. That turn expects the install to use 1 GiB and is
+// bounded at a minute, as docs/commands/gate/prepare.md says.
 func TestGatePrepareInstallsBesideALongRunThatHoldsTheLine(t *testing.T) {
 	// Arrange
 	dir := testStepModule(t, map[string]string{
@@ -415,12 +432,20 @@ func TestGatePrepareInstallsBesideALongRunThatHoldsTheLine(t *testing.T) {
 	}, map[string]string{"frontend/board.ts": "changed\n"})
 	t.Chdir(dir)
 	npmOnPath(t, 0)
-	holdHeavyTurn(t, filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots"))
+	slots := filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots")
+	holdHeavyTurn(t, slots)
+	runtime := standIn()
+	run := runtime.prepareRun
+	var turn verify.Standing
+	runtime.prepareRun = func(ctx context.Context, command []string, where string, env []string, stdout, stderr io.Writer) (int, error) {
+		turn = preparationTurn(t, slots)
+		return run(ctx, command, where, env, stdout, stderr)
+	}
 	var stdout, stderr lockedBuffer
 	exited := make(chan int, 1)
 
 	// Act
-	go func() { exited <- runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, standIn()) }()
+	go func() { exited <- runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime) }()
 
 	// Assert
 	select {
@@ -431,11 +456,16 @@ func TestGatePrepareInstallsBesideALongRunThatHoldsTheLine(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("the install had not run 30 s after it asked for its turn, behind the long run that holds the line; stdout=%s", stdout.String())
 	}
+	if !turn.IsLight || turn.Estimate != 1<<30 || turn.Budget != time.Minute {
+		t.Fatalf("the install ran in turn %+v; want a light turn expected to use 1 GiB and bounded at a minute", turn)
+	}
 }
 
 // A locked install that outlives its light turn's bound, as one from a cold
 // cache does, is ended there with everything it started and runs again at
-// once in a full turn, whose end is the preparation's (#3064).
+// once in a full turn in the line, whose end is the preparation's (#3064). The
+// time it reports holds both runs and leaves out the wait for the full turn
+// behind a long run that holds the line.
 func TestGatePrepareRunsAgainInAFullTurnAnInstallThatOutlivesItsLightBound(t *testing.T) {
 	// Arrange
 	dir := testStepModule(t, map[string]string{
@@ -445,8 +475,21 @@ func TestGatePrepareRunsAgainInAFullTurnAnInstallThatOutlivesItsLightBound(t *te
 	}, map[string]string{"frontend/board.ts": "changed\n"})
 	t.Chdir(dir)
 	npmOnPath(t, 60)
+	slots := filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots")
+	holder := holdHeavyTurn(t, slots)
+	const held = 3 * time.Second
 	runtime := standIn()
-	runtime.prepareLight = lightInstall{Memory: 1 << 30, Limit: 2 * time.Second}
+	runtime.prepareLight = lightInstall{Memory: 768 << 20, Limit: 2 * time.Second}
+	run := runtime.prepareRun
+	var turns []verify.Standing
+	runtime.prepareRun = func(ctx context.Context, command []string, where string, env []string, stdout, stderr io.Writer) (int, error) {
+		turns = append(turns, preparationTurn(t, slots))
+		exit, err := run(ctx, command, where, env, stdout, stderr)
+		if len(turns) == 1 {
+			time.AfterFunc(held, func() { holder.Release() })
+		}
+		return exit, err
+	}
 	var stdout, stderr bytes.Buffer
 	start := time.Now()
 
@@ -459,5 +502,50 @@ func TestGatePrepareRunsAgainInAFullTurnAnInstallThatOutlivesItsLightBound(t *te
 	_, err := os.Stat(filepath.Join(dir, "frontend", "node_modules"))
 	if exit != 0 || npmRuns(dir) != 2 || err != nil || !strings.Contains(stdout.String(), rerun) || took >= 45*time.Second {
 		t.Fatalf("exit=%d runs=%d dependencies=%v after %s, want 0, two runs, node_modules and %q well within the cold install's 60 s; stdout=%s stderr=%s", exit, npmRuns(dir), err, took, rerun, &stdout, &stderr)
+	}
+	if len(turns) != 2 || !turns[0].IsLight || turns[0].Estimate != 768<<20 || turns[0].Budget != 2*time.Second || turns[1].Who == "" || turns[1].IsLight {
+		t.Fatalf("the runs held turns %+v; want a light turn expected to use 768 MiB and bounded at 2s, then a full turn in the line", turns)
+	}
+	_, figure, _ := strings.Cut(stdout.String(), "goblins gate prepare: locked install finished in ")
+	figure, _, _ = strings.Cut(figure, "\n")
+	installed, err := time.ParseDuration(strings.TrimSpace(figure))
+	if err != nil || installed < 2*time.Second || installed+held > took {
+		t.Fatalf("reported install time %q (%v) after %s; want both runs, at least the 2s bound, and not the %s the full turn waited behind the long run", figure, err, took, held)
+	}
+}
+
+// A locked install that outlives its light bound and then can take no full
+// turn installs no more and fails, as docs/commands/gate/prepare.md says,
+// rather than run again with no turn.
+func TestGatePrepareFailsWhenTheRerunOfAnOutlivedInstallCanTakeNoTurn(t *testing.T) {
+	// Arrange
+	dir := testStepModule(t, map[string]string{
+		".gitignore":                 "frontend/node_modules/\n",
+		"frontend/package.json":      `{"name":"board","version":"1.0.0"}`,
+		"frontend/package-lock.json": `{"name":"board","lockfileVersion":3,"packages":{}}`,
+	}, map[string]string{"frontend/board.ts": "changed\n"})
+	t.Chdir(dir)
+	holdHeavyTurn(t, filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "slots"))
+	runtime := standIn()
+	runtime.prepareLight = lightInstall{Memory: 1 << 30, Limit: 100 * time.Millisecond}
+	runtime.gateWaitLimit = 500 * time.Millisecond
+	installs := 0
+	runtime.prepareRun = func(ctx context.Context, _ []string, _ string, _ []string, _, _ io.Writer) (int, error) {
+		installs++
+		if installs > 1 {
+			return 0, nil
+		}
+		<-ctx.Done()
+		return 1, ctx.Err()
+	}
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runWithRuntime([]string{"gate", "prepare"}, &stdout, &stderr, runtime)
+
+	// Assert
+	noTurn := "goblins gate prepare: this run takes no turn"
+	if exit != 1 || installs != 1 || !strings.Contains(stderr.String(), noTurn) {
+		t.Fatalf("exit=%d installs=%d stderr=%q; want 1, the one ended install and %q", exit, installs, stderr.String(), noTurn)
 	}
 }
