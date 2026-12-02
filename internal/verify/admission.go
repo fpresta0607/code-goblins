@@ -50,7 +50,8 @@ type Admission struct {
 	Who    string
 	Budget time.Duration
 	// Estimate is the most memory, in bytes, this run is expected to use,
-	// which the line weighs when it has two slots. Zero is DefaultEstimate.
+	// which a line of two slots weighs, and a line of one with the reserve
+	// against its flat floor when the run names it. Zero is DefaultEstimate.
 	Estimate uint64
 	// IsDocker says the run starts Docker, whose engine, virtual machine and
 	// the stack on them take memory no process of the run's holds, and
