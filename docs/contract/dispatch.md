@@ -386,7 +386,7 @@ High risk, architecture, migration, security, deep complexity and repeated attem
 Constraints, verification, credentials and delivery boilerplate are excluded from the classifier.
 The table's `decide` block names the small model [goblins decide](../commands/decide.md) asks which kind of task a brief asks for, and is off until it names a model and the environment variable of the user's own key.
 While it is on, a routed spawn, `goblins route` and a resume's reroute ask it first, and its answer replaces the rules' class and the risk that goes with it, while the rules still read complexity and verification.
-The brief's Delivery kind decides as it does for the rules: a kind of scout is scout without asking, and a brief of any other kind takes no scout answer.
+The brief's Delivery kind decides as it does for the rules: a kind of scout is scout without asking, and a brief of any other kind takes no scout answer, which the route line names as `class_by=rules decide=scout@0.95 (delivery kind ship)`.
 An answer below its floor, or none, leaves the rules' class, and the route line's `class_by` says which chose it.
 The first question it gives no answer to puts one notice in your queue, and the rules route until it answers again, however many spawns fall back meanwhile.
 The supervisor's hold of a queued start at an allowance floor and the delivery mode's risk still read the rules alone, since they run on every fleet reading.

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/openrouter"
@@ -149,6 +150,45 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 				t.Fatalf("engine choice after resume = %v, want none left behind", choiceErr)
 			}
 		})
+	}
+}
+
+// While the table's decide block is on, a resume whose engine can no longer
+// run is rerouted by the decide model's class, as a spawn is (#3034).
+func TestResumeReroutesByTheDecideModelsClass(t *testing.T) {
+	// Arrange
+	h := primaryHomeFixture(t)
+	server, calls := decideStub(t, "security", 0.9)
+	writeTestFile(t, filepath.Join(h.Data, "routing.json"), routingWithDecide(t, server.URL))
+	brief := filepath.Join(t.TempDir(), "brief.md")
+	writeTestFile(t, brief, "# Brief task\n\n## Task\n\nAdd a field.\n")
+	meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: "claude", Model: "claude-fable-5-2", Effort: "xhigh", RouteLane: "build", Brief: brief, Worktree: t.TempDir()}
+	prior := state.Lifecycle{Session: "session-1", Started: time.Now().Add(-time.Hour), Handoff: "saved handoff", HandoffSaved: true}
+	var request spawn.SwitchRequest
+	catalogs := map[harness.Kind][]supervisor.EngineModel{harness.Claude: {{ID: "claude-opus-5-5"}}, harness.Codex: {{ID: "gpt-6-astra"}}}
+	runtime := commandRuntime{
+		switchTask: func(_ context.Context, _ home.Home, selected spawn.SwitchRequest) (spawn.SwitchResult, error) {
+			request = selected
+			return spawn.SwitchResult{}, nil
+		},
+		quota:         func(context.Context) (quota.Report, string) { return quota.Report{}, "no reading" },
+		harnessModels: func(kind harness.Kind) ([]supervisor.EngineModel, error) { return catalogs[kind], nil },
+	}
+
+	// Act
+	err := resumeTask(t.Context(), h, runtime, &resumeRunner{}, pipeline.Reader{}, meta, &prior, nil)
+	status, statusErr := os.ReadFile(state.StatusPath(h.State, meta.ID))
+	records, recordsErr := decide.ReadRecords(filepath.Join(h.State, "decide", "calls.jsonl"))
+
+	// Assert
+	if err != nil || request.Harness != harness.Codex || request.Model != "gpt-6-astra" {
+		t.Fatalf("resume = %v, request %+v; want it rerouted to codex gpt-6-astra", err, request)
+	}
+	if statusErr != nil || !strings.Contains(string(status), "so it resumes on codex gpt-6-astra xhigh in lane deep") {
+		t.Errorf("status log = %q, %v; want the reroute onto the deep lane the model's security asks for", status, statusErr)
+	}
+	if recordsErr != nil || len(*calls) != 1 || len(records) != 1 || records[0].Item != meta.ID {
+		t.Errorf("asked %d times, records %+v, %v; want one question recorded under the task", len(*calls), records, recordsErr)
 	}
 }
 

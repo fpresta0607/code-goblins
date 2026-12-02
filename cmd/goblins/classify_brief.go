@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/decide"
@@ -39,7 +40,11 @@ func classifyBrief(h home.Home, settings decide.Settings, task, brief string) (r
 		return assessment, fmt.Sprintf("%s@%.2f", answer.Model, answer.Certainty)
 	case decide.Abstained:
 		sayDecideUp(h.State)
-		return assessment, fmt.Sprintf("rules decide=%s@%.2f", answer.Proposed, answer.Certainty)
+		classBy := fmt.Sprintf("rules decide=%s@%.2f", answer.Proposed, answer.Certainty)
+		if !strings.HasPrefix(answer.Reason, "below ") {
+			classBy += " (" + answer.Reason + ")"
+		}
+		return assessment, classBy
 	default:
 		sayDecideDown(h.State, answer)
 		return assessment, "rules decide=" + answer.Reason
@@ -65,11 +70,10 @@ func sayDecideDown(stateDir string, answer decide.Answer) {
 	}
 	started := time.Now().UTC().Format(time.RFC3339Nano)
 	_, writeErr := mark.WriteString(started + " " + answer.Reason + "\n")
-	if errors.Join(writeErr, mark.Close()) != nil {
-		return
-	}
 	detail := fmt.Sprintf("goblins decide: %s gave no answer (%s), so the keyword rules choose each task's class until it answers again", answer.Model, answer.Reason)
-	_ = wake.AppendFirstAndPublish(stateDir, "decide-down/"+started, "check", "decide", detail)
+	if errors.Join(writeErr, mark.Close()) != nil || wake.AppendFirstAndPublish(stateDir, "decide-down/"+started, "check", "decide", detail) != nil {
+		_ = fsx.Remove(decideDownFile(stateDir))
+	}
 }
 
 // sayDecideUp ends an outage's mark once the decide model answers again, so
