@@ -301,7 +301,7 @@ test("on a phone Home hands out no keyboard, since it would cover the conversati
   await expect(field(page, "CEO")).not.toBeFocused();
 });
 
-test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
+test("a goblin waiting on him reads its name in amber on Home, a click opens its conversation in Home's column (#3123), Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
@@ -313,9 +313,11 @@ test("a goblin waiting on him reads its name in amber on Home, a click opens its
   await ivy.click();
 
   // Assert
-  await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#panel-title")).toHaveText(IVY);
-  await expect(page.locator(".task-board")).toBeVisible();
+  await expect(views(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(box(page, IVY)).toBeVisible();
+  await expect(box(page, "CEO")).toHaveCount(0);
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(page.locator(".task-board")).toBeHidden();
 
   // Act
   await views(page).getByRole("button", { name: "Home", exact: true }).click();

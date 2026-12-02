@@ -62,7 +62,7 @@ export function memoryMarks(memory: Memory): string {
 // What the memory guard last did about a reading under the floor, when (local
 // time, HH:MM) and with how much free memory it read, or empty before it has
 // acted.
-function guardAction(memory: Memory): string {
+export function guardAction(memory: Memory): string {
   const { guard } = memory;
   if (!guard) return "";
   const at = new Date(guard.at);

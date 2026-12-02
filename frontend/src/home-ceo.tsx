@@ -15,11 +15,14 @@ const PICTURES: Record<string, CeoState> = {
 
 // The CEO on Home (#3053): the 3D goblin in its state (#3054) with its name
 // and the word of its state under it, at the top centre on a desktop and in
-// the one row over the conversation on a phone.
-export function HomeCeo({ snapshot }: { snapshot: Snapshot }) {
+// the one row over the conversation on a phone. While a goblin picked on Home
+// fills the column (#3123), a press on the CEO brings its conversation back.
+export function HomeCeo({ snapshot, onBack }: { snapshot: Snapshot; onBack?: () => void }) {
   const { text, phase } = ceoStatus(snapshot);
-  return <div className={"home-ceo phase-" + phase}>
+  const content = <>
     <CeoStatePicture state={PICTURES[phase] ?? "idle"} />
     <p><strong>CEO</strong> <span className="home-ceo-state">{text}</span></p>
-  </div>;
+  </>;
+  return onBack ? <button className={"home-ceo phase-" + phase} aria-label="Open the CEO's conversation" onClick={onBack}>{content}</button>
+    : <div className={"home-ceo phase-" + phase}>{content}</div>;
 }

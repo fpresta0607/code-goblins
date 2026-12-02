@@ -1570,6 +1570,8 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .pane-divider { display: flex; cursor: col-resize; touch-action: none; outline: none; }
 .pane-divider::after { content: ""; width: 3px; height: 56px; margin: auto; border-radius: 3px; background: var(--glass-border-hover); }
 .pane-divider:hover::after, .pane-divider:focus-visible::after { background: var(--mint); }
+.pane-divider[aria-orientation="horizontal"] { cursor: row-resize; }
+.pane-divider[aria-orientation="horizontal"]::after { width: 56px; height: 3px; }
 @media (max-width: 50rem) { .pane-divider { display: none; } }
 
 .board-column { container-type: inline-size; }

@@ -182,15 +182,29 @@ A full bound makes room by dropping its oldest succeeded, failed or unconfirmed 
 ## Board and orchestration
 
 The header switches between Home, Board, Orchestration and Connectors, with one main view visible at a time and one contextual pane on the right.
-Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
-Over it the CEO sits at the top centre with its state, its panel's status, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
-Choosing anything but the CEO from Home, by a goblin there, a board address or the switch keys, opens the Board; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
+Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, in one 720 px column, centred while no panel is open, and Modern Chat there whatever style the panel keeps, for the CEO and for a goblin picked there alike.
+Over it the CEO sits at the top centre with its state, its panel's status, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber.
+A click on a goblin there opens its conversation and box in the same column, with its picture marked as picked, and a click on the CEO then brings the CEO's conversation back (#3123).
+Choosing a goblin from Home any other way, by a card in its Tasks panel, a board address or the switch keys, opens the Board; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
+Under the top bar, apart from the view switch, Home has a row of three panels, Tasks, Terminal and Diagnostics (#3125).
+A press opens or closes one, and the open ones are kept in this browser (`ceo-home-panels`).
+On a desktop they sit in a grid on the right of the chat in the order they opened.
+The first takes the whole side, a second stacks under it, and a third opens a second column as tall as both.
+Every edge drags by pointer or by its arrow keys, the chat's edge, the one between the columns and the one between the stacked panels, and each keeps its size in this browser.
+A drag leaves the chat at least 420 px wide.
+Tasks is the Board's Tasks panel (#3119), Up next, Waiting and Scheduled, without the machine meters, and a card there opens its task on the Board.
+Terminal shows the terminal of the conversation in the chat column, the one its box sends through, moved there without connecting again.
+Diagnostics, whose code arrives the first time it opens (#3121), holds the machine meters, Needs a look and what the memory guard last did.
+Needs a look lists each goblin's helper, job or gate run that failed or went silent, with how long ago, and a press on one opens that goblin on Home.
+With nothing to look at Diagnostics says so in one line, and before any reading of the machine it says none has arrived.
+On a phone the row shows the panels as icons, each still named, and one panel at a time covers the chat under the row until it closes.
+A goblin picked in Diagnostics there puts the panel away, and the CEO in the top row brings the CEO's conversation back.
 On a phone Home is one 56 px row, a menu of the other views, the CEO with its state and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for three views alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.
 The CEO there is the 3D goblin in the picture of its state (#3054), the same state its word says: working, thinking as a turn starts, idle while it waits for his next message or after he stopped it, done as a turn finishes, waiting in amber while it waits or is blocked, and failed while it reads Not running, never started or closed, once its session ended, its registration went stale or no fresh evidence says what it does.
 Home is held to Zed's lightness (the Overlord, 2026-12-02): it loads no view it does not show, so the canvas behind it draws nothing and Orchestration's code waits for its tab, and nothing moves while nothing changes.
 Until the first snapshot it says it is connecting to the supervisor under the usual top bar.
-On a desktop the CEO's box takes the keyboard when the board opens on Home and when he presses Home; a phone, whose keyboard would cover Home, is handed none.
-`frontend/tests/home.spec.ts` checks Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
+On a desktop the CEO's box takes the keyboard when the board opens on Home and when he presses Home, and a goblin's box takes it when he picks the goblin there; a phone, whose keyboard would cover Home, is handed none.
+`frontend/tests/home.spec.ts` and `frontend/tests/home-panels.spec.ts` check Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
 The first load fetches only what the first screen draws, under 1.5 MB at a phone's width, with its pictures as WebP (#1599).
 Orchestration and the family tree that takes its place on a small screen, the Command Center, a file's diff and a command's terminal each fetch their code the first time they are shown; until the Command Center's code arrives its button counts what waits on him, as the tab's title and the app's badge do.
 `frontend/tests/first-paint.spec.ts` measures that load: on main at 83505e5de it fetched 4.7 MB, a 1.3 MB script and 3.1 MB of PNG pictures.
