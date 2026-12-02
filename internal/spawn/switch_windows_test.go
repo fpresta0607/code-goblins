@@ -812,6 +812,30 @@ func TestSwitchRefusesALaunchTheTargetCannotBuildBeforeStoppingTheHarness(t *tes
 	assertLeftRunning(t, f, terminal, before)
 }
 
+// A brief the switch cannot read is refused while the old harness still
+// runs: the goblin is left as it was, not relaunched without its brief.
+func TestSwitchRefusesABriefItCannotReadBeforeStoppingTheHarness(t *testing.T) {
+	// Arrange
+	f, terminal := newRunningGoblin(t)
+	before, err := state.ReadTaskMeta(f.stateDir, "task-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(f.brief); err != nil {
+		t.Fatal(err)
+	}
+	makeDir(t, f.brief)
+
+	// Act
+	_, err = f.service.Switch(t.Context(), SwitchRequest{ID: "task-7", Model: "gpt-9"})
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "read the brief") || !strings.Contains(err.Error(), "left running") {
+		t.Fatalf("err = %v, want the brief's read refused and the goblin left running", err)
+	}
+	assertLeftRunning(t, f, terminal, before)
+}
+
 // A replacement whose terminal cannot start leaves a durable record that the
 // goblin has no harness, and how to start one.
 func TestSwitchRecordsAnEmptyTerminalWhenTheNewHarnessWillNotStart(t *testing.T) {
