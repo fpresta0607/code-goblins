@@ -748,26 +748,24 @@ func (a Admission) Wait(ctx context.Context) (Turn, error) {
 			if shortSince.IsZero() {
 				shortSince = time.Now()
 			}
-			if capacity == 2 {
-				isFirstLook := seen == nil
-				if isFirstLook {
-					seen = map[lock.Info]bool{}
+			isFirstLook := seen == nil
+			if isFirstLook {
+				seen = map[lock.Info]bool{}
+			}
+			for _, name := range []string{"slot-1", "slot-2"} {
+				holder, err := lock.ReadNamedStrict(a.Dir, name)
+				if errors.Is(err, os.ErrNotExist) {
+					continue
 				}
-				for _, name := range []string{"slot-1", "slot-2"} {
-					holder, err := lock.ReadNamedStrict(a.Dir, name)
-					if errors.Is(err, os.ErrNotExist) {
-						continue
-					}
-					if err != nil {
-						return Turn{Waited: time.Since(start)}, err
-					}
-					if !holder.Alive() || seen[*holder] {
-						continue
-					}
-					seen[*holder] = true
-					if !isFirstLook {
-						isPassed = true
-					}
+				if err != nil {
+					return Turn{Waited: time.Since(start)}, err
+				}
+				if !holder.Alive() || seen[*holder] {
+					continue
+				}
+				seen[*holder] = true
+				if !isFirstLook {
+					isPassed = true
 				}
 			}
 			if unpassable := joined.Add(cmp.Or(a.passAfter, passLimit)); isPassed && unpassable.After(shortSince) {
@@ -868,23 +866,19 @@ func standing(ahead int) string {
 	return fmt.Sprintf("%d runs are ahead of this one in line", ahead)
 }
 
-// passing says which waiting runs this run goes past, for inFront: in a line
-// of two slots, while this run fits the memory free, a run ahead of it that
-// does not fit for its own expected memory holds it back no longer, unless
-// that run stands at overduePlace or has stood passLimit in line, as the join
-// time its place carries says. A run that was passed starts its floor wait
-// only once nothing can pass it, so turns taken past it that end within its
-// floor-wait limit leave it its turn. A place whose join time cannot be read
-// is not passed.
+// passing says which waiting runs this run goes past, for inFront: while this
+// run fits the memory free, a run ahead of it that does not fit for its own
+// floor holds it back no longer, unless that run stands at overduePlace or
+// has stood passLimit in line, as the join time its place carries says. A run
+// that was passed starts its floor wait only once nothing can pass it, so
+// turns taken past it that end within its floor-wait limit leave it its
+// turn. A place whose join time cannot be read is not passed.
 // On 2026-10-29 a
 // waiter expecting 8 GB with 7.1 GB free held eight runs that fit for 28
-// minutes while the turn sat free (#1743). A line of one slot asks every run
-// the same floor, so no run there fits where the one ahead does not, and it
-// passes none.
+// minutes while the turn sat free (#1743). A line of one slot asks a run
+// that names its memory for that memory and the reserve (#3083), so a run
+// there may fit where the one ahead does not, as on a line of two.
 func (a Admission) passing(line string, capacity int, floor uint64) (func(name string) (bool, error), error) {
-	if capacity != 2 {
-		return nil, nil
-	}
 	short, err := a.headShort(capacity, floor)
 	if err != nil || short != "" {
 		return nil, err

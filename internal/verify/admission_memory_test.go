@@ -209,37 +209,87 @@ func TestARunThatDoesNotFitIsPassedOnlyInItsFirstTwentyMinutes(t *testing.T) {
 // A run that was passed starts its floor wait only once nothing can pass it,
 // so runs that passed it and hold the slots longer than its floor wait has
 // left from when it first found memory short do not use that wait up: it
-// takes its turn once they go.
+// takes its turn once they go, on a line of one slot as on a line of two.
 func TestARunThatWasPassedWaitsForMemoryFromWhenNothingCanPassIt(t *testing.T) {
-	// Arrange
-	var free atomic.Uint64
-	free.Store(8 * gigabyte)
-	holding := twoSlots(t, &free)
-	large := holding
-	large.Estimate, large.Limit, large.passAfter = 7*gigabyte, 10*time.Second, 40*time.Second
-	var largeSays said
-	large.Waiting = largeSays.waiting
-	takenLarge := take(t, large)
-	largeSays.waits(t, takenLarge, "a run needing 0 + 7 + 2 GiB of 8")
-	firstShort := time.Now()
-	small := holding
-	small.Estimate = 0
-	first := within(t, take(t, small), "the first run that fits, past the one that does not")
-	second := within(t, take(t, small), "the second run that fits, past the one that does not")
+	for _, capacity := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d slots", capacity), func(t *testing.T) {
+			// Arrange
+			var free atomic.Uint64
+			free.Store(8 * gigabyte)
+			holding := admissionWithCapacity(t, capacity)
+			holding.Floor = 0
+			holding.Available = func() (uint64, error) { return free.Load(), nil }
+			large := holding
+			large.Estimate, large.Limit, large.passAfter = 7*gigabyte, 10*time.Second, 40*time.Second
+			var largeSays said
+			large.Waiting = largeSays.waiting
+			takenLarge := take(t, large)
+			largeSays.waits(t, takenLarge, "a run needing 7 + 2 GiB of 8")
+			firstShort := time.Now()
+			small := holding
+			small.Estimate = 0
+			passers := []Turn{}
+			for range capacity {
+				passers = append(passers, within(t, take(t, small), "a run that fits, past the one that does not"))
+			}
 
-	// Act
-	time.Sleep(time.Until(firstShort.Add(large.Limit + time.Second))) // stall-accepted: the passed run's floor wait has 39 s more, so a stall only delays the release it waits behind.
-	if err := first.Release(); err != nil {
-		t.Fatal(err)
-	}
-	if err := second.Release(); err != nil {
-		t.Fatal(err)
-	}
-	free.Store(9 * gigabyte)
+			// Act
+			time.Sleep(time.Until(firstShort.Add(large.Limit + time.Second))) // stall-accepted: the passed run's floor wait has 39 s more, so a stall only delays the release it waits behind.
+			for _, passer := range passers {
+				if err := passer.Release(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			free.Store(9 * gigabyte)
 
-	// Assert
-	if err := within(t, takenLarge, "the passed run, once the runs past it went").Release(); err != nil {
-		t.Fatal(err)
+			// Assert
+			if err := within(t, takenLarge, "the passed run, once the runs past it went").Release(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A line of one slot asks a run that names 6 GiB for it and the 2 GiB
+// desktop reserve (#3083), so with 5.4 GiB free a run behind it that names
+// none fits its 4 GiB floor where the run ahead does not, and takes the free
+// turn past it during that run's first 20 minutes in line, as on a line of
+// two (#1743). Once that run has stood that long, no run passes it.
+func TestOnALineOfOneSlotARunThatFitsGoesPastARunAheadThatDoesNot(t *testing.T) {
+	for _, row := range []struct {
+		name      string
+		passAfter time.Duration
+		isPassed  bool
+	}{
+		{name: "in its first 20 minutes in line", isPassed: true},
+		{name: "once it has stood the pass limit", passAfter: time.Nanosecond, isPassed: false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			// Arrange
+			waiting := admissionWithCapacity(t, 1)
+			waiting.Available = func() (uint64, error) { return 54 * gigabyte / 10, nil }
+			large := waiting
+			large.Estimate = 6 * gigabyte
+			var largeSays said
+			large.Waiting = largeSays.waiting
+			takenLarge := take(t, large)
+			largeSays.waits(t, takenLarge, "a run needing 6 + 2 GiB of 5.4")
+			small := waiting
+			small.passAfter = row.passAfter
+
+			// Act
+			takenSmall := take(t, small)
+
+			// Assert
+			if !row.isPassed {
+				notYet(t, takenSmall, "a run that fits, behind one that has stood the pass limit")
+				return
+			}
+			if err := within(t, takenSmall, "a run that fits, behind one that does not").Release(); err != nil {
+				t.Fatal(err)
+			}
+			notYet(t, takenLarge, "the run that does not fit")
+		})
 	}
 }
 

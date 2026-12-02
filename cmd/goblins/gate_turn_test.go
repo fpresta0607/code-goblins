@@ -1505,21 +1505,22 @@ func TestGateTurnAdmitsARunThatStartsDockerOnlyWithRoomForDocker(t *testing.T) {
 	}
 }
 
-// On a line of one slot with 5.4 GB free, a run that names its memory waits
-// for that memory and the 2 GB desktop reserve when the two pass the 4 GB
-// floor, and one that names none, or names little, keeps the flat floor
-// (#3083).
+// On a line of one slot, a run that names its memory waits for that memory
+// and the 2 GB desktop reserve when the two pass the 4 GB floor, and one that
+// names none, or names little, keeps the flat floor (#3083).
 func TestGateTurnOnALineOfOneSlotWaitsForTheMemoryARunNames(t *testing.T) {
 	for _, test := range []struct {
 		name      string
+		available uint64
 		flags     []string
 		wantExit  int
 		wantSaid  string
 		isStarted bool
 	}{
-		{name: "a run that names no memory", flags: []string{"--wait", "3s"}, wantExit: 6, isStarted: true},
-		{name: "a run that names 1 GiB", flags: []string{"--wait", "3s", "--memory", "1GiB"}, wantExit: 6, isStarted: true},
-		{name: "a run that names 6 GiB", flags: []string{"--wait", "3s", "--memory", "6GiB"}, wantExit: exitNoTurn, wantSaid: "5.4 GB of memory is available and the floor is 8.0 GB"},
+		{name: "a run that names no memory", available: 5_850_000_000, flags: []string{"--wait", "3s"}, wantExit: 6, isStarted: true},
+		{name: "a run that names 1 GiB", available: 5_850_000_000, flags: []string{"--wait", "3s", "--memory", "1GiB"}, wantExit: 6, isStarted: true},
+		{name: "a run that names 1 GiB, with 3.5 GB free", available: 7 << 29, flags: []string{"--wait", "3s", "--memory", "1GiB"}, wantExit: exitNoTurn, wantSaid: "3.5 GB of memory is available and the floor is 4.0 GB"},
+		{name: "a run that names 6 GiB", available: 5_850_000_000, flags: []string{"--wait", "3s", "--memory", "6GiB"}, wantExit: exitNoTurn, wantSaid: "5.4 GB of memory is available and the floor is 8.0 GB"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -1527,7 +1528,7 @@ func TestGateTurnOnALineOfOneSlotWaitsForTheMemoryARunNames(t *testing.T) {
 			dir := commandFolder(t)
 			runtime := turnRuntime()
 			runtime.availableMemory = func() (supervisor.Memory, error) {
-				return supervisor.Memory{Available: 5_850_000_000, CommitAvailable: 16 << 30}, nil
+				return supervisor.Memory{Available: test.available, CommitAvailable: 16 << 30}, nil
 			}
 			var stdout, stderr lockedBuffer
 

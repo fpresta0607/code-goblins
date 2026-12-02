@@ -1818,6 +1818,45 @@ func TestGateTurnsShowsEachRunsMemoryWhereItIsWeighed(t *testing.T) {
 	}
 }
 
+// A waiting run's card carries only the memory it names (#3083), so at two
+// slots goblins gate turns shows a waiting run that names none expected to
+// use the published default of 2.5 GiB, in its text and as JSON.
+func TestGateTurnsShowsTheDefaultMemoryOfAWaitingRunThatNamesNone(t *testing.T) {
+	// Arrange
+	store := t.TempDir()
+	t.Setenv("GOBLINS_VERIFY_DIR", store)
+	slots := filepath.Join(store, "slots")
+	if err := os.MkdirAll(slots, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(slots, "capacity.json"), []byte(`{"capacity":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitInLine(t, verify.Admission{Dir: slots, Floor: 4 << 30, Available: func() (uint64, error) { return 1 << 30, nil }, Who: "a run that waits", Limit: time.Minute, Poll: 10 * time.Millisecond})
+	short := func() (supervisor.Memory, error) {
+		return supervisor.Memory{Available: 1 << 30, CommitAvailable: 16 << 30}, nil
+	}
+	var text, textErr, data, dataErr bytes.Buffer
+
+	// Act
+	textExit := gateTurns(short, &text, &textErr)
+	dataExit := runGateTurnsJSON(&data, &dataErr, short)
+
+	// Assert
+	waiter := regexp.MustCompile(`(?m)^1\. a run that waits \(pid \d+\), for \d+s, expected to use 2\.5 GB$`)
+	if textExit != 0 || !waiter.MatchString(text.String()) {
+		t.Errorf("exit=%d, goblins gate turns printed %q, stderr %q; want the waiting run expected to use 2.5 GB", textExit, text.String(), textErr.String())
+	}
+	var report struct {
+		Waiting []struct {
+			EstimateBytes uint64 `json:"estimate_bytes"`
+		} `json:"waiting"`
+	}
+	if err := json.Unmarshal(data.Bytes(), &report); dataExit != 0 || err != nil || len(report.Waiting) != 1 || report.Waiting[0].EstimateBytes != 5<<29 {
+		t.Errorf("goblins gate turns --json exited %d, printing %q (%v), and said %q; want the waiting run's estimate_bytes at 2.5 GiB", dataExit, data.String(), err, dataErr.String())
+	}
+}
+
 // Every nonempty legacy process setting is refused instead of falling back.
 func TestGateTestRejectsLegacySlotSettings(t *testing.T) {
 	for _, setting := range []string{"1", "3", "0", "-2", "two"} {
