@@ -262,6 +262,12 @@ const isMergedUnverified = (task: Task): boolean =>
 export const isAwaitingComeback = (task: Task): boolean =>
   task.comeback?.state === "waiting" && !["pausing", "resuming", "stopping", "stopped"].includes(task.phase);
 
+// isAtWork says a goblin is at work: its card is in In progress and its
+// terminal runs, so never while it is paused, whatever for. The CEO's bar
+// counts these goblins and Home shows them beside the CEO.
+export const isAtWork = (task: Task): boolean =>
+  !!task.generation && taskColumn(task) === "In progress" && !["paused", "pausing", "resuming"].includes(task.phase) && !isAwaitingComeback(task);
+
 // statusPhase is the phase a task's status is drawn in: the action's for one
 // that did not finish, started for one whose start is under way, merged for
 // one whose pull request merged while it lands, its pull request's test's
