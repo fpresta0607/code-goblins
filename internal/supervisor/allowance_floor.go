@@ -255,41 +255,52 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 		if meta.Backend != "native" {
 			continue
 		}
-		hostRecord, err := host.ReadRecord(s.Store.Home.State, meta.ID)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			problems = errors.Join(problems, err)
-			continue
-		}
-		if !host.Running(hostRecord) {
-			continue
-		}
 		record, err := state.ReadLifecycle(s.Store.Home.State, meta.ID)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			problems = errors.Join(problems, err)
 			continue
 		}
-		if record.Generation == meta.SpawnGen && record.SuppressesMonitoring(s.Store.Home.State) {
-			continue
+		isPaused := false
+		if record.Generation == meta.SpawnGen && record.Phase == "paused" && record.Pause != nil && record.Pause.Reason == "allowance" {
+			pausedUntil, _ := time.Parse(time.RFC3339, record.Pause.Until)
+			isPaused = pausedUntil.Round(time.Minute).Equal(reset.Round(time.Minute))
 		}
-		if record.Generation == meta.SpawnGen && record.Action == "pause" && record.Phase == "failed" {
-			if record.Pause != nil && record.Pause.Reason == "allowance" && record.Pause.Until == reset.UTC().Format(time.RFC3339) {
+		if !isPaused {
+			hostRecord, err := host.ReadRecord(s.Store.Home.State, meta.ID)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				problems = errors.Join(problems, err)
+				continue
+			}
+			if !host.Running(hostRecord) {
+				continue
+			}
+			if record.Generation == meta.SpawnGen && record.SuppressesMonitoring(s.Store.Home.State) {
+				continue
+			}
+			if record.Generation == meta.SpawnGen && record.Action == "pause" && record.Phase == "failed" {
+				if record.Pause != nil && record.Pause.Reason == "allowance" && record.Pause.Until == reset.UTC().Format(time.RFC3339) {
+					continue
+				}
+			}
+			evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", allowance, floor, reset.UTC().Format(time.RFC3339))
+			began, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence)
+			problems = errors.Join(problems, err)
+			if !began {
 				continue
 			}
 		}
-		evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", allowance, floor, reset.UTC().Format(time.RFC3339))
-		if _, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence); err != nil {
-			problems = errors.Join(problems, err)
-			continue
-		}
-		if meta.Harness == "claude" && len(settings.ClaudeAccounts) > 0 {
+		if meta.Harness == "claude" {
 			identity := allowance + "/" + reset.UTC().Round(time.Minute).Format(time.RFC3339)
 			if paused[identity] == nil {
 				paused[identity] = &accountFloor{allowance: allowance, reset: reset}
 			}
 			paused[identity].goblins = append(paused[identity].goblins, meta.ID)
+			if !slices.Contains(paused[identity].models, meta.Model) {
+				paused[identity].models = append(paused[identity].models, meta.Model)
+			}
 		}
 	}
 	return errors.Join(problems, s.offerAccountMoves(report, settings, paused, now))

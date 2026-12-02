@@ -142,10 +142,11 @@
   Runs missed while the PC was off come as one wake that says how many.
   Each wake is the queue's once-only notice of the rule and its newest run due, so no run is dropped and none is asked twice as its own, even by a restarted supervisor; after a lost record, a wake's count of missed runs may include a run already asked.
   A new rule starts paused, and a scheduled ask carries no authority to merge or deliver.
-- **A Claude account at its weekly floor offers a move to the next.** Where the home names Claude accounts ([goblins accounts](../commands/accounts.md)) and the weekly floor pauses goblins on one of them, `goblins serve` wakes you once for that account, window and reset as `allowance`, its detail starting `account_floor:`, naming the paused goblins, the reset and the other account with the most week left above its floor.
+- **A Claude account at its weekly floor offers a move to the next.** Where the home names Claude accounts ([goblins accounts](../commands/accounts.md)) and the weekly floor pauses goblins on one of them, `goblins serve` wakes you once for that account and reset as `allowance`, its detail starting `account_floor:`, naming the paused goblins, the reset and the other account with the most week left above its floor.
   Ask the Overlord its question, "<account>'s week is at its floor until <reset>. <N> goblins paused. Move them to <next account> until then?", with "Move them to <next account>" and "Wait for the reset"; under [AFK mode](afk.md) you answer it in his place, as any question.
-  On the move run `goblins switch <id> --account <next account>` for each goblin it names, which goes on from its handoff on the next account; on the wait the goblins resume at the reset as before.
-  With no other account above its floor no move is offered, and a second reading of the same window and reset raises no second wake.
+  On the move run `goblins switch <id> --account <next account> --force-dirty` for each goblin it names, which carries the uncommitted work the pause left and goes on from its handoff on the next account; on the wait the goblins resume at the reset as before.
+  With no other account above its floor no move is offered until one is, and a second reading of the same account and reset raises no second wake.
+  A goblin paused at that floor after the offer is not offered again, and waits for the reset.
 - **Every Claude account spent offers OpenRouter once.** When every Claude account is at its weekly floor and the lane table names a `last_resort` lane, one `allowance` wake that begins `claude_spent:` asks you to put one question to the Overlord: go on over OpenRouter up to the monthly cap, or set one with `goblins openrouter-cap` first, send build work there too, or wait for the resets.
   A reading of the same resets raises no second wake.
   A live Pi goblin whose session spent the cap's `task_usd` is told once in its generation to stop at a safe point and ask whether to go on.
