@@ -296,6 +296,13 @@ type Service struct {
 	history              []Task
 	revision             uint64
 	subscribers          map[chan struct{}]struct{}
+	// historyBegun counts the rebuilds of Completed begun, and historyDone is
+	// the count of the last one that finished. gone holds, for each task this
+	// home started for the board it works for whose record RemoteReports
+	// found gone, historyBegun when it first found it gone, until it says
+	// the task finished.
+	historyBegun, historyDone uint64
+	gone                      map[string]uint64
 	// pullRequests is what GitHub last said about each finished task's pull
 	// request the history shows; only keepHistory touches it.
 	pullRequests map[string]pullRequestState
@@ -1163,6 +1170,10 @@ func deliveredPR(lines []string, generation string) string {
 // merged into fleet repositories, and what GitHub says of the finished
 // tasks' other pull requests.
 func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
+	s.mu.Lock()
+	s.historyBegun++
+	rebuild := s.historyBegun
+	s.mu.Unlock()
 	history := finishedTasks(s.Store.Home, &s.historyReads, now)
 	elsewhere, elsewhereErr := s.finishedElsewhere(now)
 	history = append(history, elsewhere...)
@@ -1194,7 +1205,8 @@ func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
 	}
 	err = errors.Join(err, s.withPullRequestStates(ctx, history, now))
 	s.mu.Lock()
-	s.history = history
+	s.history, s.historyDone = history, rebuild
+	s.revision++
 	s.mu.Unlock()
 	return err
 }

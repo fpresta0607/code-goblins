@@ -93,8 +93,10 @@ type Placement struct {
 	PlacedAt  time.Time `json:"placed_at"`
 	State     string    `json:"state"`
 	Error     string    `json:"error,omitempty"`
-	// FinishedAt is when its machine said it finished there.
-	FinishedAt time.Time `json:"finished_at,omitzero"`
+	// FinishedAt is when its machine said it finished there, and
+	// HasFinalRow whether it said so with the task's row in Completed.
+	FinishedAt  time.Time `json:"finished_at,omitzero"`
+	HasFinalRow bool      `json:"final_row,omitempty"`
 }
 
 // Result is how the start of a task a machine took went, empty Error for
@@ -450,7 +452,7 @@ func (b *Board) report(machine string, report Report) error {
 	if !report.IsFinished {
 		return nil
 	}
-	placement.State, placement.FinishedAt = Finished, b.now().UTC()
+	placement.State, placement.FinishedAt, placement.HasFinalRow = Finished, b.now().UTC(), len(report.Task) > 0
 	data, err := json.Marshal(placement)
 	if err != nil {
 		return err
