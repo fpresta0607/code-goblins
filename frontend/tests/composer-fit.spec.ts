@@ -203,7 +203,10 @@ for (const [label, width, height, isTouch] of [["the desktop side panel", 1440, 
     test.use({ viewport: { width, height }, hasTouch: isTouch, isMobile: isTouch });
 
     test(`the box's controls and usage pies lie in one row inside its border, the model's name ${width === 360 ? "giving way" : "whole"}`, async ({ page }) => {
-      // Arrange: a Claude Code session in auto mode, its effort and usage known.
+      // Arrange: a Claude Code session in auto mode, its effort and usage
+      // known, its week read just now, since the board holds a reading fresh
+      // for an hour.
+      await page.clock.install({ time: new Date(WEEK.read_at) });
       const relay = await open(page, snapshot({ subscriptions: [WEEK] }), "rebase onto main", { ...PAGE, usage: USAGE });
       await openGoblin(page);
       relay.say({ type: "screen", asking: false, open: false, working: false, submission: "", mode: "auto mode" });

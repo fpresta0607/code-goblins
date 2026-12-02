@@ -351,3 +351,128 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+// The gate's temporary folder is every gate run's own, and nothing of the
+// gate's sweeps it, so the fleet's leaks there go by the machine temporary
+// folder's rule: named by temp_patterns, a day old, no process naming them.
+func TestSweepRemovesOldFleetTempFoldersFromTheGatesTemporaryFolder(t *testing.T) {
+	// Arrange
+	f := newSweepFixture(t)
+	gateTemp := t.TempDir()
+	leak := folder(t, filepath.Join(gateTemp, "fallow-audit-base-cache-1"), true)
+	used := folder(t, filepath.Join(gateTemp, "Test4567890"), true)
+	recent := folder(t, filepath.Join(gateTemp, "go-build9"), false)
+	foreign := folder(t, filepath.Join(gateTemp, "node-compile-cache"), true)
+	cfg := f.config(reap.Inventory{Processes: []reap.Process{selfProcess(t), {PID: 77, CommandLine: `pkg.test.exe -test.testlogfile=` + used + `\log`}}})
+	cfg.GateTemp = gateTemp
+
+	// Act
+	record := Sweep(context.Background(), cfg)
+
+	// Assert
+	if _, err := os.Stat(leak); !os.IsNotExist(err) {
+		t.Errorf("the old leak %s survived: %v; kept %+v", leak, err, record.Kept)
+	}
+	for _, kept := range []string{gateTemp, used, recent, foreign} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s was removed: %v", kept, err)
+		}
+	}
+}
+
+// A gate home that does not exist yet has no temporary folder, which is no
+// failure worth a note.
+func TestSweepNotesNothingForAGateTemporaryFolderNotMadeYet(t *testing.T) {
+	// Arrange
+	f := newSweepFixture(t)
+	cfg := f.config(reap.Inventory{Processes: []reap.Process{selfProcess(t)}})
+	cfg.GateTemp = filepath.Join(t.TempDir(), "never-made")
+
+	// Act
+	record := Sweep(context.Background(), cfg)
+
+	// Assert
+	if notes := strings.Join(record.Notes, "\n"); strings.Contains(notes, "never-made") {
+		t.Errorf("notes = %q, want nothing said of a gate temporary folder not made yet", notes)
+	}
+}
+
+// A temporary folder holding a git repository or a worktree linked to one is
+// kept, however old, while a checkout fallow audit linked to no repository,
+// whose .git file names a gitdir under itself that cannot exist, holds
+// nothing git keeps and goes like any other leak (#3025).
+func TestSweepTakesACheckoutLinkedToNoRepositoryAndKeepsARealOne(t *testing.T) {
+	cases := []struct {
+		name       string
+		gitFile    func(checkout, repository string) string
+		isGitDir   bool
+		shouldTake bool
+	}{
+		{
+			name:       "fallow's unregistered checkout",
+			gitFile:    func(checkout, _ string) string { return filepath.Join(checkout, ".git", "fallow-audit-unregistered") },
+			shouldTake: true,
+		},
+		{
+			name: "worktree of a repository moved away whose folder has the checkout's name",
+			gitFile: func(checkout, repository string) string {
+				return filepath.Join(filepath.Dir(repository), "moved", filepath.Base(checkout), ".git", "worktrees", filepath.Base(checkout))
+			},
+			shouldTake: false,
+		},
+		{
+			name:       "worktree of a repository that exists",
+			gitFile:    func(_, repository string) string { return repository },
+			shouldTake: false,
+		},
+		{
+			name: "worktree of a repository gone elsewhere",
+			gitFile: func(_, repository string) string {
+				return filepath.Join(filepath.Dir(repository), "gone", ".git", "worktrees", "x")
+			},
+			shouldTake: false,
+		},
+		{
+			name:       "relative gitdir",
+			gitFile:    func(_, _ string) string { return filepath.Join(".git", "fallow-audit-unregistered") },
+			shouldTake: false,
+		},
+		{
+			name:       "repository of its own",
+			isGitDir:   true,
+			shouldTake: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			f := newSweepFixture(t)
+			temp := t.TempDir()
+			checkout := filepath.Join(temp, "fallow-audit-base-cache-1")
+			repository := filepath.Join(t.TempDir(), "repo", ".git", "worktrees", "fallow")
+			if err := os.MkdirAll(repository, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(checkout, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.isGitDir {
+				folder(t, filepath.Join(checkout, ".git"), false)
+			} else if err := os.WriteFile(filepath.Join(checkout, ".git"), []byte("gitdir: "+tc.gitFile(checkout, repository)+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			folder(t, checkout, true)
+			cfg := f.config(reap.Inventory{Processes: []reap.Process{selfProcess(t)}})
+			cfg.TempDir = temp
+
+			// Act
+			record := Sweep(context.Background(), cfg)
+
+			// Assert
+			_, err := os.Stat(checkout)
+			if isTaken := os.IsNotExist(err); isTaken != tc.shouldTake {
+				t.Errorf("taken = %v, want %v; kept %+v, notes %v", isTaken, tc.shouldTake, record.Kept, record.Notes)
+			}
+		})
+	}
+}

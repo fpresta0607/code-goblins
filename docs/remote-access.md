@@ -113,6 +113,14 @@ The board shows the task waiting for that machine or for room on it, starting, r
 `goblins link cancel <task>` takes back a task still waiting, or one that did not start.
 A task the machine took stays there, until you remove that machine.
 
+Once the task runs, the machine tells the board at each check-in how it stands, as that machine's own board reads it.
+The board shows its goblin, what it is doing, its last report and its pull request, and says which machine it is on.
+The machine leaves out its folders, terminals and sessions, and hides anything that looks like a key.
+When the task finishes there, it moves to Completed here.
+Whether its pull request merged is always what the board itself reads from GitHub.
+A week later the board puts it away.
+If you later join that machine to another board, it tells that board nothing of the tasks it took for this one.
+
 ## Scrawl reviews
 
 Once Tailscale is on, **Scrawl reviews** shows under it, indented, as a switch
