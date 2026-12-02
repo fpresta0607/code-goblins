@@ -291,7 +291,7 @@ for (const width of [1440, 390]) {
     expect(Math.abs(below - above), "room under the report against room over it").toBeLessThanOrEqual(1);
   });
 
-  test(`a goblin's Task view at ${width}px keeps its harness, model and effort`, async ({ page }) => {
+  test(`a goblin's Task view at ${width}px keeps its harness, model and effort, and with no recorded reason no line says why`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     await open(page);
@@ -301,7 +301,9 @@ for (const width of [1440, 390]) {
     await header(page).getByRole("button", { name: "Task", exact: true }).click();
 
     // Assert
-    await expect(page.locator(".goblin-panel > .panel-task .panel-header-details")).toContainText("Claude Code · Opus 5.5 · xhigh");
+    const details = page.locator(".goblin-panel > .panel-task .panel-header-details");
+    await expect(details).toContainText("Claude Code · Opus 5.5 · xhigh");
+    await expect(details).not.toContainText("Why this model");
   });
 }
 
