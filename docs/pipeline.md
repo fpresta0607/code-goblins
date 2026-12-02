@@ -102,10 +102,11 @@ Policy v6 needs a no-mistakes build that applies launch selections.
 That is the fork at `https://github.com/fpresta0607/no-mistakes` with its pull request 5, and with pull request 4, b05697a, which v5's Codex arguments already need.
 A pi gate needs one more, the fork's pull request 10, which teaches the launch assertion to prove a `pi` selection, so a build without it accepts the Codex and Claude Code chains only.
 A gate whose reviewer or fixer runs apart from its primary needs the fork's pull request 310, bb78421, which pins those roles, so a build without it gates only a task whose roles all run on one lane.
-The install puts in the build of that fork `install.ps1` pins, commit `c4383b9`, the head of the fork's main, and each release builds and signs it beside its own programs.
+The install puts in the build of that fork `install.ps1` pins, commit `8e8f25f`, on the fork's main, and each release builds and signs it beside its own programs.
 That main carries pull requests 4 to 10, the fix that gives a gate daemon a temporary directory of its own that outlives the goblin that started it (pull request 32), and the fix that hands the Test step's correction turn the whole response an agent refused, not a snippet of it (pull request 31), and the fix that makes a review with no answer text name what pi ended on and rerun once, not twice (pull request 34).
 It also carries pull requests 46, 49, 52, 56, 60, 61 and 72, and the change that holds a repair round's rereview to what the fix changed, keeping the previous round's verdict on each file the fix left alone that no open finding names (pull request 79).
 It also carries pull request 345, which sets the variables an `axi run --agent-env` names for every agent and step command of that run and of the runs started from it.
+It also carries pull request 496, which lets an authored admission name a current agent selection for its successor while it proves the predecessor's original one.
 The checked-in `config/pipeline.json` is v7, which needs the same build.
 no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` refuses one switched to it.
 
@@ -145,7 +146,9 @@ Its path names it standing on its own, as a compiler, linter or stack trace prin
 Its base name before a colon or an opening parenthesis, at the start of a line or after whitespace, as a Go test failure prints `policy_test.go:42:`, names it only when the branch already changes a file in the same directory, the repository's root for a root-level file.
 A correction outside that scope, or one from another terminal, is refused before anything is sent, and the refusal names the CEO's `--admission-file` path.
 The driver then stops the parked run with native `axi abort`, reads its native terminal preflight, and writes the admission itself, beside the task's frozen policy, as `owner-admission-<run>.json`.
-That admission carries the run's own launch nonce, validation generation, intent and launch selection with today's trusted commit, and the task's frozen policy, so the correction is validated in the run's own validation family and every allowance the run spent stays spent.
+That admission carries the run's own launch nonce, validation generation and intent, and the task's frozen policy, so the correction is validated in the run's own validation family and every allowance the run spent stays spent.
+Its agents are the task's current harness, as a gate run's are: its `launch_assertion` is the launch selection `goblins pipeline run` would write at today's trusted commit, and the run's original selection goes beside it, as native stored it, in `predecessor_launch_assertion`, as proof only.
+So a correction still starts after the model or provider the run was launched on is gone, or after the task was switched to another harness.
 It goes through the same native `axi validate-authored --admission-file` and journal as the CEO's admission, and the task's status log records a `pipeline-owner-correction:` line with the run, step, findings and task.
 Anything wider, and every `validate-terminal`, stays the CEO's admission.
 
@@ -368,6 +371,8 @@ Unknown fields and trailing input are refused.
 Its `controller_policy` must exactly match this task's frozen policy hash, class and review cycles, as a controller assertion rather than proof of native historical policy.
 `historical_source_completeness` stays `unknown`; a clean candidate certifies none of the predecessor's missing dirty or untracked files.
 An unchanged terminal candidate also requires the native terminal protocol's independent `terminal_generation`, explicit `accept_unknown_source: true`, current trusted launch assertion and exact `source_anchors`.
+An authored admission's `launch_assertion` is its successor's own selection.
+It may differ from the predecessor's original one only when `predecessor_launch_assertion` carries that original selection exactly, as proof: without it native refuses any change to the original agent selection, and either refusal names the rule it applied.
 The driver checks task, project, canonical recorded worktree, branch, predecessor repository and exact full candidate commit/tree before delegating, requiring a clean worktree including untracked files and submodules; native atomically checks the immutable history, latest owner, original launch and intent, publication target, anchors and successor proof.
 Completed ordinary predecessors remain native-ineligible.
 To prevent a replaced input file from changing checked bindings, native receives a temporary byte-identical snapshot, deleted when the call ends.

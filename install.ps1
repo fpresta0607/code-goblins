@@ -587,9 +587,9 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     # publishes it beside them, and the install takes it from there, so no
     # unsigned program reaches a machine and moving the pin moves every
     # machine the next release installs.
-    $noMistakesVersion = "1.110.0-567-gc4383b9"
+    $noMistakesVersion = "1.110.0-821-g8e8f25f"
     $noMistakesRepository = "fpresta0607/no-mistakes"
-    $noMistakesCommit = "c4383b9728110729aa387af1a4890d1d4ba9ad78"
+    $noMistakesCommit = "8e8f25f8c0c50a2aef7959c578792ec7a2f12a36"
     # Every package this install fetches from npm, the skills CLI among
     # them, is pinned to an exact version, so a release upstream reaches
     # users only when it is pinned here. On 2026-10-06 the skills CLI 1.7.1
