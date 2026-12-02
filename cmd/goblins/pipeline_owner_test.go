@@ -555,6 +555,37 @@ func TestPipelineOwnerCorrectionRefusesAnythingElseBeforeStoppingTheRun(t *testi
 	}
 }
 
+// A task switched to a harness no gate can prove has its owner correction
+// refused before the parked run is stopped, naming the switch that fixes it.
+func TestPipelineOwnerCorrectionOnAHarnessWithNoGateIsRefusedBeforeStoppingTheRun(t *testing.T) {
+	// Arrange
+	h, nm, wt, _, native := ownerStage(t, "lint", 7)
+	ownerCommit(t, wt, map[string]string{"b.go": "b2\n"})
+	inGoblinTerminal(t, h.State, "task")
+	meta, err := state.ReadTaskMeta(h.State, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Harness = "gemini"
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", "lint-failure"}, &bytes.Buffer{})
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), `"gemini"`) || !strings.Contains(err.Error(), "goblins switch task --harness <harness>") {
+		t.Fatalf("error = %v, want one naming gemini and the switch to a gate harness", err)
+	}
+	if len(native.native) != 0 {
+		t.Fatalf("a refused correction reached native: %q", native.native)
+	}
+	if _, err := os.Stat(filepath.Join(meta.TaskTmp, "owner-admission-"+ownerRun+".json")); !os.IsNotExist(err) {
+		t.Fatalf("owner admission file stat = %v, want none written", err)
+	}
+}
+
 // A CI failure's correction goes back through the native handback, and the
 // owning goblin's resume of it is held to the same scope: a correction the
 // failure names is resumed, and any other, or a resume while the run is
