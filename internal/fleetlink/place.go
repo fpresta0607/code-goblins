@@ -1,7 +1,10 @@
 package fleetlink
 
 import (
+	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,12 +24,15 @@ import (
 // runsOnDir holds, for each project that does not run on this PC, where it
 // runs. reportsDir holds what each machine last said of a task it started,
 // and finishedDir the tasks that finished on their machines a while ago.
+// repliesDir holds the Overlord's replies to the cards those tasks raised,
+// until their machine takes them.
 const (
 	waitingDir  = "waiting"
 	placedDir   = "placed"
 	runsOnDir   = "runs-on"
 	reportsDir  = "reports"
 	finishedDir = "finished"
+	repliesDir  = "replies"
 )
 
 // Where a project's tasks run, besides the name of a paired machine. This PC
@@ -116,30 +122,61 @@ type Report struct {
 }
 
 // mostFollowing is the most started tasks a beat's answer asks a machine to
-// report on, and maxReport the most one report's row may hold, so a beat's
+// report on, and MaxReport the most one report's row may hold, so a beat's
 // call stays within maxBody.
 const (
 	mostFollowing = 16
-	maxReport     = 48 << 10
+	MaxReport     = 48 << 10
+)
+
+// Reply is the Overlord's reply, given on this board, to a card that a task
+// on another machine raised there: his press as this board took it, which
+// that machine's own board takes as if he had pressed it there. Error is
+// why the machine refused it, once it said.
+type Reply struct {
+	ID      string          `json:"id"`
+	Task    string          `json:"task"`
+	Action  json.RawMessage `json:"action"`
+	Machine string          `json:"machine,omitempty"`
+	At      time.Time       `json:"at,omitzero"`
+	Error   string          `json:"error,omitempty"`
+}
+
+// Replied is what a machine did with a reply it was sent: took it, or
+// refused it with why.
+type Replied struct {
+	ID    string `json:"id"`
+	Error string `json:"error,omitempty"`
+}
+
+// maxReply is the most one reply's press may hold, and mostReplies the most
+// replies a machine has not taken yet, so a beat's answer stays within
+// maxBody.
+const (
+	maxReply    = 20 << 10
+	mostReplies = 16
 )
 
 // beatCall is what a home that works for this board sends with each beat:
-// how it stands, the waiting task it takes, how its starts went, and how
-// the tasks it started stand.
+// how it stands, the waiting task it takes, how its starts went, how the
+// tasks it started stand, and what it did with the replies it was sent.
 type beatCall struct {
 	Reading
-	Take    []string `json:"take,omitempty"`
-	Results []Result `json:"results,omitempty"`
-	Reports []Report `json:"reports,omitempty"`
+	Take    []string  `json:"take,omitempty"`
+	Results []Result  `json:"results,omitempty"`
+	Reports []Report  `json:"reports,omitempty"`
+	Replied []Replied `json:"replied,omitempty"`
 }
 
 // beatAnswer is what the board answers a beat with: the tasks waiting for
-// the machine, those it took whose start the board has not heard of, and
-// those it started that the board follows until they finish.
+// the machine, those it took whose start the board has not heard of, those
+// it started that the board follows until they finish, and the Overlord's
+// replies to their cards.
 type beatAnswer struct {
 	Waiting   []string    `json:"waiting"`
 	Taken     []Placement `json:"taken"`
 	Following []string    `json:"following"`
+	Replies   []Reply     `json:"replies,omitempty"`
 }
 
 // RunsOn says where a project's tasks run: ThisPC, Automatic, or a paired
@@ -422,13 +459,22 @@ func (b *Board) placedOn(machine string) (beatAnswer, error) {
 		return cmp.Or(heardAt[one].Compare(heardAt[other]), strings.Compare(one, other))
 	})
 	answer.Following = answer.Following[:min(len(answer.Following), mostFollowing)]
+	replies, err := b.Replies()
+	if err != nil {
+		return beatAnswer{}, err
+	}
+	for _, reply := range replies {
+		if reply.Machine == machine && reply.Error == "" && slices.Contains(answer.Following, reply.Task) {
+			answer.Replies = append(answer.Replies, Reply{ID: reply.ID, Task: reply.Task, Action: reply.Action})
+		}
+	}
 	return answer, nil
 }
 
 // report keeps what machine says of a task it started: the row its own
 // board reads, and its end once the task finished there.
 func (b *Board) report(machine string, report Report) error {
-	if state.ValidTaskID(report.ID) != nil || len(report.Task) > maxReport {
+	if state.ValidTaskID(report.ID) != nil || len(report.Task) > MaxReport {
 		return nil
 	}
 	path := filepath.Join(b.Dir, placedDir, report.ID+".json")
@@ -500,7 +546,132 @@ func (b *Board) Prune(before time.Time) error {
 			return err
 		}
 	}
+	// A reply goes with its task, once the task no longer runs there.
+	replies, err := b.Replies()
+	if err != nil {
+		return err
+	}
+	for _, reply := range replies {
+		if !slices.ContainsFunc(placements, func(placement Placement) bool { return placement.ID == reply.Task && placement.State == Started }) {
+			if err := os.Remove(filepath.Join(b.Dir, repliesDir, replyFile(reply.ID))); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+// Reply keeps the Overlord's reply id to a card that task raised on the
+// machine it started on, for that machine to take at its next beat. The
+// same reply again changes nothing, and is refused once the machine refused
+// it, as another reply under its id is.
+func (b *Board) Reply(task, id string, action json.RawMessage) error {
+	if state.ValidTaskID(task) != nil || id == "" || len(id) > 128 || len(action) > maxReply {
+		return errors.New("a reply names its task and itself, and holds at most 20 KiB")
+	}
+	placement, err := b.read(filepath.Join(b.Dir, placedDir, task+".json"))
+	if errors.Is(err, os.ErrNotExist) || err == nil && placement.State != Started {
+		return fmt.Errorf("%s no longer runs on a machine that works for this board", task)
+	}
+	if err != nil {
+		return err
+	}
+	replies, err := b.Replies()
+	if err != nil {
+		return err
+	}
+	waiting := 0
+	for _, reply := range replies {
+		switch {
+		case reply.ID == id && (reply.Task != task || !bytes.Equal(reply.Action, action)):
+			return errors.New("this reply's id was already used for another reply")
+		case reply.ID == id && reply.Error != "":
+			return fmt.Errorf("%s did not take this answer: %s", reply.Machine, reply.Error)
+		case reply.ID == id:
+			return nil
+		case reply.Machine == placement.Machine && reply.Error == "":
+			waiting++
+		}
+	}
+	if waiting >= mostReplies {
+		return fmt.Errorf("%s has not taken the last %d replies yet. Send this one once it is back in reach", placement.Machine, mostReplies)
+	}
+	// His replies reach the machine in the order he gave them, even two
+	// given within the clock's one tick.
+	at := b.now().UTC()
+	if len(replies) > 0 && !at.After(replies[len(replies)-1].At) {
+		at = replies[len(replies)-1].At.Add(time.Nanosecond)
+	}
+	data, err := json.Marshal(Reply{ID: id, Task: task, Action: action, Machine: placement.Machine, At: at})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(b.Dir, repliesDir), 0o700); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(filepath.Join(b.Dir, repliesDir, replyFile(id)), data)
+}
+
+// Replies are the replies this board keeps, oldest first: those their
+// machine has not taken yet, and those it refused, until their task no
+// longer runs there.
+func (b *Board) Replies() ([]Reply, error) {
+	entries, err := os.ReadDir(filepath.Join(b.Dir, repliesDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	replies := []Reply{}
+	for _, entry := range entries {
+		data, err := fsx.ReadFile(filepath.Join(b.Dir, repliesDir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var reply Reply
+		if err := json.Unmarshal(data, &reply); err != nil {
+			return nil, fmt.Errorf("the reply %s cannot be read: %w", entry.Name(), err)
+		}
+		replies = append(replies, reply)
+	}
+	slices.SortFunc(replies, func(one, other Reply) int { return one.At.Compare(other.At) })
+	return replies, nil
+}
+
+// replied keeps what machine did with a reply it was sent: one it took
+// goes, and one it refused keeps why, for his card to say.
+func (b *Board) replied(machine string, replied Replied) error {
+	path := filepath.Join(b.Dir, repliesDir, replyFile(replied.ID))
+	data, err := fsx.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var reply Reply
+	if err := json.Unmarshal(data, &reply); err != nil {
+		return err
+	}
+	if reply.ID != replied.ID || reply.Machine != machine {
+		return nil
+	}
+	if replied.Error == "" {
+		return os.Remove(path)
+	}
+	reply.Error = bounded(replied.Error)
+	if data, err = json.Marshal(reply); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(path, data)
+}
+
+// replyFile is the file of reply id, named by its digest, since the board's
+// page chose the id.
+func replyFile(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:16]) + ".json"
 }
 
 // read reads a placement, which is taken once it left waitingDir.

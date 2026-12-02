@@ -666,6 +666,18 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A press on a card that a task on another machine raised goes to that
+	// machine, whose own board takes it.
+	if isElsewhere, err := h.Service.replyElsewhere(a); isElsewhere {
+		if err != nil {
+			apiError(w, 409, err.Error())
+			return
+		}
+		h.Service.publish(nil)
+		a.Status = "queued"
+		respond(w, 202, a)
+		return
+	}
 	var err error
 	if a.Kind == "review" {
 		a, err = h.Service.Store.QueueReview(a, h.Service.Options.CEO)

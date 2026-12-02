@@ -313,6 +313,7 @@ test("an answered review item is marked by whether its answer reached the asker"
   const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string][] = [
     ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded"],
     ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued"],
+    ["sent to the machine whose goblin raised it", { delivered: false, machine: "desk" }, [], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
     ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded"],
     ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
     ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],

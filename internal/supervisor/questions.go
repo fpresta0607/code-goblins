@@ -88,6 +88,9 @@ type Question struct {
 	// Mail is a message the question gives him to send himself, such as an
 	// email, which his card copies with one click.
 	Mail *Mail `json:"mail,omitempty"`
+	// Machine is the machine working for this board whose task asked, for a
+	// question it raised there; it is empty for this board's own.
+	Machine string `json:"machine,omitempty"`
 }
 
 func validQuestion(q Question) error {

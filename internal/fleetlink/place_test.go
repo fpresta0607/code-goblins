@@ -662,7 +662,7 @@ func TestTheBoardKeepsOnlyAMachinesWordOnItsOwnStartedTasks(t *testing.T) {
 			return Report{ID: "task", PlacedAt: at.Add(-time.Hour), Task: row, IsFinished: true}
 		}},
 		"a row too large": {machine: "desk", report: func(at time.Time) Report {
-			return Report{ID: "task", PlacedAt: at, Task: []byte(`"` + strings.Repeat("x", maxReport) + `"`)}
+			return Report{ID: "task", PlacedAt: at, Task: []byte(`"` + strings.Repeat("x", MaxReport) + `"`)}
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -746,6 +746,106 @@ func TestTasksThatFinishedLongAgoArePutAway(t *testing.T) {
 	}
 	if finishedErr != nil || putAway.ID != "old" || putAway.Brief != "" {
 		t.Errorf("old left %+v (%v), want a record that keeps it out of the queue, without its brief", putAway, finishedErr)
+	}
+}
+
+// The Overlord's replies on the board to the cards a task raised on its
+// machine reach that machine at its next beat, which takes each as its own
+// board takes his press, and the board hears how each went: one it took
+// goes, and one it refused keeps why. A reply for a task the machine did
+// not start for the board is refused.
+func TestTheOverlordsRepliesReachTheMachineWhoseTaskRaisedTheCard(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	f.started(t, desk, "lost")
+	if err := os.Remove(filepath.Join(desk.worker.Dir, tookDir, "lost.json")); err != nil {
+		t.Fatal(err)
+	}
+	var taken []string
+	desk.worker.Reply = func(task string, action json.RawMessage) error {
+		taken = append(taken, task+" "+string(action))
+		if strings.Contains(string(action), "MySQL") {
+			return errors.New("select one of the CEO's supplied choices")
+		}
+		return nil
+	}
+	for _, reply := range []struct{ task, id, action string }{
+		{"task", "answer-1", `{"text":"MySQL"}`},
+		{"task", "answer-2", `{"text":"Postgres"}`},
+		{"lost", "answer-3", `{"text":"Postgres"}`},
+	} {
+		if err := f.board.Reply(reply.task, reply.id, json.RawMessage(reply.action)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	desk.beat(t)
+	desk.beat(t)
+
+	// Assert
+	if want := []string{`task {"text":"MySQL"}`, `task {"text":"Postgres"}`}; !slices.Equal(taken, want) {
+		t.Errorf("the desk took %q, want %q", taken, want)
+	}
+	replies, err := f.board.Replies()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]string{}
+	for _, reply := range replies {
+		said[reply.ID] = reply.Error
+	}
+	if len(said) != 2 || said["answer-1"] != "select one of the CEO's supplied choices" || said["answer-3"] != "this machine did not start lost for the board" {
+		t.Errorf("the board keeps %q, want the refused replies alone, with why", said)
+	}
+}
+
+// The board keeps a reply only for a task started on a machine, and only as
+// many as the machine may hold before it takes them. One the machine
+// refused stays, without counting, while its task runs there.
+func TestTheBoardKeepsRepliesOnlyForTasksStartedElsewhere(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, nil)
+	f.started(t, desk, "task")
+	f.place(t, "waiting", "desk")
+	desk.worker.Reply = func(string, json.RawMessage) error { return errors.New("refused") }
+	if err := f.board.Reply("task", "refused", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	desk.beat(t)
+	desk.beat(t)
+
+	// Act
+	notStarted := f.board.Reply("waiting", "early", json.RawMessage(`{}`))
+	refusedAgain := f.board.Reply("task", "refused", json.RawMessage(`{}`))
+	var full error
+	for i := range mostReplies + 1 {
+		if full = f.board.Reply("task", fmt.Sprintf("answer-%d", i), json.RawMessage(`{}`)); full != nil {
+			break
+		}
+	}
+	sameAgain := f.board.Reply("task", "answer-0", json.RawMessage(`{}`))
+	otherUnderItsID := f.board.Reply("task", "answer-0", json.RawMessage(`{"text":"other"}`))
+
+	// Assert
+	if notStarted == nil || !strings.Contains(notStarted.Error(), "no longer runs on a machine") {
+		t.Errorf("a reply to a task not started there = %v, want it refused", notStarted)
+	}
+	if full == nil || !strings.Contains(full.Error(), "has not taken the last 16 replies") {
+		t.Errorf("a reply past what the desk may hold = %v, want it refused", full)
+	}
+	if refusedAgain == nil || refusedAgain.Error() != "desk did not take this answer: refused" {
+		t.Errorf("the refused reply again = %v, want it refused with why", refusedAgain)
+	}
+	if sameAgain != nil || otherUnderItsID == nil || !strings.Contains(otherUnderItsID.Error(), "already used for another reply") {
+		t.Errorf("the same reply again = %v and another under its id = %v, want the first kept and the second refused", sameAgain, otherUnderItsID)
+	}
+	replies, err := f.board.Replies()
+	if err != nil || len(replies) != mostReplies+1 || !slices.ContainsFunc(replies, func(reply Reply) bool { return reply.ID == "refused" && reply.Error == "refused" }) {
+		t.Errorf("the board keeps %d replies (%v), want %d with the refused one", len(replies), err, mostReplies+1)
 	}
 }
 
@@ -855,8 +955,8 @@ func TestAMachineWithARecordItCannotReadStillTellsOfItsOtherTasks(t *testing.T) 
 }
 
 // A machine paired with another board since works for that board alone:
-// what it took for the first is not told to the second, even under the
-// same name.
+// what it took for the first is neither told to nor answered from the
+// second, even under the same name.
 func TestAMachinePairedWithAnotherBoardKeepsTheFirstBoardsTasksToItself(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
@@ -866,6 +966,11 @@ func TestAMachinePairedWithAnotherBoardKeepsTheFirstBoardsTasksToItself(t *testi
 	desk.worker.Report = func(started map[string]time.Time) (map[string]Report, error) {
 		asked += len(started)
 		return nil, nil
+	}
+	var taken []string
+	desk.worker.Reply = func(task string, _ json.RawMessage) error {
+		taken = append(taken, task)
+		return nil
 	}
 	other := newFleet(t)
 	link, err := other.board.NewLink(boardOrigin)
@@ -877,13 +982,20 @@ func TestAMachinePairedWithAnotherBoardKeepsTheFirstBoardsTasksToItself(t *testi
 	}
 	desk.worker.Caller = other.caller
 	writeJSON(t, filepath.Join(other.board.Dir, placedDir, "task.json"), f.placed(t, "task"))
+	if err := other.board.Reply("task", "answer-1", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
 
 	// Act
 	desk.beat(t)
 	desk.beat(t)
 
 	// Assert
-	if asked != 0 {
-		t.Errorf("the desk told of %d tasks, want none", asked)
+	replies, err := other.board.Replies()
+	if err != nil || len(replies) != 1 || replies[0].Error != "this machine did not start task for the board" {
+		t.Errorf("the other board keeps %+v (%v), want its reply refused", replies, err)
+	}
+	if asked != 0 || len(taken) != 0 {
+		t.Errorf("the desk told of %d tasks and took replies for %q, want neither", asked, taken)
 	}
 }

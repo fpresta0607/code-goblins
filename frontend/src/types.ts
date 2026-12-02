@@ -639,6 +639,9 @@ export interface Review {
   // or null for any other item.
   document: ReviewDocument | null;
   state: string; answer: string; answer_id: string; delivered: boolean; reason: string; created_at: string; updated_at: string;
+  // machine is the machine working for this board whose task raised the
+  // item there, which takes his answer itself; "" for this board's own.
+  machine: string;
 }
 // A file delivered with goblins deliver: kind is set when its page shows it, and
 // download says its page offers it to download.
@@ -929,7 +932,7 @@ function itemLists(v: Record<string, unknown>) {
         document: r.document === undefined || r.document === null ? null : (({ name, size, kind, download }) => ({ name: string(name), size: number(size), kind: string(kind), download: download === true }))(object(r.document)),
         state: string(r.state), answer: string(r.answer), answer_id: string(r.answer_id), delivered: r.delivered === undefined ? false : boolean(r.delivered), reason: string(r.reason),
         answered_by: string(r.answered_by), answered_in: string(r.answered_in), window_closed_at: string(r.window_closed_at), revising_since: string(r.revising_since),
-        created_at: string(r.created_at), updated_at: string(r.updated_at) };
+        created_at: string(r.created_at), updated_at: string(r.updated_at), machine: string(r.machine) };
     }),
     runs: array(v.runs).map((value) => {
       const r = object(value);

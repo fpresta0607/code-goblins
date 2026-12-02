@@ -345,11 +345,13 @@ export function outcomeIcon(outcome: QuestionOutcome): IconName {
 // so only delivered says it arrived. An answer action that succeeded without
 // delivery was handed to the CEO because the goblin was replaced, one of a
 // goblin's items that awaits the CEO is being handed to it, and an answer
-// whose action has aged out of the snapshot is no longer recorded.
+// whose action has aged out of the snapshot is no longer recorded. An answer
+// to an item another machine raised is that machine's to record, so it is on
+// its way until that machine says its goblin has it.
 function answerOutcome(review: Review, actions: Action[]): "delivered" | "handed" | "handing" | "pending" | "failed" | "uncertain" | "unrecorded" {
   if (review.delivered) return "delivered";
   const action = actions.find((candidate) => candidate.id === review.answer_id);
-  if (!action) return "unrecorded";
+  if (!action) return review.machine ? "pending" : "unrecorded";
   if (action.status === "succeeded") return "handed";
   if (action.status === "failed" || action.status === "uncertain") return action.status;
   return review.task && action.awaiting === "the CEO" ? "handing" : "pending";

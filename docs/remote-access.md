@@ -116,10 +116,17 @@ A task the machine took stays there, until you remove that machine.
 Once the task runs, the machine tells the board at each check-in how it stands, as that machine's own board reads it.
 The board shows its goblin, what it is doing, its last report and its pull request, and says which machine it is on.
 The machine leaves out its folders, terminals and sessions, and hides anything that looks like a key.
-When the task finishes there, it moves to Completed here.
+When the task finishes there, it moves to Completed here, with its closed cards in History.
 Whether its pull request merged is always what the board itself reads from GitHub.
 A week later the board puts it away.
 If you later join that machine to another board, it tells that board nothing of the tasks it took for this one.
+
+The questions and reviews the goblin raises there show here as cards too.
+Your answer here goes to that machine at its next check-in, which takes it as if you had pressed it on its own board.
+If that machine refuses it, the card closes here and says why, and the question still waits for you on that machine.
+A review's Scrawl page opens here only when that machine has Scrawl reviews on.
+Otherwise its card shows without a link, and the page opens on that machine.
+A command to run, a sign-in or a key that a goblin there asks for stays a card on that machine's own board: commands run there, and secrets never cross machines.
 
 ## Scrawl reviews
 
