@@ -247,6 +247,9 @@ type Options struct {
 	// how long the machine has been awake, which its sleep does not move;
 	// nil reads the machine's (machineClocks).
 	Clocks func() (wall time.Time, awake time.Duration)
+	// Zone is the owner's time zone, which a scheduled ask's time of day is
+	// in. nil runs no scheduled asks, as in an example home.
+	Zone *time.Location
 }
 
 type Service struct {
@@ -266,6 +269,11 @@ type Service struct {
 	// each live goblin's failing calls (repeated_calls.go). Only that reading
 	// touches it.
 	repeatedCalls map[string]*callWatch
+	// scheduledAsks is the rules of goblins schedule as the fleet wakes'
+	// last reading found them, and scheduledAsksErr why it could not read
+	// them, which the board shows (scheduled_asks.go).
+	scheduledAsks    []ScheduledAsk
+	scheduledAsksErr error
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -1925,6 +1933,9 @@ type Snapshot struct {
 	// AFK is AFK mode, the Overlord's switch for running the fleet while he
 	// is away, as the board shows it.
 	AFK AFKView `json:"afk"`
+	// ScheduledAsks are the rules goblins schedule keeps, each with its next
+	// run and its last.
+	ScheduledAsks []ScheduledAsk `json:"scheduled_asks,omitempty"`
 	// Projects names each live GitHub project's repository on the board and
 	// the people active there.
 	Projects []ProjectPeople `json:"projects"`
@@ -1963,6 +1974,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.MergeTrains = append([]MergeTrainView{}, s.trains...)
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
+	}
+	out.ScheduledAsks = s.scheduledAsks
+	if s.scheduledAsksErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.scheduledAsksErr.Error())
 	}
 	history := append([]Task(nil), s.history...)
 	checked, checkedIdentity := s.registration, s.registrationIdentity

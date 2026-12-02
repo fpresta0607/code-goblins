@@ -130,6 +130,7 @@ commands:
   goblins runtime [--json]   what is running on this machine and who owns it: containers by owner, the local services stacks goblins holds for tasks, listening dev servers and whether each is safe to stop, machine headroom, each project's deploy target, and how to run each project locally
   goblins services up <project> --task <id> [--wait <duration>] | down <project> --task <id>   start the local services a project declares for a task's full-stack check, or share them with the tasks that hold them, only while memory and commit stay above the floor with their cost added, waiting up to --wait and saying why. down releases the hold, and the last release stops what goblins started and the engine when goblins started it
   goblins shared [--json]   read the gate daemon, the heavy-run line, the Docker engine and the Scrawl server as the supervisor last checked them: busy, never stopped, for a live daemon that missed a reply, whether to go, wait or ask, and who holds and waits on each; it only reads, under any harness, and starts, stops or restarts nothing
+  goblins schedule add|list|pause|resume|remove   keep the asks the supervisor wakes the CEO with on a schedule; a new rule starts paused, and a scheduled ask carries no authority to merge or deliver
   goblins sandbox run -- <program> [<argument>...]   for a task whose brief carries sandbox: needed, run the command in a container of its project's devcontainer image with only its worktree and scratch folder mounted and its .git link read-only, in the machine's heavy line as goblins gate turn runs it, and remove the container once it ended; exit 125 means it ran nowhere, never on the host instead, and goblins help sandbox says why it does
   goblins tickets <project> [--brief <file>] [--files <paths>] [--json]   read-only report of what others have in flight in the project's GitHub repository: whether it is collaborative, its active contributors, open issues, open and draft PRs with their files, and branches others pushed in the last 14 days; with --brief or --files it names the PRs, branches and issues that overlap that area
   goblins tickets <project> --allow-public-tickets   let the supervisor keep each task's ticket in the project's repository although it is public, where every issue is public; asked once per repository
@@ -143,6 +144,7 @@ commands:
   goblins afk on [--asked "<his words>"] | off [--asked "<his words>"] | status | report | log --kind <left|his|merge|deploy|migration|install|answer|other> --what "<what>" --evidence "<evidence>" [--link <url>] [--option "<choice>"]... [--recommend "<choice>"] [--run <command.ps1|command.sh> [--admin]] | strike --at <when> --reason "<why>" | settle --at <when> --how "<what became of it>"   AFK mode, the Supreme Overlord's switch for running the fleet while he is away: on and off are his, made from a terminal of his own and refused in a goblin's; the registered CEO makes them only at his ask, with --asked and his words quoted exactly, which the switch and the report keep; off prints the report of the stretch; status says who turned it on, what was decided so far and what is held for him; log is the registered CEO recording a decision it made under the authority, with its evidence, and a his line, a step only he can take, is the card goblins question or goblins run-request makes: with --run a run item, run as administrator with --admin, and otherwise two or more --option choices and a --recommend that is one of them; strike strikes a line it logged by mistake, and settle settles a line it left for him and saw to later, which is then never asked in the Command Center
   goblins allowance-floor [<claude|codex> <percent>]   say each provider's weekly allowance floor, the percent of its week the fleet keeps back (5 unless set), or set one in the home's config/fleet.json; 0 keeps none, so goblins run until the provider refuses
   goblins accounts [add <name> | sign-in <name>]   say each Claude account the home's config/fleet.json names and whether its folder holds a sign-in; add readies its own Claude Code folder, ~/.claude-<name>, sharing your conversations, skills and settings but never your sign-in, records it once the folder is ready, and raises the run card on which the Overlord signs it in; sign-in raises that card again. A Claude goblin then starts on the account with the most week left above its floor
+  goblins openrouter-cap [<monthly-usd> <task-usd> | off]   say the dollars goblins may spend over OpenRouter, or set them in the home's config/fleet.json: the month's cap past which the routing table's last resort lane takes no work, and one task's, past which its Pi goblin is told to stop at a safe point and ask; off takes them out, and with none set that lane takes no work
   goblins start-hook accept <task-id> <file> [--fleet]   accept a start hook a goblin's seal stopped once you judged it safe: the file, by its name, its exact content and the distribution whose RECORD installs it, for the goblins of the task's project, or of every project with --fleet; their seals let it through at every install from then on and still stop it once any of the three differs
   goblins merge-local <id>
   goblins cleanup <id> [--force-archive] [--keep-issue-open <issue>... --reason "<why>"]   return a finished task's worktree, every extra worktree it recorded and its scratch folder, refusing while any of them holds uncommitted work and keeping work that is not on the default branch as a local archive tag, and refusing while an issue the task names is open or gone on GitHub unless --keep-issue-open <issue> --reason "<why>" keeps it open, which the task records
@@ -230,6 +232,9 @@ type commandRuntime struct {
 	// a detached supervisor and a browser tab.
 	startServe func(home.Home) (<-chan struct{}, error)
 	openURL    func(string) error
+	// startSupervisor starts the supervisor goblins serve runs, with the
+	// options serve hands it.
+	startSupervisor func(context.Context, home.Home, supervisor.Options) (*supervisor.Service, error)
 	// openWindow shows the board in the desktop window, and returns
 	// errNoWindow when none sits beside this binary.
 	openWindow func(board, stateDir string, background bool) error
@@ -388,6 +393,9 @@ type commandRuntime struct {
 	// turnHold is how long goblins gate turn holds a heavy turn
 	// (heavyTurnHold).
 	turnHold verify.Hold
+	// lightByRecord is when goblins gate turn runs a command light by the
+	// line's records of it (isQuickByRecord).
+	lightByRecord recordedLight
 	// pushRun runs one check of goblins gate prepush in dir and returns its exit
 	// code, ending the check when its context ends. pushMemoryPoll is how
 	// often a run that waits for the memory floor reads memory again, and
@@ -619,6 +627,7 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		startSupervisor:    supervisor.Start,
 		startNativeCEO:     startNativeCEO,
 		attachNative:       attachNative,
 		nativeTerminalRuns: supervisor.NativeTerminalRuns,
@@ -648,6 +657,7 @@ func defaultCommandRuntime() commandRuntime {
 		gateWaitLimit:      time.Hour,
 		agentLineLimit:     gateAgentLineLimit,
 		turnHold:           verify.Hold{Work: turnWork, Idle: turnIdle, Cap: turnCap, Busy: turnBusy, Overtime: turnOvertime},
+		lightByRecord:      lightByRecord,
 		gateBudget:         gateBudget,
 		gateRun:            runGateCommand,
 		gateProgress:       5 * time.Second,
@@ -778,6 +788,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runAllowanceFloor(args[1:], stdout, stderr, runtime)
 	case "accounts":
 		return runAccounts(args[1:], stdout, stderr, runtime)
+	case "openrouter-cap":
+		return runOpenRouterCap(args[1:], stdout, stderr, runtime)
 	case "start-hook":
 		return runStartHook(args[1:], stdout, stderr, runtime)
 	case "home":
@@ -841,6 +853,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServices(args[1:], stdout, stderr, runtime)
 	case "shared":
 		return runShared(args[1:], stdout, stderr, runtime)
+	case "schedule":
+		return runSchedule(args[1:], stdout, stderr, runtime)
 	case "sandbox":
 		return runSandbox(args[1:], stdout, stderr, runtime)
 	case "runtime":

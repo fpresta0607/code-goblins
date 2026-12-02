@@ -1091,8 +1091,9 @@ var (
 	commandStdout = regexp.MustCompile(`(?s)<(local-command|bash)-(stdout|stderr)>(.*?)</(?:local-command|bash)-(?:stdout|stderr)>`)
 	// boardAnswer begins the words the board types for the Overlord's answer
 	// from the Command Center (internal/supervisor/questions.go and the
-	// items beside it), to a goblin after the CEO's stamp.
-	boardAnswer = regexp.MustCompile(`^(?:The Overlord answered |The Overlord changed the answer |User answer to CEO question |\d+ user answers to CEO questions)`)
+	// items beside it, reviews.go's answers to the CEO's review items among
+	// them), to a goblin after the CEO's stamp and to the CEO after his own.
+	boardAnswer = regexp.MustCompile(`^(?:The Overlord answered |The Overlord changed the answer |User answer to CEO question |\d+ user answers to CEO questions|Answer to (?:your|\S+'s) review item )`)
 	// These are the complete shapes emitted by gate_run_end.go and notify.go,
 	// after fleet.Stamp, rather than arbitrary sentences beginning with CEO.
 	runEndedNotice = regexp.MustCompile(`^Your run .+ ended with exit -?\d+ after [^;]+; read its output and carry on from it\.$`)
@@ -1167,6 +1168,12 @@ func promptSource(text string) (string, string) {
 		if strings.Contains(lower, "answered on your review page") || strings.Contains(lower, "answered on the page") || strings.Contains(lower, "answered on its page") {
 			return FromPage, words
 		}
+	}
+	// The board types each line to the CEO behind the Overlord's stamp
+	// (stampedForCEO in internal/supervisor/ceo.go), so an answer he gave
+	// reaches the CEO behind it and still reads as his answer (#3036).
+	if answer, isStampedHis := strings.CutPrefix(text, routing.OverlordPrefix); isStampedHis && boardAnswer.MatchString(answer) {
+		words = answer
 	}
 	switch {
 	case boardAnswer.MatchString(words):

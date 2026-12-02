@@ -67,6 +67,26 @@ const (
 	turnWork = 7 * time.Second
 )
 
+// recordedLight is when the line's own records make a run light (#3065): a
+// command whose last Runs runs in the same folder, at least one, each ended
+// by itself within Work having committed under Memory, runs light with Memory
+// as its estimate and Limit as its bound.
+type recordedLight struct {
+	Runs   int
+	Work   time.Duration
+	Memory uint64
+	Limit  time.Duration
+}
+
+// lightByRecord is the bound goblins gate turn goes by, which a test shortens.
+// In the line's records
+// of 2026-11-12 to 2026-12-02 on the Overlord's PC, 14 runs repeated a command
+// whose earlier runs in its folder took under a minute and 1 GiB, as cargo
+// fmt, ruff check and cargo test did, and they waited 5,440 seconds for a turn
+// in all, one cargo fmt that ran in a second 1,625 of them. Each took under
+// 90 seconds again, within the bound of twice the minute.
+var lightByRecord = recordedLight{Runs: 3, Work: time.Minute, Memory: 1 << 30, Limit: 2 * time.Minute}
+
 // statusControlCExit is the exit status of a console program Ctrl+C ended.
 const statusControlCExit = 0xC000013A
 
@@ -120,6 +140,11 @@ const gateTurnUsage = "usage: goblins gate turn [--as <name>] [--gate-run <run-i
 // memory covers its estimate, however many runs hold the slots or wait for
 // them (verify.Admission.IsLight), and is ended with everything it started
 // once it has run its bound, its execution limit, which its last line says.
+// A command the line's records show quick and small in this folder
+// (isQuickByRecord) runs light too, within the records' bound, unless it is a
+// gate's Test step, a low-priority run, starts Docker or WSL, or names more
+// memory or a shorter execution limit than that bound. When that bound ends
+// it, it says so and runs again at once in a full turn, whose end is the run's.
 //
 // With --detach the run is started again as a process of its own, hidden and
 // detached (detachGateTurn), and this one returns at once. The detached run
@@ -264,6 +289,21 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 			waiting(waited, fmt.Sprintf("%s; its command starts Docker, so its floor adds %.1f GB for Docker (%s) and %.1f GB for its own run", why, verify.Gigabytes(room), basis, verify.Gigabytes(estimate)))
 		}
 	}
+	isLightByRecord := false
+	if !executor.Admission.IsLight && request.gateRun == "" && !request.isLowPriority && !executor.Admission.IsDocker && !startsWSL(command) &&
+		request.memory <= runtime.lightByRecord.Memory && (request.executionLimit == 0 || request.executionLimit > runtime.lightByRecord.Limit) {
+		isQuick, err := isQuickByRecord(dir, command, runtime.lightByRecord)
+		if err != nil {
+			fmt.Fprintf(stderr, "goblins gate turn: the line's records of its command cannot be read, so it waits for a full turn: %s\n", oneLine(err))
+		}
+		if isQuick {
+			isLightByRecord = true
+			executor.Admission.IsLight = true
+			executor.Admission.Estimate = runtime.lightByRecord.Memory
+			executor.Admission.Budget = runtime.lightByRecord.Limit
+			executor.ExecutionLimit = runtime.lightByRecord.Limit
+		}
+	}
 	run := command
 	if request.gateRun != "" {
 		engine := sandboxDocker(runtime, stderr)
@@ -309,6 +349,7 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	// how the run ended.
 	waiting, stopWaiting := context.WithCancel(ctx)
 	defer stopWaiting()
+	ownTook := executor.Took
 	const (
 		waitUndecided int32 = iota
 		waitTurnTaken
@@ -343,23 +384,38 @@ func runGateTurnCommand(request gateTurnRequest, dir string, started time.Time, 
 	if err := processor.KeepToFleetThreads(); err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: the command runs on the processor threads this run was started on: %s\n", oneLine(err))
 	}
-	result, record, runError := executor.RunWithin(waiting, execx.Request{Dir: dir, Name: run[0], Args: run[1:], Env: environment}, 0)
-	// A command whose cleanup was not confirmed keeps the machine's line
-	// until it is, and this process is its only owner.
-	cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := executor.RetryCleanup(cleanup); err != nil {
-		fmt.Fprintf(stderr, "goblins gate turn: what its command left may not all have ended: %s\n", oneLine(err))
-	}
-	if record != "" {
-		if evidence, err := verify.LoadExecution(record); err == nil {
-			if leftovers := evidence.Measurement.Leftovers; len(leftovers) > 0 {
-				fmt.Fprintf(stderr, "goblins gate turn: its command left %s running after it exited, which the run ended\n", processNames(leftovers))
-			}
-			if spared := evidence.Measurement.Spared; len(spared) > 0 {
-				fmt.Fprintf(stderr, "goblins gate turn: its command started %s, which serves the whole machine, so the run left it running\n", processNames(spared))
+	runOnce := func(ctx context.Context) (execx.Result, string, error) {
+		result, record, runError := executor.RunWithin(ctx, execx.Request{Dir: dir, Name: run[0], Args: run[1:], Env: environment}, 0)
+		// A command whose cleanup was not confirmed keeps the machine's line
+		// until it is, and this process is its only owner.
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := executor.RetryCleanup(cleanup); err != nil {
+			fmt.Fprintf(stderr, "goblins gate turn: what its command left may not all have ended: %s\n", oneLine(err))
+		}
+		if record != "" {
+			if evidence, err := verify.LoadExecution(record); err == nil {
+				if leftovers := evidence.Measurement.Leftovers; len(leftovers) > 0 {
+					fmt.Fprintf(stderr, "goblins gate turn: its command left %s running after it exited, which the run ended\n", processNames(leftovers))
+				}
+				if spared := evidence.Measurement.Spared; len(spared) > 0 {
+					fmt.Fprintf(stderr, "goblins gate turn: its command started %s, which serves the whole machine, so the run left it running\n", processNames(spared))
+				}
 			}
 		}
+		return result, record, runError
+	}
+	result, record, runError := runOnce(waiting)
+	// A light run its records gave that its bound ended runs again at once in
+	// a full turn. The light turn met the run's wait, so the full turn has none.
+	if isLightByRecord && errors.Is(runError, verify.ErrLimit) && !isInterrupted.Load() {
+		fmt.Fprintf(stderr, "goblins gate turn: the light run its records gave it outlived its bound of %s, so it runs again in a full turn; execution record: %s\n", executor.ExecutionLimit, record)
+		executor.Admission.IsLight = false
+		executor.Admission.Estimate, executor.Admission.Budget = request.memory, 0
+		executor.ExecutionLimit = request.executionLimit
+		executor.Monitor.Hold = heavyTurnHold(run, false, request.executionLimit, runtime.turnHold, stderr)
+		executor.Took = ownTook
+		result, record, runError = runOnce(ctx)
 	}
 	if err := verify.PruneExecutions(time.Now()); err != nil {
 		fmt.Fprintf(stderr, "goblins gate turn: old execution records could not all be removed: %s\n", oneLine(err))
@@ -437,6 +493,25 @@ func heavyTurnHold(run []string, isDocker bool, executionLimit time.Duration, tu
 		}
 	}
 	return hold
+}
+
+// isQuickByRecord says whether the line's records show command quick and
+// small in dir by bound (#3065): its last bound.Runs runs there, at least
+// one, each ended by itself with an exit code, within bound.Work, having
+// committed under bound.Memory. A run still going, or one its limit, its
+// hold or the machine's memory ended, shows nothing quick.
+func isQuickByRecord(dir string, command []string, bound recordedLight) (bool, error) {
+	runs, err := verify.RecentRuns(dir, command, bound.Runs)
+	if err != nil || len(runs) == 0 {
+		return false, err
+	}
+	for _, run := range runs {
+		measured := run.Measurement
+		if measured.State != verify.Completed || run.ExitCode == nil || measured.WallSeconds >= bound.Work.Seconds() || measured.Usage.PeakCommitBytes == 0 || measured.Usage.PeakCommitBytes >= bound.Memory {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // gateTestBinding is what a gate's Test step is bound to by its project's

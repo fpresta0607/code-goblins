@@ -289,7 +289,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		remoteSetting = remote
 		link, worker = homeLink(h, remote.Self, spawnFromBoard, nil)
 	}
-	s, err := supervisor.Start(ctx, h, supervisor.Options{
+	s, err := runtime.startSupervisor(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
 		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
@@ -329,6 +329,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		Defender: runtime.readDefender,
 		// The shared services' check only reads them, as goblins shared does.
 		Shared: sharedProbes(*example, execx.OSRunner{}),
+		Zone:   scheduleZone(*example),
 		// A credential request's card saves through the store goblins auth store
 		// writes, and its refresh is goblins auth store's own.
 		Credentials:        auth.OpenStore,
