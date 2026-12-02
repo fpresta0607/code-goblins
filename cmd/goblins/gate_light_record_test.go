@@ -16,13 +16,13 @@ import (
 
 // pastRun is a run of a command the line's records keep: how long ago it
 // was created, how it ended, how long it ran and the most it committed, and
-// whether it was refused before its command started.
+// the status of one whose command never started, which has no exit code.
 type pastRun struct {
-	ago       time.Duration
-	state     verify.ExecutionState
-	wall      time.Duration
-	peak      uint64
-	isRefused bool
+	ago    time.Duration
+	state  verify.ExecutionState
+	wall   time.Duration
+	peak   uint64
+	status string
 }
 
 // quick is a past run that ended by itself in a second having committed
@@ -34,7 +34,13 @@ func quick(ago time.Duration) pastRun {
 // refused is a run whose wait for its turn was refused, as one whose --wait
 // ran out or that was interrupted before its command started.
 func refused(ago time.Duration) pastRun {
-	return pastRun{ago: ago, state: verify.Interrupted, isRefused: true}
+	return pastRun{ago: ago, state: verify.Interrupted, status: "not_started"}
+}
+
+// killed is a run whose process was ended outright while it waited in line,
+// which leaves its record pending.
+func killed(ago time.Duration) pastRun {
+	return pastRun{ago: ago, state: verify.Queued, status: "pending"}
 }
 
 // keepPastRuns keeps in the store of slots a record of each run, of command
@@ -48,8 +54,8 @@ func keepPastRuns(t *testing.T, slots, dir string, command []string, runs ...pas
 	for _, run := range runs {
 		exit := 0
 		status, exitCode := "passed", &exit
-		if run.isRefused {
-			status, exitCode = "not_started", nil
+		if run.status != "" {
+			status, exitCode = run.status, nil
 		}
 		id := rand.Text()
 		record := verify.ExecutionRecord{Version: 1, ID: id, Root: dir, Command: command, Created: time.Now().Add(-run.ago).UTC(), Status: status, ExitCode: exitCode,
@@ -66,8 +72,8 @@ func keepPastRuns(t *testing.T, slots, dir string, command []string, runs ...pas
 
 // A command whose last runs in the same folder the line's records show
 // ended by themselves in under a minute and 1 GiB runs light beside a heavy
-// run that holds the line, whatever waits of it were refused before its
-// command started. Any other waits for the slot as before, and given a wait
+// run that holds the line, whatever waits of it were refused or killed before
+// its command started. Any other waits for the slot as before, and given a wait
 // takes no turn (#3065).
 func TestGateTurnRunsACommandItsRecordsShowQuickAsALightTurn(t *testing.T) {
 	for _, test := range []struct {
@@ -82,6 +88,7 @@ func TestGateTurnRunsACommandItsRecordsShowQuickAsALightTurn(t *testing.T) {
 		{name: "its last runs here were quick and small", runs: []pastRun{quick(3 * time.Hour), quick(2 * time.Hour), quick(time.Hour)}, wantLight: true},
 		{name: "one quick run here", runs: []pastRun{quick(time.Hour)}, wantLight: true},
 		{name: "a wait refused after its quick runs", runs: []pastRun{quick(3 * time.Hour), quick(2 * time.Hour), refused(time.Hour), refused(time.Minute)}, wantLight: true},
+		{name: "a wait killed after its quick runs", runs: []pastRun{quick(3 * time.Hour), quick(2 * time.Hour), killed(time.Hour)}, wantLight: true},
 		{name: "a slow run before its last three", runs: []pastRun{{ago: 4 * time.Hour, state: verify.Completed, wall: 20 * time.Minute, peak: 50 << 20}, quick(3 * time.Hour), quick(2 * time.Hour), quick(time.Hour)}, wantLight: true},
 		{name: "no run in the records"},
 		{name: "its quick runs were in another folder", runs: []pastRun{quick(time.Hour)}, isOtherFolder: true},

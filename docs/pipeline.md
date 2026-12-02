@@ -714,7 +714,8 @@ At its bound it is ended with everything it started, and exits 124 with a last l
 A `goblins gate turn` run whose command the line's records show quick and small runs light without `--light` (#3065).
 The records are the line's own execution records in the report store, of the same command, word for word, in the same working folder.
 Its last three runs there, or as many as there are and at least one, must each have ended by itself with an exit code in under a minute, having committed under 1 GiB.
-A record whose command never started, as one refused or interrupted while it waited for its turn, is no run of the command and is not counted.
+A record whose command never started is no run of the command and is not counted.
+That is a record refused before its command started, at the end of its wait or on an interrupt, and one still pending in line or admitted, as a wait whose process was ended outright leaves it.
 It then runs light, expected to use 1 GiB and bounded at 2 minutes.
 A gate's Test step, a `--low-priority` run, a run that starts Docker or WSL, and one that names more `--memory` than 1 GiB or an `--execution-limit` of 2 minutes or less wait for a slot as before.
 When the 2 minutes end it, the run says so on standard error and runs its command again at once in a full turn, whose end and exit code are the run's.
