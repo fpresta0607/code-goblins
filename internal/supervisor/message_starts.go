@@ -111,7 +111,7 @@ func (s *Service) startGoblinForMessage(a Action) (Evaluation, error) {
 	case isRoomWait && time.Since(a.CreatedAt) > messageWait:
 		s.starts.Unlock()
 		return Evaluation{}, s.messageToCEO(a, task+" had no room to start for "+messageWait.String()+": "+tried.said)
-	case isRoomWait && time.Since(tried.at) < messageStartRetry, s.launching() != "", s.isCEOComingBack, s.isRestartingPC():
+	case isRoomWait && time.Since(tried.at) < messageStartRetry, s.launching() != "", s.isCEOComingBack, s.isStoppingFleet():
 		s.starts.Unlock()
 		return startingFor(task), ErrDeferred
 	}
@@ -179,7 +179,7 @@ func (s *Service) startCEOForMessage(a Action) (Evaluation, error) {
 	tried, isTried := s.messageStarts[""]
 	isOwn := isTried && tried.message == a.ID
 	switch {
-	case isOwn && !tried.isDone, s.isCEOComingBack, s.isRestartingPC():
+	case isOwn && !tried.isDone, s.isCEOComingBack, s.isStoppingFleet():
 		s.starts.Unlock()
 		return startingFor("the CEO"), ErrDeferred
 	case isOwn && tried.said != "":

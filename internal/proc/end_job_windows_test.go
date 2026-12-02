@@ -130,6 +130,32 @@ func TestEndJobBesideAMachineServiceNamesAMemberItMayNotReadWhenItsBoundRunsOut(
 	}
 }
 
+// A quit ends every process in the fleet's job but the supervisor, a machine
+// service among them, since the fleet started it, and the supervisor runs on.
+func TestEndJobButEndsEveryMemberButTheOneItKeeps(t *testing.T) {
+	// Arrange
+	job, pids, held := standinJob(t, "supervisor", "worker", "com.docker.standin")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	// Act
+	ended, err := proc.EndJobBut(ctx, job, pids["supervisor"])
+
+	// Assert
+	var endedPIDs []int
+	for _, process := range ended {
+		endedPIDs = append(endedPIDs, process.PID)
+	}
+	want := []int{pids["worker"], pids["com.docker.standin"]}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(endedPIDs, want) {
+		t.Fatalf("EndJobBut ended %v, %v, want %v", endedPIDs, err, want)
+	}
+	if event, err := windows.WaitForSingleObject(held["supervisor"], 0); err != nil || event != uint32(windows.WAIT_TIMEOUT) {
+		t.Errorf("the member it keeps ended (%d, %v)", event, err)
+	}
+}
+
 // A goblin's stop reads the jobs its terminal's host held (proc.HoldJobs)
 // and ends their processes one by one beside a machine service, so the read
 // names a process Windows still holds in a job but lists no more, as it does

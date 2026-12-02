@@ -966,7 +966,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   // whose detached worktree holds typing says why its messages wait, in the
   // gate's words.
   const detachedWhy = live?.held ? detachedHoldReason(live.held) : "";
-  const queueNote = detachedWhy ? `Detached worktree. Send to queue while typing is held: ${detachedWhy}.` : "";
+  const queueNote = detachedWhy ? `Working copy on no branch. Send to queue while typing is held: ${detachedWhy}.` : "";
   const notes: Record<NoteSource, string> = { adding: adding ? "Adding " + (adding > 1 ? adding + " files" : "the file") + "…" : "",
     feedback: live?.feedback ?? "", dictation: dictation.note, queue: queueNote };
   const note = NOTE_SOURCES.map((source) => notes[source]).find(Boolean) ?? "";
