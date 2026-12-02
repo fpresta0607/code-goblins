@@ -33,7 +33,8 @@ Details:
 ```
 
 The Command Center shows its title as the card's heading and the rest as body text: a blank line starts a paragraph, a `- ` line is a bullet, `**text**` is bold, and anything else, markup included, is shown exactly as written.
-Other always accepts a written answer, and no answer is selected automatically.
+One press of a choice on his card sends it, and keys 1 to 4 send the first four.
+Other always accepts a written answer, sent with its own Send, and no answer is selected automatically.
 Run publication from the registered primary session's shell and reuse the same ID/content for an uncertain retry.
 Everything that speaks for the CEO on the board (`goblins question`, `goblins review` without `--task` and its `--withdraw`, `--clear`, `goblins deliver` without `--task`, and `goblins answer`) reaches the supervisor only over its pipe, which proves the sender is the registered CEO process, so it needs `goblins serve` running and fails with `start goblins serve` otherwise; nothing falls back to a file.
 A goblin's own items still go through the inboxes and always show as that goblin's: an item in an inbox that claims to be the CEO's is refused and named on the board, whatever identity it carries.
