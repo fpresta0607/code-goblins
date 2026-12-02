@@ -115,43 +115,56 @@ test("controlled and persistent Disclosures share the caret while retaining only
   await expectDisclosure(page, "#controlled", false);
 });
 
-for (const who of ["goblin", "CEO"]) {
-  test(`${who}'s panel selector switches between its conversation and its task view and keeps an unsaved choice`, async ({ page }) => {
-    const { posts } = await preparePanel(page, who);
-    const switcher = page.locator(".panel-view-switch");
-    const chat = switcher.getByRole("button", { name: "Chat", exact: true });
-    const task = switcher.getByRole("button", { name: "Task", exact: true });
-    const harness = page.locator("details.harness");
+test("goblin's panel selector switches between its conversation and its task view and keeps an unsaved choice", async ({ page }) => {
+  const { posts } = await preparePanel(page);
+  const switcher = page.locator(".panel-view-switch");
+  const chat = switcher.getByRole("button", { name: "Chat", exact: true });
+  const task = switcher.getByRole("button", { name: "Task", exact: true });
+  const harness = page.locator("details.harness");
 
-    // preparePanel left the panel on its task view, so the conversation is
-    // one press away, and the task view is reached by the keyboard too.
-    await chat.click();
-    await expect(chat).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".goblin-panel > .panel-task")).toBeHidden();
-    await task.focus();
-    await page.keyboard.press("Enter");
-    await expect(task).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
-    await expectDisclosure(page, "details.harness", false);
-    await harness.locator("> summary").click();
-    await expectDisclosure(page, "details.harness", true);
-    if (who === "goblin") await harness.getByRole("combobox", { name: "Harness", exact: true }).selectOption("codex");
-    else {
-      await harness.getByRole("button", { name: "Harness: Claude Code" }).click();
-      await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
-    }
+  // preparePanel left the panel on its task view, so the conversation is
+  // one press away, and the task view is reached by the keyboard too.
+  await chat.click();
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeHidden();
+  await task.focus();
+  await page.keyboard.press("Enter");
+  await expect(task).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
+  await expectDisclosure(page, "details.harness", false);
+  await harness.locator("> summary").click();
+  await expectDisclosure(page, "details.harness", true);
+  await harness.getByRole("combobox", { name: "Harness", exact: true }).selectOption("codex");
 
-    await chat.click();
-    await expect(chat).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".goblin-panel > .panel-task")).toBeHidden();
-    await task.click();
-    await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
-    await expectDisclosure(page, "details.harness", true);
-    if (who === "goblin") await expect(harness.getByRole("combobox", { name: "Harness", exact: true })).toHaveValue("codex");
-    else await expect(harness.getByRole("button", { name: "Harness: Codex" })).toBeVisible();
-    expect(posts).toEqual([]);
-  });
-}
+  await chat.click();
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeHidden();
+  await task.click();
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
+  await expectDisclosure(page, "details.harness", true);
+  await expect(harness.getByRole("combobox", { name: "Harness", exact: true })).toHaveValue("codex");
+  expect(posts).toEqual([]);
+});
+
+// The CEO's harness lives in Settings' CEO tab, where harness-section.spec.ts
+// proves an unsaved pick survives a look at another tab.
+test("CEO's panel selector switches between its conversation and its task view, which has no Harness section", async ({ page }) => {
+  const { posts } = await preparePanel(page, "CEO");
+  const switcher = page.locator(".panel-view-switch");
+  const chat = switcher.getByRole("button", { name: "Chat", exact: true });
+  const task = switcher.getByRole("button", { name: "Task", exact: true });
+
+  await chat.click();
+  await expect(chat).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeHidden();
+  await task.focus();
+  await page.keyboard.press("Enter");
+
+  await expect(task).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
+  await expect(page.locator("details.harness")).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
 
 // The panel's one portalled question. The question before a browser login is
 // forgotten left the panel with its connectors (#2303) and is proved on the

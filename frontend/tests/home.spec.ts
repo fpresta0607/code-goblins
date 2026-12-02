@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./site";
+import { expect, openSettings, test, type Page } from "./site";
 import { at, box, field, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
 
 // Home (#3053), his focused chat with the CEO and the view the board opens
@@ -404,8 +404,8 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   await expect(page.locator(".task-board")).toBeVisible();
 
   // Act: the brand, the phone's way to Home, since its bar has room for
-  // three views alone.
-  await expect(views(page).getByRole("button")).toHaveText(["Board", "Orchestration", "Connectors"]);
+  // two views beside the cog alone.
+  await expect(views(page).getByRole("button")).toHaveText(["Board", "Orchestration"]);
   await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
 
   // Assert
@@ -434,19 +434,23 @@ test("on a phone the Board chosen from Home's menu after the brand brought Home 
   await expect(page.locator("#panel-title")).toHaveCount(0);
 });
 
-test("on a phone the brand brings Home's conversation and box back from the Connectors page chosen from its menu", async ({ page }) => {
-  // Arrange: the Connectors page from Home's menu, which puts the CEO's
-  // panel away so the page shows.
+test("on a phone Connectors opens in Settings over Home, and closing Settings leaves Home's conversation and box", async ({ page }) => {
+  // Arrange: Home on a phone, whose menu has no Connectors, since Connectors
+  // is a tab of Settings (#3041).
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, board());
+  await expect(conversation(page)).toContainText("Read the brief");
   await page.locator(".topbar").getByRole("button", { name: "Views", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Connectors", exact: true }).click();
-  await expect(views(page).getByRole("button", { name: "Connectors", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("menuitem")).toHaveText(["Board", "Orchestration"]);
+  await page.keyboard.press("Escape");
 
   // Act
-  await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
+  const settings = await openSettings(page, "Connectors");
+  await expect(settings.getByRole("tabpanel", { name: "Connectors" })).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Assert
+  await expect(settings).toHaveCount(0);
   await expect(conversation(page)).toContainText("Read the brief");
   await expect(box(page, "CEO")).toBeVisible();
 });

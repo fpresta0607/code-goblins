@@ -7,7 +7,6 @@ import { useItemState } from "./use-item-state";
 import { useTaskClicks } from "./use-task-clicks";
 import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
-import { ConnectorsPage } from "./connectors-page";
 import { HomeCeo } from "./home-ceo";
 import { HomeCrew } from "./home-crew";
 import { HOME_PANELS, HomePanelRow, type HomePanelName } from "./home-panel-row";
@@ -32,6 +31,7 @@ import { CEO_KEY, MAXIMIZED_KEYS, ceoView, firstOpen, maximizedFor, maximizedVie
 import { useSwitchKeys } from "./useSwitchKeys";
 import { missingPageAction, unsentComment, updateAction } from "./boardUpdate";
 import { boardPage, usePageMissing } from "./board-page";
+import type { SettingsTab } from "./settings-panel";
 import { useWindowMove } from "./useWindowMove";
 import { useAppBadgeRenewal } from "./use-app-badge-renewal";
 import { updateSucceededRecently } from "./update-progress";
@@ -72,6 +72,7 @@ const TerminalDeck = boardPage(() => import("./TerminalDeck").then((module) => m
 // arrive the first time it is shown.
 const Orchestration = boardPage(() => import("./Orchestration").then((module) => module.Orchestration), "Orchestration");
 const Lineage = boardPage(() => import("./Lineage").then((module) => module.Lineage), "Orchestration");
+const SettingsPanel = boardPage(() => import("./settings-panel").then((module) => module.SettingsPanel), "Settings");
 // Home's Diagnostics panel arrives the first time it opens (#3121).
 const DiagnosticsPanel = boardPage(() => import("./diagnostics-panel").then((module) => module.DiagnosticsPanel), "Diagnostics");
 // The build this tab last reloaded onto the supervisor's because a page could
@@ -120,7 +121,7 @@ const BOARD_LAYOUT_KEY = "ceo-board-layout";
 // tests/kanban-board.spec.ts holds to this number.
 const KANBAN_NEEDS_OVER = 960;
 // The icon of each view in Home's menu on a phone.
-const VIEW_ICONS = { Board: "kanban", Orchestration: "arrange", Connectors: "plug" } as const;
+const VIEW_ICONS = { Board: "kanban", Orchestration: "arrange" } as const;
 
 export function App() {
   const [windowFeedback, showWindowFeedback] = useClickFeedback();
@@ -135,7 +136,7 @@ export function App() {
   const afkToggle = useAfkToggle(snapshot?.instance ?? "");
   // Home, his focused chat with the CEO, is the view the board opens on
   // (#3053, the Overlord, 2026-12-01: "Yes, Home opens first").
-  const [view, setView] = useState<"Home" | "Board" | "Orchestration" | "Connectors">("Home");
+  const [view, setView] = useState<"Home" | "Board" | "Orchestration">("Home");
   const [boardLayout, setBoardLayout] = useState<BoardLayout>(() => stored(BOARD_LAYOUT_KEY) === "stacked" ? "stacked" : "kanban");
   const nextLayout: BoardLayout = boardLayout === "kanban" ? "stacked" : "kanban";
   const [commandFocus, setCommandFocus] = useState<CommandFocus | null>(null);
@@ -203,6 +204,9 @@ export function App() {
     if (tourDue) store(VOICE_HINT_KEY, "dismissed");
   }, [tourDue]);
   const [touring, setTouring] = useState(false);
+  // The Settings tab shown, from the cog or a goblin's Connectors link, while
+  // Settings is open.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   // awaitingStart is the Start the Overlord made, until its task is up or a
   // snapshot of it shows it failed.
   const [awaitingStart, setAwaitingStart] = useState<AcceptedStart | null>(null);
@@ -518,8 +522,7 @@ export function App() {
   if ((terminalShown || messagesShown) && !terminalOpened) setTerminalOpened(true);
   if (boxOnScreen && messagesSource && messagesSource !== messagesOpened) setMessagesOpened(messagesSource);
   useSwitchKeys(snapshot ? switchOrder(snapshot.tasks) : [], ceoShown ? CEO_KEY : task?.id || "", switchTo);
-  // The panel beside the Connectors page keeps the choices it has beside the
-  // Board.
+  // The CEO's panel on Home keeps the choices it has beside the Board.
   const paneBeside = view === "Orchestration" ? "Orchestration" : "Board";
   const maximizeView = maximizedView(paneBeside, shownView);
   const maximized = maximizedFor(maximizedChoice[maximizeView]);
@@ -562,17 +565,6 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  // The Connectors page, from the top bar or from a goblin's task panel. A
-  // panel that covers the canvas, maximized or filling a phone, is closed so
-  // the page shows.
-  const openConnectors = () => {
-    setView("Connectors");
-    if (panelWide || fillsPhone) setPaneOpen(false);
-  };
-  // The Connectors page has no task to choose, so the placeholder that asks
-  // for one is not drawn beside it: the page keeps the canvas whole until a
-  // panel has something to show.
-  const paneShown = paneOpen && (view !== "Connectors" || showsPanel);
   // choose shows the view he picked from the top bar, or from Home's menu on
   // a phone. Home is the CEO's panel with the keyboard in its box, but a
   // phone's keyboard would cover it, so there Home takes none, and a phone's
@@ -585,7 +577,7 @@ export function App() {
       setPaneOpen(true);
       if (!compact) keyboardTo(CEO_KEY, true);
     }
-    if (name === "Connectors") openConnectors(); else setView(name);
+    setView(name);
   };
   // Home shows once the board has its snapshot. Until then the canvas says
   // it is connecting under the usual top bar, and on Home it draws nothing
@@ -616,9 +608,9 @@ export function App() {
   const isHomeDivided = !compact && homeShown.length > 0;
   const isHomeCovered = compact && homeShown.length > 0;
   const homeTerminal = homeShown.includes("Terminal");
-  const divided = paneShown && !panelWide && !compact && !isHome;
+  const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = isHomeDivided ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${trackBetween(homeWidth, gridMinimum(homeShown.length), MIN_HOME_CHAT)}` }
-    : panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
+    : panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
   // own, beside the board; a refusal says so beside the control for a moment.
   const shownWindow = snapshot && (terminalShown || messagesShown) && !child ? windowTarget(snapshot, ceoShown, selected ? task : undefined) : null;
@@ -672,27 +664,31 @@ export function App() {
     notice: windowFeedback && <span className="window-feedback"><ClickFeedback text={windowFeedback} /></span>,
   };
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
-    if (event.key === "Escape" && paneShown && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
+    if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
     <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
       {phoneHome && snapshot ? <>
-        <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration", "Connectors"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
+        <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
         <HomeCeo snapshot={snapshot} onBack={selected ? () => choose("Home") : undefined} />
       </> : <>
         {/* The brand opens Home in this page, and on a phone, whose bar
-            has no room for a fourth view, it is the way to Home. */}
+            has no room for a third view beside the cog, it is the way to Home. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
           {snapshot?.example && <span className="example-label">Example workspace</span>}
         </a>
         <div className="view-switch" role="group" aria-label="Workspace view">
-          {(compact ? ["Board", "Orchestration", "Connectors"] as const : ["Home", "Board", "Orchestration", "Connectors"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
+          {(compact ? ["Board", "Orchestration"] as const : ["Home", "Board", "Orchestration"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
         </div>
       </>}
       <div className="topbar-controls">
-        {/* A small screen has no room for the tour's button, nor for the
-            layout's, since a board that narrow is always stacked. */}
-        {snapshot && !firstRun && !compact && <button className="icon-button" aria-label="Replay the tour" onClick={startTour}><Icon name="question" /></button>}
+        {/* The cog opens Settings, which holds the tour and Connectors
+            (#3041). It shows in first run too, where Settings opens over
+            the first-run screen and leaves it as it was, without the tour,
+            which lights a board first run does not show. A small screen
+            has no room for the layout's button,
+            since a board that narrow is always stacked. */}
+        {snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -708,7 +704,7 @@ export function App() {
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
-        {!paneOpen && !compact && (view !== "Connectors" || !!task || !!train || ceoOpen) && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
+        {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
       </div>
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}
@@ -719,11 +715,10 @@ export function App() {
     {isHomeShown && <HomePanelRow open={homeShown} compact={compact} onToggle={togglePanel} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
-    </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
+    </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
           : isHome ? null
-          : view === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={(key) => setCommandFocus({ key, at: Date.now() })} />
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
             : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
               : <Orchestration afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} connected={connected}
@@ -732,18 +727,18 @@ export function App() {
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
-      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneShown || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
+      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
           {!compact && <HomeCrew snapshot={snapshot} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
           {chatState.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
-        </> : snapshot && cardStart && paneShown && (!showsPanel
+        </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
             <section className="review-placeholder"><Avatar persona="reviewer" /><h2>Review the work</h2><p>Select a task to see what it is doing and what changed.</p></section></>
           : train ? <TrainPanel key={selectionEpoch + ":train:" + train.id} train={train} tasks={snapshot.tasks} row={row} />
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={openConnectors} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>
@@ -777,6 +772,10 @@ export function App() {
         : <Suspense fallback={<p className="loading" role="status">Loading Diagnostics…</p>}><DiagnosticsPanel snapshot={snapshot} now={now} onOpen={pick} /></Suspense> }))} />}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
+    {/* A repair that starts a run shows its card in the Command Center,
+        which Settings would cover, so Settings closes for it. */}
+    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact && !firstRun} tab={settingsTab} onTab={setSettingsTab}
+      onClose={() => setSettingsTab(null)} onTour={() => { setSettingsTab(null); startTour(); }} onRepair={(key) => { setSettingsTab(null); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;
 }

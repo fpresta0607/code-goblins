@@ -1,9 +1,11 @@
-import { CEO_DOOR, expect, holdStream, type Locator, openChat, openTaskList, type Page, test } from "./site";
+import { CEO_DOOR, expect, holdStream, type Locator, openChat, openSettings, openTaskList, type Page, test } from "./site";
 
 // The Overlord, 2026-10-08 about 21:55Z, of Restart the CEO in the body of
 // the CEO's panel: "what does restart the cfo do.. i want it in header of
 // task panel please right below goblin". On 2026-10-13 every harness control
 // moved into a category of its own named Harness, the CEO's Restart with it.
+// On #3041 the CEO's Restart, its workspace and its Dev Drive moved out of its
+// panel into Settings, which the top bar's cog opens.
 // The supervisor is played here: one snapshot on a held stream.
 const NOTE = "An optional drive that Defender scans in performance mode, so files open faster.";
 const EXPLAIN = "A Dev Drive is a drive Windows 11 formats for developer work: Microsoft Defender keeps scanning it, in performance mode, so opening a file no longer waits for the scan. It is not a Defender exclusion.";
@@ -56,7 +58,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
   test.describe(`at ${size} width`, () => {
     test.use({ viewport });
 
-    test("the CEO task view opens on its Workspace, with no harness line, no finished strip or empty Dev Drive reserving space", async ({ page }, testInfo) => {
+    test("the CEO task view has no Workspace, finished strip or Dev Drive, and Settings holds its workspace without an empty Dev Drive", async ({ page }, testInfo) => {
       // Arrange
       await open(page, snapshot({
         ceo_session: "ceo-1",
@@ -65,40 +67,29 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       }));
       const panel = page.locator(".goblin-panel");
       const details = panel.locator(".panel-header-details");
-      const workspace = panel.locator(".workspace-details");
-      const summary = workspace.locator("> summary");
-      await panel.screenshot({ path: testInfo.outputPath(`ceo-task-collapsed-${size}.png`) });
+      await panel.screenshot({ path: testInfo.outputPath(`ceo-task-${size}.png`) });
+
+      // Assert: with no AFK report to open its details hold nothing, so the
+      // Task view has no empty band, and none of the CEO's settings are in it.
+      await expect.soft(details.locator(".panel-status")).toHaveCount(0, { timeout: 1000 });
+      await expect.soft(details).toBeHidden({ timeout: 1000 });
+      await expect.soft(panel.locator(".workspace-details")).toHaveCount(0);
+      await expect.soft(panel.locator(".disclosure.harness")).toHaveCount(0);
+      await expect.soft(panel.locator(".remote-access")).toHaveCount(0);
+      await expect.soft(panel.locator(".dev-drive-setting")).toHaveCount(0);
+      await expect.soft(panel.locator(".chat-style-setting")).toHaveCount(0);
 
       // Act
-      await summary.focus();
-      await page.keyboard.press("Enter");
-      await expect(workspace.getByText("CEO project root", { exact: true })).toBeVisible();
-      await panel.screenshot({ path: testInfo.outputPath(`ceo-task-workspace-${size}.png`) });
+      const settings = await openSettings(page, "CEO");
+      await page.screenshot({ path: testInfo.outputPath(`ceo-settings-${size}.png`) });
 
       // Assert
-      await expect.soft(details.locator(".panel-status")).toHaveCount(0, { timeout: 1000 });
-      // With no AFK report to open its details hold nothing, since its Harness
-      // section names its harness (#2438), so Workspace starts the Task view
-      // with no empty band over it.
-      await expect.soft(details).toBeHidden({ timeout: 1000 });
-      const taskBox = await box(panel.locator("section.panel-task"));
-      const workspaceBox = await box(workspace);
-      const workspaceTopGap = workspaceBox.y - taskBox.y;
-      await testInfo.attach(`ceo-task-layout-${size}`, { body: JSON.stringify({ workspaceTopGap, workspaceHeight: workspaceBox.height, statusRows: await details.locator(".panel-status").count(), devDriveRows: await workspace.locator(".dev-drive-setting").count() }), contentType: "application/json" });
-      expect.soft(workspaceTopGap).toBeLessThanOrEqual(1);
-      await expect.soft(workspace.getByText("Dev Drive", { exact: true })).toHaveCount(0, { timeout: 1000 });
-      await expect.soft(workspace.locator(".dev-drive-setting")).toHaveCount(0, { timeout: 1000 });
-      await expect.soft(workspace.locator(".disclosure-content > :last-child")).toHaveClass("chat-style-setting", { timeout: 1000 });
+      await expect(settings.getByText("CEO project root", { exact: true })).toBeVisible();
+      await expect.soft(settings.getByText("Dev Drive", { exact: true })).toHaveCount(0, { timeout: 1000 });
+      await expect.soft(settings.locator(".dev-drive-setting")).toHaveCount(0, { timeout: 1000 });
       expect(await pageScroll(page)).toBe(0);
-      await expect(summary).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(workspace).not.toHaveAttribute("open");
-      await page.keyboard.press("Tab");
-      const remote = panel.locator(".remote-access > summary");
-      await expect(remote).toBeFocused();
-      await page.keyboard.press("Enter");
-      await expect(panel.locator(".remote-access")).toHaveAttribute("open", "");
-      await expect(panel.getByRole("heading", { name: "CEO", exact: true })).toBeVisible();
+      await settings.getByRole("tab", { name: "Devices", exact: true }).click();
+      await expect(settings.getByRole("region", { name: "Remote access" })).toBeVisible();
     });
 
     test("the CEO task view keeps its AFK report and pending update notice", async ({ page }) => {
@@ -118,20 +109,20 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect.poll(() => asked).toEqual([{ cancel: true }]);
     });
 
-    test("Restart the CEO sits under Harness in the CEO's task panel, on one line with its harness, and the header has none", async ({ page }, testInfo) => {
+    test("Restart the CEO sits in Settings, on one line with its harness, and the CEO's header has none", async ({ page }, testInfo) => {
       // Arrange
       await open(page, snapshot());
-      const section = page.locator(".panel-content > .disclosure.harness");
-      const restart = section.getByRole("button", { name: "Restart the CEO" });
-      const selector = section.getByRole("button", { name: "Harness: Claude Code" });
+      await expect(page.locator(".panel-header").getByRole("button", { name: /Restart|^Harness:/ })).toHaveCount(0);
+      await expect(page.locator(".goblin-panel").getByRole("button", { name: /Restart the CEO|^Harness:/ })).toHaveCount(0);
 
       // Act
-      await section.locator("> summary").click();
-      await page.locator(".goblin-panel").screenshot({ path: testInfo.outputPath(`ceo-harness-${size}.png`) });
+      const settings = await openSettings(page, "CEO");
+      const restart = settings.getByRole("button", { name: "Restart the CEO" });
+      const selector = settings.getByRole("button", { name: "Harness: Claude Code" });
+      await settings.screenshot({ path: testInfo.outputPath(`ceo-harness-${size}.png`) });
 
       // Assert
       await expect(restart).toBeVisible();
-      await expect(page.locator(".panel-header").getByRole("button", { name: /Restart|^Harness:/ })).toHaveCount(0);
       const button = await box(restart);
       expect(await lines(restart)).toBe(1);
       await expect(restart).toHaveText("Restart");
@@ -144,14 +135,13 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       expect(await pageScroll(page)).toBe(0);
     });
 
-    test("the harness menu dismisses without closing the task panel and Restart sends the selection", async ({ page }) => {
+    test("the harness menu dismisses without closing Settings and Restart sends the selection", async ({ page }) => {
       // Arrange
       const asked: { method: string; body: string | null }[] = [];
       await open(page, snapshot());
       await page.route("**/api/ceo/restart", (route) => { asked.push({ method: route.request().method(), body: route.request().postData() }); return route.fulfill({ json: {} }); });
-      const section = page.locator(".panel-content > .disclosure.harness");
-      await section.locator("> summary").click();
-      const selector = section.getByRole("button", { name: "Harness: Claude Code" });
+      const settings = await openSettings(page, "CEO");
+      const selector = settings.getByRole("button", { name: "Harness: Claude Code" });
 
       // Act
       await selector.click();
@@ -160,14 +150,15 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       // Assert
       await expect(page.getByRole("menu", { name: "Harness" })).toHaveCount(0);
       await expect(selector).toBeFocused();
-      await expect(page.locator("#panel-title")).toHaveText("CEO");
+      await expect(settings).toBeVisible();
       expect(asked).toEqual([]);
       await selector.click();
       await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
       expect(asked).toEqual([]);
-      await section.getByRole("button", { name: "Restart the CEO" }).click();
+      await settings.getByRole("button", { name: "Restart the CEO" }).click();
       await expect.poll(() => asked).toEqual([{ method: "POST", body: JSON.stringify({ harness: "codex" }) }]);
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      // Settings is the only dialog: Restart asks for no confirmation.
+      await expect(page.getByRole("dialog")).toHaveCount(1);
     });
 
     test("the one-row header has no restart controls", async ({ page }) => {
@@ -183,31 +174,30 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
       await expect(page.getByRole("button", { name: /^Harness:/ })).toHaveCount(0);
     });
 
-    test("the CEO task panel omits the prompt and explanation while keeping Dev Drive actions", async ({ page }, testInfo) => {
+    test("Settings omits the prompt and explanation while keeping Dev Drive actions", async ({ page }, testInfo) => {
       // Arrange
       const settingsRequests: string[] = [];
       page.on("request", (request) => {
         if (request.method() === "POST" && /\/api\/(start-at-login|dev-drive)$/.test(request.url())) settingsRequests.push(request.url());
       });
       await open(page, snapshot({ start_at_login: { on: size === "desktop" } }));
-
-      // Act
-      await page.locator(".panel-content > .disclosure.workspace-details > summary").click();
-      await page.locator(".panel-content > .disclosure.harness > summary").click();
-
-      // Assert
-      await expect(page.getByText("CEO project root", { exact: true })).toBeVisible();
-      await expect(page.locator(".panel-content > .disclosure.harness").getByRole("button", { name: "Harness: Claude Code" })).toBeVisible();
       await expect(page.locator(".panel-content > .disclosure.connections")).toHaveCount(0);
       await expect(page.getByText("Choose a goblin to check its connections.", { exact: true })).toHaveCount(0);
-      await expect(page.getByText("Dev Drive", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Set up", exact: true })).toBeEnabled();
+
+      // Act
+      const settings = await openSettings(page, "CEO");
+
+      // Assert
+      await expect(settings.getByText("CEO project root", { exact: true })).toBeVisible();
+      await expect(settings.getByRole("button", { name: "Harness: Claude Code" })).toBeVisible();
+      await expect(settings.getByText("Dev Drive", { exact: true })).toBeVisible();
+      await expect(settings.getByRole("button", { name: "Set up", exact: true })).toBeEnabled();
       await expect(page.getByText(NOTE, { exact: true })).toHaveCount(0);
       await expect(page.getByText(EXPLAIN, { exact: true })).toHaveCount(0);
       await expect(page.getByText("Start at login", { exact: true })).toHaveCount(0);
       expect(settingsRequests).toEqual([]);
       expect(await pageScroll(page)).toBe(0);
-      await page.locator(".goblin-panel").screenshot({ path: testInfo.outputPath(`ceo-panel-trimmed-${size}.png`) });
+      await settings.screenshot({ path: testInfo.outputPath(`ceo-settings-trimmed-${size}.png`) });
     });
 
     for (const [action, label, status] of [
@@ -222,8 +212,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
           requests.push({ token: await route.request().headerValue("X-CEO-Token"), body: route.request().postData() });
           await route.fulfill({ json: { wanted: true } });
         });
-        await page.locator(".panel-content > .disclosure.workspace-details > summary").click();
-        const row = page.locator(".dev-drive-setting");
+        const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
         const button = row.getByRole("button", { name: label, exact: true });
         await expect(row.locator("p")).toHaveText([status]);
         await expect(row).not.toContainText(NOTE);
@@ -249,8 +238,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
     ] as const) {
       test(`Dev Drive says what it waits on with nothing to press: ${name}`, async ({ page }) => {
         await open(page, snapshot({ dev_drive: drive({ action: "", ...fields }) }));
-        await page.locator(".panel-content > .disclosure.workspace-details > summary").click();
-        const row = page.locator(".dev-drive-setting");
+        const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
         await expect(row.getByRole("status")).toHaveText(fields.status);
         await expect(row.getByRole("button")).toHaveCount(0);
         await expect(row).not.toContainText(NOTE);
@@ -261,8 +249,7 @@ for (const [size, viewport] of [["desktop", { width: 1280, height: 900 }], ["pho
     test("Dev Drive keeps failed request feedback and allows retry", async ({ page }) => {
       await open(page, snapshot({ dev_drive: drive({ action: "try-again" }) }));
       await page.route("**/api/dev-drive", (route) => route.fulfill({ status: 409, json: { error: "Dev Drive setup is busy" } }));
-      await page.locator(".panel-content > .disclosure.workspace-details > summary").click();
-      const row = page.locator(".dev-drive-setting");
+      const row = (await openSettings(page, "CEO")).locator(".dev-drive-setting");
       await row.getByRole("button", { name: "Try again", exact: true }).click();
       await expect(row.locator(".notice")).toHaveText("Dev Drive setup is busy.");
       await expect(row.getByRole("button", { name: "Try again", exact: true })).toBeEnabled();
