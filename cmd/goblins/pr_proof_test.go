@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -186,6 +187,45 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 	// Assert
 	if err != nil || proof.Checks != 1 {
 		t.Fatalf("proof=%+v err=%v, want the head proved by its one check that tested it", proof, err)
+	}
+}
+
+// A reopened pull request, or one whose merge ref GitHub recomputed after the
+// base moved, starts a new pull_request run on the same head, and the older
+// run's jobs stay in the head's rollup. Only each check's newest run judges the
+// head (#2228).
+func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
+	// Arrange
+	check := func(workflow string, run, job int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":%q,"status":"COMPLETED","conclusion":%q,"detailsUrl":"https://github.com/o/r/actions/runs/%d/job/%d"}`, workflow, conclusion, run, job)
+	}
+	cases := []struct {
+		name   string
+		checks string
+		want   string
+	}{
+		{"a newer run's success supersedes an older run's failure", check("go", 100, 1000, "FAILURE") + "," + check("go", 200, 2000, "SUCCESS"), ""},
+		{"a newer run's failure is not hidden by an older run's success", check("go", 100, 1000, "SUCCESS") + "," + check("go", 200, 2000, "FAILURE"), "test (macos-latest) concluded FAILURE"},
+		{"a re-run of an older run's job never supersedes a newer run", check("go", 100, 3000, "SUCCESS") + "," + check("go", 200, 2000, "FAILURE"), "test (macos-latest) concluded FAILURE"},
+		{"a later attempt of the same run supersedes an earlier one", check("go", 200, 2000, "FAILURE") + "," + check("go", 200, 2500, "SUCCESS"), ""},
+		{"the same job name in another workflow is another check", `{"__typename":"CheckRun","name":"test","workflowName":"go","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/100/job/1000"},{"__typename":"CheckRun","name":"test","workflowName":"install","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/2000"}`, "test concluded FAILURE"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(tc.checks)})
+
+			// Assert
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err=%v, want %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil || proof.Checks != 1 {
+				t.Fatalf("proof=%+v err=%v, want the head proved by the one check's newest run", proof, err)
+			}
+		})
 	}
 }
 

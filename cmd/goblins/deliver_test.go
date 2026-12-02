@@ -474,6 +474,43 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 	}
 }
 
+// A reopened pull request's head keeps its older run's jobs in the rollup
+// beside its newer run's: goblins pr merge merges on the newer run's success
+// and refuses on its failure, whatever the older run concluded (#2228).
+func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
+	job := func(run, id int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","status":"COMPLETED","conclusion":%q,"detailsUrl":"https://github.com/fpresta0607/code-goblins/actions/runs/%d/job/%d"}`, conclusion, run, id)
+	}
+	cases := []struct {
+		name      string
+		rollup    string
+		wantExit  int
+		wantMerge bool
+	}{
+		{"an older failed run and a newer green run merge", job(100, 1000, "FAILURE") + "," + job(200, 2000, "SUCCESS"), 0, true},
+		{"an older green run and a newer failed run do not", job(100, 1000, "SUCCESS") + "," + job(200, 2000, "FAILURE"), 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			view := strings.Replace(prMergeHeadJSON, `{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}`, tc.rollup, 1)
+			runner := &prMergeRunner{viewStdout: view, localOid: prMergeHeadOID}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", "", "")
+
+			// Assert
+			if exit != tc.wantExit || runner.ran("gh", "pr", "merge") != tc.wantMerge {
+				t.Fatalf("exit=%d merged=%t stderr=%s, want exit %d and merged %t", exit, runner.ran("gh", "pr", "merge"), stderr.String(), tc.wantExit, tc.wantMerge)
+			}
+			if !tc.wantMerge && !strings.Contains(stderr.String(), "production gate: test (macos-latest) concluded FAILURE") {
+				t.Errorf("stderr=%q, want the newer run's failure named", stderr.String())
+			}
+		})
+	}
+}
+
 // goblins pr merge reads a github.com pull request's merge queue through the
 // command's GitHub API client, not through a gh it starts.
 func TestPRMergeCommandReadsGitHubThroughTheRuntimesAPI(t *testing.T) {

@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
@@ -28,18 +31,24 @@ type prProof struct {
 }
 
 type prProofCheckView struct {
-	TypeName   string `json:"__typename"`
-	Name       string `json:"name"`
-	Context    string `json:"context"`
-	Status     string `json:"status"`
-	State      string `json:"state"`
-	TargetURL  string `json:"targetUrl"`
-	Conclusion string `json:"conclusion"`
+	TypeName     string `json:"__typename"`
+	Name         string `json:"name"`
+	WorkflowName string `json:"workflowName"`
+	Context      string `json:"context"`
+	Status       string `json:"status"`
+	State        string `json:"state"`
+	TargetURL    string `json:"targetUrl"`
+	DetailsURL   string `json:"detailsUrl"`
+	Conclusion   string `json:"conclusion"`
 }
 
 // prProofChecks is a head's check rollup less the workflows' draft job's
 // check, which reads whether the pull request is a draft and tests nothing
-// (train.DraftStateCheck): it neither proves a head nor refuses one.
+// (train.DraftStateCheck): it neither proves a head nor refuses one. It is
+// also less every check run that a newer run of the same check supersedes: a
+// reopened pull request, or one whose merge ref GitHub recomputed after the
+// base moved, starts a new run on the same head, and the older run's jobs stay
+// in the rollup, so only a check's newest run judges the head (#2228).
 type prProofChecks []prProofCheckView
 
 func (c *prProofChecks) UnmarshalJSON(data []byte) error {
@@ -47,10 +56,52 @@ func (c *prProofChecks) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &rollup); err != nil {
 		return err
 	}
-	*c = slices.DeleteFunc(rollup, func(check prProofCheckView) bool {
+	rollup = slices.DeleteFunc(rollup, func(check prProofCheckView) bool {
 		return check.TypeName == "CheckRun" && check.Name == train.DraftStateCheck
 	})
+	all := slices.Clone(rollup)
+	*c = slices.DeleteFunc(rollup, func(check prProofCheckView) bool {
+		return slices.ContainsFunc(all, check.isSupersededBy)
+	})
 	return nil
+}
+
+// actionsJobPath matches the path of a check run's detailsUrl, which names the
+// workflow run and the job within it.
+var actionsJobPath = regexp.MustCompile(`^/[^/]+/[^/]+/actions/runs/(\d+)/job/(\d+)$`)
+
+// actionsOrder reads the workflow run id and the job id from a check run's
+// detailsUrl. Run ids grow in creation order, so the newest run tested the
+// newest merge ref, and a re-run of an older run's job keeps its older run id.
+// A check run whose detailsUrl does not name a job cannot be ordered.
+func (c prProofCheckView) actionsOrder() (run, job uint64, isOrdered bool) {
+	parsed, err := url.Parse(c.DetailsURL)
+	if err != nil {
+		return 0, 0, false
+	}
+	match := actionsJobPath.FindStringSubmatch(parsed.Path)
+	if match == nil {
+		return 0, 0, false
+	}
+	run, runErr := strconv.ParseUint(match[1], 10, 64)
+	job, jobErr := strconv.ParseUint(match[2], 10, 64)
+	return run, job, runErr == nil && jobErr == nil
+}
+
+// isSupersededBy reports whether other is a newer run of the same check run,
+// which a workflow and a job name identify. A check run that cannot be ordered
+// is never superseded and never supersedes: it stays judged, as it was before
+// the rollup was read by run.
+func (c prProofCheckView) isSupersededBy(other prProofCheckView) bool {
+	if c.TypeName != "CheckRun" || other.TypeName != "CheckRun" || c.WorkflowName != other.WorkflowName || c.Name != other.Name {
+		return false
+	}
+	run, job, isOrdered := c.actionsOrder()
+	otherRun, otherJob, isOtherOrdered := other.actionsOrder()
+	if !isOrdered || !isOtherOrdered {
+		return false
+	}
+	return otherRun > run || (otherRun == run && otherJob > job)
 }
 
 type prProofCheck struct {
