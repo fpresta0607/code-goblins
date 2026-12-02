@@ -1,48 +1,45 @@
-import { countWords, goblinsOf, groupTitle, isUnchecked, PC_GROUPS, projectsInOrder, troubledCount, type ConnectorRow } from "./connector-rows.ts";
+import { goblinsOf, projectsInOrder, type ConnectorRow } from "./connector-rows.ts";
 import type { ConnectorSnapshot } from "./connector-snapshot.ts";
-import { scopeOf } from "./connector-status.ts";
+import type { ConnectorScope } from "./connector-status.ts";
+import type { Persona } from "./workflow.ts";
 
-// What the Connectors page's tree and its scopes' pages say (#3010), from the
-// widest scope down: This PC, which every goblin gets; each project, one git
-// repository, with its running goblins under it; and the Overlord's own Claude
-// and Codex, which goblins start without.
+// What the Connectors page's tree and its scopes' pages hold (#3010, #3021),
+// from the widest scope down: This PC, which every goblin gets; each project,
+// one git repository, with its running goblins under it; and the Overlord's
+// own Claude and Codex, which goblins start without.
 
 // The tree lists every project with a goblin running, and at least this many.
 const TREE_PROJECTS = 4;
-// A project's page shows every service that needs a look, and at least this many.
-const SHOWN_SERVICES = 6;
 
 export function listWords(parts: string[]): string {
   return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 
-// This PC's groups, each with how many it holds, and how many it holds in all.
-export function pcScope(snapshot: ConnectorSnapshot): { total: number; words: string; groups: { group: string; title: string; count: number }[] } {
-  const global = snapshot.machine.items.filter((item) => scopeOf(item) === "global");
-  const count = (group: string) => global.filter((item) => item.group === group).length;
-  return {
-    total: global.length,
-    words: listWords([countWords(count("cli"), "tool"), countWords(count("harness"), "harness sign-in"), countWords(count("environment"), "credential"), countWords(count("built_in"), "built-in")]),
-    groups: PC_GROUPS.map((group) => ({ group, title: groupTitle(group), count: count(group) })),
-  };
+// The line a list folds its rows past the first few into, as Claude's does:
+// a few names, each once, then how many rows more.
+export function foldWords(names: string[], shown = 3): string {
+  const unique = [...new Set(names)];
+  if (names.length <= shown && unique.length === names.length) return listWords(names);
+  const named = unique.slice(0, shown);
+  return named.join(", ") + " and " + (names.length - named.length) + " more";
 }
 
-export const yoursCount = (snapshot: ConnectorSnapshot): number => snapshot.machine.items.filter((item) => scopeOf(item) === "yours").length;
+// How many of the rows, which the harness switch may have narrowed, live in a scope.
+export const scopeCount = (rows: ConnectorRow[], scope: ConnectorScope): number => rows.filter((row) => row.scope === scope).length;
 
-export interface TreeGoblin { task: string; name: string; carries: number; isTroubled: boolean }
-export interface TreeProject { name: string; about: string; isTroubled: boolean; goblins: TreeGoblin[] }
+export interface TreeGoblin { task: string; name: string; persona: Persona; isTroubled: boolean }
+export interface TreeProject { name: string; count: number; isTroubled: boolean; goblins: TreeGoblin[] }
 
 // The projects the tree lists, those with a goblin first, and how many more
-// the Projects page lists.
-export function treeProjects(snapshot: ConnectorSnapshot, nameOf: (task: string) => string): { shown: TreeProject[]; more: number } {
+// the Projects page lists, each counting and marking only the rows given.
+export function treeProjects(snapshot: ConnectorSnapshot, rows: ConnectorRow[], nameOf: (task: string) => string, personaOf: (task: string) => Persona): { shown: TreeProject[]; more: number } {
+  const isTroubled = (row: ConnectorRow) => row.tone === "trouble";
   const ordered = projectsInOrder(snapshot).map((project): TreeProject => {
-    const count = (group: string) => project.items.filter((item) => item.group === group).length;
-    const servers = count("mcp");
+    const own = rows.filter((row) => row.level === "project" && row.project === project.name);
     return {
-      name: project.name, isTroubled: troubledCount(project) > 0,
-      about: isUnchecked(project) ? "not checked yet" : count("service") + " private" + (servers ? " · " + servers + " in repo" : ""),
+      name: project.name, count: own.length, isTroubled: own.some(isTroubled),
       goblins: goblinsOf(snapshot, project.name).map((goblin) => ({
-        task: goblin.task, name: nameOf(goblin.task), carries: goblin.items.filter((item) => item.group === "carried" && item.kind === "service").length, isTroubled: troubledCount(goblin) > 0,
+        task: goblin.task, name: nameOf(goblin.task), persona: personaOf(goblin.task), isTroubled: rows.some((row) => row.level === "goblin" && row.task === goblin.task && isTroubled(row)),
       })),
     };
   });
@@ -53,43 +50,28 @@ export function treeProjects(snapshot: ConnectorSnapshot, nameOf: (task: string)
 const isTrouble = (row: ConnectorRow) => row.tone === "trouble";
 export const troubleFirst = (rows: ConnectorRow[]): ConnectorRow[] => [...rows.filter(isTrouble), ...rows.filter((row) => !isTrouble(row))];
 
-export function carriersWords(names: string[]): string {
-  if (names.length === 0) return "no goblin carries it";
-  return names.join(", ") + (names.length === 1 ? " carries it" : " carry it");
+// A project's connectors, trouble first: the MCP servers its repository's
+// .mcp.json declares and the services Code Goblins keeps for it in its
+// auth.json.
+export function projectConnectors(rows: ConnectorRow[], name: string): ConnectorRow[] {
+  return troubleFirst(rows.filter((row) => row.level === "project" && row.project === name));
 }
 
-const withAbout = (row: ConnectorRow, words: string[]): ConnectorRow => ({ ...row, about: [row.about, ...words].filter(Boolean).join(" · ") });
-
-// A project's two places: the MCP servers its repository's .mcp.json declares,
-// and the services Code Goblins keeps private to this PC in its auth.json,
-// trouble first, the quiet services past the first few folded. Each service
-// says which of the project's goblins carry it, and an item declared in both
-// places says so.
-export function projectScope(snapshot: ConnectorSnapshot, rows: ConnectorRow[], name: string, nameOf: (task: string) => string): { servers: ConnectorRow[]; services: ConnectorRow[]; folded: ConnectorRow[] } {
-  const own = rows.filter((row) => row.level === "project" && row.project === name);
-  const servers = own.filter((row) => row.group === "mcp"), services = own.filter((row) => row.group === "service");
-  const isIn = (list: ConnectorRow[], row: ConnectorRow) => list.some((other) => other.logoName.toLowerCase() === row.logoName.toLowerCase());
-  const goblins = goblinsOf(snapshot, name);
-  const carriers = (row: ConnectorRow) => goblins.filter((goblin) => goblin.items.some((item) => item.group === "carried" && item.id === row.connection)).map((goblin) => nameOf(goblin.task));
-  const listed = troubleFirst(services).map((row) => withAbout(row, [carriersWords(carriers(row)), isIn(servers, row) ? "also a server above" : ""]));
-  const shown = Math.max(SHOWN_SERVICES, services.filter(isTrouble).length);
-  return {
-    servers: troubleFirst(servers).map((row) => withAbout(row, [isIn(services, row) ? "also a service below" : ""])),
-    services: listed.slice(0, shown), folded: listed.slice(shown),
-  };
-}
-
-// A goblin's rows from the widest scope down: the services of its project's
-// auth.json it is given and those it is not, the servers of its project's
-// .mcp.json it is given and those it is not, and what its own session loaded,
-// failed to load or is starting, trouble first.
-export function goblinScope(rows: ConnectorRow[], task: string): {
-  granted: ConnectorRow[]; notGiven: ConnectorRow[]; servers: ConnectorRow[]; serversNotGiven: ConnectorRow[]; session: ConnectorRow[];
-} {
+// A goblin's rows: the services and servers of its project it is given and
+// those it is not, and what its own session loaded, failed to load or is
+// starting, trouble first.
+export function goblinScope(rows: ConnectorRow[], task: string): { given: ConnectorRow[]; notGiven: ConnectorRow[]; session: ConnectorRow[] } {
   const own = rows.filter((row) => row.level === "goblin" && row.task === task);
-  const of = (group: string, kind: string) => own.filter((row) => row.group === group && row.kind === kind);
   return {
-    granted: of("carried", "service"), notGiven: of("not_given", "service"), servers: of("carried", "mcp"), serversNotGiven: of("not_given", "mcp"),
+    given: own.filter((row) => row.group === "carried"), notGiven: own.filter((row) => row.group === "not_given"),
     session: troubleFirst(own.filter((row) => row.group !== "carried" && row.group !== "not_given")),
   };
+}
+
+// The goblins of a project's item that can be given it or have it taken back,
+// each by its own row of that item: a service of its auth.json or a server of
+// its .mcp.json.
+export function grantRows(rows: ConnectorRow[], item: ConnectorRow): ConnectorRow[] {
+  if (item.level !== "project") return [];
+  return rows.filter((row) => row.level === "goblin" && row.project === item.project && row.connection === item.connection && row.grant !== "");
 }
