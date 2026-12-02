@@ -122,3 +122,32 @@ func TestClassifyAskingLetsTheDeliveryKindDecideScoutWithoutAsking(t *testing.T)
 		t.Errorf("assessment = %+v, answer %+v, asked %v; want scout with nothing asked", assessment, answer, isAsked)
 	}
 }
+
+// A brief whose Delivery names a kind other than scout never becomes a scout
+// by its words in the rules, so a scout answer is not taken for it either,
+// while any other answer is (#3034's review).
+func TestClassifyAskingTakesNoScoutAnswerForABriefWhoseDeliveryNamesAnotherKind(t *testing.T) {
+	const ship = "# Brief x\n\n## Task\n\nInvestigate why the export drops rows, and fix it.\n\n## Delivery\n\nkind: ship\n"
+	for _, test := range []struct {
+		name        string
+		answer      decide.Answer
+		wantClass   TaskClass
+		wantOutcome decide.Outcome
+	}{
+		{name: "a scout answer", answer: decide.Answer{Outcome: decide.Answered, Value: "scout", Proposed: "scout", Certainty: 0.95}, wantClass: Classify(ship).Class, wantOutcome: decide.Abstained},
+		{name: "another answer", answer: decide.Answer{Outcome: decide.Answered, Value: "mechanical", Proposed: "mechanical", Certainty: 0.95}, wantClass: Mechanical, wantOutcome: decide.Answered},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			assessment, answer := ClassifyAsking(ship, func(decide.Question, string) decide.Answer { return test.answer })
+
+			// Assert
+			if assessment.Class != test.wantClass || answer.Outcome != test.wantOutcome || answer.Proposed != test.answer.Proposed || answer.Certainty != test.answer.Certainty {
+				t.Errorf("assessment = %+v, answer %+v; want %s, %s", assessment, answer, test.wantClass, test.wantOutcome)
+			}
+			if test.wantOutcome == decide.Abstained && (answer.Value != "" || answer.Reason != "delivery kind ship") {
+				t.Errorf("answer = %+v, want no value and the Delivery kind as its reason", answer)
+			}
+		})
+	}
+}

@@ -32,15 +32,22 @@ func KindQuestion() decide.Question {
 // of the brief. An answer replaces the rules' class and the risk that goes
 // with it, and no answer, below the floor or on any failure, leaves the
 // rules' reading as it is. The rules' complexity and verification reading
-// stay either way. A Delivery kind of scout decides outright, as in
-// Classify, so nothing is asked and the answer is the zero Answer.
+// stay either way. The Delivery kind decides as in Classify: a Delivery
+// kind of scout is scout, so nothing is asked and the answer is the zero
+// Answer, and any other Delivery kind is never scout, so a scout answer for
+// it abstains with the kind as its reason.
 func ClassifyAsking(brief string, ask func(question decide.Question, state string) decide.Answer) (Assessment, decide.Answer) {
 	assessment := Classify(brief)
-	if deliveryKind(brief) == "scout" {
+	kind := deliveryKind(brief)
+	if kind == "scout" {
 		return assessment, decide.Answer{}
 	}
 	answer := ask(KindQuestion(), AskText(brief))
 	if answer.Outcome != decide.Answered {
+		return assessment, answer
+	}
+	if kind != "" && answer.Value == string(Scout) {
+		answer.Outcome, answer.Value, answer.Reason = decide.Abstained, "", "delivery kind "+kind
 		return assessment, answer
 	}
 	assessment.Class, assessment.Risk = TaskClass(answer.Value), "normal"
