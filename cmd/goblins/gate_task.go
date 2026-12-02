@@ -23,23 +23,30 @@ import (
 )
 
 func gateTask(root string, runtime commandRuntime) (string, error) {
-	root, err := fsx.AbsClean(root)
+	task, _, err := gateRunTask(root, runtime)
+	return task, err
+}
+
+// gateRunTask is gateTask, and whether root is the checkout of a run the
+// gate's database records, as a gate's steps and its agents run in.
+func gateRunTask(root string, runtime commandRuntime) (task string, isGateRun bool, err error) {
+	root, err = fsx.AbsClean(root)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	root = fsx.LongPath(root)
 	worktrees := filepath.Dir(filepath.Dir(root))
 	if !fsx.EqualPath(worktrees, filepath.Join(filepath.Dir(worktrees), "worktrees")) {
-		return taskID(os.Getenv), nil
+		return taskID(os.Getenv), false, nil
 	}
 	h, err := runtime.resolveHome()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	// A goblin's own worktree in the home has the gate's shape too,
 	// <root>\worktrees\<project>\<task>, and is no gate run.
 	if slices.ContainsFunc(h.WorktreeRoots(), func(root string) bool { return fsx.SamePath(worktrees, root) }) {
-		return taskID(os.Getenv), nil
+		return taskID(os.Getenv), false, nil
 	}
 	const budget = 5 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
@@ -47,19 +54,20 @@ func gateTask(root string, runtime commandRuntime) (string, error) {
 	reader := pipeline.Reader{Root: filepath.Dir(worktrees), Commands: gatedb.Runner{Next: execx.OSRunner{}}}
 	source, err := reader.WorktreeSource(ctx, root)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "", fmt.Errorf("the gate's database gave no answer about this run within %s: %w", budget, err)
+		return "", false, fmt.Errorf("the gate's database gave no answer about this run within %s: %w", budget, err)
 	}
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	worktree, err := branchWorktree(source.Project, source.Branch)
 	if err != nil {
-		return "", fmt.Errorf("cannot inspect the gate's source worktrees: %w", err)
+		return "", true, fmt.Errorf("cannot inspect the gate's source worktrees: %w", err)
 	}
 	if worktree == "" {
-		return "", fmt.Errorf("%w: no source worktree holds the gate's branch %q", errNoFleetTask, source.Branch)
+		return "", true, fmt.Errorf("%w: no source worktree holds the gate's branch %q", errNoFleetTask, source.Branch)
 	}
-	return gateWorktreeTask(h, source.Project, worktree)
+	task, err = gateWorktreeTask(h, source.Project, worktree)
+	return task, true, err
 }
 
 // branchWorktree is the worktree of project that has branch checked out, or

@@ -39,7 +39,7 @@ type allowanceWall struct {
 // terminal shows these wakes.
 func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, now time.Time) error {
 	stateDir := s.Store.Home.State
-	goblins, problems := runningGoblins(stateDir)
+	goblins, problems := RunningGoblins(stateDir)
 	type warning struct {
 		provider string
 		window   quota.Window
@@ -119,8 +119,8 @@ func (s *Service) raiseAllowanceWakes(report quota.Report, watched *fleetWakes, 
 	return problems
 }
 
-// runningGoblins are the live goblins whose native terminal runs now.
-func runningGoblins(stateDir string) ([]state.TaskMeta, error) {
+// RunningGoblins are the live goblins whose native terminal runs now.
+func RunningGoblins(stateDir string) ([]state.TaskMeta, error) {
 	var running []state.TaskMeta
 	var problems error
 	for _, meta := range liveTasks(stateDir) {

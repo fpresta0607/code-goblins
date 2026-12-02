@@ -54,12 +54,12 @@ func (p NativeProber) Inspect(ctx context.Context, meta state.TaskMeta) (Endpoin
 	// ends every one; goblins resume brings them all back in place on their
 	// own resume, and switch one alone.
 	resume := fmt.Sprintf("goblins resume brings it back in place, resuming its session, as goblins switch %s --harness %s does for it alone", meta.ID, meta.Harness)
-	// One the supervisor's comeback after a restart holds comes back by
-	// itself, so nothing is to be done for it.
+	// One the supervisor's comeback after a restart, or after Code Goblins
+	// ended, holds comes back by itself, so nothing is to be done for it.
 	comeback, err := state.ReadComeback(p.StateDir)
 	isComingBack := err == nil && comeback.Waiting(meta.ID, meta.SpawnGen)
 	if isComingBack {
-		resume = "the machine restarted, and the supervisor brings it back by itself, one goblin at a time as memory allows; nothing is to be done unless its card says it did not come back"
+		resume = "the machine restarted or Code Goblins ended, and the supervisor brings it back by itself, one goblin at a time as memory allows; nothing is to be done unless its card says it did not come back"
 	}
 	record, err := host.ReadRecord(p.StateDir, meta.ID)
 	if errors.Is(err, fs.ErrNotExist) {
