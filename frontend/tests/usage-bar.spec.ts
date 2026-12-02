@@ -19,10 +19,18 @@ const KEY = { provider: "openrouter", status: "available", spent_usd: 4, limit_u
 const dock = (page: Page) => page.locator(".composer-dock:visible");
 const bar = (page: Page) => dock(page).getByRole("group", { name: "Usage", exact: true });
 const meter = (page: Page, name: string) => bar(page).getByRole("meter", { name, exact: true });
+// The board's dial of the CEO's Claude week.
+const dial = (page: Page, left: number) => page.getByRole("progressbar", { name: `Claude ${left}% weekly remaining`, exact: true });
+
+// The board holds an allowance fresh for an hour from when it was read, so the
+// page's clock stands at the reading's time.
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date(at) });
+});
 
 const SESSIONS = [
-  { harness: "claude", model: "claude-opus-5-5", context: usage(), fields: { subscriptions: [subscription("claude", 88)] }, other: "Week", otherPercent: "12%" },
-  { harness: "codex", model: "gpt-6-astra", context: usage({ context_tokens: 129_000, context_window: 258_400 }), fields: { subscriptions: [subscription("codex", 40)] }, other: "Week", otherPercent: "60%" },
+  { harness: "claude", model: "claude-opus-5-5", context: usage(), fields: { subscriptions: [subscription("claude", 88)] }, other: "Week", otherPercent: "88% left" },
+  { harness: "codex", model: "gpt-6-astra", context: usage({ context_tokens: 129_000, context_window: 258_400 }), fields: { subscriptions: [subscription("codex", 40)] }, other: "Week", otherPercent: "40% left" },
   { harness: "pi", model: "z-ai/glm-5.3-flash", context: usage({ context_tokens: 64_000, context_window: 200_000 }), fields: { key_spend: [KEY] }, other: "Key spend", otherPercent: "20%" },
 ] as const;
 
@@ -121,3 +129,43 @@ test("while the conversation connects its box shows no usage, and once connected
   await expect(meter(page, "Context")).toHaveAttribute("aria-valuenow", "59.3");
   await expect(meter(page, "Week")).toBeVisible();
 });
+
+// The board's dial reads the week as what is left, and the box reads it alike
+// (the Overlord, 2026-10-29: "you could put it like 48% left to match the
+// usage meter dial on the left-hand side of the screen").
+test("with 95% left the board's dial and the box's week both read 95% left", async ({ page }) => {
+  // Arrange
+  await open(page, snapshot({ subscriptions: [subscription("claude", 95)] }), "rebase onto main", { ...PAGE, usage: usage() });
+
+  // Act
+  await openGoblin(page);
+
+  // Assert
+  await expect(dial(page, 95).locator(".subscription-percent")).toHaveText("95%");
+  await expect(meter(page, "Week").locator(".usage-percent")).toHaveText("95% left");
+  await expect(meter(page, "Week")).toHaveAttribute("aria-valuetext", /^95% left, Resets /);
+});
+
+// The box's week warns where the dial does, within five points of the
+// reserve, its slice and its number in the dial's colours, never as a share
+// used fills.
+for (const [left, isWarned] of [[12, false], [3, true]] as const) {
+  test(`at ${left}% left the box's week ${isWarned ? "warns in the dial's colour" : "stays calm"}, as the board's dial does`, async ({ page }) => {
+    // Arrange
+    await open(page, snapshot({ subscriptions: [subscription("claude", left)] }), "rebase onto main", { ...PAGE, usage: usage() });
+
+    // Act
+    await openGoblin(page);
+
+    // Assert
+    await expect(meter(page, "Week")).toBeVisible();
+    const [ring, slice] = await Promise.all([dial(page, left).locator(".subscription-fill"), meter(page, "Week").locator(".usage-pie-slice")].map((mark) => mark.evaluate((element) => getComputedStyle(element).stroke)));
+    const [dialNumber, boxNumber] = await Promise.all([dial(page, left).locator(".subscription-percent"), meter(page, "Week").locator(".usage-percent")].map((words) => words.evaluate((element) => getComputedStyle(element).color)));
+    expect({
+      isDialWarned: await dial(page, left).evaluate((element) => element.classList.contains("reserve")),
+      isBoxWarned: await meter(page, "Week").evaluate((element) => element.hasAttribute("data-level")),
+      isSameInk: ring === slice,
+      isSameNumberColour: dialNumber === boxNumber,
+    }).toEqual({ isDialWarned: isWarned, isBoxWarned: isWarned, isSameInk: isWarned, isSameNumberColour: true });
+  });
+}
