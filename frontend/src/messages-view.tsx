@@ -82,11 +82,13 @@ type Composing = Pick<MessagePage, "usage"> & { history: string[]; handedOver: s
 // its stream cannot be kept, or nothing.
 export interface ChatState { isReconnecting: boolean; trouble: string }
 export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "" };
-export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
   pages: Map<string, MessagePage>;
   sent: Action[]; pending: Action[];
   subscriptions?: SubscriptionUsage[]; spend?: KeySpend[];
+  // now is the board's clock, which its allowance dial reads the week by.
+  now: number;
   shown: boolean; visible: boolean; onChild: (child: TreeNode, source: HTMLElement) => void; box?: (model: string, history: string[], effort: string, usage: ReactNode, onSend: () => void, isTurnRunning: boolean, handedOver: string[]) => ReactNode;
   onComposerDock?: (node: HTMLDivElement | null) => void; onAskSlot?: (node: HTMLDivElement | null) => void;
   // onOpenCommand opens the Command Center on an item, as a block's Run does
@@ -924,7 +926,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, []);
-  const readings = usageReadings(harness, composing.usage, subscriptions, spend, task?.account);
+  const readings = usageReadings(harness, now, composing.usage, subscriptions, spend, task?.account);
   const ends = turnEnds(conversation, held.isWorking);
   const reachesEnd = spans[spans.length - 1].end === messageRows.length;
   const waiting = [...held.pending, ...held.sending.filter((send) => send.task === (held.task?.id ?? "") && !held.pending.some((action) => action.id === send.id)).map((send) =>
