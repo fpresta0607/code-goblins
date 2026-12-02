@@ -212,6 +212,29 @@ test.describe("under Classic, the board's default chat style", () => {
     await expect(conversation(page)).toContainText("Read the brief");
     await expect(field(page, "CEO")).toBeFocused();
   });
+
+  test("a CEO that starts again while its terminal behind Home holds his typing opens on the Board with that terminal holding the keyboard", async ({ page }) => {
+    // Arrange: Home with the CEO's turn under way, then its terminal behind
+    // the conversation holds his typing, so the box's Stop goes.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const relay = await open(page, board());
+    await expect(field(page, "CEO")).toBeFocused();
+    await expect.poll(() => relay.views).toBeGreaterThan(0);
+    relay.say({ type: "screen", asking: false, open: false, working: true });
+    const stop = box(page, "CEO").getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    relay.say({ type: "held", reason: "pipeline owns this task" });
+    await expect(stop).toHaveCount(0);
+
+    // Act: the CEO starts again in its terminal, not registered yet, so the
+    // snapshot names no harness for it.
+    await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), { ...board(), revision: 2, ceo_starting: true, ceo_harness: "" });
+
+    // Assert
+    await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#panel-title")).toHaveText("CEO");
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+  });
 });
 
 test("the switch keys on Home open the Board on the goblin they reach", async ({ page }) => {
@@ -278,7 +301,7 @@ test("on a phone Home hands out no keyboard, since it would cover the conversati
   await expect(field(page, "CEO")).not.toBeFocused();
 });
 
-test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, and Home brings the CEO's conversation back", async ({ page }) => {
+test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
@@ -299,8 +322,17 @@ test("a goblin waiting on him reads its name in amber on Home, a click opens its
 
   // Assert
   await expect(conversation(page)).toContainText("Read the brief");
+  await expect(box(page, "CEO")).toBeVisible();
+  await expect(box(page, IVY)).toHaveCount(0);
   await expect(page.locator("#panel-title")).toHaveCount(0);
   await expect(page.locator(".task-board")).toBeHidden();
+
+  // Act: the Board shows the CEO's panel beside it, as Back does.
+  await views(page).getByRole("button", { name: "Board", exact: true }).click();
+
+  // Assert
+  await expect(page.locator(".task-board")).toBeVisible();
+  await expect(page.locator("#panel-title")).toHaveText("CEO");
 });
 
 test("Escape on Home keeps the CEO's conversation, since Home has no panel to close", async ({ page }) => {
@@ -379,6 +411,23 @@ test("on a phone the Board chosen from Home's menu after the brand brought Home 
   await expect(page.locator(".task-board")).toBeVisible();
   await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#panel-title")).toHaveCount(0);
+});
+
+test("on a phone the brand brings Home's conversation and box back from the Connectors page chosen from its menu", async ({ page }) => {
+  // Arrange: the Connectors page from Home's menu, which puts the CEO's
+  // panel away so the page shows.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, board());
+  await page.locator(".topbar").getByRole("button", { name: "Views", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Connectors", exact: true }).click();
+  await expect(views(page).getByRole("button", { name: "Connectors", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // Act
+  await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
+
+  // Assert
+  await expect(conversation(page)).toContainText("Read the brief");
+  await expect(box(page, "CEO")).toBeVisible();
 });
 
 test("on a phone the Command Center opened from Home's row keeps the CEO's conversation", async ({ page }) => {
