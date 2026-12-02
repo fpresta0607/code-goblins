@@ -418,6 +418,7 @@ From the moment the supervisor starts a task, a Start's or its scheduler's own, 
 While a start or a resume runs, the supervisor looks for its task record and terminal host every 250 milliseconds and publishes a change the moment either is written, so the board opens the new terminal at once rather than at the next snapshot.
 Then it tells the CEO through the wake queue, as `goblins notify` does, with a notify keyed by the task: `started: the Overlord started this from the board, ...` after which the task goes to the top of the attention order, or `started: the supervisor started the next queued task ...` after which it joins the bottom of the attention order, under every goblin In progress lists, or a refusal handled under the [dispatch contract](contract/dispatch.md#the-fleet-never-idles); none of these notifies is a question.
 For a start failure, the snapshot's `start_error` carries the last line `goblins spawn` printed, and for one the network failed when the scheduler [tries it again](contract/dispatch.md#the-fleet-never-idles): the task stays in Tasks and reads Start failed at a red dot, never a yellow one, on its card and its panel, with that line behind its panel's Details.
+A queued task whose record cannot be read carries that problem in `start_error` instead, unless a start failure is there, and in the snapshot's `issues`, so its card reads Start failed the same way with the problem behind Details, though no start was tried (#2990).
 An accepted Start answers 202 with the revision from which every snapshot shows it, and the board opens the new goblin's panel once the snapshot shows its session; an older snapshot that still carries the last Start's failure neither shows that failure on the card nor stops the wait.
 Completed lists verified delivery, and within the last week the newest 20 entries of history: tasks cleanup finished, from a status log left without its record or one the archive holds, and pull requests merged into a fleet repository, read from merge commits on origin's default branch of this home and each checkout under the projects root, locally.
 History is rebuilt away from the supervisor's loop, so it never delays native events, the heartbeat or a snapshot: at start, within 10 seconds of a task record being removed, a gate seeing its task merge or a goblin reporting done, and otherwise every minute.
@@ -1564,21 +1565,32 @@ pi writes a session's file only when its first reply ends and exits on a `--sess
 The panel keeps its live values while the switch runs, then shows the resulting session and any failure reason.
 The CEO receives one digest line in the notify wake queue, never a prompt, for each saved queued or Resume choice, each switch that completed or failed, and each pending choice removed because its session changed or its selection became unavailable.
 Completed outcomes record the last harness, model and effort, while older outcomes without those fields say Engine not recorded.
-Connectors, the header's third view, shows what the fleet can reach as a tree of where each connector lives, the widest scope first (`frontend/src/connectors-page.tsx`, `frontend/src/connector-tree.tsx`, `internal/connections`, #2902, #3010).
-The tree holds Needs a look, which lists every item of any scope whose status is a trouble, then four scopes, each with one tag colour wherever it shows: on the tree, on a scope's page, on its rows and on Needs a look's cards.
-This PC, tagged Global, is what every goblin on this PC gets with no grant: its command line tools, its harness sign-ins, the credential names of its user environment and what is built in to every goblin.
-Projects, tagged Local, lists each project, one git repository, with what it keeps private and what its repository declares, and the goblins running in it under it, tagged Goblin, each with how many services it carries; a project or goblin with something to look at has an amber dot.
+Connectors, the header's third view, shows what the fleet can reach, laid out as the connector pages of Claude, Cursor and Codex are (`frontend/src/connectors-page.tsx`, `frontend/src/connector-row.tsx`, `internal/connections`, #2902, #3010, #3021).
+Its head holds a search box, Add, which opens Discover, and when the oldest level was checked.
+Each connector is one row: its logo, or its initial where it has none, its name in proper case, and one quiet line of its status in a word and what it is, or where it lives where the list mixes places.
+A program reads by its maker's name, such as GitHub CLI or Claude Code, a connector or server in proper case, such as GitHub, Context7 or OpenRouter, and a credential by its own name.
+No row carries a tag or a pill: only Verified has a green dot, Missing, Unauthorized, Expired, Wrong target, Unreachable, Failed, Everywhere and Not checked an amber one, and every other status none.
+A row's menu holds Refresh and Remove; everything else opens from the row.
+Where the page is wide, the places connectors live stay in a plain list at its left (`frontend/src/connector-tree.tsx`): Needs a look, only while something needs a look, All, This PC, Your Claude and Codex, the projects with their goblins under them, and Discover.
+On a phone the list is the home and each place opens as its own page, with one button back to where it was opened from.
+Each goblin, in that list, in its project's list and in a detail view's Goblins, wears its picture from the board in place of an initial.
+A switch above the list narrows the page to one harness or account the snapshot holds, as Claude's All, Connectors and Skills does: All, then Claude, Codex, Pi and OpenRouter, each shown only when something belongs to it.
+A row belongs to the harness whose sign-in it is, to Claude or Codex when it was read from `~/.claude.json`, from what is built in to Claude or from `~/.codex/config.toml`, to the harness of the goblin whose session holds it, and to OpenRouter when its name, target or a credential name names an OpenRouter key.
+The switch narrows every list and the counts and amber dots of the places list; the places themselves stay.
+Narrowed, the home lists that harness's or account's rows grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, as a search does.
+The home lists Needs a look, four rows, and This PC and Your Claude and Codex, three rows each, every list with Show all, and on a phone the projects too.
+A list past what it shows ends in one line naming the first three it folds and how many more, which unfolds them.
+This PC is what every goblin on this PC gets with no grant: its command line tools, its harness sign-ins, the credential names of its user environment and what is built in to every goblin.
+Your Claude and Codex is the connectors of the user's Claude account and the servers of his Claude and Codex user config, which the user's own sessions load and goblins start without.
 The tree lists every project with a goblin running, and at least four, those with a goblin first; the rest are one line that opens the Projects page.
-Your Claude and Codex, tagged Yours only, is last: the connectors of the user's Claude account and the servers of his Claude and Codex user config, which the user's own sessions load and goblins start without.
-Where the page is wide the tree stays at its left and the place it opens shows beside it, Needs a look at the home; on a phone the tree is the home and each place opens as its own page with its breadcrumb back.
-A project's page puts the MCP servers its repository declares in `.mcp.json`, shared with everyone who clones it and changed through a pull request, apart from the services Code Goblins keeps private to this PC in its auth manifest, whose values stay in the vault.
-Each part lists what needs a look first, and the private services past the first six that need no look are folded.
-Each service says which of the project's goblins carry it, and a name declared in both parts says so in each.
-One line says what this PC gives every goblin, the same for every project.
-A goblin's page reads from the widest scope down: what this PC gives every goblin, the services of its project it is granted, each with Disconnect, and those it is not, folded, each with Connect, the same for the MCP servers of its project's `.mcp.json` when the project declares any, and the servers its own session loaded, failed to load or is still starting, failures first.
-The tree's Needs a look is amber only while something needs a look.
-Needs a look shows each item as a card, two to a line where the page is wide and one on a phone, every card with the same parts in the same places whatever its level and kind (`frontend/src/connector-look-card.tsx`, #3002).
-A card holds its logo, its name and where it is from, and its scope's tag; its status in a word with the reason; where it is read from and when it was checked; the credential names it declares, when it declares any; and one row of actions at its foot: Sign in or CLI sign-in, Store a key, which opens the list of variables to store from the clipboard, Refresh, and Remove last.
+A project's page lists its connectors, what needs a look first: the services Code Goblins keeps private to this PC in its auth manifest, whose values stay in the vault, and the MCP servers its repository declares in `.mcp.json`, shared with everyone who clones it and changed through a pull request.
+Then its browser logins and its goblins, each goblin saying how many connections it carries.
+A goblin's page lists what its session holds, failures first, what it was given from its project, and what it was not.
+
+A row opens its connector's detail view (`frontend/src/connector-detail-view.tsx`), as Claude's does for a plugin: its logo, name and quiet line, its repairs, such as Sign in, CLI sign-in or Store a key from the clipboard, and Refresh, then its status with the reason.
+Its details say where it was read from, who gets it, what it points at, with a connector URL to copy, and when it was checked, Stale when its check is older than its level's life; then the credential names it declares, each Set or Not set, and its tools.
+A project's service or server lists the project's goblins with Connect or Disconnect for each.
+Remove sits at its foot when Code Goblins declares the item or the item needs a look.
 Remove asks first, naming exactly what it will change, and Cancel, the default, changes nothing.
 A removal that lands takes the item out of the list at once; a refusal is said in full in the same question, and nothing changes.
 What Remove does depends on what the item is, and it edits only the one declaration it names:
@@ -1597,9 +1609,22 @@ What Remove does depends on what the item is, and it edits only the one declarat
   To undo it, Connect gives it back.
 - Anything else, which Code Goblins does not declare, such as a command line tool, a harness sign-in, an account connector, a server of the user's own Claude or Codex configuration or the crawler, says where it lives, offers only Close and posts nothing.
 
-Search covers the whole snapshot in the browser, groups its results by level and opens each result at its place; services of different projects that share a name show their project and what each points at.
-Every row says its scope, its status in a word and when it was checked, Stale when its check is older than its level's life, and Rechecking while its level is being checked again.
-Only Verified is green; Missing, Unauthorized, Expired, Wrong target, Unreachable, Failed and Everywhere are amber; every other status is quiet.
+Search covers the whole snapshot in the browser as it is typed: a connector's name, the name it was declared by, its status, what it is, where it lives, its target, its credential names and its tools.
+Its results are grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, so services of different projects that share a name stay apart.
+When nothing matches it says so and offers to search Discover instead, which keeps the words.
+
+Discover lists the connectors a project can add (`frontend/src/connector-discover-view.tsx`, `internal/connections/catalog.go`), split into All, Services and MCP servers and narrowed by the same search box.
+They come from two places: a catalog of well-known services and MCP servers the supervisor keeps, and the services and servers one project declares that another lacks, each once by name.
+A connector every listed project already has is not offered.
+Each row is its logo, its name and one quiet line of what it is and the projects that have it, or for a catalog server where it runs, with a plus button.
+The plus button asks first, with the project it goes in, among those that lack it, and what Add will change; Cancel, the default, changes nothing, and a refusal is said in full in the same question.
+The page sends only the project, the connection and the project it copies from, so the supervisor writes only what its catalog or another project's auth manifest already holds (`POST /api/connectors/add`).
+What Add does depends on what the connector is:
+
+- A service is declared in the project's auth manifest, `data/projects/<project>/auth.json`, made when the project has none: from the catalog by its name, its credential names and the page its key is made on, or copied word for word from the other project's manifest.
+  No value is stored or copied; its row then offers to store each credential from the clipboard.
+  The project's level is checked again, and the CEO is told.
+- An MCP server goes in the project's own `.mcp.json`, a file of its repository changed through a pull request, as Remove says too, so Add writes nothing and asks the CEO to add it there, with the catalog's URL or the project to copy its entry from; it never puts an entry's values in the request.
 
 The supervisor checks three levels, each reading different facts from where they are true.
 The machine, which holds This PC and Your Claude and Codex, is checked once, however many projects and goblins there are.
@@ -1640,7 +1665,7 @@ A check the time limit ended keeps the items it showed before and says it did no
 A file that cannot be written is reported to the CEO as the board's errors are.
 The supervisor deletes the `state/connection-checks.json` an earlier build kept, once, when it starts.
 
-`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use.
+`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use, and `catalog`, the connectors Discover offers (`internal/connections/catalog.go`): well-known services with their credential names only, and MCP servers with their remote URL, each with an `id` of `service:<name>` or `mcp:<name>`.
 `POST /api/connectors/refresh` takes a `level` of `machine`, `project` or `goblin` and the project's name or the task's ID as `scope`, queues one background recheck of that level only, marks it Checking and answers at once with the snapshots.
 An unknown level is refused as 400, and a project or goblin that is not listed as 404.
 The page polls `GET /api/connectors` every two seconds only while a level says it is checking.
@@ -1659,6 +1684,12 @@ A stored token does not change an already running native process's environment, 
 `POST /api/connectors/remove` takes a `level`, a `project`, a `task`, its spawn `generation` and a `connection` and nothing else, and does what Remove does above.
 Past the token and origin checks it takes only a board proven to be the Overlord's own, as Connect does.
 A removal takes the item out of its level's snapshot at once, tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots; a refusal is 409 with its reason and changes nothing.
+`POST /api/connectors/add` takes a `project`, a `connection` of `service:<name>` or `mcp:<name>` and a `from`, empty for the catalog or a listed project to copy from, and nothing else; a request with any other field, or a malformed one, is refused as 400.
+Past the token and origin checks it takes only a board proven to be the Overlord's own, as Remove does, and answers any other as 403.
+A service is declared in the project's `data/projects/<project>/auth.json`, which is made when it is missing: from the catalog, by its credential names and its key page, or copied word for word from the source project's entry, and the project is then checked again.
+An MCP server writes nothing, since a project's `.mcp.json` is a file of its repository: the CEO is woken to add it through a pull request, given the catalog's URL or the project to copy its entry from, never the entry itself.
+Each addition tells the CEO with a notify wake that credits his board and names no value, and answers with the snapshots.
+A refusal is 409 with its reason and changes nothing: a project that is not listed, a connector Discover does not offer, one the project already declares, or a source that no longer declares it.
 Credential values, full process environments, dotenv, auth scripts, MCP commands, headers and the fields of the user's own configuration are never read into, kept in or returned by any of it.
 
 ### A session read as messages
@@ -2462,7 +2493,9 @@ goblins question --id layout-choice-001 --text "Which layout should I use?" --op
 Omit `--option` when the question needs a written answer.
 `--recommend` must exactly match a supplied option, which the modal shows first with its real recommendation; omit the flag when no option is recommended.
 `--for <task>` names the goblin whose decision the question puts to him, which the fleet must know: while the question waits, that goblin's waits on him must declare whether they are this decision, and one it declares with `goblins notify --follows <this question's ID>` is hidden while the question waits and closed by its answer, never a card of its own.
-The Supreme Overlord Command Center labels supplied choices A/B/C and always offers Other for a written answer.
+The Supreme Overlord Command Center shows each supplied choice as a button, the recommended one first as the lantern button, and always offers Other for a written answer.
+One press of a choice sends it, and keys 1 to 4 send the first four choices of the card in view, each shown beside its choice, except while he types in a box (#3042).
+Other opens the box for his own words, with dictation and its own Send decision, and a send that fails shows Retry there.
 The box for a written answer has a microphone at its bottom right corner, and Ctrl+Shift+Space held anywhere in its card, as on the Other just chosen, dictates into the box and puts the caret there: until 15 October 2026 only the box itself heard the keys, and choosing Other leaves the keyboard on the choice, so a dictation held there was never typed.
 On a pending question the box also takes a picture pasted into it, a file dropped on it and one picked with Add files at its bottom left corner, which on a touch screen opens Paste a picture and Photos or files, as the message box does (#2206).
 Each is kept through `POST /api/composer/file` in the asking goblin's `composer-files` folder, or the state folder's for the CEO, and shows above his words with a Remove button.
@@ -2479,7 +2512,7 @@ A local path in either is a link to the whole path, as one in the question's wor
 The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
 A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
 The [decisions procedure](contract/decisions.md#user-decisions-on-the-board) sets how long a title and the words before `Details:` may be, and which questions are refused for going over.
-No choice is preselected and written text is sent only when Other is selected.
+No choice is preselected and written text is sent only from Other, by its Send decision.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
 The publisher walks up to 32 process ancestors and verifies the registered CEO PID, creation time and live native identity; a worker cannot escalate on the CEO's behalf.
 For a CEO in a native terminal, a publisher whose chain of parents stops short of the CEO is proven instead by the terminal's proof value, as for a goblin's question.
@@ -2599,10 +2632,11 @@ A question's first choice that ends with `(Recommended)` is shown first and mark
 A question that writes `options:` more than once, such as in a detail, or has fewer than two choices after it on its line, is refused before anything is recorded, since no reader could tell its choices from its words.
 The same question sent again while its notify still waits unanswered wakes the CEO once: the goblin is told it already asked it, and once it is answered the same words are a new ask.
 Every reader takes the choices after the last marker, so one named in a detail of a notify recorded before that refusal stays part of its question.
-The card shows the choices as a plain list of radio buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
+The card shows the choices as a plain list of buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
+Only the History change card, where he changes an answer already given, keeps them as radio buttons.
 `goblins notify` and `goblins question` refuse, recording nothing, a choice that is only a letter or number, such as `a`, `B)`, `(c)` or `2`, and say to write the answer itself as the choice.
 When every choice starts with the goblin's own letter in order, such as `A) `, `b. `, `(c) ` or `D: `, the card drops those letters from what it shows; the answer is still the goblin's choice word for word.
-A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button for that image's choice.
+A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that sends that image's choice at once, as one press of the choice does, and shows only while the card could send it.
 While the gallery is open it replaces the card, so a strip of the question's thumbnails under the image jumps straight to any other image.
 When the asking goblin has a review page live, the card and its gallery offer it with Open review; [Review items](#review-items) says which page.
 An image must be a PNG, JPEG, GIF or WebP of at most 10 MiB inside the task's worktree, task scratch or data directory, reached without a symlink or junction, and `goblins notify` refuses a wrong count or a bad image before anything is recorded.
@@ -2644,7 +2678,7 @@ When the asking goblin's pull request already merged, the card says in one line 
 An answer the Overlord gave somewhere else, such as in chat, closes its card once the registered CEO records it with `goblins answer <question-id> --option <choice> --record-only --in <where>`: the question reads `answered_by: overlord` and `answered_in` naming where, an open card finishes with the Answered check and "You answered in chat · recorded by the CEO", and nothing is sent to anyone.
 The CEO's own question takes only this form, since only the Overlord answers it, and `--in` is a few plain words.
 A question that closed without an answer, because its goblin restarted or ended, stays listed with its reason until the Overlord clears it (`question_clear`), or until 128 questions are held and it is the oldest superseded one, which makes room for a new question; a pending question is never dropped, so an unanswered decision is never hidden.
-The Overlord dismisses a pending question he answered elsewhere or no longer needs with the close icon beside Send decision, named Skip this card, the same `question_clear`: it closes as dismissed, the card finishes with Dismissed, and the CEO is told, since it asked the question or holds the goblin's notify that did, which still waits for it; a question whose answer is on its way cannot be dismissed.
+The Overlord dismisses a pending question he answered elsewhere or no longer needs with the close icon at the foot of its card, named Skip this card, the same `question_clear`: it closes as dismissed, the card finishes with Dismissed, and the CEO is told, since it asked the question or holds the goblin's notify that did, which still waits for it; a question whose answer is on its way cannot be dismissed.
 
 ## Working and waiting reports
 

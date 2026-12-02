@@ -28,6 +28,17 @@ const (
 	gateHomeEvery = 30 * time.Second
 )
 
+// gateHomeStall, gateHomeCopyLimit and gateHomeDownLimit bound each step of a
+// move of the gate's home (#2859): a step that moves no byte and gets no
+// answer for three minutes is ended, the copy made while the gate still
+// serves may take four hours, and the gate is down for a quarter of an hour
+// at most before the move undoes and starts it on the old home again.
+const (
+	gateHomeStall     = 3 * time.Minute
+	gateHomeCopyLimit = 4 * time.Hour
+	gateHomeDownLimit = 15 * time.Minute
+)
+
 // gateHomeMoveLock is the file in the home's state that one move of the
 // gate's home holds for its whole run, whichever gate home it reads, so a
 // move the board or a terminal starts while another runs waits on it.
@@ -164,6 +175,7 @@ func carryGateHome(ctx context.Context, old, devDrive, lock string, tries int, e
 // carryGateHomeWith is carryGateHome running every program through commands.
 func carryGateHomeWith(ctx context.Context, commands execx.Runner, old, devDrive, lock string, tries int, every time.Duration, out io.Writer) (string, bool, error) {
 	mover := gatehome.Mover{Daemon: gateDaemon{commands: commands}, Lock: lock, Env: installbase.NewEnvStore(commands), Git: commands, Tries: tries, Every: every, Now: time.Now,
+		Stall: gateHomeStall, CopyLimit: gateHomeCopyLimit, DownLimit: gateHomeDownLimit,
 		Waiting: func(err error) {
 			fmt.Fprintf(out, "gate home: waiting for the gate to rest before it moves (%v)\n", err)
 		}}

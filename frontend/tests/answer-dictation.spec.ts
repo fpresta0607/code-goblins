@@ -46,7 +46,7 @@ async function open(page: Page, { card, choose, box }: (typeof BOXES)[number]) {
     await page.getByRole("button", { name: /^Change the answer to The CEO: Merge PocketPiggies 125/ }).click();
   }
   const dialog = page.getByRole("dialog");
-  if (choose) await dialog.getByRole("radio", { name: new RegExp("^" + choose) }).check();
+  if (choose) await dialog.getByRole(card === "question" ? "button" : "radio", { name: new RegExp("^" + choose) }).click();
   return { heard, dialog, textbox: dialog.getByRole("textbox", { name: box }), microphone: dialog.getByRole("button", { name: "Hold to dictate" }) };
 }
 

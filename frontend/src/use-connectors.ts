@@ -7,9 +7,9 @@ import { object, string, type Run, type Task } from "./types";
 
 // What a repair he started answered: its words, the Command Center card of
 // its run, and the sign-in page it opened.
-export interface Repair { notice: string; runId: string; signIn: string }
+export interface Repair { notice: string; runId: string; signIn: string; project: string }
 
-const NO_REPAIR: Repair = { notice: "", runId: "", signIn: "" };
+const NO_REPAIR: Repair = { notice: "", runId: "", signIn: "", project: "" };
 
 // How often the snapshot is read again while a level is being checked, and how
 // many times in a row: a check that never ends is read for a minute, then left
@@ -27,6 +27,9 @@ export interface ConnectorActions {
   // Remove takes one item of Needs a look out of where it is declared, and
   // rejects with the supervisor's reason when it refuses.
   remove: (row: ConnectorRow) => Promise<void>;
+  // Add declares a connector Discover offers in a project, from the catalog or
+  // copied from the project named by from, and rejects as Remove does.
+  add: (project: string, connection: string, from: string) => Promise<void>;
 }
 
 // useConnectors reads the Connectors page's one snapshot, GET /api/connectors,
@@ -91,7 +94,7 @@ export function useConnectors(tasks: Task[], runs: Run[], instance: string, onRe
     const result = object(await post("/api/connectors/fix", { project, connection, action }));
     const runId = string(result.run_id), url = string(result.url);
     const signIn = url && new URL(url).protocol === "https:" ? url : "";
-    setRepair({ notice: string(result.message), runId, signIn });
+    setRepair({ notice: string(result.message), runId, signIn, project });
     if (runId) onRepair("run:" + runId);
     if (signIn) {
       signInProject.current = project;
@@ -120,6 +123,9 @@ export function useConnectors(tasks: Task[], runs: Run[], instance: string, onRe
     const generation = row.task ? view?.goblins.find((goblin) => goblin.task === row.task)?.generation ?? "" : "";
     setView(parseConnectorSnapshot(await post("/api/connectors/remove", { level: row.level, project: row.project, task: row.task, generation, connection: row.connection })));
   };
+  const add = async (project: string, connection: string, from: string) => {
+    setView(parseConnectorSnapshot(await post("/api/connectors/add", { project, connection, from })));
+  };
   useEffect(() => {
     const returned = () => {
       const project = signInProject.current;
@@ -133,7 +139,7 @@ export function useConnectors(tasks: Task[], runs: Run[], instance: string, onRe
   const actions: ConnectorActions = {
     isBusy, refresh: (target) => void refresh(target), fix: (project, connection, action) => void fix(project, connection, action),
     grant: (task, connection, isGiving) => void grant(task, connection, isGiving), endLogin: (project, login, action) => void endLogin(project, login, action),
-    expectSignIn: (project) => { signInProject.current = project; }, remove,
+    expectSignIn: (project) => { signInProject.current = project; }, remove, add,
   };
   return { view, isUnreadable, isCapped, feedback, repair, actions, readAgain };
 }
