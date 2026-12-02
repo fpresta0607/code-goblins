@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
+import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, doneLine, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
 import type { Action, Review } from "./types.ts";
 import { parseClosedItems, parseSnapshot, type BoardActivity } from "./types.ts";
 
@@ -310,25 +310,27 @@ test("an answer that never arrived reads in History as what to do about it, in t
 
 test("an answered review item is marked by whether its answer reached the asker", () => {
   const action = (status: string) => ({ id: "z", kind: "review_answer", status });
-  const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string][] = [
-    ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded"],
-    ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued"],
-    ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded"],
-    ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
-    ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
+  const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string, string][] = [
+    ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded", "Complete"],
+    ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued", "Delivery no longer recorded"],
+    ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded", "Complete"],
+    ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
+    ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
     ["sent behind the goblin's turn", { delivered: false }, [{ ...action("running"), awaiting: { task: "steward", generation: "g1", since: "2026-10-01T00:00:00Z" } }],
-      "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
+      "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
     ["handed to a busy CEO after the goblin was replaced", { delivered: false }, [{ ...action("running"), awaiting: { host: "ceo-host", since: "2026-10-01T00:00:00Z" } }],
-      "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued"],
-    ["an unconfirmed delivery", { delivered: false }, [action("uncertain")], "Not confirmed: check the goblin's terminal before answering again", "warning", "uncertain"],
-    ["handed to the CEO after the goblin was replaced", { delivered: false }, [action("succeeded")], "Sent to the CEO: Go with B", "check", "succeeded"],
-    ["refused with no CEO to take it", { delivered: false }, [action("failed")], "Your answer did not reach the goblin", "warning", "failed"],
-    ["the CEO's own item, not yet delivered", { task: "", delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued"],
+      "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued", "Not yet delivered to the CEO"],
+    ["an unconfirmed delivery", { delivered: false }, [action("uncertain")], "Not confirmed: check the goblin's terminal before answering again", "warning", "uncertain", "Not confirmed: check the goblin's terminal before answering again"],
+    ["handed to the CEO after the goblin was replaced", { delivered: false }, [action("succeeded")], "Sent to the CEO: Go with B", "check", "succeeded", "Sent to the CEO"],
+    ["refused with no CEO to take it", { delivered: false }, [action("failed")], "Your answer did not reach the goblin", "warning", "failed", "Your answer did not reach the goblin"],
+    ["the CEO's own item, not yet delivered", { task: "", delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued", "Not yet delivered to the CEO"],
   ];
-  for (const [name, fields, actions, label, icon, tone] of cases) {
+  for (const [name, fields, actions, label, icon, tone, line] of cases) {
     const snapshot = parseSnapshot({ healthy: true, actions, reviews: [review("r", "steward", "2026-09-24T00:10:00Z", "answered", { answer: "Go with B", answer_id: "z", ...fields })] });
     const item = itemFor(snapshot, "review:r")!;
     assert.equal(settledLabel(item, snapshot.actions), label, name);
+    // A finished card's green line never holds his answer (#3113).
+    assert.equal(doneLine(item, snapshot.actions), line, name);
     assert.deepEqual(settledIcon(item, snapshot.actions), { icon, tone }, name);
   }
 });
@@ -352,6 +354,7 @@ test("a review he answered on its own page reads as answered by him there, with 
   for (const [key, label, elsewhere] of cases) {
     const item = itemFor(snapshot, key)!;
     assert.equal(settledLabel(item, snapshot.actions), label, key);
+    assert.equal(doneLine(item, snapshot.actions), "Complete", key);
     assert.deepEqual(settledIcon(item, snapshot.actions), { icon: "check-double", tone: "succeeded" }, key);
     assert.equal(answeredElsewhere(item), elsewhere, key);
   }
@@ -367,6 +370,7 @@ test("a question answered on the page that carried it says so", () => {
   assert.equal(questionOutcome(onPage), "answered");
   assert.equal(answeredLabel(onPage), "You answered on its page: Build as drawn");
   assert.equal(answeredLabel(cleared), "You answered on its page");
+  assert.equal(doneLine({ kind: "question", key: "question:" + onPage.id, question: onPage }, []), "Complete", "its green line leaves his answer to History");
 });
 
 test("a goblin's command waits with its goblin's items, after the CEO's own", () => {
