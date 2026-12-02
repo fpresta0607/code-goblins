@@ -285,6 +285,36 @@ func TestAQuitStopsTheGateDaemonBeforeItEndsTheHeavyLinesRuns(t *testing.T) {
 	}
 }
 
+// A quit waits for the comeback's start of the gate daemon to end before it
+// pauses anyone and stops the daemon, so it never stops a daemon still
+// starting (#3206).
+func TestAQuitWaitsForTheGateDaemonsStartBeforeItStopsTheDaemon(t *testing.T) {
+	// Arrange
+	s, h, log, _ := quitBoard(t)
+	hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+	s.Options.StopGateDaemon = func(context.Context) (bool, error) {
+		log.add("stop the gate daemon")
+		return true, nil
+	}
+	s.starts.Lock()
+	s.isGateComingBack = true
+	s.starts.Unlock()
+
+	// Act
+	askTheBoard(t, s, "POST", "/api/quit", "{}", nil)
+	time.Sleep(time.Second)
+	s.starts.Lock()
+	log.add("the gate daemon's start ended")
+	s.isGateComingBack = false
+	s.starts.Unlock()
+	awaitQuitState(t, s, "ended")
+
+	// Assert
+	if want := []string{"the gate daemon's start ended", "the CEO was told before pausing first-goblin", "pause first-goblin", "stop the gate daemon", "end the heavy line's runs", "end the fleet"}; !slices.Equal(log.recorded(), want) {
+		t.Errorf("the quit did %v, want %v", log.recorded(), want)
+	}
+}
+
 // A press of Quit quits nothing when it is not from a board of the
 // Overlord's own, as one through his private board or from a browser an
 // agent started, which the CEO is told of, and when the board owns no

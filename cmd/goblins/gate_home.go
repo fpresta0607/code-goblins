@@ -101,6 +101,8 @@ func (d gateDaemon) StopRuns(ctx context.Context, root string) error {
 
 // Answers says whether root's daemon answers, as daemon status reads it over
 // the daemon's own connection: a daemon still starting runs but does not.
+// daemon status only reads, and says "daemon not running" with a clean exit
+// when the daemon gave no answer, so its words count.
 func (d gateDaemon) Answers(ctx context.Context, root string) (bool, error) {
 	result, err := d.commands.Run(ctx, execx.Request{Name: "no-mistakes", Args: []string{"daemon", "status"}, Env: pipeline.NativeEnv(root)})
 	if err != nil {

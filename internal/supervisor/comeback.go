@@ -403,15 +403,14 @@ func (s *Service) reportComeback(err error) {
 	s.notify()
 }
 
-// comebackView is the comeback the board shows: the gate daemon, the CEO and
-// the goblins this sign-in's comeback brings back, or nil when it brings
-// none.
+// comebackView is the comeback the board shows: the CEO and the goblins this
+// sign-in's comeback brings back, or nil when it brings none.
 func (s *Service) comebackView() *state.Comeback {
 	if s.Options.Comeback == nil || s.Options.Example {
 		return nil
 	}
 	record, err := state.ReadComeback(s.Store.Home.State)
-	if err != nil || record.GateDaemon == nil && record.CEO == nil && len(record.Goblins) == 0 {
+	if err != nil || record.CEO == nil && len(record.Goblins) == 0 {
 		return nil
 	}
 	return &record

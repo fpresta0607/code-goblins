@@ -219,7 +219,8 @@ func (s *Service) stopForRestart(ctx context.Context, memory Memory, signedIn ti
 }
 
 // awaitQuiet waits up to restartQuietWait for a start or a change of a goblin
-// under way to end, and names what still runs, empty once nothing does.
+// under way, or the comeback's start of the gate daemon, to end, and names
+// what still runs, empty once nothing does.
 func (s *Service) awaitQuiet(ctx context.Context) string {
 	deadline := time.Now().Add(restartQuietWait)
 	for {
@@ -233,6 +234,9 @@ func (s *Service) awaitQuiet(ctx context.Context) string {
 		}
 		if s.isCEOComingBack {
 			busy = "the CEO's comeback"
+		}
+		if s.isGateComingBack {
+			busy = "the gate daemon's start"
 		}
 		s.starts.Unlock()
 		if busy == "" || !time.Now().Before(deadline) {

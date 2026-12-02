@@ -844,8 +844,7 @@ func awaitGateDaemon(t *testing.T, service *Service) {
 // After a restart the gate daemon starts once, at the comeback's first
 // reading beside the CEO, and no goblin comes back while it starts. Left to
 // each goblin's first gate command, on 2026-12-02 two starts were ended
-// partway through their startup and a third was needed (#3206). The board
-// shows the start while it runs.
+// partway through their startup and a third was needed (#3206).
 func TestARestartStartsTheGateDaemonOnceBeforeAnyGoblinComesBack(t *testing.T) {
 	// Arrange
 	recorder := &comebackRecorder{}
@@ -867,7 +866,6 @@ func TestARestartStartsTheGateDaemonOnceBeforeAnyGoblinComesBack(t *testing.T) {
 		reading(t, service, minute)
 	}
 	whileStarting := recorder.came()
-	view := service.comebackView()
 	close(answered)
 	awaitGateDaemon(t, service)
 	for minute := 4; minute < 8; minute++ {
@@ -877,9 +875,6 @@ func TestARestartStartsTheGateDaemonOnceBeforeAnyGoblinComesBack(t *testing.T) {
 	// Assert
 	if !slices.Equal(whileStarting, []string{NativeCEOTerminal}) {
 		t.Errorf("while the gate daemon started, %v came back, want the CEO alone", whileStarting)
-	}
-	if view == nil || view.GateDaemon == nil || view.GateDaemon.State != state.ComebackWaiting {
-		t.Errorf("while the gate daemon started the board showed %+v, want it waiting", view)
 	}
 	if came := recorder.came(); !slices.Equal(came, []string{NativeCEOTerminal, "alpha", "bravo"}) {
 		t.Errorf("came back %v, want the CEO, then alpha and bravo once the gate daemon answered", came)

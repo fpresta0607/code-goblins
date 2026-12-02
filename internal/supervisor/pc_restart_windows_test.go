@@ -329,6 +329,40 @@ func TestRestartPCStopsTheGateDaemonBeforeItEndsTheHeavyLinesRuns(t *testing.T) 
 	}
 }
 
+// Restart PC waits for the comeback's start of the gate daemon to end before
+// it pauses anyone and stops the daemon: stopped beside it, the start would
+// run on into Windows' shutdown, as the daemon did on 2026-12-02 (#3206).
+func TestRestartPCWaitsForTheGateDaemonsStartBeforeItStopsTheDaemon(t *testing.T) {
+	// Arrange
+	s, h, log, _ := restartBoard(t, 8*gigabyte)
+	hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+	s.Options.StopGateDaemon = func(context.Context) (bool, error) {
+		log.add("stop the gate daemon")
+		return true, nil
+	}
+	s.starts.Lock()
+	s.isGateComingBack = true
+	s.starts.Unlock()
+
+	// Act
+	askTheBoard(t, s, "POST", "/api/pc/restart", "{}", nil)
+	time.Sleep(time.Second)
+	s.starts.Lock()
+	log.add("the gate daemon's start ended")
+	s.isGateComingBack = false
+	s.starts.Unlock()
+	select {
+	case <-log.restarted:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("Windows was never restarted: %v", log.recorded())
+	}
+
+	// Assert
+	if want := []string{"the gate daemon's start ended", "the CEO was told before pausing first-goblin", "pause first-goblin", "stop the gate daemon", "end the heavy line's runs", "restart Windows"}; !slices.Equal(log.recorded(), want) {
+		t.Errorf("the restart did %v, want %v", log.recorded(), want)
+	}
+}
+
 // Restart PC is for pools past the line: under it the press is refused with
 // what they hold, and nothing pauses.
 func TestRestartPCIsRefusedWhileThePoolsAreUnderTheLine(t *testing.T) {

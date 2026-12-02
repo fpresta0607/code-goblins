@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
@@ -24,9 +26,14 @@ const gateDaemonStopWait = time.Minute
 // that did not answer comes first and says why.
 const gateDaemonStartWait = pipeline.DaemonStartBudget + time.Minute
 
-// gateDaemonLook is how often the comeback looks whether a gate daemon that
-// another start brought up answers yet.
+// gateDaemonLook is how often the comeback looks whether the gate daemon
+// answers yet, and whether another start under way ended without it.
 var gateDaemonLook = 5 * time.Second
+
+// gateDaemonStartsUnderWay are no-mistakes' refusals of daemon start while
+// another start holds its lifecycle or singleton lock, which it gives at
+// once.
+var gateDaemonStartsUnderWay = []string{"daemon startup or maintenance is in progress", "cannot establish absent daemon ownership", "daemon ownership is not proven absent"}
 
 // stopGateDaemon asks the daemon of the gate's home to stop its own runs and
 // end, before a quit or Restart PC ends the machine's heavy line, and reports
@@ -51,9 +58,11 @@ func stopGateDaemon(ctx context.Context, h home.Home, commands execx.Runner) (bo
 
 // startGateDaemon starts the daemon of the gate's home for the comeback and
 // returns once it answers. no-mistakes' daemon start waits for a daemon it
-// starts itself, within pipeline.DaemonStartBudget; another start already
-// under way, as no-mistakes' own task at sign-in makes one, refuses it, so
-// the comeback waits for that daemon to answer instead.
+// starts itself, within pipeline.DaemonStartBudget. Another start already
+// under way, as no-mistakes' own task at sign-in makes one under no-mistakes'
+// own budget, refuses it, or a daemon that start brought up does: the
+// comeback waits for that start, and starts the daemon itself once it ended
+// without the daemon answering.
 func startGateDaemon(ctx context.Context, h home.Home, commands execx.Runner) error {
 	root, isMoving, err := gateDaemonRoot(h)
 	if err != nil {
@@ -65,7 +74,21 @@ func startGateDaemon(ctx context.Context, h home.Home, commands execx.Runner) er
 	ctx, cancel := context.WithTimeout(ctx, gateDaemonStartWait)
 	defer cancel()
 	daemon := gateDaemon{commands: commands}
-	if err := daemon.Start(ctx, root); err != nil {
+	start := func() (bool, error) {
+		_, err := daemon.run(ctx, root, "daemon", "start")
+		if err == nil {
+			return true, nil
+		}
+		if slices.ContainsFunc(gateDaemonStartsUnderWay, func(refusal string) bool { return strings.Contains(err.Error(), refusal) }) {
+			return false, nil
+		}
+		if running, _ := daemon.reader(root).Daemon(ctx); running.State == pipeline.DaemonAlive {
+			return false, nil
+		}
+		return false, err
+	}
+	isStarted, err := start()
+	if err != nil {
 		return err
 	}
 	for {
@@ -74,7 +97,12 @@ func startGateDaemon(ctx context.Context, h home.Home, commands execx.Runner) er
 			return err
 		}
 		if running, _ := daemon.reader(root).Daemon(ctx); running.State == pipeline.DaemonStopped {
-			return errors.New("the gate daemon ended before it answered")
+			if isStarted {
+				return errors.New("the gate daemon ended before it answered")
+			}
+			if isStarted, err = start(); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():

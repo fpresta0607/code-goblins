@@ -295,7 +295,7 @@ It refuses a press while the pools are under the line, on a board that cannot re
 Then, in order, it:
 
 1. Tells the CEO first, with a `memory` wake keyed `restart`: what the pools hold, what happens next, and to start, resume and merge nothing and end its turn.
-2. Waits up to two minutes for a start or a change of a goblin under way to end, while nothing starts, resumes, pauses at the memory floor or comes back by itself, and the Overlord's own Starts and Resumes wait their turn.
+2. Waits up to two minutes for a start or a change of a goblin under way, or the comeback's start of the gate daemon, to end, while nothing starts, resumes, pauses at the memory floor or comes back by itself, and the Overlord's own Starts and Resumes wait their turn.
 3. Pauses every working goblin at once through `goblins pause <id> --reason restart --until <when this sign-in began>`, which has each write its handoff before its terminal stops, as every pause does, and pauses a helper with its parent.
    A goblin whose latest report is `done` with a pull request, or with the issue it closed or the report it kept in place of one, and that took no prompt since, as one the CEO steers back to work takes, waits on its merge or on nothing and is not paused, so no resume brings it back after the sign-in.
    A restart pause leaves the goblin's open gate run running, as every pause does, so which run survives the restart depends on where it was.
@@ -2370,7 +2370,9 @@ A failed resume whose goblin reported from the session the resume started is fin
 A home with no comeback record has no sign-in before to compare with, so its first supervisor plans nothing and only records this sign-in; a supervisor that starts again in the same sign-in, as an update restarts it, carries on with what still waits.
 Each memory reading, once a minute, takes the comeback's next step: the CEO at the first reading at or above the memory floor, then the next goblin once memory and commit both read at the next-start mark twice in a row, memory and commit less the about 1 GB its session takes still meet the floor the machine's heavy line keeps for its next test run, as for a start the scheduler makes, and a launch has room as a spawn's does (`CheckLaunch`: [admission](#the-memory-floor-and-admission) for its harness and the disk; no count of goblins), one at a time.
 The plan also starts the gate daemon, which every goblin's gate needs, once, at its first step and beside the CEO, and no goblin comes back until it ends (#3206).
-It runs `no-mistakes daemon start` with the 15-minute start budget every no-mistakes the fleet starts is given ([goblins dev-drive](commands/dev-drive.md)), and waits up to 16 minutes for `no-mistakes daemon status` to say the daemon answers, so a start already under way, as no-mistakes' own task at sign-in makes one, is waited on rather than started again.
+It runs `no-mistakes daemon start` with the 15-minute start budget every no-mistakes the fleet starts is given ([goblins dev-drive](commands/dev-drive.md)), and waits up to 16 minutes in all for `no-mistakes daemon status` to say the daemon answers.
+A start already under way, as no-mistakes' own task at sign-in makes one under no-mistakes' own budget, is waited on rather than started again: while it holds no-mistakes' lock, `daemon start` refuses at once, and once it ended without the daemon answering, the comeback runs `daemon start` again itself.
+Any other refusal ends the start at once, in no-mistakes' own words.
 Left to each goblin's first gate command, under no-mistakes' own start budget, on 2026-12-02 two starts were ended partway through their startup and a third was needed.
 A daemon that does not start is recorded stopped with the reason in the record's `gate_daemon`, raises a `check` wake keyed `gate-daemon`, and holds no goblin back, since the first gate command that needs the daemon starts it.
 A gate's home that a move holds is not started, since the move starts its daemon.
@@ -2396,7 +2398,7 @@ Only a board or a terminal of the Overlord's own quits, proven as AFK mode's swi
 A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
 
 A quit runs in this order, and first tells the CEO.
-It waits up to 2 minutes for a start or a change of a goblin under way to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
+It waits up to 2 minutes for a start or a change of a goblin under way, or the comeback's start of the gate daemon, to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
 Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
 A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
 The gate daemon is asked to stop, as Restart PC asks it, so it stops its own runs before the heavy line's end under it, where a gate's Test step runs, and the quit says what came of it.
