@@ -567,7 +567,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               : elsewhere
               ? <DoneCard key={shownKey} heading={closedBy || "Answered"} label={doneLine(item, snapshot.actions)} pager={pager} />
               : runEnded
-              ? <DoneCard key={shownKey} heading={runMark(item.run).label} label={item.run.state === "failed" ? runNext(item.run) : item.run.state === "stopped" || item.run.state === "succeeded" ? "" : item.run.reason} pager={pager} />
+              ? <DoneCard key={shownKey} heading={runMark(item.run).label} label={item.run.state === "failed" ? runNext(item.run) : item.run.state === "stopped" || item.run.state === "succeeded" ? "" : runMark(item.run).label === "Answered" ? "Complete" : item.run.reason} pager={pager} />
               : item.kind === "credential" && credentialEnd
               ? <DoneCard key={shownKey} heading={credentialEnd.heading} label={credentialEnd.label} pager={pager} />
               : item.kind === "browser-signin" && item.signin.state === "signed_in"

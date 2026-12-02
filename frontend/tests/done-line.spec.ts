@@ -9,11 +9,14 @@ import { expect, test, type Page } from "./site";
 // A few words of the fixture's long answer and of its command's long reason.
 const ANSWER_WORDS = "keep the header as it is today";
 const REASON_WORDS = "chunk-11.js to the release folder";
+// What he types in the review card's box, which the fixture's answer holds.
+const LONG_ANSWER_START = "Ship the calmer layout, but keep the header as it is today";
 
 const CASES = [
   { name: "review", title: "Look at the calmer layout mockups", heading: "Answered", words: ANSWER_WORDS },
   { name: "question", title: "Where should the filters go?", heading: "Answered", words: ANSWER_WORDS },
   { name: "run", title: "Copy the release assets", heading: "Complete", words: REASON_WORDS },
+  { name: "command", title: "Restart the preview server", heading: "Answered", words: ANSWER_WORDS },
 ] as const;
 
 async function history(page: Page) {
@@ -37,7 +40,7 @@ for (const width of [1440, 390]) {
       await page.clock.pauseAt(Date.now() + 1000);
 
       // Act
-      await page.evaluate((which) => window.finish(which as "review" | "question" | "run"), name);
+      await page.evaluate((which) => window.finish(which), name);
 
       // Assert
       const done = dialog.locator(".done-card");
@@ -61,4 +64,28 @@ for (const width of [1440, 390]) {
       await expect(row.locator(".history-detail")).toContainText(words);
     });
   }
+}
+
+for (const width of [1440, 390]) {
+  test(`a review card whose sent answer is no longer recorded says so in a short line, without his answer, at ${width}px`, async ({ page }) => {
+    // Arrange: the board took his answer but its reply was lost, and by the
+    // next snapshot its action has aged out.
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/api/actions", (route) => route.abort("connectionreset"));
+    await page.goto("/tests/fixtures/done-line.html");
+    await page.waitForFunction(() => "finish" in window);
+    await page.getByRole("button", { name: "Open the draft", exact: true }).click();
+    const dialog = page.locator("dialog.question-modal");
+    await dialog.getByLabel("Your answer").fill(LONG_ANSWER_START);
+    await dialog.getByRole("button", { name: "Send answer" }).click();
+    await expect(dialog.getByRole("button", { name: "Retry" })).toBeVisible();
+
+    // Act
+    await page.evaluate(() => window.finish("draft"));
+
+    // Assert
+    const line = dialog.locator(".question-outcome");
+    await expect(line).toHaveText("Delivery no longer recorded");
+    await expect(line).not.toContainText(ANSWER_WORDS);
+  });
 }
