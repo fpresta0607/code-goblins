@@ -3,6 +3,7 @@ package decide
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -21,8 +22,8 @@ type Scoring struct {
 	Client   Client
 	Question Question
 	// State is what is sent for an item's input, as the question's caller
-	// sends it.
-	State func(input string) string
+	// sends it, or why the input is not one the question can be asked about.
+	State func(input string) (string, error)
 	// Record is the run's record, read first: an item already answered by
 	// the same model is not asked again but judged again against this run's
 	// floor, and every call it holds, of any model, is spent from the budget.
@@ -71,13 +72,19 @@ func (s Scoring) Run(ctx context.Context, items []Item) (Report, error) {
 			known[record.Input] = record.Answer
 		}
 	}
+	states := make([]string, len(items))
+	for index, item := range items {
+		if states[index], err = s.State(item.Input); err != nil {
+			return Report{}, fmt.Errorf("item %s: %w", item.ID, err)
+		}
+	}
 	var times []int64
 	for index, item := range items {
-		state := s.State(item.Input)
+		state := states[index]
 		input := InputHash(s.Question, state)
 		answer, ok := known[input]
 		if ok {
-			answer = s.Client.Settings.settle(answer)
+			answer = s.Client.Settings.settle(answer, s.Question)
 		} else {
 			if report.SpentUSD+s.WorstUSD > s.BudgetUSD {
 				report.Unasked, report.IsStoppedAtLimit = len(items)-index, true

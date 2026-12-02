@@ -9,26 +9,34 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/routing"
+	"github.com/fpresta0607/code-goblins/internal/triage"
 )
 
-const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]"
+const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide triage <owner>/<repository>#<issue> | goblins decide score kind|triage --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]"
 
-// decideUse is one question goblins decide asks, with what it sends for its
-// input: the same text its caller sends.
+// decideUse is one question goblins decide asks, with what a scoring set's
+// item sends for its input: the same text the question's caller sends.
 type decideUse struct {
 	question func() decide.Question
-	state    func(input string) string
+	state    func(input string) (string, error)
 }
 
 var decideUses = map[string]decideUse{
-	"kind": {question: routing.KindQuestion, state: routing.AskText},
+	"kind":   {question: routing.KindQuestion, state: func(brief string) (string, error) { return routing.AskText(brief), nil }},
+	"triage": {question: triage.Question, state: triage.StateOf},
 }
+
+// issueReference is an issue named as owner/repository#number.
+var issueReference = regexp.MustCompile(`^([\w.-]+/[\w.-]+)#([1-9][0-9]*)$`)
 
 // runDecide asks the home's small model one closed-set question, or scores a
 // model on a labelled set (#3034).
@@ -37,20 +45,36 @@ func runDecide(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		fmt.Fprintln(stderr, decideUsage)
 		return 2
 	}
-	if args[0] == "score" {
+	var brief, repository string
+	var issue int
+	switch args[0] {
+	case "score":
 		return runDecideScore(args[1:], stdout, stderr)
-	}
-	use, ok := decideUses[args[0]]
-	if !ok {
+	case "kind":
+		f := flag.NewFlagSet("decide", flag.ContinueOnError)
+		f.SetOutput(stderr)
+		f.Usage = func() { fmt.Fprintln(stderr, decideUsage) }
+		f.StringVar(&brief, "brief", "", "the brief whose ask the question is about")
+		if err := f.Parse(args[1:]); err != nil || brief == "" || f.NArg() > 0 {
+			f.Usage()
+			return 2
+		}
+	case "triage":
+		var match []string
+		if len(args) == 2 {
+			match = issueReference.FindStringSubmatch(args[1])
+		}
+		var err error
+		if match != nil {
+			issue, err = strconv.Atoi(match[2])
+		}
+		if match == nil || err != nil {
+			fmt.Fprintln(stderr, decideUsage)
+			return 2
+		}
+		repository = match[1]
+	default:
 		fmt.Fprintln(stderr, decideUsage)
-		return 2
-	}
-	f := flag.NewFlagSet("decide", flag.ContinueOnError)
-	f.SetOutput(stderr)
-	f.Usage = func() { fmt.Fprintln(stderr, decideUsage) }
-	brief := f.String("brief", "", "the brief whose ask the question is about")
-	if err := f.Parse(args[1:]); err != nil || *brief == "" || f.NArg() > 0 {
-		f.Usage()
 		return 2
 	}
 	h, err := runtime.resolveHome()
@@ -71,22 +95,64 @@ func runDecide(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		fmt.Fprintf(stderr, "goblins decide: %s: %v\n", policy.Path, err)
 		return 1
 	}
-	text, err := fsx.ReadFile(*brief)
-	if err != nil {
-		fmt.Fprintf(stderr, "goblins decide: %v\n", err)
-		return 1
+	question, item := decideUses[args[0]].question(), ""
+	var state string
+	var fetched triage.Case
+	if brief != "" {
+		text, err := fsx.ReadFile(brief)
+		if err != nil {
+			fmt.Fprintf(stderr, "goblins decide: %v\n", err)
+			return 1
+		}
+		state = routing.AskText(string(text))
+	} else {
+		if runtime.githubAPI == nil {
+			fmt.Fprintln(stderr, "goblins decide: command runtime is incomplete")
+			return 1
+		}
+		if fetched, err = triage.Fetch(context.Background(), runtime.githubAPI, repository, issue); err != nil {
+			fmt.Fprintf(stderr, "goblins decide: %v\n", err)
+			return 1
+		}
+		state, item = fetched.State(), args[1]
 	}
-	question, state := use.question(), use.state(string(text))
 	answer := decide.Client{Settings: policy.Decide, Getenv: os.Getenv}.Ask(context.Background(), question, state)
 	record := filepath.Join(h.State, "decide", "calls.jsonl")
-	if err := decide.Append(record, decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Asked: policy.Decide.Model, Answer: answer}); err != nil {
+	if err := decide.Append(record, decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Item: item, Asked: policy.Decide.Model, Answer: answer}); err != nil {
 		fmt.Fprintf(stderr, "goblins decide: the answer could not be recorded in %s: %v\n", record, err)
 	}
-	fmt.Fprintln(stdout, sayAnswer(question.Use, answer))
+	if brief == "" && answer.Outcome == decide.Answered {
+		fmt.Fprintln(stdout, sayTriage(fetched, answer))
+	} else {
+		fmt.Fprintln(stdout, sayAnswer(question.Use, answer))
+	}
 	if answer.Outcome != decide.Answered {
 		return 3
 	}
 	return 0
+}
+
+// sayTriage is a triage answer as goblins decide prints it: a proposal names
+// what to read before acting on it, and nothing acts on it here.
+func sayTriage(fetched triage.Case, answer decide.Answer) string {
+	said := fmt.Sprintf("triage: %s (%s, certainty %.2f)", answer.Value, answer.Model, answer.Certainty)
+	var read []string
+	switch answer.Value {
+	case triage.AlreadyFixed:
+		for _, pull := range fetched.MergedPullRequests {
+			read = append(read, fmt.Sprintf("#%d", pull.Number))
+		}
+	case triage.Duplicate:
+		for _, similar := range fetched.SimilarIssues {
+			read = append(read, fmt.Sprintf("#%d", similar.Number))
+		}
+	default:
+		return said
+	}
+	if len(read) == 0 {
+		return said + ": a proposal only, with nothing listed to read against the issue, so read its history before closing it"
+	}
+	return said + ": a proposal only, read " + strings.Join(read, ", ") + " against the issue before closing it"
 }
 
 // sayAnswer is one answer as goblins decide prints it.
