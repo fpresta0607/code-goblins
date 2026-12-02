@@ -302,8 +302,8 @@ func TestAMachineWithNoRoomTakesNothingAndTheTaskWaitsForIt(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
 	desk := f.pairedHome(t, deskHost, Reading{}, nil)
-	room := errors.New("Only 1.0 GB of memory is free")
-	desk.worker.Admit = func() error { return room }
+	short := "Only 1.0 GB of memory is free"
+	desk.worker.Admit = func() (string, error) { return short, nil }
 	f.place(t, "task", "desk")
 
 	// Act
@@ -311,7 +311,7 @@ func TestAMachineWithNoRoomTakesNothingAndTheTaskWaitsForIt(t *testing.T) {
 		desk.beat(t)
 	}
 	full, fullMachines, fullStarts := f.placed(t, "task"), f.machines(t), desk.started()
-	room = nil
+	short = ""
 	for range 3 {
 		desk.beat(t)
 	}
@@ -325,6 +325,31 @@ func TestAMachineWithNoRoomTakesNothingAndTheTaskWaitsForIt(t *testing.T) {
 	}
 	if got := f.placed(t, "task"); got.State != Started || len(desk.started()) != 1 || f.machines(t)[0].IsFull {
 		t.Errorf("with room the task is %s, the desk ran %q and is listed %+v; want it started once and the desk not full", got.State, desk.started(), f.machines(t))
+	}
+}
+
+// A start check that cannot read how its machine stands, as off Windows,
+// where free memory is not read, says nothing of room: the machine takes
+// the task, whose own goblins spawn then fails with its own words, and the
+// board says it did not start, never that it waits for room.
+func TestAStartCheckThatCannotReadItsMachineLeavesTheStartToSayWhy(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	desk := f.pairedHome(t, deskHost, Reading{}, errors.New("goblins spawn exited 1"))
+	desk.worker.Admit = func() (string, error) { return "", errors.New("free memory is read only on Windows") }
+	f.place(t, "task", "desk")
+
+	// Act
+	for range 3 {
+		desk.beat(t)
+	}
+
+	// Assert
+	if got := f.placed(t, "task"); got.State != Failed || !strings.Contains(got.Error, "exited 1") || len(desk.started()) != 1 {
+		t.Errorf("the task is %s %q and the desk ran %q, want it taken once and failed with what its spawn said", got.State, got.Error, desk.started())
+	}
+	if machines := f.machines(t); len(machines) != 1 || machines[0].IsFull {
+		t.Errorf("the board lists %+v, want the desk never full", machines)
 	}
 }
 

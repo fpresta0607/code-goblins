@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
 	"github.com/fpresta0607/code-goblins/internal/state"
+	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
 const (
@@ -88,9 +91,9 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 		}
 		return deskSaid.String(), nil
 	}, caller)
-	// The desk's own memory and room are this PC's in a test, which a
-	// fixture cannot set: the desk has room.
-	worker.Admit = func() error { return nil }
+	// The desk's free memory is this PC's in a test, which may be short, and
+	// is read only on Windows: here the desk has room.
+	worker.Admit = func() (string, error) { return "", nil }
 	// The desk beats, at most a hundred times, until the board hears its
 	// start ended: it hears the task waits, takes and starts it, then says
 	// how the start went.
@@ -120,6 +123,70 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 	}
 	if _, err := os.Stat(state.TaskMetaPath(board.State, "task")); !os.IsNotExist(err) {
 		t.Errorf("the board's PC holds a record of the task: %v", err)
+	}
+}
+
+// A serve's own link takes no task placed on its machine while its own
+// start check finds no room there: the desk's worker, served as goblins
+// serve serves it, beats, finds its memory under the floor its settings
+// keep, takes nothing, and the board lists the desk full with the task
+// still waiting. Off Windows free memory is not read, which says nothing
+// of room: the desk takes the task, and its start says why it did not
+// start.
+func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	board, desk := isolatedHome(t), isolatedHome(t)
+	writeTestFile(t, filepath.Join(desk.Root, "config", "fleet.json"), `{"memory_floor_gb":1048576}`)
+	caller := pairDesk(t, board, desk)
+	link := &fleetlink.Board{Dir: linkDir(board)}
+	if err := link.Place(fleetlink.Placement{ID: "task", Machine: "desk", Project: "demo", Brief: "# Brief"}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var spawns [][]string
+	_, worker := homeLink(desk, nil, func(_ context.Context, args []string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		spawns = append(spawns, args)
+		return "goblins spawn: free memory is read only on Windows", errors.New("goblins spawn exited 1")
+	}, caller)
+	deskRemote := boardRemoteAccess(desk, "http://127.0.0.1:4310")
+	deskRemote.Commands = linkTailscale{host: placeDeskHost, peer: placeBoardHost}
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{}, "127.0.0.1:4310", nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	isWindows := goruntime.GOOS == "windows"
+
+	// Act
+	serveLink(ctx, deskHTTP.Service, worker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(string) {})
+	var placed fleetlink.Placement
+	var machines []fleetlink.MachineState
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		var err error
+		if placed, _, err = link.Placed("task"); err != nil {
+			t.Fatal(err)
+		}
+		if machines, err = link.Machines(); err != nil {
+			t.Fatal(err)
+		}
+		if isWindows && len(machines) == 1 && machines[0].IsFull || !isWindows && placed.State == fleetlink.Failed {
+			break
+		}
+	}
+	cancel()
+
+	// Assert
+	mu.Lock()
+	defer mu.Unlock()
+	if isWindows {
+		if len(machines) != 1 || !machines[0].IsFull || placed.State != fleetlink.Waiting || len(spawns) != 0 {
+			t.Errorf("the board lists %+v and the task is %s, the desk ran %q; want the desk full, the task waiting and nothing run", machines, placed.State, spawns)
+		}
+		return
+	}
+	if placed.State != fleetlink.Failed || !strings.Contains(placed.Error, "free memory is read only on Windows") || len(spawns) != 1 || len(machines) != 1 || machines[0].IsFull {
+		t.Errorf("the task is %s %q, the desk ran %q and is listed %+v; want it taken once and failed with what its start said, the desk never full", placed.State, placed.Error, spawns, machines)
 	}
 }
 

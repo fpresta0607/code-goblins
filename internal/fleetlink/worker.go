@@ -83,16 +83,17 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 
 // Worker is a home's side of its link with the board it works for. Read
 // says how this home stands, Admit is this home's own start check, which
-// a task waiting for it waits on before it takes it, and Spawn runs this
-// home's own goblins with args, as its supervisor starts a queued task,
-// for a task placed on it, whose brief it keeps under DataDir and whose
-// record StateDir holds.
+// says why it has no room for another goblin, "" when it has, or an error
+// when it cannot tell, which leaves the task's own start to say why, and
+// Spawn runs this home's own goblins with args, as its supervisor starts a
+// queued task, for a task placed on it, whose brief it keeps under DataDir
+// and whose record StateDir holds.
 type Worker struct {
 	Dir      string
 	DataDir  string
 	StateDir string
 	Read     func() Reading
-	Admit    func() error
+	Admit    func() (string, error)
 	Spawn    func(ctx context.Context, args []string) (string, error)
 	Now      func() time.Time
 	Caller   *http.Client
@@ -176,9 +177,10 @@ func (w *Worker) Beat(ctx context.Context) error {
 }
 
 // beatCall is how this home stands, the waiting task it takes when it
-// starts no other and its start check passes, and how the starts of the
-// tasks the board last said it took went. A start check that refuses takes
-// nothing, so the task waits on the board for room here rather than fails.
+// starts no other and its start check finds room, and how the starts of the
+// tasks the board last said it took went. A start check that finds no room
+// takes nothing, so the task waits on the board for room here rather than
+// fails.
 func (w *Worker) beatCall() (beatCall, error) {
 	call := beatCall{Reading: w.Read()}
 	w.mu.Lock()
@@ -197,7 +199,7 @@ func (w *Worker) beatCall() (beatCall, error) {
 		}
 	}
 	if !isBusy && len(w.answer.Waiting) > 0 {
-		if w.Admit() != nil {
+		if short, err := w.Admit(); short != "" && err == nil {
 			call.IsFull = true
 		} else {
 			call.Take = w.answer.Waiting[:1]

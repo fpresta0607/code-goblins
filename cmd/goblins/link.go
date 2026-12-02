@@ -38,10 +38,10 @@ func linkReading(h home.Home) func() fleetlink.Reading {
 // board's, whose tailnet self reads, which its supervisor lists machines
 // and places tasks through, and the worker's, which beats to the board h
 // works for through caller, nil calling it directly, and starts each task
-// it takes with spawn once h's own start check passes.
+// it takes with spawn unless h's own start check finds no room.
 func homeLink(h home.Home, self func(context.Context) (remoteaccess.Self, error), spawn func(context.Context, []string) (string, error), caller *http.Client) (*fleetlink.Board, *fleetlink.Worker) {
 	board := &fleetlink.Board{Dir: linkDir(h), Self: self}
-	worker := &fleetlink.Worker{Dir: linkDir(h), DataDir: h.Data, StateDir: h.State, Read: linkReading(h), Admit: func() error { return admitStart(h, "") }, Spawn: spawn, Caller: caller}
+	worker := &fleetlink.Worker{Dir: linkDir(h), DataDir: h.Data, StateDir: h.State, Read: linkReading(h), Admit: func() (string, error) { return startShortfall(h, "") }, Spawn: spawn, Caller: caller}
 	return board, worker
 }
 
