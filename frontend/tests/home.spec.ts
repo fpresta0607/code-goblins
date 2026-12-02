@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./site";
-import { at, box, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
+import { at, box, field, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
 
 // Home (#3053), his focused chat with the CEO and the view the board opens
 // on: the CEO's conversation alone in one 720 px column with today's box,
@@ -79,6 +79,81 @@ for (const [state, picture, word] of [["started", "thinking", "Starting"], ["idl
     await expect(ceo.locator(".ceo-state")).toHaveClass(new RegExp("\\bstate-" + picture + "\\b"));
   });
 }
+
+// Home is meant to be as light and fast as Zed (the Overlord, 2 Dec), so it
+// loads no view it does not show and hands him the keyboard at once.
+test("Home loads no view it does not show: the canvas behind it stays empty and Orchestration's code waits for its tab", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fetchedViews: string[] = [];
+  page.on("request", (request) => { if (/\/assets\/(Orchestration|Lineage)-[^/]*\.js$/.test(request.url())) fetchedViews.push(request.url()); });
+
+  // Act
+  await open(page, board());
+  await expect(conversation(page)).toContainText("Read the brief");
+
+  // Assert
+  await expect(page.locator(".canvas-region")).toBeHidden();
+  await expect(page.locator(".canvas-region")).toBeEmpty();
+  expect(fetchedViews).toEqual([]);
+
+  // Act
+  await views(page).getByRole("button", { name: "Orchestration", exact: true }).click();
+
+  // Assert
+  await expect(page.locator(".orchestration")).toBeVisible();
+  expect(fetchedViews).toHaveLength(1);
+});
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`at ${width} px Home says the board is connecting to the supervisor under the usual top bar until its first snapshot arrives`, async ({ page }, testInfo) => {
+    // Arrange: no supervisor answers, so the first snapshot never comes.
+    await page.setViewportSize({ width, height });
+
+    // Act
+    await page.goto("/");
+
+    // Assert
+    await expect(page.getByRole("status").filter({ hasText: "Connecting to the supervisor" })).toBeVisible();
+    await expect(home(page)).toBeHidden();
+    await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toBeVisible();
+    await expect(page.locator(".topbar")).not.toHaveClass(/\bhome-row\b/);
+    expect(await sidewaysScroll(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath(`home-connecting-${width}.png`) });
+  });
+}
+
+test("on a desktop Home hands the keyboard to the CEO's box when the board opens and when he comes back from the Board", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Act
+  await open(page, board());
+
+  // Assert
+  await expect(field(page, "CEO")).toBeFocused();
+
+  // Act
+  await views(page).getByRole("button", { name: "Board", exact: true }).click();
+  await expect(page.locator(".task-board")).toBeVisible();
+  await views(page).getByRole("button", { name: "Home", exact: true }).click();
+
+  // Assert
+  await expect(field(page, "CEO")).toBeFocused();
+});
+
+test("on a phone Home hands out no keyboard, since it would cover the conversation", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Act
+  await open(page, board());
+  await expect(conversation(page)).toContainText("Read the brief");
+
+  // Assert
+  await expect(field(page, "CEO")).toBeVisible();
+  await expect(field(page, "CEO")).not.toBeFocused();
+});
 
 test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, and Home brings the CEO's conversation back", async ({ page }) => {
   // Arrange

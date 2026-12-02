@@ -161,6 +161,8 @@ export function App() {
   // board.
   const [opensFirst, setOpensFirst] = useState(() => firstOpen(stored(FIRST_OPEN_KEY), [stored(PANE_WIDTH_KEY), stored(MAXIMIZED_KEYS.task), stored(MAXIMIZED_KEYS.terminal)]));
   useEffect(() => { if (!opensFirst) store(FIRST_OPEN_KEY, "shown"); }, [opensFirst]);
+  // isOpening holds until the board's first snapshot settles where it opens.
+  const [isOpening, setIsOpening] = useState(true);
   // tourDue is whether this browser still owes its quick tour: from its
   // first open until the tour starts, through any reload, and never again
   // once it has had one. A browser that keeps nothing, so that every open
@@ -357,11 +359,14 @@ export function App() {
   if (awaitingStart && outcome !== "wait") { setAwaitingStart(null); if (outcome === "open") { setView("Board"); switchTo(awaitingStart.id); } }
   // The first time this browser shows the board of a home whose CEO runs, it
   // opens on the CEO, on Home, the Board's panel too once he goes there,
-  // with the keyboard in its box or terminal. A tour owed takes the keyboard
-  // first.
-  if (opensFirst && snapshot && !firstRun) {
+  // with the keyboard in its box or terminal. Every later open on Home hands
+  // the keyboard to the CEO's box too, so he can type at once. A tour owed
+  // takes the keyboard first, and a phone, whose keyboard would cover Home,
+  // is handed none.
+  if (isOpening && snapshot && !firstRun) {
+    setIsOpening(false);
     setOpensFirst(false);
-    if (snapshot.ceo_runs && !compact) switchTo(CEO_KEY, !tourDue);
+    if (snapshot.ceo_runs && !compact && (opensFirst || isHome)) switchTo(CEO_KEY, !tourDue);
   }
   // The tour begins at the CEO's terminal, so a tour owed waits for a CEO
   // that runs, such as one the first-run page started.
@@ -540,13 +545,18 @@ export function App() {
   // panel has something to show.
   const paneShown = paneOpen && (view !== "Connectors" || showsPanel);
   // choose shows the view he picked from the top bar, or from Home's menu on
-  // a phone.
+  // a phone. Home is the CEO's panel with the keyboard in its box, but a
+  // phone's keyboard would cover it, so there Home takes none.
   const choose = (name: typeof view) => {
     if (firstRun) setFirstRunChoice("board");
-    if (name === "Home") { setSelected(null); setCeoOpen(true); setPaneOpen(true); }
+    if (name === "Home") switchTo(CEO_KEY, !compact);
     if (name === "Connectors") openConnectors(); else setView(name);
   };
-  const phoneHome = isHome && compact;
+  // Home shows once the board has its snapshot. Until then the canvas says
+  // it is connecting under the usual top bar, and on Home it draws nothing
+  // else: Home loads no view it does not show.
+  const isHomeShown = isHome && !!snapshot && !!cardStart;
+  const phoneHome = isHomeShown && compact;
   const divided = paneShown && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -649,8 +659,9 @@ export function App() {
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => setFirstRunChoice("board")} />}
     </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
-      <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHome}>
+      <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
+          : isHome ? null
           : view === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={(key) => setCommandFocus({ key, at: Date.now() })} />
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
             : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
@@ -660,7 +671,7 @@ export function App() {
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
       {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
-      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
+      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneShown || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
           {!compact && <HomeCrew snapshot={snapshot} onOpen={selectTask} />}
           {chatState.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
