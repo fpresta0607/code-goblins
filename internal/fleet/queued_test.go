@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -178,6 +179,55 @@ func TestAnArchivedBriefIsNotAnUndispatchedTask(t *testing.T) {
 	}
 	if _, err := ReadQueuedTask(h, "task"); err != ErrNotQueued {
 		t.Fatalf("archived brief became queued: %v", err)
+	}
+}
+
+// A task this board placed on another machine is that machine's to start,
+// whether a backlog row or a brief alone queued it, and so is one this home
+// took from the board it works for: neither is queued here, so neither the
+// scheduler nor the board's Start starts it on this PC.
+func TestATaskPlacedOnAnotherMachineIsNotQueuedHere(t *testing.T) {
+	for name, c := range map[string]struct {
+		backlog    string
+		isTaken    bool
+		isFinished bool
+	}{
+		"a brief placed on another machine":       {},
+		"a backlog row placed on another machine": {backlog: "## Queued\n- **task** - Runs elsewhere (repo: project)\n"},
+		"a brief this home took from its board":   {isTaken: true},
+		"a task that finished on another machine": {isFinished: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h := home.Home{Data: t.TempDir(), State: t.TempDir()}
+			writeFileAt(t, filepath.Join(h.Data, "task", "brief.md"), "## Project\nproject\n## Task\nRuns elsewhere\n")
+			if c.backlog != "" {
+				writeFileAt(t, filepath.Join(h.Data, "backlog.md"), c.backlog)
+			}
+			if _, err := ReadQueuedTask(h, "task"); err != nil {
+				t.Fatalf("before it is placed the task is not queued: %v", err)
+			}
+			link := fleetlink.Dir(h.State)
+			switch {
+			case c.isTaken:
+				writeFileAt(t, filepath.Join(link, "took", "task.json"), `{"placed_at":"2026-12-01T18:00:00Z"}`)
+			case c.isFinished:
+				writeFileAt(t, filepath.Join(link, "finished", "task.json"), `{"id":"task","machine":"desk","state":"finished"}`)
+			default:
+				writeFileAt(t, filepath.Join(link, "machines", "desk.json"), `{"name":"desk","host":"desk.example.ts.net"}`)
+				if err := (&fleetlink.Board{Dir: link}).Place(fleetlink.Placement{ID: "task", Machine: "desk", Project: "project"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			_, err := ReadQueuedTask(h, "task")
+
+			// Assert
+			if err != ErrNotQueued {
+				t.Fatalf("the task reads as queued: %v", err)
+			}
+		})
 	}
 }
 

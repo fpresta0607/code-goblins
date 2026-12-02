@@ -2,7 +2,7 @@ import type { Snapshot, Task } from "./types.ts";
 import { hasItemWaitingOnHim } from "./commandQueue.ts";
 import { turnStatus } from "./start.ts";
 import { pausedWithParent, pauseStatus } from "./task-words.ts";
-import { asksOverlord, nodeStatus, statusPhase } from "./workflow.ts";
+import { asksOverlord, liveCeoSession, nodeStatus, statusPhase } from "./workflow.ts";
 
 // A task's status: the words it reads and the phase its dot is drawn in.
 export interface TaskStatus { text: string; phase: string }
@@ -28,7 +28,10 @@ const isStartingUp = (task: Task, snapshot: Snapshot) =>
 // In the cloud once it is handed off to a cloud session with its packet out. A
 // goblin whose wait on the Overlord is in his Command Center reads as that
 // list's heading does.
+// A task placed on another machine reads as the board words it: waiting for
+// its machine, starting, running or not started there.
 export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
+  if (task.machine) return { text: task.reason, phase: task.phase };
   const trains = snapshot.merge_trains ?? [], phase = statusPhase(task, trains);
   const waits = turnStatus(task, snapshot.memory, snapshot.disk);
   if (waits) return { text: waits, phase: task.phase };
@@ -36,4 +39,15 @@ export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
   if (phase === "paused" && task.phase === "paused") return { text: task.cloud_handoff ? "In the cloud" : pauseStatus(task.lifecycle?.pause, snapshot.tasks, snapshot.ci_usual, pausedWithParent(task, snapshot.tasks)), phase };
   const isWaitingOnYou = asksOverlord(snapshot, task.id) && hasItemWaitingOnHim(snapshot, task.id);
   return { text: nodeStatus({ id: task.id, title: task.title, task, relation: "" }, isWaitingOnYou, snapshot.tasks, trains), phase };
+}
+
+// ceoStatus is the one status the CEO reads, its session's, in its panel and
+// under its picture on Home.
+export function ceoStatus(snapshot: Snapshot): TaskStatus {
+  if (!snapshot.ceo_runs || snapshot.ceo_closed) return { text: "Not running", phase: "ended" };
+  const session = liveCeoSession(snapshot);
+  return {
+    text: nodeStatus({ id: "ceo", title: "CEO", session, relation: "", status: snapshot.registration ? "Registration stale" : session ? undefined : "Supervising" }),
+    phase: snapshot.registration ? "stale" : session?.runtime?.state || session?.phase || "working",
+  };
 }

@@ -28,8 +28,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await dialog.screenshot({ path: testInfo.outputPath("formatted-choices.png") });
 
       // Act
-      await choices.first().getByRole("radio").check();
-      await dialog.getByRole("button", { name: "Send decision" }).click();
+      await choices.first().click();
 
       // Assert
       await expect.poll(() => sent.length).toBe(1);
@@ -57,7 +56,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       // Assert
       await expect(box).toBeVisible();
       await expect(box).toBeFocused();
-      await expect(dialog.getByRole("radio", { name: /^Other/ })).toBeChecked();
+      await expect(dialog.getByRole("button", { name: /^Other/ })).toHaveAttribute("aria-expanded", "true");
       await expect(send).toBeDisabled();
 
       // Act

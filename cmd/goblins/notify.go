@@ -447,6 +447,15 @@ func runNotify(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	if metaErr == nil {
 		parent = meta.Parent
 	}
+	// Only a goblin's own blocked question with choices or a page becomes his
+	// card, so only it is held to what his card shows in the open: a helper's
+	// goes to its parent's terminal, and one with neither stays the CEO's.
+	if question, options, asked := wake.Question(wake.Record{Kind: "notify", Detail: verb + ": " + detail}); *blocked != "" && parent == "" && asked && (len(options) > 0 || wake.Page(question) != "") {
+		if err := questionFitsCard(question); err != nil {
+			fmt.Fprintln(stderr, "goblins notify: "+err.Error())
+			return 2
+		}
+	}
 	switch {
 	case *closed != "" && metaErr != nil:
 		fmt.Fprintf(stderr, "goblins notify: --decision cannot be checked, since %s's task record cannot be read: %v\n", id, metaErr)

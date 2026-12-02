@@ -5,8 +5,9 @@
 // safe at once, how large the shared caches may grow, and a goblin's folders
 // before it is told to clear what it can rebuild, which temporary folders the janitor
 // treats as the fleet's leaks, the GitHub organizations whose pull requests
-// the fleet watches as its own, and the part of each provider's weekly
-// allowance the fleet keeps back. How many goblins run is no setting:
+// the fleet watches as its own, the part of each provider's weekly allowance
+// the fleet keeps back, and the Claude accounts goblins run on. How many
+// goblins run is no setting:
 // memory alone decides it. A missing file is the defaults; a file that does
 // not mean what it says is refused rather than half read.
 package fleetconfig
@@ -52,8 +53,9 @@ type Settings struct {
 	// scratch folder past which its live goblin is told, once, to clear what
 	// it can rebuild.
 	GoblinDiskGB float64 `json:"goblin_disk_gb"`
-	// TempPatterns name the folders in the machine's temporary folder the
-	// fleet's tests and tools leave behind, as filepath.Match patterns.
+	// TempPatterns name the folders the fleet's tests and tools leave behind
+	// in the machine's temporary folder, scratch\.tmp and the gate's tmp, as
+	// filepath.Match patterns.
 	TempPatterns []string `json:"temp_patterns"`
 	// CheckForUpdates lets the board look for a newer release of Code
 	// Goblins when it starts and every few hours; false turns the look off.
@@ -81,7 +83,48 @@ type Settings struct {
 	// conversations held in a working folder of the fleet's before the
 	// janitor removes them, once no live or paused task holds that folder.
 	ConversationDays int `json:"conversation_days"`
+	// ClaudeAccounts are the Claude accounts goblins run on, each signed in
+	// to a Claude Code folder of its own, each with its own week, which
+	// keeps the claude floor back (#3032). A home that names none runs every
+	// Claude goblin on the sign-in its environment names.
+	ClaudeAccounts []ClaudeAccount `json:"claude_accounts"`
+	// OpenRouterCap is the dollars goblins may spend over OpenRouter, which
+	// the routing table's last resort lane runs on once every Claude account
+	// is at its floor (#3033). Nil keeps that lane off: the amount is the
+	// Overlord's to set.
+	OpenRouterCap *OpenRouterCap `json:"openrouter_cap"`
 }
+
+// OpenRouterCap is what goblins may spend over OpenRouter: MonthlyUSD in a
+// calendar month as the key's own spend reads it, past which the last resort
+// lane is refused, and TaskUSD in one goblin's session, past which it is
+// told to stop at a safe point and ask.
+type OpenRouterCap struct {
+	MonthlyUSD float64 `json:"monthly_usd"`
+	TaskUSD    float64 `json:"task_usd"`
+}
+
+// ClaudeAccount is one Claude account goblins run on.
+type ClaudeAccount struct {
+	// Name is the fleet's name for it: lowercase letters, digits and dashes.
+	Name string `json:"name"`
+	// Folder is the Claude Code folder it is signed in to, which its goblins
+	// start with as their CLAUDE_CONFIG_DIR.
+	Folder string `json:"folder"`
+}
+
+// ClaudeAccount is the account named name.
+func (s Settings) ClaudeAccount(name string) (ClaudeAccount, bool) {
+	for _, account := range s.ClaudeAccounts {
+		if account.Name == name {
+			return account, true
+		}
+	}
+	return ClaudeAccount{}, false
+}
+
+// AccountName is the form of a Claude account's name.
+var AccountName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 
 // CleanMark is the free disk, in bytes, under which the janitor frees what is
 // safe at once: disk_clean_gb, or the floor when that is higher, so cleaning
@@ -110,8 +153,10 @@ var WeeklyFloorProviders = []string{"claude", "codex"}
 
 // WeeklyFloor is the percent of provider's weekly allowance the fleet keeps
 // back. At 0 it keeps none: goblins run on the week until the provider itself
-// refuses.
+// refuses. provider may name one of its accounts as quota.Allowance does,
+// claude:<account>, which keeps claude's floor.
 func (s Settings) WeeklyFloor(provider string) float64 {
+	provider, _, _ = strings.Cut(provider, ":")
 	if floor, isSet := s.WeeklyFloorPercent[provider]; isSet {
 		return floor
 	}
@@ -253,6 +298,22 @@ func parse(data []byte) (Settings, error) {
 			return Settings{}, fmt.Errorf("github_owners: %q is not a GitHub account or organization name", owner)
 		}
 	}
+	for i, account := range settings.ClaudeAccounts {
+		if !AccountName.MatchString(account.Name) {
+			return Settings{}, fmt.Errorf("claude_accounts: %q is not an account name of lowercase letters, digits and dashes, at most 24", account.Name)
+		}
+		if !filepath.IsAbs(account.Folder) {
+			return Settings{}, fmt.Errorf("claude_accounts: %s's folder %q is not a full path", account.Name, account.Folder)
+		}
+		for _, earlier := range settings.ClaudeAccounts[:i] {
+			if earlier.Name == account.Name || fsx.EqualPath(filepath.Clean(earlier.Folder), filepath.Clean(account.Folder)) {
+				return Settings{}, fmt.Errorf("claude_accounts: %s and %s share a name or a folder, and each account needs its own", earlier.Name, account.Name)
+			}
+		}
+	}
+	if limit := settings.OpenRouterCap; limit != nil && !(limit.MonthlyUSD > 0 && limit.TaskUSD > 0 && limit.TaskUSD <= limit.MonthlyUSD) {
+		return Settings{}, fmt.Errorf("openrouter_cap: monthly_usd and task_usd must be more than 0, and task_usd no more than monthly_usd, not %v and %v", limit.MonthlyUSD, limit.TaskUSD)
+	}
 	for provider, floor := range settings.WeeklyFloorPercent {
 		if !slices.Contains(WeeklyFloorProviders, provider) {
 			return Settings{}, fmt.Errorf("weekly_floor_percent: %q is not a provider whose week the fleet measures, which are %s", provider, strings.Join(WeeklyFloorProviders, " and "))
@@ -268,6 +329,59 @@ func parse(data []byte) (Settings, error) {
 // percent and keeps every other key as it was, writing the file when the home
 // has none. It refuses, writing nothing, what Read would refuse after it.
 func SetWeeklyFloor(root, provider string, percent float64) error {
+	return change(root, func(settings map[string]json.RawMessage) error {
+		floors := map[string]float64{}
+		if kept, isSet := settings["weekly_floor_percent"]; isSet {
+			if err := json.Unmarshal(kept, &floors); err != nil {
+				return fmt.Errorf("config/fleet.json: weekly_floor_percent: %w", err)
+			}
+		}
+		floors[provider] = percent
+		var err error
+		settings["weekly_floor_percent"], err = json.Marshal(floors)
+		return err
+	})
+}
+
+// AddClaudeAccount adds account to the Claude accounts in root's
+// config/fleet.json and keeps every other key as it was, writing the file
+// when the home has none. It refuses, writing nothing, what Read would refuse
+// after it, such as a name or a folder another account has.
+func AddClaudeAccount(root string, account ClaudeAccount) error {
+	return change(root, func(settings map[string]json.RawMessage) error {
+		var accounts []ClaudeAccount
+		if kept, isSet := settings["claude_accounts"]; isSet {
+			if err := json.Unmarshal(kept, &accounts); err != nil {
+				return fmt.Errorf("config/fleet.json: claude_accounts: %w", err)
+			}
+		}
+		var err error
+		settings["claude_accounts"], err = json.Marshal(append(accounts, account))
+		return err
+	})
+}
+
+// SetOpenRouterCap sets the OpenRouter cap in root's config/fleet.json, or
+// takes it out for nil, which turns the last resort lane off, and keeps every
+// other key as it was. It refuses, writing nothing, what Read would refuse
+// after it.
+func SetOpenRouterCap(root string, limit *OpenRouterCap) error {
+	return change(root, func(settings map[string]json.RawMessage) error {
+		if limit == nil {
+			delete(settings, "openrouter_cap")
+			return nil
+		}
+		var err error
+		settings["openrouter_cap"], err = json.Marshal(limit)
+		return err
+	})
+}
+
+// change applies edit to the keys of root's config/fleet.json, an empty
+// object when the home has none, and writes the file, keeping every key edit
+// leaves alone. It writes nothing when the file before or after the edit is
+// one Read would refuse.
+func change(root string, edit func(settings map[string]json.RawMessage) error) error {
 	path := filepath.Join(root, "config", "fleet.json")
 	data, err := fsx.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -283,14 +397,7 @@ func SetWeeklyFloor(root, provider string, percent float64) error {
 	if err := json.Unmarshal(data, &settings); err != nil {
 		return fmt.Errorf("config/fleet.json: %w", err)
 	}
-	floors := map[string]float64{}
-	if kept, isSet := settings["weekly_floor_percent"]; isSet {
-		if err := json.Unmarshal(kept, &floors); err != nil {
-			return fmt.Errorf("config/fleet.json: weekly_floor_percent: %w", err)
-		}
-	}
-	floors[provider] = percent
-	if settings["weekly_floor_percent"], err = json.Marshal(floors); err != nil {
+	if err := edit(settings); err != nil {
 		return err
 	}
 	changed, err := json.MarshalIndent(settings, "", "  ")

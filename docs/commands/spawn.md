@@ -1,8 +1,12 @@
 # goblins spawn
 
-`goblins spawn <id> --project <p> --brief <b> [--harness <h>] [--mode <m>] [--delivery-exception "<authority and reason>"] [--model <m>] [--effort <e>] [--class <c>] [--title "<short title>"] [--yolo] [--overlap-ok "<why>"]`
+`goblins spawn <id> --project <p> --brief <b> [--harness <h>] [--mode <m>] [--delivery-exception "<authority and reason>"] [--model <m>] [--effort <e>] [--class <c>] [--title "<short title>"] [--yolo] [--overlap-ok "<why>"] [--machine <machine>]`
 
 Dispatch one goblin (ship task).
+A task of a project set to run on another machine with `goblins link runs-on` is sent there and starts nothing on this PC: that machine's own `goblins spawn` starts it, and it waits while the machine is out of reach (see [another machine works for this board](../remote-access.md#another-machine-works-for-this-board)).
+`--machine <machine>` sends it to that paired machine whatever its project's setting.
+The supervisor names the machine it chose this way, so where a task goes is chosen once.
+A task placed on a machine already is refused here, and `--delivery-exception` is refused for one, since the machine that runs it approves its own.
 Prepare and finalize its brief under the [brief readiness contract](brief.md), which applies to automatic and explicit starts.
 A helper's spawn, which the supervisor runs with `--parent`, checks the [helper contract](../contract/dispatch.md#helper-goblins) instead.
 A brief changed during admission refuses this attempt before task, worktree or policy state is published; review its final choices before retrying.
@@ -18,6 +22,8 @@ The fleet's own pull requests and issues never stop a spawn, nor does a bot's wo
 Then every goblin starts in a native terminal of its own, except a Claude Code goblin its home puts on stream-json pipes (see docs/native-board.md).
 Without `--harness` the brief is classified and routed through the lane table in `data/routing.json` (a project manifest's `routing` block overrides it for that project): quota-axi headroom is read first, a lane whose provider or model scope is `exhausted_now` is passed over for the next usable one, and a spawn with no usable lane is refused with the reset time; a missing, stale, or unparseable quota-axi is no evidence and the spawn routes as configured saying the check was skipped.
 One `routed lane=... class=... risk=... source=...` line follows `spawned ...`, naming the wanted lane when quota moved it.
+Where the home names Claude accounts ([goblins accounts](accounts.md)), a Claude goblin starts on the one with the most week left above its floor, an account Claude asks to sign in again never, the line ends `account=<name>`, and a Claude lane is usable while one account is; with none named it starts on the sign-in its environment names.
+An explicit `--harness claude` that finds no account it may start on now starts on the signed-in one with the most week left above its floor, winning over a window used up there as it does on the environment's sign-in, and is refused only while every account is at its floor or not signed in.
 When the lane names an implement role, the line also names `implement=<lane>`, the lane of the native worker the goblin hands bounded implementation slices to, or the lead's own lane when none of the role's lanes can run, and the implement lane it wanted and why when quota moved it ([Model routing](../contract/dispatch.md#model-routing)).
 When it names a review, verify or fix role, the line names `review=<lane>`, `verify=<lane>` or `fix=<lane>` in the same way, the lane the goblin's gate runs that role on, and a review or verify role with no usable lane apart from the lead's model refuses the spawn.
 An explicit `--model` or `--effort`, like `--harness`, leaves the goblin implementing, reviewing, verifying and fixing on its own model, with none of these on the line.

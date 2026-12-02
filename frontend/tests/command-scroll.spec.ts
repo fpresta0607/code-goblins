@@ -121,8 +121,7 @@ for (const ending of ["completion", "unmount"]) {
         const action: Record<string, unknown> = route.request().postDataJSON();
         await route.fulfill({ json: { ...action, status: "succeeded" } });
       });
-      await dialog.getByRole("radio", { name: /Build as drawn/ }).check();
-      await dialog.getByRole("button", { name: "Send decision" }).click();
+      await dialog.getByRole("button", { name: /Build as drawn/ }).click();
       await expect(dialog.getByText("Fixture delivery refused.", { exact: true })).toBeVisible();
       await dialog.getByRole("button", { name: "Retry", exact: true }).click();
     } else {

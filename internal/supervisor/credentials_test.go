@@ -44,15 +44,35 @@ type credentialBoard struct {
 
 func newCredentialBoard(t *testing.T, names ...string) *credentialBoard {
 	t.Helper()
-	return newCredentialBoardFor(t, CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: names, Why: "Charge test cards in the checkout tests", Link: "https://dashboard.stripe.com/apikeys"})
+	return newCredentialBoardHolding(t, nil, names...)
 }
 
-// newCredentialBoardFor is a board that took the CEO's request filed.
-func newCredentialBoardFor(t *testing.T, filed CredentialRequest) *credentialBoard {
+// newCredentialBoardHolding is a board that took the CEO's request for names
+// filed while the project's scope already held a made-up value for each of
+// held.
+func newCredentialBoardHolding(t *testing.T, held []string, names ...string) *credentialBoard {
+	t.Helper()
+	return newCredentialBoardFor(t, CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: names, Why: "Charge test cards in the checkout tests", Link: "https://dashboard.stripe.com/apikeys"}, held...)
+}
+
+// newCredentialBoardFor is a board that took the CEO's request filed, while
+// the request's scope held a made-up value for each of held.
+func newCredentialBoardFor(t *testing.T, filed CredentialRequest, held ...string) *credentialBoard {
 	t.Helper()
 	store, h := testStore(t)
 	b := &credentialBoard{t: t, home: h, vault: t.TempDir()}
 	t.Setenv(auth.StoreDirEnv, b.vault)
+	if len(held) > 0 {
+		vault, err := auth.OpenStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range held {
+			if err := vault.Set(auth.Key{Project: filed.Project, Name: name}, newCanary(t)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	b.service = &Service{Store: store, Instance: "test-instance", Options: Options{
 		Credentials: auth.OpenStore,
 		RefreshCredentials: func(_ context.Context, project string) ([]string, error) {
@@ -238,29 +258,24 @@ func TestCredentialSaveStoresOneRowAndKeepsTheRequestOpenForTheRest(t *testing.T
 	}
 }
 
-// A request closes as saved once every name it asks for is in the vault:
-// stored by its rows, or held by the scope before it was filed.
-func TestCredentialRequestClosesOnceEveryNameIsInTheVault(t *testing.T) {
+// A request closes as saved only once every name it asks for is saved by
+// it: a name the scope held before the card was filed is one the asker wants
+// replaced, so it keeps the card open until its new value is saved (#3029).
+// Each save is one row's, as Enter or a paste in its field sends, and a held
+// row's save confirms replacing it.
+func TestCredentialRequestClosesOnlyOnceEveryNameIsSaved(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		held  []string
 		saves []string
 	}{
 		{"each row saved in turn", nil, []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}},
-		{"the last name the scope did not hold", []string{"STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_SECRET_KEY"}},
+		{"Enter on the new key while the other is held from before", []string{"STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}},
+		{"a replace of one key while the other is held from before", []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}, []string{"STRIPE_WEBHOOK_SECRET", "STRIPE_SECRET_KEY"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
-			store, err := auth.OpenStore()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range test.held {
-				if err := store.Set(auth.Key{Project: "throwaway", Name: name}, newCanary(t)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			b := newCredentialBoardHolding(t, test.held, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 			var states []string
 
 			// Act
@@ -269,23 +284,173 @@ func TestCredentialRequestClosesOnceEveryNameIsInTheVault(t *testing.T) {
 				if name == "STRIPE_WEBHOOK_SECRET" {
 					value = newWebhookCanary(t)
 				}
-				response := b.post(b.handler, b.body(map[string]string{name: value}), nil)
+				var replace []string
+				if slices.Contains(test.held, name) {
+					replace = []string{name}
+				}
+				response := b.post(b.handler, b.body(map[string]string{name: value}, replace...), nil)
 				if response.Code != http.StatusOK {
 					t.Fatalf("save of %s = %d %s", name, response.Code, response.Body)
 				}
 				states = append(states, b.stored().State)
+				b.service.credentialWork.Wait()
 			}
-			b.service.credentialWork.Wait()
 
 			// Assert
 			want := slices.Repeat([]string{"open"}, len(test.saves)-1)
 			if !slices.Equal(states, append(want, "saved")) {
 				t.Fatalf("states after each save = %v, want open until the last and then saved", states)
 			}
-			if request := b.stored(); !slices.Equal(request.Saved, test.saves) || request.ClosedAt == nil || len(request.Replaced) != 0 {
-				t.Fatalf("request = %+v, want it closed with the saved names and nothing replaced", request)
+			if request := b.stored(); !slices.Equal(request.Saved, test.saves) || request.ClosedAt == nil || !slices.Equal(request.Replaced, slices.DeleteFunc(slices.Clone(test.saves), func(name string) bool { return !slices.Contains(test.held, name) })) {
+				t.Fatalf("request = %+v, want it closed with the saved names and the held ones replaced", request)
+			}
+			pending, err := wake.Pending(b.home.State)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != len(test.saves) || !strings.Contains(pending[0].Detail, "the card still asks for "+test.saves[1]) {
+				t.Fatalf("wakes = %+v, want the first save's to name the key still asked for", pending)
 			}
 		})
+	}
+}
+
+// A key stored after the card was filed, as the card's copied goblins auth
+// store line does without telling the board, counts as done: the card does
+// not ask to replace it, and saving the other key on the card closes it.
+func TestCredentialRequestClosesOverAKeyStoredAfterItWasFiled(t *testing.T) {
+	// Arrange
+	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_SECRET_KEY"}, newCanary(t)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+
+	// Assert
+	if response.Code != http.StatusOK {
+		t.Fatalf("save = %d %s", response.Code, response.Body)
+	}
+	if request := b.stored(); request.State != "saved" || request.ClosedAt == nil || !slices.Equal(request.Saved, []string{"STRIPE_WEBHOOK_SECRET"}) || len(request.Replaced) != 0 || len(request.Held) != 0 {
+		t.Fatalf("request = %+v, want it closed with the card's key saved and nothing held at filing", request)
+	}
+	pending, err := wake.Pending(b.home.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || strings.Contains(pending[0].Detail, "still asks") {
+		t.Fatalf("wakes = %+v, want one that asks for nothing more", pending)
+	}
+}
+
+// A card whose every key was stored outside it after filing, on a board that
+// had not looked since, closes as saved once a save shows the board so: the
+// save is refused, his Cancel of the Replace it would ask for sends nothing,
+// and no open card is left with nothing to act on, to expire later as if
+// nobody pressed Done.
+func TestCredentialRequestClosesOnceTheBoardFindsEveryKeyStoredOutsideIt(t *testing.T) {
+	// Arrange
+	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"STRIPE_SECRET_KEY": newCanary(t), "STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)} {
+		if err := store.Set(auth.Key{Project: "throwaway", Name: name}, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_SECRET_KEY": newCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+	expireErr := b.service.expireCredentials(time.Now().Add(25 * time.Hour))
+
+	// Assert
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "stored now, so it closed") {
+		t.Fatalf("save = %d %s, want it refused naming the card closed", response.Code, response.Body)
+	}
+	if request := b.stored(); expireErr != nil || request.State != "saved" || request.ClosedAt == nil || len(request.Saved) != 0 || len(request.Replaced) != 0 {
+		t.Fatalf("request = %+v (%v), want it closed as saved with nothing saved or replaced by it", request, expireErr)
+	}
+	pending, err := wake.Pending(b.home.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || !strings.Contains(pending[0].Detail, "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET stored for throwaway outside its card") || strings.Contains(pending[0].Detail, "still asks") || strings.Contains(pending[0].Detail, "no service") {
+		t.Fatalf("wakes = %+v, want one telling the CEO both keys were stored outside the card, nothing expired and, with no task, no grant line", pending)
+	}
+}
+
+// A filing whose scope the board cannot list is refused, so no card is filed
+// without knowing which of its keys the scope held, each one the asker wants
+// replaced.
+func TestCredentialFilingIsRefusedWhenTheStoreCannotBeListed(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		open func() (auth.Store, error)
+		want string
+	}{
+		{name: "a store that cannot be opened", open: func() (auth.Store, error) { return nil, errors.New("the vault is locked") }, want: "cannot be opened"},
+		{name: "a store that cannot be listed", open: func() (auth.Store, error) { return unlistableStore{}, nil }, want: "cannot be listed"},
+		{name: "no store configured", open: nil, want: "no credential store"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			s := &Service{Store: store, Instance: "test-instance", Options: Options{Credentials: test.open}}
+
+			// Act
+			_, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", Identity: strings.Repeat("c", 64), By: "ceo", Project: "throwaway", Names: []string{"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"}, Why: "Charge test cards in the checkout tests"})
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("filing = %v, want it refused saying the store %s", err, test.want)
+			}
+			if filed := store.Snapshot().Credentials; len(filed) != 0 {
+				t.Fatalf("board = %+v, want no card filed", filed)
+			}
+		})
+	}
+}
+
+// unlistableStore opens but fails to list what it holds.
+type unlistableStore struct{ panickingStore }
+
+func (unlistableStore) Keys() ([]auth.Key, error) { return nil, errors.New("the listing failed") }
+
+// A card filed before the board kept what its scope held at filing takes the
+// names it last found stored as held once the board loads it, so a key it
+// held still asks to be replaced and saving its other key leaves it open.
+func TestCredentialRequestFiledBeforeHeldKeepsAskingForItsHeldKeyOnceLoaded(t *testing.T) {
+	// Arrange
+	b := newCredentialBoardHolding(t, []string{"STRIPE_SECRET_KEY"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	if _, err := b.service.Store.updateCredential(b.request.ID, func(r *CredentialRequest) { r.Held = nil }); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(b.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.service.Store = reopened
+	b.handler = NewHTTP(b.service, credentialBoardHost, nil)
+
+	// Act
+	response := b.post(b.handler, b.body(map[string]string{"STRIPE_WEBHOOK_SECRET": newWebhookCanary(t)}), nil)
+	b.service.credentialWork.Wait()
+
+	// Assert
+	if response.Code != http.StatusOK {
+		t.Fatalf("save = %d %s, want it taken", response.Code, response.Body)
+	}
+	if request := b.stored(); request.State != "open" || !slices.Equal(request.Held, []string{"STRIPE_SECRET_KEY"}) || !slices.Equal(stillAsked(request), []string{"STRIPE_SECRET_KEY"}) {
+		t.Fatalf("request = %+v, want it open, still asking for the key its scope held", request)
 	}
 }
 
@@ -547,15 +712,9 @@ func TestCredentialExpiryWaitsForASaveInFlight(t *testing.T) {
 // save says so, which the card asks the Overlord first.
 func TestCredentialSaveReplacesAStoredValueOnlyWhenConfirmed(t *testing.T) {
 	// Arrange
-	b := newCredentialBoard(t, "STRIPE_SECRET_KEY")
-	old, replacement := newCanary(t), newCanary(t)
-	store, err := auth.OpenStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_SECRET_KEY"}, old); err != nil {
-		t.Fatal(err)
-	}
+	b := newCredentialBoardHolding(t, []string{"STRIPE_SECRET_KEY"}, "STRIPE_SECRET_KEY")
+	old, _ := b.vaultValue("STRIPE_SECRET_KEY")
+	replacement := newCanary(t)
 
 	// Act
 	unconfirmed := b.post(b.handler, b.body(map[string]string{"STRIPE_SECRET_KEY": replacement}), nil)

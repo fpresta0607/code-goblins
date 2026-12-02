@@ -627,8 +627,7 @@ test("the report's green primary button walks through every pending decision and
   const decisions = page.locator("dialog.question-modal");
   for (const question of QUESTIONS) {
     await expect(decisions.locator(".question-body")).toHaveText(question.text);
-    await decisions.getByRole("radio", { name: "Do it", exact: true }).check();
-    await decisions.getByRole("button", { name: "Send decision" }).click();
+    await decisions.getByRole("button", { name: "Do it", exact: true }).click();
   }
   await expect(decisions).toContainText("You're all done");
   await expect(decisions).not.toBeVisible();
@@ -722,8 +721,7 @@ test.describe("AFK report layout", () => {
       await expect(report).toHaveCount(0);
       const center = page.locator("dialog.question-modal");
       await expect(center.locator(".question-body")).toHaveText(QUESTIONS[0].text);
-      await expect(center.getByRole("radio", { name: "Do it", exact: true })).toBeVisible();
-      await expect(center.getByRole("button", { name: "Send decision" })).toBeVisible();
+      await expect(center.getByRole("button", { name: "Do it", exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("command-center-1707.png") });
       expect(page.url()).toBe(ORIGIN + "/");
       expect(context.pages()).toHaveLength(1);
@@ -1122,7 +1120,7 @@ test.describe("a board left open across an update", () => {
     await open(page, snapshot({ build: "new", questions: [QUESTIONS[0]] }));
     await bar(page).getByRole("button", { name: "Open Command Center: 1 waiting on you" }).click();
     const dialog = page.locator("dialog.question-modal");
-    await dialog.getByRole("radio", { name: /^Other/ }).check();
+    await dialog.getByRole("button", { name: /^Other/ }).click();
     const draft = dialog.getByRole("textbox", { name: "Your written answer" });
     await draft.fill("Hold the release until I look");
     await page.keyboard.press("Escape");

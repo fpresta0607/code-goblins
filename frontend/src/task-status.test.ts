@@ -6,7 +6,7 @@ import { withClicks } from "./task-clicks.ts";
 import { idleView } from "./terminalOrder.ts";
 import { taskSummary } from "./task-words.ts";
 import { parseSnapshot, type Snapshot } from "./types.ts";
-import { nodeStatus, taskColumn, workflowNodes } from "./workflow.ts";
+import { cardActivity, nodeStatus, taskColumn, workflowNodes } from "./workflow.ts";
 
 // The Overlord, 2026-10-08, of a Tasks card reading "Not started" with Start
 // while the supervisor had already started Zane, and of Zane's panel with no
@@ -279,11 +279,11 @@ test("every phase and wait of a goblin reads one state, in its column, and only 
     ["done, its pull request merged with checks passed", done({ merged: true, ...checks("passed") }), {}, "Merged, verifying", "merged", "In progress"],
     ["delivered, its merge unverified", { phase: "done", report: "done", pr: PR }, {}, "Landing, waits to merge", "done", "In progress"],
     ["delivered, its pull request merged and unverified", { phase: "done", report: "done", pr: PR, merged: true }, {}, "Merged, verifying", "merged", "In progress"],
-    ["paused for memory", pause({ reason: "memory" }), {}, "Paused until memory frees", "paused", "Paused"],
-    ["paused by the Overlord", pause({ reason: "overlord" }), {}, "Paused until you resume it", "paused", "Paused"],
-    ["paused for the PC's restart", pause({ reason: "restart", until: "2026-11-02T08:00:00Z" }), {}, "Paused until after the restart", "paused", "Paused"],
-    ["paused until a goblin delivers", pause({ reason: "dependency", until: "task:nina-task" }), {}, "Paused until Nina delivers", "paused", "Paused"],
-    ["paused until a pull request merges", pause({ reason: "dependency", until: "pr:" + PR }), {}, "Paused until PR #512 merges", "paused", "Paused"],
+    ["paused for memory", pause({ reason: "memory" }), {}, "Paused until memory frees", "paused", "Tasks"],
+    ["paused by the Overlord", pause({ reason: "overlord" }), {}, "Paused until you resume it", "paused", "Tasks"],
+    ["paused for the PC's restart", pause({ reason: "restart", until: "2026-11-02T08:00:00Z" }), {}, "Paused until after the restart", "paused", "Tasks"],
+    ["paused until a goblin delivers", pause({ reason: "dependency", until: "task:nina-task" }), {}, "Paused until Nina delivers", "paused", "Tasks"],
+    ["paused until a pull request merges", pause({ reason: "dependency", until: "pr:" + PR }), {}, "Paused until PR #512 merges", "paused", "Tasks"],
   ];
 
   for (const [name, fields, extra, text, phase, column] of cases) {
@@ -296,7 +296,7 @@ test("every phase and wait of a goblin reads one state, in its column, and only 
     // Assert
     assert.deepEqual(status, { text, phase }, name);
     assert.equal(taskColumn(zane(snapshot)), column, name);
-    assert.equal(status.text.startsWith("Paused"), column === "Paused", name + ": only a stopped goblin reads Paused, and never under In progress");
+    assert.equal(status.text.startsWith("Paused"), phase === "paused" && column === "Tasks", name + ": only a stopped goblin reads Paused, and it waits in Tasks, never under In progress");
     assert.doesNotMatch(status.text, /memory$/, name + ": never the word memory alone");
   }
 });
@@ -339,7 +339,7 @@ test("a completed helper reports its parent handoff without claiming verificatio
 
   const status = taskStatus(zane(snapshot), snapshot);
 
-  assert.deepEqual(status, { text: "Done, awaiting parent", phase: "done" });
+  assert.deepEqual(status, { text: "Done, waiting for its parent", phase: "done" });
   assert.deepEqual(taskStatus(zane(ordinary), ordinary), { text: "Done, verifying", phase: "done" });
   assert.equal(taskColumn(zane(snapshot)), "In progress", "unverified handoff work stays in progress");
   assert.equal(taskColumn(zane(ordinary)), "In progress");
@@ -366,3 +366,44 @@ for (const [name, cloud, text, details] of [
     assert.deepEqual(said.details, [details]);
   });
 }
+
+// A task placed on a machine that works for this board reads, on every
+// surface, as the board words it, sits in In progress, and is never taken
+// for a queued task or a goblin starting on this PC.
+for (const [phase, reason] of [
+  ["waiting", "Waits for desk, which is out of reach"],
+  ["waiting", "Starting on desk"],
+  ["working", "Runs on desk"],
+  ["failed", "Did not start on desk"],
+] as const) {
+  test(`a task placed on another machine reads ${reason}`, () => {
+    const snapshot = board({ phase, reason, machine: "desk", generation: "", since: new Date().toISOString() });
+    const task = zane(snapshot);
+
+    const status = taskStatus(task, snapshot);
+
+    assert.deepEqual(status, { text: reason, phase });
+    assert.equal(task.machine, "desk");
+    assert.equal(taskColumn(task), "In progress");
+  });
+}
+
+// A task placed on another machine that did not start there says what its
+// start said: on its card's line under its status, and behind its panel's
+// Details, with no log of this PC's to open.
+test("a task placed on another machine that did not start says what its start said", () => {
+  // Arrange
+  const said = `goblins spawn: project "demo" is not under the projects root`;
+  const snapshot = board({ phase: "failed", reason: "Did not start on desk", start_error: said, machine: "desk", generation: "" });
+  const task = zane(snapshot);
+
+  // Act
+  const status = taskStatus(task, snapshot);
+  const line = cardActivity(task);
+  const summary = taskSummary(task, snapshot.tasks, status.text);
+
+  // Assert
+  assert.deepEqual(status, { text: "Did not start on desk", phase: "failed" });
+  assert.equal(line, said);
+  assert.deepEqual({ sentence: summary.sentence, details: summary.details, isFailure: summary.isFailure }, { sentence: "", details: [said], isFailure: false });
+});

@@ -103,8 +103,8 @@ export function isPastPoolLine(memory: Memory | null): boolean {
 // The pools' meter under the memory meter: red past the line.
 export function poolState(memory: Memory): { tone: "ready" | "under"; text: string } {
   return isPastPoolLine(memory)
-    ? { tone: "under", text: `The kernel's pools hold ${held(kernelPools(memory))} GB, past the ${held(memory.pool_line)} GB line: Restart PC in the CEO's panel frees them.` }
-    : { tone: "ready", text: `The kernel's pools hold ${held(kernelPools(memory))} GB, under the ${held(memory.pool_line)} GB line.` };
+    ? { tone: "under", text: `Windows holds ${held(kernelPools(memory))} GB of memory for itself, past the ${held(memory.pool_line)} GB line: Restart PC in the CEO's panel frees it.` }
+    : { tone: "ready", text: `Windows holds ${held(kernelPools(memory))} GB of memory for itself, under the ${held(memory.pool_line)} GB line.` };
 }
 
 // The pools' bar spans twice the line, so the line sits at its middle: the
@@ -273,7 +273,7 @@ export function nextInOrder(snapshot: Snapshot, now: number): NextUp | null {
   return queued.length ? { id: queued[0].id, text: nextChip(snapshot.memory), tone } : null;
 }
 
-// The Paused group top first, as its goblins resume: one resuming now or
+// The Waiting group top first, as its goblins resume: one resuming now or
 // whose Resume the Overlord clicked, which the supervisor takes before any
 // other; then each whose pause cleared or clears with memory, in his In
 // progress order, the order the supervisor resumes them in, so Next up is

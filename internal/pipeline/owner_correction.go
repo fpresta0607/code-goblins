@@ -300,10 +300,13 @@ func occurs(text, needle string, isBefore, isAfter func(string) bool) bool {
 
 // OwnerAdmission stops run, parked at the handed-back findings the goblin
 // corrected, and writes into dir the admission that submits the correction to
-// the run's own validation family. It binds the run's original launch, intent
-// and agents and the task's frozen policy, so no allowance the run spent is
-// renewed, with trusted as today's trusted commit, and returns the file.
-func (reader Reader) OwnerAdmission(ctx context.Context, worktree, trusted, dir string, run Handback, selection Selection, env []string) (string, error) {
+// the run's own validation family. It binds the run's original launch and
+// intent and the task's frozen policy, so no allowance the run spent is
+// renewed, and returns the file. Its agents are launch, the selection the
+// task's current harness resolves to at today's trusted commit, with the
+// run's original selection beside it as proof only, so a correction still
+// starts after the agents the run was launched with are gone.
+func (reader Reader) OwnerAdmission(ctx context.Context, worktree, dir string, run Handback, launch []byte, selection Selection, env []string) (string, error) {
 	result, err := reader.Commands.Run(ctx, execx.Request{Dir: worktree, Env: env, Name: "no-mistakes", Args: []string{"axi", "abort", "--run", run.RunID}})
 	if err != nil || result.ExitCode != 0 {
 		return "", fmt.Errorf("pipeline: stopping run %s for its correction failed, and nothing was submitted: %w", run.RunID, errors.Join(err, errors.New(strings.TrimSpace(string(result.Stderr)))))
@@ -324,12 +327,9 @@ func (reader Reader) OwnerAdmission(ctx context.Context, worktree, trusted, dir 
 	case fields["caller_is_clean"] != "true":
 		return "", errors.New("pipeline: the worktree changed while the correction was submitted, and nothing was submitted")
 	}
-	var assertion map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(fields["predecessor_launch_assertion_json"]), &assertion); err != nil || assertion == nil {
-		return "", fmt.Errorf("pipeline: run %s carries no launch selection to submit its correction under", run.RunID)
-	}
-	if assertion["trusted_sha"], err = json.Marshal(trusted); err != nil {
-		return "", err
+	var original map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(fields["predecessor_launch_assertion_json"]), &original); err != nil || original == nil {
+		return "", fmt.Errorf("pipeline: run %s carries no launch selection to prove its correction's predecessor by", run.RunID)
 	}
 	caller, err := fsx.Canonical(worktree)
 	if err != nil {
@@ -342,9 +342,7 @@ func (reader Reader) OwnerAdmission(ctx context.Context, worktree, trusted, dir 
 		}
 	}
 	request.ControllerPolicy.SHA256, request.ControllerPolicy.Class, request.ControllerPolicy.ReviewCycles = selection.Hash, selection.Class, selection.ReviewCycles
-	if request.LaunchAssertion, err = json.Marshal(assertion); err != nil {
-		return "", err
-	}
+	request.LaunchAssertion, request.PredecessorLaunchAssertion = launch, json.RawMessage(fields["predecessor_launch_assertion_json"])
 	request.Reason = fmt.Sprintf("The goblin that owns %s corrected run %s's %s findings %s, which pipeline policy version %d hands back to it, in one commit; nothing else changed.", run.Branch, run.RunID, run.Step, strings.Join(run.FindingIDs(), ","), selection.Policy.Version)
 	data, err := json.Marshal(request)
 	if err != nil {

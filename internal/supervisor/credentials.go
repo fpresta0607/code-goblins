@@ -118,8 +118,13 @@ type CredentialRequest struct {
 	Received []string          `json:"received,omitempty"`
 	// Existing are the names the scope already held a value for when the
 	// board last looked, which a save replaces only once confirmed.
-	Existing []string         `json:"existing,omitempty"`
-	Hints    []CredentialHint `json:"hints,omitempty"`
+	Existing []string `json:"existing,omitempty"`
+	// Held are the names the scope held when the card was filed: each one the
+	// asker wants replaced, so the card asks for it until a new value is
+	// saved. A name stored after filing, by any route, counts as done. It is
+	// nil only on a card filed before the board kept it.
+	Held  []string         `json:"held"`
+	Hints []CredentialHint `json:"hints,omitempty"`
 	// Services are the services of the project's auth.json that read each
 	// name, beside the project's goblins, whose auth.ps1 carries the scope.
 	Services map[string][]string `json:"services,omitempty"`
@@ -155,7 +160,7 @@ type CredentialHint struct {
 }
 
 func (r CredentialRequest) clone() CredentialRequest {
-	r.Names, r.Plain, r.Steps, r.Existing, r.Hints = slices.Clone(r.Names), slices.Clone(r.Plain), slices.Clone(r.Steps), slices.Clone(r.Existing), slices.Clone(r.Hints)
+	r.Names, r.Plain, r.Steps, r.Existing, r.Held, r.Hints = slices.Clone(r.Names), slices.Clone(r.Plain), slices.Clone(r.Steps), slices.Clone(r.Existing), slices.Clone(r.Held), slices.Clone(r.Hints)
 	r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Received = slices.Clone(r.Saved), slices.Clone(r.Replaced), slices.Clone(r.Told), slices.Clone(r.Typed), slices.Clone(r.Fetched), slices.Clone(r.Written), slices.Clone(r.Received)
 	r.Labels, r.Values = maps.Clone(r.Labels), maps.Clone(r.Values)
 	if r.Services != nil {
@@ -434,9 +439,10 @@ func (s *Service) ingestCredentialRequests() error {
 
 // acceptCredentialRequest puts a proven asker's request on the board under a
 // fresh generation, with the names its scope already holds and each name's
-// format hint, open for a day.
+// format hint, open for a day. It refuses a request for names whose scope the
+// credential store cannot list.
 func (s *Service) acceptCredentialRequest(r CredentialRequest) (CredentialRequest, error) {
-	r.Existing, r.Hints, r.Services, r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Reason, r.ClosedAt, r.Fetch = nil, nil, nil, nil, nil, nil, nil, nil, nil, "", nil, nil
+	r.Existing, r.Held, r.Hints, r.Services, r.Saved, r.Replaced, r.Told, r.Typed, r.Fetched, r.Written, r.Reason, r.ClosedAt, r.Fetch = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, "", nil, nil
 	r.WindowState, r.Values, r.Received = "", nil, nil
 	if err := validCredentialRequest(r); err != nil {
 		return r, err
@@ -468,12 +474,22 @@ func (s *Service) acceptCredentialRequest(r CredentialRequest) (CredentialReques
 		return r, err
 	}
 	r.Generation = hex.EncodeToString(generation[:])
-	if s.Options.Credentials != nil {
-		if store, err := s.Options.Credentials(); err == nil {
-			if existing, err := storedNames(store, r.Project, r.Names); err == nil {
-				r.Existing = existing
-			}
+	// Held is never nil on a card filed now, which tells it apart from one
+	// filed before the board kept it (see Open).
+	r.Held = []string{}
+	if len(r.Names) > 0 {
+		if s.Options.Credentials == nil {
+			return r, errors.New("no credential store is configured, so the names its scope holds cannot be listed")
 		}
+		store, err := s.Options.Credentials()
+		if err != nil {
+			return r, fmt.Errorf("the credential store cannot be opened to list the names its scope holds: %s", bounded(err.Error(), 300))
+		}
+		existing, err := storedNames(store, r.Project, r.Names)
+		if err != nil {
+			return r, fmt.Errorf("the credential store cannot be listed for the names its scope holds: %s", bounded(err.Error(), 300))
+		}
+		r.Existing, r.Held = existing, append(r.Held, existing...)
 	}
 	if manifest, err := auth.LoadManifest(s.Store.Home.Data, r.Project); err == nil {
 		for _, name := range r.Names {
@@ -695,9 +711,9 @@ func (h *HTTP) saveCredentials(w http.ResponseWriter, r *http.Request) {
 
 // saveCredentials stores one save's values, usually one row's, into its
 // request's project scope through the store goblins auth store writes, closes
-// the request once every name it asks for is in the scope, and then, after
-// answering, refreshes the project's running goblins and tells the CEO the
-// names.
+// the request once it asks for nothing more (stillAsked is empty), and then,
+// after answering, refreshes the project's running goblins and tells the CEO
+// the names.
 func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, error) {
 	refuse := func(status int, message string) (credentialOutcome, error) {
 		return credentialOutcome{}, credentialRefusal{status: status, Message: message}
@@ -779,6 +795,9 @@ func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, erro
 		if store, existing, err = s.confirmReplacing(request, names, input.Replace); err != nil {
 			return credentialOutcome{}, err
 		}
+		// The goblin's notice reads what the card still asks for from the
+		// listing just taken, not the one the board last kept.
+		request.Existing = existing
 		for _, name := range names {
 			if err := store.Set(auth.Key{Project: request.Project, Name: name}, input.Values[name]); err != nil {
 				failure = fmt.Errorf("%s could not be stored: %s", name, bounded(err.Error(), 300))
@@ -846,10 +865,11 @@ func (s *Service) saveCredentials(input credentialSave) (credentialOutcome, erro
 			r.Values[name] = input.Values[name]
 			r.Received = append(r.Received, name)
 		}
-		// It closes once every secret is in the scope, stored by its rows or
-		// held before this save, and every plain value has arrived.
-		if !slices.ContainsFunc(r.Names, func(name string) bool { return !slices.Contains(r.Saved, name) && !slices.Contains(existing, name) }) &&
-			!slices.ContainsFunc(r.Plain, func(name string) bool { return !slices.Contains(r.Received, name) }) {
+		// It closes only once every secret is saved or was stored after the
+		// card was filed, and every plain value has arrived: a secret the scope
+		// held at filing is one the asker wants replaced, so it keeps the card
+		// open until its new value is saved.
+		if len(stillAsked(*r)) == 0 {
 			r.State, r.ClosedAt = "saved", &now
 		}
 	})
@@ -929,7 +949,9 @@ func unconfirmedReplacing(request CredentialRequest, names []string) credentialR
 
 // heldNames reads which of a request's names its scope holds from the
 // store's listing, records them on the request for its card, and returns the
-// store and those names.
+// store and those names. A listing that leaves the card asking for nothing,
+// each name saved or stored after filing, closes it as saved, as a save
+// would, and refuses the action that looked.
 func (s *Service) heldNames(request CredentialRequest) (auth.Store, []string, error) {
 	store, err := s.Options.Credentials()
 	if err != nil {
@@ -940,10 +962,40 @@ func (s *Service) heldNames(request CredentialRequest) (auth.Store, []string, er
 		return nil, nil, credentialRefusal{status: http.StatusServiceUnavailable, Message: "The credential store cannot be listed: " + bounded(err.Error(), 300)}
 	}
 	if !slices.Equal(existing, request.Existing) {
-		if _, err := s.Store.updateCredential(request.ID, func(r *CredentialRequest) { r.Existing = existing }); err != nil {
+		now := time.Now().UTC()
+		updated, err := s.Store.updateCredential(request.ID, func(r *CredentialRequest) {
+			r.Existing = existing
+			if r.State == "open" && len(stillAsked(*r)) == 0 {
+				r.State, r.ClosedAt = "saved", &now
+			}
+		})
+		if err != nil {
 			return nil, nil, err
 		}
 		s.notify()
+		if updated.State == "saved" {
+			if err := s.Store.closeWaitsForCard(updated, "overlord"); err != nil {
+				s.publish(err)
+			}
+			outside := slices.DeleteFunc(slices.Clone(updated.Names), func(name string) bool { return slices.Contains(updated.Saved, name) })
+			notice := strings.Join(outside, ", ") + " stored for " + updated.Project + " outside its card (" + updated.ID + "), so the card asks for nothing more and closed as saved"
+			if updated.Task != "" {
+				var services []string
+				for _, name := range outside {
+					for _, service := range updated.Services[name] {
+						if !slices.Contains(services, service) {
+							services = append(services, service)
+						}
+					}
+				}
+				if len(services) == 0 {
+					services = []string{"<service>"}
+				}
+				notice += "; the keys stored outside it granted " + updated.Task + " no service: if it needs them, grant them with goblins auth grant " + updated.Task + " " + strings.Join(services, " ")
+			}
+			s.credentialNotice(updated, notice)
+			return nil, nil, credentialRefusal{status: http.StatusConflict, Message: "Every key this card asks for is stored now, so it closed."}
+		}
 	}
 	return store, existing, nil
 }
@@ -1059,8 +1111,8 @@ func (s *Service) credentialTerminal(input credentialTerminalInput) (Run, error)
 // credentialTerminalEnded checks the rows a request's terminal stored: each
 // name it ran for that the scope holds now and did not hold before, and,
 // when the terminal finished cleanly, every name it ran for that the scope
-// holds. The request closes when the terminal finished cleanly or once every
-// name is stored, and the CEO hears the names; goblins auth store refreshed the
+// holds. The request closes once every name is saved, one held at filing that
+// it skipped included, and the CEO hears the names; goblins auth store refreshed the
 // project's goblins itself. The caller holds credentialSaves.
 func (s *Service) credentialTerminalEnded(r Run, code *int) {
 	request, found := s.Store.credential(r.CredentialRequest)
@@ -1068,9 +1120,10 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 		return
 	}
 	var stored []string
+	var listErr error
 	store, storeErr := s.Options.Credentials()
 	if storeErr == nil {
-		stored, _ = storedNames(store, request.Project, r.CredentialNames)
+		stored, listErr = storedNames(store, request.Project, request.Names)
 	}
 	finished := code != nil && *code == 0
 	var typed []string
@@ -1082,6 +1135,12 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 	if len(typed) == 0 {
 		s.credentialNotice(request, "the terminal for "+strings.Join(r.CredentialNames, ", ")+" in "+request.Project+" ended with nothing stored ("+request.ID+"); the card still asks for them")
 		return
+	}
+	// The listing just taken is what the scope holds now: the card's close and
+	// the goblin's notice read what is still asked from it.
+	isListed := storeErr == nil && listErr == nil
+	if isListed {
+		request.Existing = stored
 	}
 	// The terminal stored its values in the scope; those for an env file
 	// are read back from there.
@@ -1121,7 +1180,10 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 		if grantReason != "" {
 			c.Reason = strings.TrimSpace(c.Reason + " " + grantReason)
 		}
-		if (finished || !slices.ContainsFunc(c.Names, func(name string) bool { return !slices.Contains(c.Saved, name) })) && !slices.ContainsFunc(c.Plain, func(name string) bool { return !slices.Contains(c.Received, name) }) {
+		if isListed {
+			c.Existing = slices.Clone(stored)
+		}
+		if len(stillAsked(*c)) == 0 {
 			c.State, c.ClosedAt = "saved", &now
 		}
 	})
@@ -1152,10 +1214,12 @@ func (s *Service) credentialTerminalEnded(r Run, code *int) {
 }
 
 // stillAsked are the inputs an open card still asks for: its secrets not
-// stored and its plain values not received.
+// saved, unless the scope holds one it did not hold when the card was filed,
+// and its plain values not received.
 func stillAsked(request CredentialRequest) []string {
 	return slices.DeleteFunc(request.inputs(), func(name string) bool {
-		return slices.Contains(request.Saved, name) || slices.Contains(request.Received, name)
+		storedAfterFiling := slices.Contains(request.Existing, name) && !slices.Contains(request.Held, name)
+		return slices.Contains(request.Saved, name) || slices.Contains(request.Received, name) || storedAfterFiling
 	})
 }
 

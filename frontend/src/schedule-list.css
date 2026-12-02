@@ -1,0 +1,15 @@
+/* The schedule list is one short row per task or ask, as Infinitary lists its
+   automations: a dot, the name, and its next run on the right, with what it is
+   and its last result under it (#3119). */
+.schedule-list ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg); }
+.schedule-list li + li { border-top: 1px solid var(--border); }
+.schedule-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.schedule-row:hover, .schedule-row.selected { background: var(--glass-bg-hover); }
+.schedule-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.schedule-dot.task { background: var(--amber); }
+.schedule-dot.ask { background: var(--blue); }
+.schedule-name { font-weight: 700; overflow-wrap: anywhere; }
+.schedule-when { font-family: var(--font-mono); font-size: .8125rem; color: #d8e3e8; white-space: nowrap; }
+.schedule-when.paused { color: var(--amber); }
+.schedule-sub { grid-column: 2 / 4; min-width: 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
+.schedule-kind { margin-right: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: .75rem; }

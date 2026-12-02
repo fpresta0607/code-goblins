@@ -68,7 +68,7 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
       actions={<>
         {dials}
         <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
-        <button className="pixel-button ceo-command" aria-label={waits} onClick={onCommand}>{command}<span className="ceo-command-count" aria-hidden="true">{waiting}</span></button>
+          <button className="pixel-button ceo-command" aria-label={waits} onClick={onCommand}>{command}<span className="ceo-command-count" aria-hidden="true">{waiting}</span></button>
         <div className="ceo-pin-end">
           {afkSwitch}
           <button className="icon-button pixel-icon" aria-label={door.label} data-tip={door.label} onClick={(event) => onOpen(event.currentTarget)}><Icon name={door.icon} /></button>

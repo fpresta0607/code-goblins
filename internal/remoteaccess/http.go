@@ -18,6 +18,11 @@ import (
 // admits it marks (Admitted), for what the Overlord chose to allow from his
 // private board too (docs/remote-access.md).
 type Gate struct {
+	// Link answers, under LinkPath, the calls of the owner's other homes
+	// that work for this board, which come with no browser between: the
+	// gate admits them as the owner's and the link checks each home's own
+	// signature. Set it before the gate serves.
+	Link    http.Handler
 	manager *Manager
 	parent  context.Context
 	next    http.Handler
@@ -26,6 +31,9 @@ type Gate struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 }
+
+// LinkPath is where the gate hands a call to Link.
+const LinkPath = "/link/"
 
 // admittedKey marks, in a request's context, that the gate admitted it.
 type admittedKey struct{}
@@ -124,6 +132,24 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origins := r.Header.Values("Origin")
+	// A home's call sends no Origin and no fetch metadata, which a page in
+	// his browser always sends, so no page reaches the link.
+	if g.Link != nil && !scrawl && strings.HasPrefix(r.URL.Path, LinkPath) {
+		if len(origins) != 0 || r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Upgrade") != "" {
+			refuse()
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		stop := context.AfterFunc(access, cancel)
+		defer stop()
+		defer cancel()
+		if access.Err() != nil {
+			refuse()
+			return
+		}
+		g.Link.ServeHTTP(w, r.WithContext(ctx))
+		return
+	}
 	opaqueAsset := scrawl && scrawlSandboxResource(r) && (len(origins) == 0 || len(origins) == 1 && origins[0] == "null")
 	if len(origins) > 1 || !opaqueAsset && (len(origins) == 1 && origins[0] != remoteOrigin || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
 		refuse()

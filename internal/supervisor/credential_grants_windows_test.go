@@ -96,6 +96,218 @@ func TestTaskCredentialSaveGrantsOnlyItsRequestingTask(t *testing.T) {
 	}
 }
 
+// A save of one key on a two-key card tells the goblin the key it saved and
+// the one the card still asks for, so it never reads a value held from before
+// as the new one; the save of the last tells it that one and nothing still
+// asked (#3029).
+func TestTaskCredentialGrantNoticeNamesEachKeySavedAndEachStillAsked(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	previousSender := typeIntoGoblin
+	var notices []string
+	typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, line string, _, _, _ bool) error {
+		notices = append(notices, line)
+		return nil
+	}
+	t.Cleanup(func() { s.credentialWork.Wait(); typeIntoGoblin = previousSender })
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []int
+	var states []string
+
+	// Act
+	for _, name := range []string{"SAMPLE_TOKEN", "OTHER_TOKEN"} {
+		body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{name: newCanary(t)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, _ := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+		s.credentialWork.Wait()
+		closed, _ := s.Store.credential(card.ID)
+		codes, states = append(codes, code), append(states, closed.State)
+	}
+
+	// Assert
+	if !slices.Equal(codes, []int{http.StatusOK, http.StatusOK}) || !slices.Equal(states, []string{"open", "saved"}) {
+		t.Fatalf("saves = %v, card states %v, want both taken and the card open until the second", codes, states)
+	}
+	if len(notices) != 2 || !strings.Contains(notices[0], "SAMPLE_TOKEN saved on card "+card.ID+"; the card still asks for OTHER_TOKEN") || !strings.Contains(notices[1], "OTHER_TOKEN saved on card "+card.ID) || strings.Contains(notices[1], "still asks") {
+		t.Fatalf("notices = %q, want each to name the key saved and the first the key still asked for", notices)
+	}
+}
+
+// A goblin's two-key card whose other key was stored outside it after filing
+// tells the goblin, on the save that closes it, that nothing is still asked:
+// its notice reads the listing that save took, not the one the board kept.
+func TestTaskCredentialGrantNoticeCountsAKeyStoredOutsideTheCard(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	previousSender := typeIntoGoblin
+	var notices []string
+	typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, line string, _, _, _ bool) error {
+		notices = append(notices, line)
+		return nil
+	}
+	t.Cleanup(func() { s.credentialWork.Wait(); typeIntoGoblin = previousSender })
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Key{Project: "work", Name: "OTHER_TOKEN"}, newCanary(t)); err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{"SAMPLE_TOKEN": newCanary(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+	s.credentialWork.Wait()
+
+	// Assert
+	if closed, _ := s.Store.credential(card.ID); code != http.StatusOK || closed.State != "saved" {
+		t.Fatalf("save = %d %s, card %s, want it taken and the card closed", code, response, closed.State)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "SAMPLE_TOKEN saved on card "+card.ID) || strings.Contains(notices[0], "still asks") {
+		t.Fatalf("notices = %q, want one naming the key saved and nothing still asked", notices)
+	}
+}
+
+// A goblin's card closed because every key it asks for was stored outside it
+// grants its task no service, and the CEO is told so with the command that
+// grants the services reading those keys, or a placeholder when none does.
+func TestTaskCredentialCardClosedByKeysStoredOutsideItTellsTheCEONoServiceWasGranted(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		names []string
+		grant string
+	}{
+		{name: "keys the project's services read", names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, grant: "goblins auth grant task-1 sample other"},
+		{name: "keys no service declares", names: []string{"DEPLOY_TOKEN", "BUILD_TOKEN"}, grant: "goblins auth grant task-1 <service>"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			s, stateDir, _ := grantBoard(t)
+			asOverlordsBoard(s)
+			s.Options.Credentials = auth.OpenStore
+			meta := makeNative(t, stateDir, "task-1")
+			s.Options.CEO = &CEOConnection{State: stateDir}
+			t.Cleanup(s.credentialWork.Wait)
+			card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: test.names, Why: "Read the test services"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			store, err := auth.OpenStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range card.Names {
+				if err := store.Set(auth.Key{Project: "work", Name: name}, newCanary(t)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			body, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{test.names[0]: newCanary(t)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(body), nil)
+			s.credentialWork.Wait()
+
+			// Assert
+			if closed, _ := s.Store.credential(card.ID); code != http.StatusConflict || closed.State != "saved" {
+				t.Fatalf("save = %d %s, card %s, want it refused and the card closed as saved", code, response, closed.State)
+			}
+			pending, err := wake.Pending(stateDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != 1 || !strings.Contains(pending[0].Detail, "outside its card") || !strings.Contains(pending[0].Detail, "the keys stored outside it granted task-1 no service") || !strings.Contains(pending[0].Detail, test.grant) {
+				t.Fatalf("wakes = %+v, want one telling the CEO no service was granted and giving %s", pending, test.grant)
+			}
+		})
+	}
+}
+
+// A goblin's card with one key saved on it, which granted its service, and the
+// other stored outside it closes on the next save, and the CEO's notice says
+// only the key stored outside it granted the task nothing.
+func TestTaskCredentialCardPartlySavedAndClosedOutsideItNamesOnlyTheKeyStoredOutside(t *testing.T) {
+	// Arrange
+	s, stateDir, _ := grantBoard(t)
+	asOverlordsBoard(s)
+	s.Options.Credentials = auth.OpenStore
+	meta := makeNative(t, stateDir, "task-1")
+	s.Options.CEO = &CEOConnection{State: stateDir}
+	previousSender := typeIntoGoblin
+	typeIntoGoblin = func(context.Context, string, state.TaskMeta, string, bool, bool, bool) error { return nil }
+	t.Cleanup(func() { s.credentialWork.Wait(); typeIntoGoblin = previousSender })
+	card, err := s.acceptCredentialRequest(CredentialRequest{ID: "cred-0123456789abcdef", By: "goblin", Identity: goblinIdentity(meta), Task: meta.ID, Project: "work", Names: []string{"SAMPLE_TOKEN", "OTHER_TOKEN"}, Why: "Read the test services"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := json.Marshal(credentialSave{ID: card.ID, Generation: card.Generation, Values: map[string]string{"SAMPLE_TOKEN": newCanary(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(first), nil); code != http.StatusOK {
+		t.Fatalf("first save = %d %s, want it taken", code, response)
+	}
+	s.credentialWork.Wait()
+	if granted, err := state.ReadTaskMeta(stateDir, meta.ID); err != nil || !slices.Contains(granted.Credentials, "sample") {
+		t.Fatalf("grants = %v (%v), want the key saved on the card to grant sample", granted.Credentials, err)
+	}
+	store, err := auth.OpenStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Key{Project: "work", Name: "OTHER_TOKEN"}, newCanary(t)); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := s.Store.credential(card.ID)
+	second, err := json.Marshal(credentialSave{ID: open.ID, Generation: open.Generation, Values: map[string]string{"OTHER_TOKEN": newCanary(t)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	code, response := askTheBoard(t, s, "POST", "/api/credentials/save", string(second), nil)
+	s.credentialWork.Wait()
+
+	// Assert
+	if closed, _ := s.Store.credential(card.ID); code != http.StatusConflict || closed.State != "saved" {
+		t.Fatalf("save = %d %s, card %s, want it refused and the card closed as saved", code, response, closed.State)
+	}
+	pending, err := wake.Pending(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	notices := slices.DeleteFunc(pending, func(w wake.Record) bool { return !strings.Contains(w.Detail, "outside its card") })
+	if len(notices) != 1 {
+		t.Fatalf("wakes = %+v, want one telling the CEO the card closed", pending)
+	}
+	detail := notices[0].Detail
+	if !strings.HasPrefix(detail, "OTHER_TOKEN stored for work outside its card") || !strings.Contains(detail, "the keys stored outside it granted task-1 no service") || !strings.HasSuffix(detail, "goblins auth grant task-1 other") || strings.Contains(detail, "no key was saved") {
+		t.Fatalf("notice = %q, want it to name OTHER_TOKEN only, say the keys stored outside the card granted task-1 no service and give goblins auth grant task-1 other", detail)
+	}
+}
+
 func TestTaskCredentialSaveRequiresTheOverlordsOwnBoard(t *testing.T) {
 	// Arrange
 	s, stateDir, _ := grantBoard(t)

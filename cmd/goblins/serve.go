@@ -20,6 +20,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/axi"
 	"github.com/fpresta0607/code-goblins/internal/boardweb"
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatedb"
@@ -153,6 +154,25 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	defer listener.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	// This supervisor owns the fleet: whatever it and the goblins start ends
+	// when it ends, unless it stops, as goblins stop and Ctrl-C stop it,
+	// which leaves the fleet running. The supervisor leaves it before it lets
+	// the watcher lock go (supervisor.Options.LeaveFleet), unless a quit
+	// ended the fleet, which then ends with this process so the next
+	// supervisor finds it ended. A serve that ends before its supervisor
+	// runs leaves it here. An example board owns none.
+	var fleet *supervisor.Fleet
+	var fleetEnded time.Time
+	leaveFleet := func() {}
+	if !*example {
+		fleet, fleetEnded, leaveFleet = serveFleet(ctx, h, stderr)
+	}
+	isSupervised := false
+	defer func() {
+		if !isSupervised {
+			leaveFleet()
+		}
+	}()
 	config := watch.ConfigFromEnv(h)
 	if config.Cleanup != nil {
 		config.Cleanup()
@@ -226,9 +246,10 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 			Set: login.SetStartsAtLogin,
 		}
 		comeback = &supervisor.Comeback{
-			SignedIn: supervisor.SignInBegan,
+			SignedIn:   supervisor.SignInBegan,
+			FleetEnded: fleetEnded,
 			CEO: func(ctx context.Context) error {
-				return comebackCEO(ctx, h, runtime, "the machine restarted or its Windows sign-in ended, which ended its terminal")
+				return comebackCEO(ctx, h, runtime, "the machine restarted, its Windows sign-in ended or Code Goblins ended, which ended its terminal")
 			},
 			CEOEnded: func(ctx context.Context, why string) error { return comebackCEO(ctx, h, runtime, why) },
 			Goblin: func(ctx context.Context, id string) supervisor.GoblinComeback {
@@ -269,12 +290,17 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	}
 	remote := boardRemoteAccess(h, "http://"+listener.Addr().String())
 	var remoteSetting *remoteaccess.Manager
+	var link *fleetlink.Board
+	var worker *fleetlink.Worker
 	if !*example {
 		remoteSetting = remote
+		link, worker = homeLink(h, remote.Self, spawnFromBoard, nil)
 	}
-	s, err := supervisor.Start(ctx, h, supervisor.Options{
+	s, err := runtime.startSupervisor(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
+		LeaveFleet:       leaveFleet,
 		RemoteAccess:     remoteSetting,
+		Link:             link,
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
 		Example:          *example,
@@ -310,6 +336,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		Defender: runtime.readDefender,
 		// The shared services' check only reads them, as goblins shared does.
 		Shared: sharedProbes(*example, execx.OSRunner{}),
+		Zone:   scheduleZone(*example),
 		// A credential request's card saves through the store goblins auth store
 		// writes, and its refresh is goblins auth store's own.
 		Credentials:        auth.OpenStore,
@@ -333,11 +360,13 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		KeyPages:       keyPages,
 		RestartWindows: restartWindows,
 		EndHeavyRuns:   supervisor.EndHeavyRuns,
+		Fleet:          fleet,
 	})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
+	isSupervised = true
 	defer s.Close()
 	// goblins finds the board through this record; the supervisor holds the
 	// singleton by now, so no other one can be writing it.
@@ -356,7 +385,11 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// After an update to a build that pins a newer speech model, the board
 	// replaces the earlier one now rather than at the first dictation.
 	handler.ReplaceDictation()
-	server := &http.Server{Handler: remoteaccess.NewGate(ctx, remote, handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	remoteGate := remoteaccess.NewGate(ctx, remote, handler)
+	if remoteSetting != nil {
+		serveLink(ctx, s, worker, remoteGate, func(line string) { fmt.Fprintln(stderr, line) })
+	}
+	server := &http.Server{Handler: remoteGate, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	go func() {
 		select {
 		case <-ctx.Done():

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
@@ -202,7 +203,9 @@ func isUnregisteredCheckout(path string) bool {
 	if !isLink || !filepath.IsAbs(gitdir) {
 		return false
 	}
-	if _, err := os.Lstat(gitdir); !errors.Is(err, fs.ErrNotExist) {
+	// A place under a file is not found on Windows and is not a directory
+	// elsewhere.
+	if _, err := os.Lstat(gitdir); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		return false
 	}
 	checkout, err := os.Stat(filepath.Dir(path))

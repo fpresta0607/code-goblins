@@ -17,6 +17,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/host"
+	"github.com/fpresta0607/code-goblins/internal/openrouter"
 	"github.com/fpresta0607/code-goblins/internal/quota"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -33,8 +34,18 @@ type allowanceFloor struct {
 // resets. A floor of 0 keeps nothing back: the week runs until the provider
 // refuses, which usedUpReset waits out as it does a used-up session.
 func AllowanceReset(report quota.Report, provider, model string, floor float64, now time.Time) (time.Time, bool) {
+	if floor <= 0 {
+		return time.Time{}, false
+	}
+	return weeklyReset(report, provider, model, floor, now)
+}
+
+// weeklyReset says whether provider's weekly allowance for model has used
+// all but floor percent of a week, all of it at a floor of 0, and when the
+// last such week resets.
+func weeklyReset(report quota.Report, provider, model string, floor float64, now time.Time) (time.Time, bool) {
 	reading, ok := report.Providers[provider]
-	if floor <= 0 || !ok || reading.Stale || !reading.Known {
+	if !ok || reading.Stale || !reading.Known {
 		return time.Time{}, false
 	}
 	scope := boundScope(reading, model)
@@ -101,16 +112,39 @@ func allowanceBlocked(watched *fleetWakes, provider, model string, now time.Time
 	return floor.IsLow && (floor.Reset.IsZero() || now.Before(floor.Reset))
 }
 
+// startBlocked is whether a new goblin on harness and model can start on
+// none of its allowances: while the home names Claude accounts, a Claude
+// goblin waits only once every one of them is at its floor.
+func startBlocked(watched *fleetWakes, accounts []fleetconfig.ClaudeAccount, harness, model string, now time.Time) bool {
+	if harness != "claude" || len(accounts) == 0 {
+		return allowanceBlocked(watched, harness, model, now)
+	}
+	for _, account := range accounts {
+		if !allowanceBlocked(watched, quota.Allowance(harness, account.Name), model, now) {
+			return false
+		}
+	}
+	return true
+}
+
 // startHeldByAllowance is whether a queued start waits for an allowance to
-// renew. A start naming its harness waits on that provider's floor. One that
-// leaves the harness to routing waits while every lane goblins spawn may choose
-// for its brief is at its floor, so it is held rather than started into a
-// spawn that refuses. A queued row without a brief is routed by the brief
-// Start will write for it. A lane table or brief that cannot be read holds
-// nothing: the start runs and goblins spawn reports why it cannot route.
-func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now time.Time) bool {
+// renew. A start naming its harness waits on that provider's floor, or on
+// every Claude account's. One that leaves the harness to routing waits while
+// every lane goblins spawn may choose for its brief is at its floor, so it is
+// held rather than started into a spawn that refuses. A queued row without a
+// brief is routed by the brief Start will write for it. A lane that runs as
+// the table's last resort lane is one it may choose only while LastResortOpen
+// says so of the spend readSpend reads for the start's project. A lane table or brief that
+// cannot be read holds nothing: the start runs and goblins spawn reports why
+// it cannot route. A config/fleet.json that cannot be read, which the fleet
+// reading reports, names no Claude account and no OpenRouter cap.
+func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, readSpend func(project string) openrouter.Reading, now time.Time) bool {
+	var settings fleetconfig.Settings
+	if read, err := fleetconfig.Read(h.Root); err == nil {
+		settings = read
+	}
 	if plan.harness != "" {
-		return allowanceBlocked(watched, plan.harness, plan.model, now)
+		return startBlocked(watched, settings.ClaudeAccounts, plan.harness, plan.model, now)
 	}
 	inputs, err := LoadRouteInputs(h.Data, plan.project)
 	if err != nil {
@@ -133,7 +167,12 @@ func startHeldByAllowance(h home.Home, plan startPlan, watched *fleetWakes, now 
 		return false
 	}
 	_, err = routing.Choose(assessment, inputs.Table, func(lane routing.ExecutionLane) (bool, string) {
-		return !allowanceBlocked(watched, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
+		if IsLastResortLane(inputs.Table, lane) {
+			if isOpen, note := LastResortOpen(settings.OpenRouterCap, func() openrouter.Reading { return readSpend(plan.project) }); !isOpen {
+				return false, note
+			}
+		}
+		return !startBlocked(watched, settings.ClaudeAccounts, lane.Harness, lane.Model, now), lane.Harness + " at its weekly allowance floor"
 	})
 	return err != nil
 }
@@ -190,6 +229,9 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 		}
 	}
 	problems = errors.Join(problems, s.raiseAllowanceWakes(report, watched, now))
+	if isFloorKnown {
+		problems = errors.Join(problems, s.offerOpenRouter(settings, report, now))
+	}
 	if !isFloorKnown || s.Options.Dispatch == nil || s.Options.Dispatch.Spawn == nil {
 		return problems
 	}
@@ -198,28 +240,19 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 	tasks, err := inProgressOrder(s.Store.Home)
 	problems = errors.Join(problems, err)
 	slices.Reverse(tasks)
+	paused := map[string]*accountFloor{}
 	for _, meta := range tasks {
-		floor := settings.WeeklyFloor(meta.Harness)
-		reset, isLow := AllowanceReset(report, meta.Harness, meta.Model, floor, now)
+		allowance := quota.Allowance(meta.Harness, meta.Account)
+		floor := settings.WeeklyFloor(allowance)
+		reset, isLow := AllowanceReset(report, allowance, meta.Model, floor, now)
 		if !isLow {
 			continue
 		}
 		if reset.IsZero() {
-			problems = errors.Join(problems, fmt.Errorf("%s allowance is at its %v percent weekly floor without a reset time, so no pause condition can be recorded", meta.Harness, floor))
+			problems = errors.Join(problems, fmt.Errorf("%s allowance is at its %v percent weekly floor without a reset time, so no pause condition can be recorded", allowance, floor))
 			continue
 		}
 		if meta.Backend != "native" {
-			continue
-		}
-		hostRecord, err := host.ReadRecord(s.Store.Home.State, meta.ID)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			problems = errors.Join(problems, err)
-			continue
-		}
-		if !host.Running(hostRecord) {
 			continue
 		}
 		record, err := state.ReadLifecycle(s.Store.Home.State, meta.ID)
@@ -227,20 +260,50 @@ func (s *Service) pauseAtAllowanceFloor(ctx context.Context, watched *fleetWakes
 			problems = errors.Join(problems, err)
 			continue
 		}
-		if record.Generation == meta.SpawnGen && record.SuppressesMonitoring(s.Store.Home.State) {
-			continue
+		isPaused := false
+		if record.Generation == meta.SpawnGen && record.Phase == "paused" && record.Pause != nil && record.Pause.Reason == "allowance" {
+			pausedUntil, _ := time.Parse(time.RFC3339, record.Pause.Until)
+			isPaused = pausedUntil.Round(time.Minute).Equal(reset.Round(time.Minute))
 		}
-		if record.Generation == meta.SpawnGen && record.Action == "pause" && record.Phase == "failed" {
-			if record.Pause != nil && record.Pause.Reason == "allowance" && record.Pause.Until == reset.UTC().Format(time.RFC3339) {
+		if !isPaused {
+			hostRecord, err := host.ReadRecord(s.Store.Home.State, meta.ID)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				problems = errors.Join(problems, err)
+				continue
+			}
+			if !host.Running(hostRecord) {
+				continue
+			}
+			if record.Generation == meta.SpawnGen && record.SuppressesMonitoring(s.Store.Home.State) {
+				continue
+			}
+			if record.Generation == meta.SpawnGen && record.Action == "pause" && record.Phase == "failed" {
+				if record.Pause != nil && record.Pause.Reason == "allowance" && record.Pause.Until == reset.UTC().Format(time.RFC3339) {
+					continue
+				}
+			}
+			evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", allowance, floor, reset.UTC().Format(time.RFC3339))
+			began, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence)
+			problems = errors.Join(problems, err)
+			if !began {
 				continue
 			}
 		}
-		evidence := fmt.Sprintf("%s's weekly allowance is at its %v percent floor until it resets at %s", meta.Harness, floor, reset.UTC().Format(time.RFC3339))
-		if _, err := s.pauseAtFloor(meta, record, "allowance", reset.UTC().Format(time.RFC3339), evidence); err != nil {
-			problems = errors.Join(problems, err)
+		if meta.Harness == "claude" {
+			identity := allowance + "/" + reset.UTC().Round(time.Minute).Format(time.RFC3339)
+			if paused[identity] == nil {
+				paused[identity] = &accountFloor{allowance: allowance, reset: reset}
+			}
+			paused[identity].goblins = append(paused[identity].goblins, meta.ID)
+			if !slices.Contains(paused[identity].models, meta.Model) {
+				paused[identity].models = append(paused[identity].models, meta.Model)
+			}
 		}
 	}
-	return problems
+	return errors.Join(problems, s.offerAccountMoves(report, settings, paused, now))
 }
 
 // guardCodex arms the codex guard of every live task while a window that

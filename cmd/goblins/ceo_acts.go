@@ -21,7 +21,9 @@ var notTheCEO = supervisor.NotTheCEO
 // acts), landing its
 // work (pr, merge-local, deploy), acknowledging the wake queue (a drain that
 // acknowledges), setting the weekly allowance floor every goblin pauses at
-// (an allowance-floor that names one), accepting a Python start hook a
+// (an allowance-floor that names one), adding a Claude account goblins run on
+// or raising its sign-in (an accounts that names one), setting what goblins
+// may spend over OpenRouter (an openrouter-cap that names it), accepting a Python start hook a
 // goblin's seal stopped (start-hook), deciding a lesson a done report
 // proposed for memory (memory lesson), writing the catalog that decides what
 // startup loads (memory sync, and every memory scope but the one spelled
@@ -30,7 +32,9 @@ var notTheCEO = supervisor.NotTheCEO
 // the fleet is anyone's:
 // fleet-view, peek, runtime, tickets, a backlog review, which only reads, a
 // drain that only prints, a reap that
-// only reports, an allowance-floor that only says the floors, the rest of
+// only reports, an allowance-floor that only says the floors, an accounts
+// that only says the accounts, an openrouter-cap that only says the cap, the
+// rest of
 // memory, and process-plan, which says what the process sweeps would end and
 // ends nothing, writes nothing into the home and acknowledges nothing.
 //
@@ -55,7 +59,7 @@ func actsAsCEO(args []string) bool {
 		return hasFlag("ack-through", "recovery-generation", "ack-blocking")
 	case "reap":
 		return hasFlag("apply", "force")
-	case "allowance-floor":
+	case "allowance-floor", "accounts", "openrouter-cap":
 		return len(args) > 1
 	case "memory":
 		return len(args) > 1 && (args[1] == "lesson" || args[1] == "sync" || args[1] == "scope" && !slices.Equal(args[2:], []string{"--list"}))
@@ -87,5 +91,5 @@ func refuseAnotherAgentsSession(args []string, resolveHome func() (home.Home, er
 	if why == nil {
 		return ""
 	}
-	return fmt.Sprintf("goblins %s: %s. Dispatching, steering, stopping and landing a goblin's work, acknowledging the fleet's wakes, setting its allowance floor, accepting a Python start hook, deciding a lesson for memory, writing the memory catalog and authorizing paid Codex credits are the CEO's alone, so nothing was done. Ask the CEO, or run goblins in a terminal to start it or show it.", args[0], why)
+	return fmt.Sprintf("goblins %s: %s. Dispatching, steering, stopping and landing a goblin's work, acknowledging the fleet's wakes, setting its allowance floor, adding a Claude account, accepting a Python start hook, deciding a lesson for memory, writing the memory catalog and authorizing paid Codex credits are the CEO's alone, so nothing was done. Ask the CEO, or run goblins in a terminal to start it or show it.", args[0], why)
 }

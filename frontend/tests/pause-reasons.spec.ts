@@ -71,10 +71,10 @@ for (const width of [1440, 390]) {
 
     // The Overlord, 2026-10-16: "paused does it means youre on the bench to
     // be resumed". Every paused goblin's terminal is stopped, whatever it
-    // waits for, so Paused holds them all and none reads Waiting.
-    test("Paused holds every paused goblin, whatever its pause waits for", async ({ page }) => {
+    // waits for, so Waiting in Tasks holds them all and none reads Waiting.
+    test("Waiting in Tasks holds every paused goblin, whatever its pause waits for", async ({ page }) => {
       await open(page, machine(4.6), [...WORKING, ...PAUSED]);
-      const section = board(page).getByRole("region", { name: "Paused", exact: true });
+      const section = board(page).getByRole("region", { name: "Waiting", exact: true });
 
       await expect(section.locator(".card-status-text")).toHaveText(["Paused until memory frees", "Paused until PR #331 merges", "Paused until you answer", "Paused until you resume it", "Paused until CI finishes, usually 13 min"]);
       await expect(section.locator(".card-title")).toHaveText(PAUSED.map((paused) => paused.id));
@@ -130,17 +130,17 @@ test.describe("on the wide board", () => {
 
   // The Overlord, 2026-10-16: a paused goblin is on the bench to be resumed,
   // and a waiting one is live, on standby. One paused until another goblin
-  // delivers reads so in Paused, and its panel resumes or stops it; one
+  // delivers reads so, waiting in Tasks, and its panel resumes or stops it; one
   // waiting on that goblin reads Waiting in In progress, and its panel pauses,
   // hands off or stops it, with nothing to resume.
-  test("a goblin paused on another reads Paused and sits in Paused, and one waiting on it reads Waiting in In progress", async ({ page }) => {
+  test("a goblin paused on another reads Paused and waits in Tasks, and one waiting on it reads Waiting in In progress", async ({ page }) => {
     // Arrange
     const awaited = task("cg-merge", "working", { goblin_name: "Bernie", goblin_title: "Merge Maestro" });
     const benched = paused("paused-on-task", "dependency", "task:cg-merge", 15);
     const standing = task("waiting-on-task", "waiting", { waiting_on: "cg-merge" });
     await page.addInitScript(() => localStorage.setItem("ceo-first-open", "shown"));
     await open(page, machine(9), [awaited, standing, benched]);
-    const section = board(page).getByRole("region", { name: "Paused", exact: true });
+    const section = board(page).getByRole("region", { name: "Waiting", exact: true });
     const progress = board(page).getByRole("region", { name: "In progress", exact: true });
 
     // Assert: the paused goblin, on its card and in its panel.

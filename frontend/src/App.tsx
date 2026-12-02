@@ -8,6 +8,9 @@ import { useTaskClicks } from "./use-task-clicks";
 import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
 import { ConnectorsPage } from "./connectors-page";
+import { HomeCeo } from "./home-ceo";
+import { HomeCrew } from "./home-crew";
+import { PanelMore } from "./panel-more";
 import { CommandCenterMenu } from "./command-center-menu";
 import type { CommandFocus } from "./CommandCenter";
 import { ComebackBanner } from "./ComebackBanner";
@@ -105,6 +108,8 @@ const BOARD_LAYOUT_KEY = "ceo-board-layout";
 // the 960 px container rule on .task-board in styles.css, which
 // tests/kanban-board.spec.ts holds to this number.
 const KANBAN_NEEDS_OVER = 960;
+// The icon of each view in Home's menu on a phone.
+const VIEW_ICONS = { Board: "kanban", Orchestration: "arrange", Connectors: "plug" } as const;
 
 export function App() {
   const [windowFeedback, showWindowFeedback] = useClickFeedback();
@@ -117,7 +122,9 @@ export function App() {
   const clicks = useTaskClicks();
   const snapshot = useMemo(() => held && withClicks(held, clicks), [held, clicks]);
   const afkToggle = useAfkToggle(snapshot?.instance ?? "");
-  const [view, setView] = useState<"Board" | "Orchestration" | "Connectors">("Board");
+  // Home, his focused chat with the CEO, is the view the board opens on
+  // (#3053, the Overlord, 2026-12-01: "Yes, Home opens first").
+  const [view, setView] = useState<"Home" | "Board" | "Orchestration" | "Connectors">("Home");
   const [boardLayout, setBoardLayout] = useState<BoardLayout>(() => stored(BOARD_LAYOUT_KEY) === "stacked" ? "stacked" : "kanban");
   const nextLayout: BoardLayout = boardLayout === "kanban" ? "stacked" : "kanban";
   const [commandFocus, setCommandFocus] = useState<CommandFocus | null>(null);
@@ -154,6 +161,8 @@ export function App() {
   // board.
   const [opensFirst, setOpensFirst] = useState(() => firstOpen(stored(FIRST_OPEN_KEY), [stored(PANE_WIDTH_KEY), stored(MAXIMIZED_KEYS.task), stored(MAXIMIZED_KEYS.terminal)]));
   useEffect(() => { if (!opensFirst) store(FIRST_OPEN_KEY, "shown"); }, [opensFirst]);
+  // isOpening holds until the board's first snapshot settles where it opens.
+  const [isOpening, setIsOpening] = useState(true);
   // tourDue is whether this browser still owes its quick tour: from its
   // first open until the tour starts, through any reload, and never again
   // once it has had one. A browser that keeps nothing, so that every open
@@ -242,6 +251,7 @@ export function App() {
     // An empty selection is the supervisor root drawn for the CEO.
     const session = snapshot?.sessions.find((session) => session.id === next.session);
     const ceo = !next.session && !next.task && !next.train || session?.role === "ceo";
+    if (!ceo && view === "Home") setView("Board");
     setSelected(ceo ? null : { ...next, task: next.task || session?.task_id });
     setCeoOpen(ceo);
     setSelectionEpoch((epoch) => epoch + 1);
@@ -253,7 +263,13 @@ export function App() {
   // keyboardTo hands the keyboard to the session of key: the box under its
   // messages, or its terminal, where the board does not read it as messages
   // or its terminal stepped in.
-  const ceoShown = !selected && (view === "Orchestration" || ceoOpen);
+  // A home that already chose its CEO stays on the board while it comes back.
+  const firstRun = !!snapshot && showsFirstRun({ ceoRuns: snapshot.ceo_runs, ceoClosed: snapshot.ceo_closed, ceoConfigured: snapshot.ceo_configured, choice: firstRunChoice });
+  // Home shows the CEO's conversation alone, in the panel's place: a choice
+  // of anything else leaves Home for the Board (select, switchTo), and Home
+  // itself is chosen with no selection and the panel open (choose).
+  const isHome = view === "Home" && !firstRun;
+  const ceoShown = !selected && (view === "Orchestration" || ceoOpen || isHome);
   const terminalKey = ceoShown ? CEO_KEY : task?.id || "";
   const live = useTerminalLink(terminalKey);
   const needsQueue = !!live?.held || !!live?.isUnread || !!live?.isReconnecting;
@@ -287,7 +303,7 @@ export function App() {
   // saved one: a step out of Classic's terminal to read back. It holds while
   // the panel shows that session, and nothing switches it back by itself.
   const [sessionStyle, setSessionStyle] = useState<{ session: string; style: ChatStyle } | null>(null);
-  const styleOf = (key: string): ChatStyle => sessionStyle?.session === key ? sessionStyle.style : chatStyle;
+  const styleOf = (key: string, isOnHome = isHome): ChatStyle => isOnHome && key === CEO_KEY ? "modern" : sessionStyle?.session === key ? sessionStyle.style : chatStyle;
   const isBoxWorking = composerActivity.terminal === terminalKey && composerActivity.isActive && composerTerminal === terminalKey;
   // A choice of style, from the session's picture in the panel's header or
   // the Workspace setting, redraws the open panel in that style at once. It
@@ -300,7 +316,7 @@ export function App() {
     return () => window.removeEventListener(CHAT_STYLE_CHANGED, follow);
   }, []);
   const shouldKeepComposer = needsQueue || isBoxWorking;
-  const keyboardTo = (key: string) => {
+  const keyboardTo = (key: string, isOnHome = isHome) => {
     // The keyboard goes to whatever that session will actually show: the box
     // the panel draws for it, or its terminal. Classic draws the terminal
     // alone in the conversation's place, so a switch there reaches the
@@ -308,7 +324,7 @@ export function App() {
     const target = key === CEO_KEY ? undefined : snapshot?.tasks.find((each) => each.id === key);
     const hasMessages = !!snapshot && !!messagesQuery(snapshot, target);
     const takes = !!target && takesMessages(target);
-    const isClassicHere = styleOf(key) === "classic" && !takes;
+    const isClassicHere = styleOf(key, isOnHome) === "classic" && !takes;
     const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? isBoxWorking : shouldKeepComposer);
     if (showsBox) setBoxFocus((prior) => prior + 1);
     else setSwitchFocus((prior) => prior + 1);
@@ -316,7 +332,7 @@ export function App() {
   // A switch, by its keys or from the board, shows that session at once and
   // hands it the keyboard, unless the caller keeps the keyboard where it is.
   const switchTo = (key: string, takesKeyboard = true) => {
-    if (key === CEO_KEY) { setSelected(null); setCeoOpen(true); } else { setSelected({ task: key }); setCeoOpen(false); }
+    if (key === CEO_KEY) { setSelected(null); setCeoOpen(true); } else { setSelected({ task: key }); setCeoOpen(false); if (view === "Home") setView("Board"); }
     setPaneOpen(true);
     if (takesKeyboard) keyboardTo(key);
   };
@@ -327,7 +343,7 @@ export function App() {
   // A CEO starting in its terminal has not registered yet and may be asking
   // something there, such as Claude Code's sign-in, so the board opens that
   // terminal by itself, once.
-  if (snapshot?.ceo_starting && !startingShown) { setStartingShown(true); setView("Board"); switchTo(CEO_KEY); }
+  if (snapshot?.ceo_starting && !startingShown) { setStartingShown(true); setView("Board"); switchTo(CEO_KEY, false); keyboardTo(CEO_KEY, false); }
   // A CEO that was closed starts again in its terminal when it is reopened,
   // and that terminal opens by itself once more.
   if (snapshot?.ceo_closed && startingShown) setStartingShown(false);
@@ -337,20 +353,20 @@ export function App() {
   // narrow for the two side by side.
   const startTour = () => { setView("Board"); switchTo(CEO_KEY, false); setTouring(true); };
   const endTour = () => { setTouring(false); if (!compact) keyboardTo(CEO_KEY); };
-  // A task the Overlord started opens on its terminal once its session is up;
+  // A task the Overlord started opens in its panel once its session is up;
   // a start that failed shows why on its card instead.
   const outcome = awaitingStart && snapshot ? startOutcome(awaitingStart, snapshot) : "wait";
   if (awaitingStart && outcome !== "wait") { setAwaitingStart(null); if (outcome === "open") { setView("Board"); switchTo(awaitingStart.id); } }
-  // A home that already chose its CEO stays on the board while it comes back.
-  const firstRun = !!snapshot && showsFirstRun({ ceoRuns: snapshot.ceo_runs, ceoClosed: snapshot.ceo_closed, ceoConfigured: snapshot.ceo_configured, choice: firstRunChoice });
   // The first time this browser shows the board of a home whose CEO runs, it
-  // opens as the Overlord keeps his own: the Board with the CEO's terminal
-  // beside it and the keyboard in that terminal. On a small screen an open
-  // panel takes the whole screen, so there the board shows alone. A tour owed
-  // takes the keyboard first.
-  if (opensFirst && snapshot && !firstRun) {
+  // opens on the CEO, on Home, the Board's panel too once he goes there,
+  // with the keyboard in its box or terminal. Every later open on Home hands
+  // the keyboard to the CEO's box too, so he can type at once. A tour owed
+  // takes the keyboard first, and a phone, whose keyboard would cover Home,
+  // is handed none.
+  if (isOpening && snapshot && !firstRun) {
+    setIsOpening(false);
     setOpensFirst(false);
-    if (snapshot.ceo_runs && !compact) { setView("Board"); switchTo(CEO_KEY, !tourDue); }
+    if (snapshot.ceo_runs && !compact && (opensFirst || isHome)) switchTo(CEO_KEY, !tourDue);
   }
   // The tour begins at the CEO's terminal, so a tour owed waits for a CEO
   // that runs, such as one the first-run page started.
@@ -365,7 +381,7 @@ export function App() {
     setPaneOpen(false);
     requestAnimationFrame(() => returnFocus.current?.isConnected && returnFocus.current.focus());
   };
-  const showsPanel = !!snapshot && paneOpen && (view === "Orchestration" || !!task || !!train || ceoOpen);
+  const showsPanel = !!snapshot && paneOpen && (view === "Orchestration" || !!task || !!train || ceoOpen || isHome);
   // The panel's own switch of style belongs to the session it was taken on
   // while the panel shows it: a panel that shows another session, or none,
   // ends it, so opening, switching to or reopening any session lands in the
@@ -481,7 +497,7 @@ export function App() {
   // Only a panel that shows something is maximized: with nothing chosen it
   // shows the review placeholder, which takes no view's choice, so a
   // terminal maximized before a reload never hides the board behind it.
-  const panelWide = showsPanel && maximized && !compact;
+  const panelWide = showsPanel && maximized && !compact && !isHome;
   // On a small screen a panel opened on anything, a task, a train or the CEO,
   // is the whole view, and its corner's Back returns to the board or the graph
   // it was opened from (the Overlord, 2026-10-20: "It should become the full
@@ -490,7 +506,7 @@ export function App() {
   // conversation keeps (the Overlord, 2026-10-27: "header banner not needed on
   // movible as it eats space"). The tour, which lights the board and the panel
   // in turn, keeps them stacked.
-  const fillsPhone = compact && showsPanel && !touring && (!!selected || ceoOpen);
+  const fillsPhone = compact && showsPanel && !touring && (!!selected || ceoOpen || isHome);
   useVisualViewport(fillsPhone);
   // The Command Center's inbox sits in that header banner, so an inbox that
   // opens while a panel fills a phone, as when a focus on an item that no
@@ -499,7 +515,7 @@ export function App() {
   // without scrolling: on a phone the page scrolls, and focusing a card below
   // the first screen would carry the banner and its inbox out of sight.
   const showInbox = () => {
-    if (!fillsPhone) return;
+    if (!fillsPhone || isHome) return;
     setPaneOpen(false);
     requestAnimationFrame(() => returnFocus.current?.isConnected && returnFocus.current.focus({ preventScroll: true }));
   };
@@ -528,8 +544,27 @@ export function App() {
   // for one is not drawn beside it: the page keeps the canvas whole until a
   // panel has something to show.
   const paneShown = paneOpen && (view !== "Connectors" || showsPanel);
-  const divided = paneShown && !panelWide && !compact;
-  const layout: CSSProperties | undefined = panelWide ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
+  // choose shows the view he picked from the top bar, or from Home's menu on
+  // a phone. Home is the CEO's panel with the keyboard in its box, but a
+  // phone's keyboard would cover it, so there Home takes none, and a phone's
+  // Board, which has no room for the CEO's panel beside it, shows alone.
+  const choose = (name: typeof view) => {
+    if (firstRun) setFirstRunChoice("board");
+    if (name === "Home") {
+      setSelected(null);
+      setCeoOpen(!compact);
+      setPaneOpen(true);
+      if (!compact) keyboardTo(CEO_KEY, true);
+    }
+    if (name === "Connectors") openConnectors(); else setView(name);
+  };
+  // Home shows once the board has its snapshot. Until then the canvas says
+  // it is connecting under the usual top bar, and on Home it draws nothing
+  // else: Home loads no view it does not show.
+  const isHomeShown = isHome && !!snapshot && !!cardStart;
+  const phoneHome = isHomeShown && compact;
+  const divided = paneShown && !panelWide && !compact && !isHome;
+  const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneShown && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
   // own, beside the board; a refusal says so beside the control for a moment.
   const shownWindow = snapshot && (terminalShown || messagesShown) && !child ? windowTarget(snapshot, ceoShown, selected ? task : undefined) : null;
@@ -583,17 +618,23 @@ export function App() {
     notice: windowFeedback && <span className="window-feedback"><ClickFeedback text={windowFeedback} /></span>,
   };
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
-    if (event.key === "Escape" && paneShown && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
+    if (event.key === "Escape" && paneShown && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
-    <header className="topbar" hidden={fillsPhone}>
-      <a className="brand" href="/" aria-label="Code Goblins home">
-        <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
-        {snapshot?.example && <span className="example-label">Example workspace</span>}
-      </a>
-      <div className="view-switch" role="group" aria-label="Workspace view">
-        {(["Board", "Orchestration"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => { if (firstRun) setFirstRunChoice("board"); setView(name); }}>{name}</button>)}
-        <button aria-pressed={!firstRun && view === "Connectors"} onClick={() => { if (firstRun) setFirstRunChoice("board"); openConnectors(); }}>Connectors</button>
-      </div>
+    <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
+      {phoneHome && snapshot ? <>
+        <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration", "Connectors"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
+        <HomeCeo snapshot={snapshot} />
+      </> : <>
+        {/* The brand opens Home in this page, and on a phone, whose bar
+            has no room for a fourth view, it is the way to Home. */}
+        <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
+          <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
+          {snapshot?.example && <span className="example-label">Example workspace</span>}
+        </a>
+        <div className="view-switch" role="group" aria-label="Workspace view">
+          {(compact ? ["Board", "Orchestration", "Connectors"] as const : ["Home", "Board", "Orchestration", "Connectors"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
+        </div>
+      </>}
       <div className="topbar-controls">
         {/* A small screen has no room for the tour's button, nor for the
             layout's, since a board that narrow is always stacked. */}
@@ -622,10 +663,11 @@ export function App() {
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
-      {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => setFirstRunChoice("board")} />}
+      {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneShown ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
-      <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone}>
+      <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
         {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
+          : isHome ? null
           : view === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={(key) => setCommandFocus({ key, at: Date.now() })} />
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
             : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
@@ -635,8 +677,11 @@ export function App() {
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
       {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
-      <aside ref={pane} className="context-pane" hidden={!paneShown} tabIndex={-1} aria-label={view === "Orchestration" ? "Goblin panel" : "Task review"}>
-        {snapshot && cardStart && paneShown && (!showsPanel
+      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneShown || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
+        {snapshot && cardStart && isHome ? <>
+          {!compact && <HomeCrew snapshot={snapshot} onOpen={selectTask} />}
+          {chatState.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
+        </> : snapshot && cardStart && paneShown && (!showsPanel
           ? <><PanelRow {...row} />
             <section className="review-placeholder"><Avatar persona="reviewer" /><h2>Review the work</h2><p>Select a task to see what it is doing and what changed.</p></section></>
           : train ? <TrainPanel key={selectionEpoch + ":train:" + train.id} train={train} tasks={snapshot.tasks} row={row} />
@@ -652,7 +697,7 @@ export function App() {
           {snapshot && messagesSource && messagesSource === messagesOpened && <RowOpener value={rowOpener}><MessagesView key={snapshot.instance + messagesSource} query={messagesSource} instance={snapshot.instance} pages={messagePages}
             name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
-            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} shown={messagesShown} visible={connected}
+            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown}

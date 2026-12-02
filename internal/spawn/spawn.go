@@ -61,6 +61,10 @@ type Request struct {
 	Class       string
 	RouteLane   string
 	RouteReason string
+	// Account is the Claude account a Claude goblin starts on, one the
+	// home's config/fleet.json names, and empty for the sign-in its
+	// environment names.
+	Account string
 	// Implement is the lane of the native worker the goblin hands bounded
 	// implementation slices to, on the goblin's own harness, and the zero lane
 	// when the goblin implements its own work.
@@ -235,6 +239,10 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err := validateBrief(admittedBrief); err != nil {
 		return Result{}, err
 	}
+	skills, err := fleet.BriefSkills(string(admittedBrief))
+	if err != nil {
+		return Result{}, fmt.Errorf("spawn: %w", err)
+	}
 	if req.BriefHash != ([sha256.Size]byte{}) && req.BriefHash != sha256.Sum256(admittedBrief) {
 		return Result{}, fmt.Errorf("%w: the brief changed after routing; retry with its final choices", fleet.ErrBriefNotReady)
 	}
@@ -254,6 +262,10 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		}
 	}
 	isServicesNeeded, err := s.briefNeedsServices(admittedBrief, project)
+	if err != nil {
+		return Result{}, err
+	}
+	isEveryTestInCI, err := s.isEveryTestInCI(project)
 	if err != nil {
 		return Result{}, err
 	}
@@ -566,6 +578,9 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: build harness launch: %w", err))
 	}
+	if err := s.claudeAccountEnvironment(launch.Env, req.Harness, req.Account); err != nil {
+		return fail(result, err)
+	}
 	launch.Dir = wt.Path
 	mergeProvisionEnv(launch.Env, provision.Env)
 	// The shared package caches fill in behind the project's own redirects,
@@ -600,6 +615,11 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		return fail(result, err)
 	}
 	launch.Instruction = spawnInstruction(req.BriefPath, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
+	mode := result.Meta.Mode
+	if result.Meta.Parent != "" {
+		mode = helper.parent.Mode
+	}
+	launch.Instruction += namedTestsInstruction(isEveryTestInCI, mode)
 	launch.Instruction += cooldownInstruction(cooldown)
 	launch.Instruction += sandboxInstruction(result.Meta)
 	launch.Instruction += launch.SubagentInstruction
@@ -614,6 +634,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		launch.Instruction += " The project's checkout holds " + strings.Join(provision.EnvHeld, ", ") + ", which your worktree was not given: a worktree gets an env file only when the project's worktree manifest names it. When your task needs one, say so in a blocked report that names the file and why, and never copy it yourself."
 	}
 	launch.Instruction += mcpInstruction(provision.MCPHeld)
+	launch.Instruction += skillsInstruction(skills)
 	if len(provision.Install) > 0 {
 		// The card says what the goblin does first until its own first
 		// report, which this line comes before.
@@ -921,6 +942,7 @@ func validateRequestLineValues(req Request) error {
 		"request title", req.Title,
 		"request route lane", req.RouteLane,
 		"request route reason", req.RouteReason,
+		"request account", req.Account,
 		"request implement lane", req.Implement.Name,
 		"request implement model", req.Implement.Model,
 		"request implement effort", req.Implement.Effort,
@@ -979,6 +1001,7 @@ func partialResult(req Request, project, taskTmp, worktree, scratch string) Resu
 		Parent:         req.Parent,
 		RouteLane:      req.RouteLane,
 		RouteReason:    req.RouteReason,
+		Account:        req.Account,
 	}
 	meta.ImplementLane, meta.ImplementModel, meta.ImplementEffort = req.Implement.Name, req.Implement.Model, req.Implement.Effort
 	meta.ReviewLane, meta.ReviewModel, meta.ReviewEffort = req.Review.Name, req.Review.Model, req.Review.Effort
@@ -1184,6 +1207,35 @@ func (s Service) briefNeedsServices(data []byte, project string) (bool, error) {
 	return true, nil
 }
 
+// isEveryTestInCI reports whether the record of the project checkout says
+// its CI runs every test. A project with no record says nothing of it, and
+// one whose record cannot be read refuses the spawn or the switch, as
+// routing refuses it.
+func (s Service) isEveryTestInCI(checkout string) (bool, error) {
+	manifest, path, err := project.LoadForCheckout(s.Worktrees.DataDir, checkout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("spawn: read %s: %w", path, err)
+	}
+	return manifest.Verification.IsEveryTestInCI, nil
+}
+
+// namedTestsInstruction tells a no-mistakes goblin of a project whose CI runs
+// every test that a whole suite of its own repeats CI and only holds the
+// machine's one heavy line, so it runs the named tests of its change and
+// leaves the rest to CI (#3066). A direct-PR goblin runs goblins verify
+// before each push as before, and a local-only one has no CI. mode is the
+// goblin's own, or for a helper its parent's, whose pull request takes the
+// helper's work to CI.
+func namedTestsInstruction(isEveryTestInCI bool, mode string) string {
+	if !isEveryTestInCI || mode != "no-mistakes" {
+		return ""
+	}
+	return " This project's CI runs every test, its browser suite too, on each pull request. Run the named tests of your change, which need no turn, and never goblins gate test, a whole package tree or the browser suite by hand: CI runs them, and your pipeline's Test step runs the baseline."
+}
+
 // servicesInstruction tells a goblin whose brief needs its project's local
 // services the one command that holds them and the one that releases them.
 func servicesInstruction(meta state.TaskMeta) string {
@@ -1194,6 +1246,17 @@ func servicesInstruction(meta state.TaskMeta) string {
 	return " Your brief needs " + auth.ProjectName(meta.Project) + "'s local services for its full-stack check." +
 		" Before that check run " + exe + " services up " + meta.Project + " --task " + meta.ID + ", which starts them, or shares them with the tasks already holding them, and waits while memory is short, saying why." +
 		" Once the check is done run " + exe + " services down " + meta.Project + " --task " + meta.ID + ", and your cleanup releases them if you have not."
+}
+
+// skillsInstruction names the skills the brief gives its goblin to load
+// before it starts, so it loads those rather than every skill whose
+// description seems to fit, several of which repeat each other or the
+// repository's own rules (#3067), and nothing when the brief names none.
+func skillsInstruction(skills []string) string {
+	if len(skills) == 0 {
+		return ""
+	}
+	return " Your brief names the skills this task loads: " + strings.Join(skills, ", ") + ". Load each of them before you start, and no other skill that repeats one of them or the repository's own rules."
 }
 
 // notifyInstruction tells a goblin how to report its outcome through goblins

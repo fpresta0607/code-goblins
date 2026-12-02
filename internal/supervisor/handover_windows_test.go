@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/watch"
@@ -414,18 +417,7 @@ func TestServeLeavesALockHolderThatIsNotProvedAWatcherRunning(t *testing.T) {
 			_, h := testStore(t)
 			holder := startStandIn(t, h.State, "legacy", test.program, test.arguments...)
 			if test.mismatched {
-				record, err := lock.ReadNamed(h.State, watchLock)
-				if err != nil {
-					t.Fatal(err)
-				}
-				record.Start = record.Start.Add(-time.Hour)
-				data, err := json.Marshal(record)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(h.State, watchLock), data, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				shiftWatchRecordStart(t, h.State, -time.Hour)
 			}
 
 			s, err := Start(context.Background(), h, Options{})
@@ -441,6 +433,64 @@ func TestServeLeavesALockHolderThatIsNotProvedAWatcherRunning(t *testing.T) {
 				t.Error("serve started while a live holder it may not end held the watcher lock")
 			}
 		})
+	}
+}
+
+// shiftWatchRecordStart moves the start the watcher lock record in stateDir
+// names by shift, keeping its other fields.
+func shiftWatchRecordStart(t *testing.T, stateDir string, shift time.Duration) {
+	t.Helper()
+	record, err := lock.ReadNamed(stateDir, watchLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Start = record.Start.Add(shift)
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fsx.AtomicWriteFile(filepath.Join(stateDir, watchLock), data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The holder's own publish keeps the lock record open with delete access a
+// moment after it can be read, and on a loaded machine the test's rewrite of
+// the record meets that hold ("open .watch.lock: The process cannot access
+// the file because it is being used by another process.", #2225). The
+// rewrite replaces the record whatever briefly holds it.
+func TestShiftWatchRecordStartOutlastsAHoldOnTheRecord(t *testing.T) {
+	stateDir := t.TempDir()
+	if _, err := lock.AcquireNamedOwner(stateDir, watchLock, os.Getpid(), watch.WatcherSession); err != nil {
+		t.Fatal(err)
+	}
+	original, err := lock.ReadNamed(stateDir, watchLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := windows.UTF16PtrFromString(filepath.Join(stateDir, watchLock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := windows.CreateFile(path, windows.DELETE|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.CloseHandle(hold) })
+
+	shiftWatchRecordStart(t, stateDir, -time.Hour)
+
+	shifted, err := lock.ReadNamed(stateDir, watchLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := original.Start.Add(-time.Hour); !shifted.Start.Equal(want) {
+		t.Errorf("record start = %v, want %v", shifted.Start, want)
+	}
+	if shifted.PID != original.PID {
+		t.Errorf("record pid = %d, want %d", shifted.PID, original.PID)
 	}
 }
 

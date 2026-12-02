@@ -128,7 +128,7 @@ for (const width of [1440, 390]) {
           });
 
           // Assert
-          expect(read.meters).toEqual(["Memory", "Kernel pools", "Disk"]);
+          expect(read.meters).toEqual(["Memory", "Held by Windows", "Disk"]);
           expect(read.lines).toBe(3);
           expect(read.stray).toEqual([]);
           expect(read.spoken).not.toContain("polish-settings");
@@ -143,21 +143,21 @@ for (const width of [1440, 390]) {
     test("the kernel's pools are a meter beside memory, red past their line, whose tip names each pool and what grew", async ({ page }, testInfo) => {
       // Arrange
       const column = await tasksColumn(page, states.pool);
-      const pools = column.getByRole("group", { name: "Kernel pools" });
+      const pools = column.getByRole("group", { name: "Held by Windows" });
 
       // Assert
-      await expect(pools.locator(".memory-line")).toHaveText("Kernel pools11.0 GB");
+      await expect(pools.locator(".memory-line")).toHaveText("Held by Windows11.0 GB");
       await expect(pools.locator(".memory-fill")).toHaveClass(/under/);
       await expect(pools.locator(".memory-bar")).toHaveAttribute("data-tip", "Paged 7.6 GB, nonpaged 3.4 GB. Red mark: 7.5 GB, past which free memory cannot hold the fleet and the CEO's panel offers Restart PC. Grew most since sign-in: Toke 3.2 GB paged.");
       await expect(column.getByRole("group", { name: "Memory" }).locator(":scope > .memory-bar")).not.toHaveAttribute("data-tip", /pool/i);
       // A screen reader hears the meter's state and tip in its hidden line.
-      await expect(pools.locator(".sr-only")).toHaveText(/^The kernel's pools hold 11\.0 GB, past the 7\.5 GB line: Restart PC in the CEO's panel frees them\. Paged 7\.6 GB/);
+      await expect(pools.locator(".sr-only")).toHaveText(/^Windows holds 11\.0 GB of memory for itself, past the 7\.5 GB line: Restart PC in the CEO's panel frees it\. Paged 7\.6 GB/);
       await column.locator(".task-meters").screenshot({ path: testInfo.outputPath(`pools-past-the-line-${width}.png`) });
     });
 
     test("healthy pools sit under their line, not red", async ({ page }) => {
-      const pools = (await tasksColumn(page, states.memory)).getByRole("group", { name: "Kernel pools" });
-      await expect(pools.locator(".memory-line")).toHaveText("Kernel pools1.0 GB");
+      const pools = (await tasksColumn(page, states.memory)).getByRole("group", { name: "Held by Windows" });
+      await expect(pools.locator(".memory-line")).toHaveText("Held by Windows1.0 GB");
       await expect(pools.locator(".memory-fill")).toHaveClass(/ready/);
     });
   });

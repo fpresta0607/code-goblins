@@ -20,6 +20,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/services"
 	"github.com/fpresta0607/code-goblins/internal/standin"
@@ -1577,5 +1578,140 @@ func TestGateTurnDetachKeepsItsDocker(t *testing.T) {
 	want := []string{"--detached", "--docker", "--", "powershell", "-File", "stack.ps1"}
 	if got := detachedArguments(request); err != nil || !slices.Equal(got, want) {
 		t.Fatalf("detachedArguments = %q, %v; want %q", got, err, want)
+	}
+}
+
+// A heavy turn is held only while its run works, and past its cap only while
+// it still works, unless the run states its own limit. A run whose work runs
+// in Docker's or WSL's virtual machine is never taken for idle (#2409).
+func TestHeavyTurnHoldFitsWhatTheRunCanShowOfItsWork(t *testing.T) {
+	for _, test := range []struct {
+		name           string
+		run            []string
+		isDocker       bool
+		executionLimit time.Duration
+		wantWork       time.Duration
+		wantCap        time.Duration
+	}{
+		{name: "a test suite", run: []string{"go", "test", "./..."}, wantWork: 7 * time.Second, wantCap: 90 * time.Minute},
+		{name: "a run that states its own limit", run: []string{"npm", "test"}, executionLimit: 2 * time.Hour, wantWork: 7 * time.Second},
+		{name: "a docker command", run: []string{"docker", "compose", "up"}, wantCap: 90 * time.Minute},
+		{name: "a script declared to start docker", run: []string{"pwsh", "-File", "stack.ps1"}, isDocker: true, wantCap: 90 * time.Minute},
+		{name: "a wsl command", run: []string{`C:\Windows\System32\wsl.exe`, "-d", "Ubuntu", "--", "make"}, wantCap: 90 * time.Minute},
+		{name: "a shell that runs wsl", run: []string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, wantCap: 90 * time.Minute},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			var stderr strings.Builder
+
+			// Act
+			hold := heavyTurnHold(test.run, test.isDocker, test.executionLimit, defaultCommandRuntime().turnHold, &stderr)
+
+			// Assert: the numbers the line's records chose, as docs/pipeline.md
+			// gives them.
+			if hold.Work != test.wantWork || hold.Idle != 20*time.Minute || hold.Cap != test.wantCap {
+				t.Fatalf("hold = %+v; want work %s, idle 20m and cap %s", hold, test.wantWork, test.wantCap)
+			}
+			if test.wantCap == 0 {
+				return
+			}
+			if hold.Busy != 2*time.Minute || hold.Overtime != 30*time.Minute || hold.PassedCap == nil {
+				t.Fatalf("hold = %+v; want busy 2m, overtime 30m and a word on passing the cap", hold)
+			}
+			hold.PassedCap()
+			if !strings.Contains(stderr.String(), "passed its turn's cap of 1h30m0s still working") {
+				t.Fatalf("stderr = %q; want the cap's passing said", stderr.String())
+			}
+		})
+	}
+}
+
+// A run whose work runs in WSL's virtual machine is never taken for idle,
+// whether it runs wsl itself or a shell's command string does (#2409).
+func TestStartsWSLReadsTheCommandsWords(t *testing.T) {
+	for _, test := range []struct {
+		command []string
+		want    bool
+	}{
+		{[]string{"wsl", "-d", "Ubuntu", "--", "make"}, true},
+		{[]string{`C:\Windows\System32\wsl.exe`, "make"}, true},
+		{[]string{"cmd", "/c", "npm ci && wsl -d Ubuntu -- make test"}, true},
+		{[]string{"pwsh", "-Command", "wsl.exe", "--", "make"}, true},
+		{[]string{"bash", "-c", "cd src; wsl make"}, true},
+		{[]string{"go", "test", "./internal/wsl/..."}, false},
+		{[]string{"cmd", "/c", "cd wsl && npm test"}, false},
+		{[]string{"git", "commit", "-m", "wsl fix"}, false},
+		{[]string{"cmd", "/c", "echo", "wsl"}, false},
+	} {
+		t.Run(strings.Join(test.command, " "), func(t *testing.T) {
+			// Act
+			got := startsWSL(test.command)
+
+			// Assert
+			if got != test.want {
+				t.Fatalf("startsWSL(%q) = %v, want %v", test.command, got, test.want)
+			}
+		})
+	}
+}
+
+// goblins gate turn ends a heavy run that holds its turn and does no work, or
+// that is quiet past its cap, with exit 124, a last line that says why and
+// what to do next, the same words typed into its goblin, and the line free.
+// A light run keeps its own bound, which the hold leaves be (#2409).
+func TestGateTurnEndsAnIdleHeavyRunButNotALightOne(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		args     []string
+		hold     verify.Hold
+		wantLast string
+	}{
+		{name: "heavy", hold: verify.Hold{Work: time.Second, Idle: time.Second, Cap: time.Hour, Busy: time.Minute, Overtime: time.Minute}, wantLast: "the line ended it, since its processes did no work for 1s while it held the turn"},
+		{name: "past its cap", hold: verify.Hold{Work: time.Hour, Cap: time.Second, Busy: 500 * time.Millisecond, Overtime: time.Minute}, wantLast: "the line ended it, since it held the turn past its cap of 1s"},
+		{name: "light", args: []string{"--light", "--memory", "100MiB", "--execution-limit", "4s"}, hold: verify.Hold{Work: time.Second, Idle: time.Second}, wantLast: "the light run outlived its bound of 4s"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			slots := turnLine(t)
+			h, worktree, proof := goblinTerminal(t, "codex")
+			t.Setenv(host.IDVariable, runEndGoblin)
+			t.Setenv(host.ProofVariable, proof)
+			t.Chdir(worktree)
+			programs := t.TempDir()
+			standin.RemoveAtCleanup(t, programs)
+			program := filepath.Join(programs, "idle.exe")
+			standin.Put(t, program)
+			for _, variable := range standin.Env("", standin.Rule{Any: true, Hold: true}) {
+				name, value, _ := strings.Cut(variable, "=")
+				t.Setenv(name, value)
+			}
+			sent := &sentTexts{}
+			runtime := turnRuntime()
+			runtime.resolveHome = func() (home.Home, error) { return h, nil }
+			runtime.sendText, runtime.idle = sent.send, showing(codexIdle)
+			runtime.turnHold = test.hold
+			args := append(append([]string{}, test.args...), "--", program)
+			var stdout, stderr lockedBuffer
+
+			// Act
+			exit := gateTurn(runtime, &stdout, &stderr, args...)
+
+			// Assert
+			said := strings.TrimSpace(stderr.String())
+			last := said[strings.LastIndex(said, "\n")+1:]
+			if exit != 124 || !strings.Contains(last, test.wantLast) {
+				t.Fatalf("exit = %d, last line %q; want 124 and %q\n%s", exit, last, test.wantLast, said)
+			}
+			if test.name == "light" && strings.Contains(said, "the line ended it") {
+				t.Fatalf("stderr = %q; want a light run left to its own bound", said)
+			}
+			typed := sent.all()
+			if len(typed) != 1 || strings.Contains(test.wantLast, "the line ended it") != strings.Contains(typed[0], ": "+test.wantLast) {
+				t.Fatalf("typed %q; want one line with the last line's %q exactly when the line ended the run", typed, test.wantLast)
+			}
+			if holding, waiting, err := verify.Line(slots); err != nil || len(holding)+len(waiting) != 0 {
+				t.Fatalf("line = %+v, %+v, %v; want it free", holding, waiting, err)
+			}
+		})
 	}
 }

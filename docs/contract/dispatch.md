@@ -206,11 +206,13 @@ A program one of Git Bash's own tools starts carries no mark when it is such a t
 A pause that fails while the goblin's terminal still runs types into it that the pause did not take effect and it is not paused, so a goblin that already wrote its handoff carries on instead of waiting idle at its prompt, and the failed record says whether it was told.
 CI and deploy take `--until pr:<GitHub PR URL>@<40-character SHA>` or `run:<GitHub Actions run URL>@<40-character SHA>`; pause only when waiting on that run is the goblin's remaining work.
 The supervisor's one scheduler resumes memory at the first reading whose free memory and commit, less the goblin's start cost, stay at or above the memory floor, allowance at reset, a dependency when its task finishes or PR merges or date arrives, a question when the Overlord answers, and CI/deploy on the matching `ci_finished` record, each only while memory and commit, less the about 1 GB its session takes, still meet the floor the machine's heavy line keeps for its next test run.
+A goblin ready to resume, its pause cleared, a helper whose parent runs or one moving off the allowance it paused on, that the scheduler holds back is named to you: its harness's allowance at its floor holds it, and so does a reading that resumes no ready goblin, for the heavy line's hold, a start or change in flight, an Overlord start, a production defect, busy processors or a room shortfall.
+Once one stays held across 5 minutes of readings, an `idle` wake keyed `resume-held/<id>/<operation>` names it, why it was ready, how long it was held and why, with `goblins resume <id>` as the next step, once per pause operation; a goblin waiting behind the one a reading resumes is not held, and a reading that schedules nothing, as under the memory floor, starts the 5 minutes again (issue #2926).
 An Overlord pause needs his Resume, and a legacy pause with no condition also needs manual Resume.
 Pausing or stopping a goblin first pauses or stops each of its [helpers](dispatch.md#helper-goblins) through the same path, each with its own record, handoff request and card, a pause keeping the parent's condition, except a helper the parent is paused to wait on, which keeps working; the parent's own sweep then ends anything a helper's operation left.
 Resume is one card at a time, a helper's included, since each start needs its own memory; a helper paused with its parent needs no Resume of its own, since the scheduler resumes it once its parent runs again, when memory allows.
 Resume keeps the task id, worktree and branch; it continues the saved session less than a day after pausing where supported, then uses the retained handoff.
-A goblin given no engine while paused resumes on the harness and model it paused on only while they can still run: its harness's own model catalog still offers the model, and the quota reading finds that allowance neither used up nor at its weekly floor (issue #2164).
+A goblin given no engine while paused resumes on the harness and model it paused on only while they can still run: its harness's own model catalog still offers the model, and the quota reading finds that allowance, its own Claude account's for a goblin on one, neither used up nor at its weekly floor, and such an account not asking to sign in again (issue #2164).
 When they cannot, the lane table routes the task's brief to a lane that can, the resume starts there as on an engine chosen while paused, and once it starts the task's status log gains one `resume-rerouted:` line naming both engines and why.
 A verification helper is routed as at its spawn, away from its parent's recorded model, and one whose parent's model cannot be read is refused.
 A resume refused or with no room after that routing leaves no engine choice behind, so the next resume checks its recorded engine again.
@@ -263,6 +265,7 @@ Keeping off half of the performance cores costs the fleet speed only while its w
 Your own terminal keeps every core, and so does a machine with one performance core or with more than 64 processor threads.
 The work that waits is named with the reason where the scheduler says what waits, and the `idle` wake tells you of it.
 A Start or Resume the Overlord clicks, a reported production defect and a `goblins spawn` you type do not wait on the processors.
+A task whose project runs on another machine waits on none of this PC's admission, disk floor, processors or test slots, since that machine's own start check admits it ([another machine works for this board](../remote-access.md#another-machine-works-for-this-board)).
 The board's Tasks box shows the same reading as **CPU free**, with the two apps using the processor most in its tip, and each graphics adapter as **GPU free**, on which no start waits.
 The fleet's own controls run one priority class above normal and never higher, so they answer while goblins fill the cores: the supervisor, each terminal's host, and the commands that are a short conversation with one of them or with the home's own records, which are `status`, `stop`, `attach`, `send`, `answer`, `peek`, `fleet-view`, `drain`, `watch`, `notify`, `question`, `register`, `pause`, `resume`, `kill`, `update`, `process-plan`, `session-start` and every hook from its first act.
 Each gives the class back when its work ends, and a process that is not at normal priority is left as it is.
@@ -274,6 +277,7 @@ What the raise cannot reach still waits its turn where goblin work has every cor
 With goblin work kept to its cores, the efficiency cores then among them, those took 0.02, 0.07 and 0.17 seconds.
 The board shows disk free under memory and the kernel's pools, in the memory meter's box, and under `disk_wake_gb`, default 10, the supervisor wakes the CEO once with a `disk` wake, and again only after a reading back at or above the floor.
 The allowance floor is the percent of a measured weekly window the home keeps back, each provider's own as `config/fleet.json`'s `weekly_floor_percent` sets it and 5 percent where it sets none, which `goblins allowance-floor` reads and sets.
+Where the home names Claude accounts, which `goblins accounts` adds, each keeps Claude's floor of its own week: a Claude goblin starts on the account with the most week left above it and pauses at its own, a new one waits only once every account is at its floor, and `goblins switch <id> --account <name>` moves one to another account through a handoff.
 At the floor the scheduler asks for a handoff and records an allowance pause with its weekly reset, the seam AFK mode shares.
 The [memory floor](../native-board.md#the-memory-floor-and-admission), `config/fleet.json`'s `memory_floor_gb` (4 GB unless set), pauses a live goblin when free memory or commit falls under it, with a `memory` pause the scheduler resumes once a reading admits its start cost and a new session leaves the heavy line its next floor, whether or not [AFK mode](afk.md#afk-mode) is on.
 It passes over a goblin resumed from a memory pause in the last 10 minutes, and pauses one only when no other goblin may be paused.
@@ -286,9 +290,7 @@ An armed codex runs `goblins codex-guard`, which prints one line that says why, 
 A task the Overlord authorizes to spend credits, which `goblins auth grant <id> --codex-credits` records, is never armed.
 A terminal started from a guarded one, as a rig's scratch goblin or scratch CEO is, keeps the guard it was started under behind its own, which `GOBLINS_CODEX_GUARD` names.
 The guard holds against a goblin that starts `codex` by name; one that names the program's path or builds a PATH of its own passes it.
-The board shows each paused card's reason and what resumes it in place of Paused, Next on the card the free-slot order takes first (a production defect says it jumps the queue), and a stall line on a live card past 20 minutes without progress; a CI or deploy wait names the repository's median measured run.
-The board's Paused section holds only goblins whose terminals were stopped for memory, by a `memory` pause or his own Pause, and a goblin paused to wait on anything else stays in In progress with its wait as its status.
-A goblin paused until its own pull request merges, or until its CI run on that pull request finishes, reads its pull request's test until its train has landed it, Testing then Landed or what failed, with the same link as its [merge train](delivery.md#merge-trains)'s card, or its own CI's state with that run's link.
+Where each task sits on the board and what its card reads, a paused card's pause and what resumes it, Next on the card the free-slot order takes first and a stall line on a live card, is the board's to say: [Board and orchestration](../native-board.md#board-and-orchestration).
 The supervisor raises one `progress_stalled` check wake after 20 minutes without a new commit, push, change in its gate run, changed status report, new output on the goblin's screen, transcript write or processor use by its own processes, resets it on any of them, and suppresses it during intentional pauses.
 So a goblin inside one long tool call whose child uses the processor, or whose screen fills with output, is working, and one whose screen, transcript and processes all stay still is raised once, then again only after such progress has come and stopped again.
 A goblin waiting by design, on a sub-agent, background shell or monitor its harness records open or on a run of its own in the machine's heavy line, is raised only once that wait has shown nothing new for the busy budget (one hour), and the wake then names the wait.
@@ -317,7 +319,7 @@ It is the one-step replacement for quitting, WIP-committing, cleaning up, and re
   A resumed conversation that comes back mid-turn is left to finish it, with nothing typed into it.
 - Harness update: `goblins switch <id> --restart` starts the goblin's own harness, model and effort again in place, on its conversation, onto an update of its harness installed since it started.
   The board offers it as **Update** on the goblin's card, and on the CEO's header for the CEO itself, only while one waits and only at the Overlord's press, at the end of the turn (see docs/native-board.md#harness-updates); you never press it, and AFK mode never does.
-- Different harness: context cannot cross, so a handoff note is written into the task's tasktmp with the brief path, branch, commits, uncommitted state, and the previous goblin's last status lines.
+- Different harness, or another Claude account with `--account`: context cannot cross, so a handoff note is written into the task's tasktmp with the brief path, branch, commits, uncommitted state, and the previous goblin's last status lines.
   The new harness is told to read it first.
 - `goblins send` follows the new harness immediately: the switch records it before the new harness starts, and a send reaches the task's terminal through that record.
 
@@ -393,6 +395,11 @@ An escalation lane tries only its declared fallbacks, never an unrelated lighter
 Other lanes try their declared fallbacks, then the default and escalation.
 The shipped strong fallback is Claude Opus, and the small fallback is Haiku.
 No usable candidate means no dispatch.
+`last_resort` names a Pi lane over OpenRouter, `lane`, and the lanes it backs, `for`, and it is tried for those lanes only after every other candidate, so it takes their work once every Claude account is spent.
+It takes work only while [goblins openrouter-cap](../commands/openrouter-cap.md) sets a monthly cap and the key's spend this month can be read and is under it: past it a spawn, a route and a resume are refused and a queued start waits.
+A goblin counts as on that lane by the lane name its record carries, whatever model the table now gives that lane, or by the lane's harness and model under any lane name, so one a resume rerouted there is held to the cap too.
+The shipped table names none, and a home adds one, such as `"last_resort": {"lane": "<its Pi lane>", "for": ["scout", "mechanical"]}`, listing a lane that holds build work only once the Overlord chose to send build work there.
+Its lane is a Pi lead that implements its own work, so it never names an implement role.
 
 `start_floor_percent` is the remaining allowance reserved from new starts, 10 in the shipped policy and disabled at 0.
 A fresh session, weekly or model window at that floor makes a candidate unavailable before it is exhausted.

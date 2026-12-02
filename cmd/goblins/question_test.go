@@ -83,3 +83,71 @@ func TestQuestionWhileAFKModeIsOnIsRefusedAndSaysToLeaveItForHim(t *testing.T) {
 		t.Errorf("a question with AFK mode off: exit=%d stderr=%q, want it past the check and refused only by the missing supervisor", offExit, off)
 	}
 }
+
+// fitsCardQuestions are questions as he reads them on his card: a title on
+// the first line, at most three "- " lines and 60 words before Details:, and
+// any evidence after it, which the card folds away.
+var fitsCardQuestions = map[string]struct {
+	text    string
+	refusal string
+}{
+	"a title over 80 characters": {
+		text:    "May I restart my capped poll of the PR 1564 deploy, so I merge PR 1565 right after it ends?",
+		refusal: "first line is 91 characters, over the 80",
+	},
+	"four lines before Details": {
+		text:    "Merge the fix now?\n- **Recommended: merge it.** CI is green.\n- Merge it: the fix ships tonight.\n- Hold it: nothing changes.\n- Not known yet: the deploy time.",
+		refusal: `4 "- " lines before Details:, over the 3`,
+	},
+	"61 words before Details": {
+		text:    "Merge the fix now?\n- " + strings.Repeat("word ", 57),
+		refusal: "61 words before Details:, over the 60",
+	},
+	"a title of 80 characters": {
+		text: strings.Repeat("a", 79) + "?",
+	},
+	"three lines before Details": {
+		text: "Merge the fix now?\n- **Recommended: merge it.** CI is green.\n- Merge it: the fix ships tonight.\n- Hold it: nothing changes.",
+	},
+	"60 words, marks and dashes uncounted": {
+		text: "Merge the fix now?\n- " + strings.Repeat("word ", 56) + "-- | **",
+	},
+	"long evidence after Details": {
+		text: "Merge the fix now?\n- **Recommended: merge it.** CI is green.\n- Merge it: the fix ships tonight.\n- Hold it: nothing changes.\nDetails:\n" +
+			strings.Repeat("- run 01M6EASKNZ3NNDFC6PWCBFHY7R on head f77bd7ee awaits approval with one error and two warnings.\n", 12),
+	},
+	"a Details line with trailing spaces": {
+		text: "Merge the fix now?\r\n- Hold it: nothing changes.\r\nDetails:  \t\r\n" + strings.Repeat("- evidence line\r\n", 8),
+	},
+}
+
+// The CEO's question shows on his card in the open up to a short title and
+// three short lines, and one longer is refused before it reaches a home, with
+// the limit it broke and where the rest goes.
+func TestQuestionRefusesAQuestionLongerThanItsCardShowsInTheOpen(t *testing.T) {
+	for name, c := range fitsCardQuestions {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			resolved := 0
+			runtime := commandRuntime{resolveHome: func() (home.Home, error) {
+				resolved++
+				return home.Home{}, errors.New("no home in this test")
+			}}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runQuestion([]string{"--id", "fits-card", "--text", c.text, "--option", "Merge it", "--option", "Hold it"}, &stdout, &stderr, runtime)
+
+			// Assert
+			if c.refusal == "" {
+				if exit != 1 || resolved != 1 {
+					t.Fatalf("exit=%d resolved=%d stderr=%q, want it past the check and on to the home", exit, resolved, stderr.String())
+				}
+				return
+			}
+			if exit != 2 || resolved != 0 || !strings.Contains(stderr.String(), c.refusal) || !strings.Contains(stderr.String(), "under a line that reads only Details:") {
+				t.Fatalf("exit=%d resolved=%d stderr=%q, want it refused naming %q and where the rest goes", exit, resolved, stderr.String(), c.refusal)
+			}
+		})
+	}
+}

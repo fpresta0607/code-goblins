@@ -24,10 +24,10 @@ for (const width of [390, 1440]) {
     await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), snapshot({ revision: 2 }, { ...task, phase: "review", gate_step: "test", reason: "Pipeline evidence is incomplete or belongs to a different HEAD", runtime: { state: "parked" } }));
 
     await expect(orchestration.locator(".card-status-text")).toHaveText("In review gate: tests");
-    await expect(orchestration.locator(".card-activity")).toHaveText("Terminal awaiting input · Last report: working");
+    await expect(orchestration.locator(".card-activity")).toHaveText("Terminal waiting for input · Last report: working");
     await page.getByRole("button", { name: "Board", exact: true }).click();
     await expect(board.locator(".card-status-text")).toHaveText("In review gate: tests");
-    await expect(board.locator(".card-activity")).toHaveText("Terminal awaiting input · Last report: working");
+    await expect(board.locator(".card-activity")).toHaveText("Terminal waiting for input · Last report: working");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }

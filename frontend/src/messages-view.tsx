@@ -14,14 +14,16 @@ import { PictureOpener } from "./picture-opener";
 import { PictureViewer } from "./picture-viewer";
 import { ReplyWorking } from "./reply-working";
 import { copiedHtml, copySelected, picturesIn } from "./selection-copy";
-import { changeMessages, conversationHead, isWrittenReply, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
+import { changeMessages, conversationHead, conversationRows, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, writtenBlocks, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
 import { attachZoomGesture } from "./terminal-zoom";
 import { object, parseAction, string, type Action, type KeySpend, type SubscriptionUsage, type Task, type TreeNode } from "./types";
+import { stoppedTurn, useStoppingTurn } from "./stopping-turns";
 import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
 import { harnessInk } from "./harness-ink";
 import { QueuedMessage } from "./queued-message";
+import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
@@ -80,11 +82,13 @@ type Composing = Pick<MessagePage, "usage"> & { history: string[]; handedOver: s
 // its stream cannot be kept, or nothing.
 export interface ChatState { isReconnecting: boolean; trouble: string }
 export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "" };
-export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
   pages: Map<string, MessagePage>;
   sent: Action[]; pending: Action[];
   subscriptions?: SubscriptionUsage[]; spend?: KeySpend[];
+  // now is the board's clock, which its allowance dial reads the week by.
+  now: number;
   shown: boolean; visible: boolean; onChild: (child: TreeNode, source: HTMLElement) => void; box?: (model: string, history: string[], effort: string, usage: ReactNode, onSend: () => void, isTurnRunning: boolean, handedOver: string[]) => ReactNode;
   onComposerDock?: (node: HTMLDivElement | null) => void; onAskSlot?: (node: HTMLDivElement | null) => void;
   // onOpenCommand opens the Command Center on an item, as a block's Run does
@@ -97,6 +101,8 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // What he sent that the board has not shown yet, drawn at once on its way.
   const sending = usePendingSends();
   const link = useTerminalLink(terminal);
+  const isStopping = useStoppingTurn(terminal);
+  const presses = useQueuedPresses();
   const said = link?.screen?.isWorking && link.screen.doing || "";
   const list = useRef<HTMLDivElement>(null);
   const items = useRef<HTMLDivElement>(null);
@@ -132,6 +138,13 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // however far up he reads, so no Stop shows for a turn that ended, whatever
   // ended it (#2292).
   const isTurnRunning = report?.state === "running" || phase === "live" && isCompacting;
+  // A turn the box no longer shows running holds no Stop, so one that ended
+  // while he was at another goblin, where no box saw it end, gives Stop back
+  // with the stream's first word as he comes back (stopping-turns.ts), while
+  // a compaction the box still shows keeps it. Before that word the view
+  // knows nothing of the turn, so a Stop still being pressed stays held.
+  const hasTurnStopped = !!report && !isTurnRunning;
+  useEffect(() => { if (hasTurnStopped) stoppedTurn(terminal); }, [hasTurnStopped, terminal]);
   const [isReconnecting, setReconnecting] = useState(false);
   const [closedWhy, setClosedWhy] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -180,8 +193,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // roomHeights is the window's heights the room stands for when it was last
   // laid out, roomShift how far the room stands from them, and roomTop the
   // message drawn first then. The room's style draws its window's heights
-  // with the rows and takes its shift from --room-shift, and is never read
-  // back, as Chromium gives it to six significant digits.
+  // with the rows and takes its shift from --room-shift, a room below nothing
+  // as the rows' offset above the list's top, and is never read back, as
+  // Chromium gives it to six significant digits.
   const roomHeights = useRef(0);
   const roomShift = useRef(0);
   const roomTop = useRef("");
@@ -379,7 +393,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
       // How far the message he reads moved in the list's content since the
       // view noted it, whatever his scroll did meanwhile.
       const change = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - kept.offset - observedTop.current;
-      if (isScrolling.current && estimated > 0 && room - change >= 0) {
+      // While he scrolls the room takes it while rows are left above it, and
+      // whatever would take it below nothing: the rows drawn are then held
+      // above the list's top by what it could not take until his scroll
+      // rests, as a scroll position written meanwhile is dropped (#2031).
+      if (isScrolling.current && (estimated > 0 || Math.min(room, room - change) < 0)) {
         if (Math.abs(change) > .5) {
           roomShift.current -= change;
           rows.style.setProperty("--room-shift", roomShift.current + "px");
@@ -396,6 +414,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         const owed = isScrolling.current ? 0 : estimated > 0 ? Math.min(roomShift.current, 0) : roomShift.current;
         const moving = change - owed;
         let moved = 0;
+        if (room < 0) rows.style.setProperty("--room-shift", -estimated + "px");
         if (Math.abs(moving) > .5) {
           const top = box.scrollTop;
           box.scrollTop = top + moving;
@@ -420,9 +439,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     // place arrive, and WebKit can lay the list out between the two: near the
     // end, a list short of them pulls his scroll up to what is left, and keeps
     // it there once they arrive. The floor holds the list's height through
-    // that, and takes its own here, before the follow reads the height.
+    // that, and takes its own here, before the follow reads the height: the
+    // rows' and the list's padding, less what holds the rows above its top.
     const { paddingTop, paddingBottom } = getComputedStyle(box);
-    if (floor.current) floor.current.style.height = rows.getBoundingClientRect().height + parseFloat(paddingTop) + parseFloat(paddingBottom) + "px";
+    const heldAbove = Math.min(0, roomHeights.current + roomShift.current);
+    if (floor.current) floor.current.style.height = rows.getBoundingClientRect().height + heldAbove + parseFloat(paddingTop) + parseFloat(paddingBottom) + "px";
     if (following.current) {
       box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
       observedTop.current = box.scrollTop;
@@ -528,12 +549,22 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     return { read, undelivered: held.sent.filter((action) => isUndelivered(action) && !putAway.has(action.id) && !hasLandedSince(Date.parse(action.created_at))) };
   }, [taken, held.sent, putAway]);
   const conversation = useMemo(() => withUndelivered(taken, undelivered, held.more), [taken, undelivered, held.more]);
-  const rowIndices = useMemo(() => new Map(conversation.map((message, index) => [message.id, index])), [conversation]);
+  // Each reply that opens with no words of its own is drawn in the row of the
+  // reply before it, so the calls between two texts fold together (#3036),
+  // worked out from the rows drawn before, so a row keeps its id and is drawn
+  // again only when its messages change (conversationRows).
+  const [joined, setJoined] = useState(() => ({ conversation, rows: conversationRows(conversation, []) }));
+  let messageRows = joined.rows;
+  if (joined.conversation !== conversation) {
+    messageRows = conversationRows(conversation, joined.rows);
+    setJoined({ conversation, rows: messageRows });
+  }
+  const rowIndices = useMemo(() => new Map(messageRows.map((row, index) => [row.id, index])), [messageRows]);
   const offsets = useMemo(() => {
     const offsets = [0];
-    for (const message of conversation) offsets.push(offsets[offsets.length - 1] + (rowHeights.get(message.id) ?? ESTIMATED_ROW_PX));
+    for (const row of messageRows) offsets.push(offsets[offsets.length - 1] + (rowHeights.get(row.id) ?? ESTIMATED_ROW_PX));
     return offsets;
-  }, [conversation, rowHeights]);
+  }, [messageRows, rowHeights]);
   const windowAt = (place: typeof view, isEnd: boolean) => {
     const anchorAt = rowIndices.get(place.anchor);
     const readTop = anchorAt === undefined ? place.top : offsets[anchorAt] - place.offset;
@@ -545,12 +576,14 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const heightOf = (start: number, end: number) => offsets[end] - offsets[start];
 
   // The room above the rows drawn holds the window's heights of the rows it
-  // stands for, never less than nothing. A row drawn into it from above lays
-  // out at its own height where the room held the window's, an estimate until
-  // the row is measured, so the room keeps the difference and nothing below
-  // moves for it. The window's heights are drawn with the rows they stand for,
-  // in the same commit, so nothing that lays the list out before this runs
-  // finds rows gone from it without their room.
+  // stands for, and at rest never less than nothing: while his scroll runs it
+  // lends beyond itself, holding the rows drawn above the list's top, until
+  // his scroll rests and settle gives that back (#2031). A row drawn into it
+  // from above lays out at its own height where the room held the window's,
+  // an estimate until the row is measured, so the room keeps the difference
+  // and nothing below moves for it. The window's heights are drawn with the
+  // rows they stand for, in the same commit, so nothing that lays the list
+  // out before this runs finds rows gone from it without their room.
   const estimatedRoom = heightOf(0, spans[0].start);
   useLayoutEffect(() => {
     const rows = items.current;
@@ -566,7 +599,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     }
     roomTop.current = drawnRows[0]?.dataset.message ?? "";
     roomHeights.current = estimatedRoom;
-    roomShift.current = Math.max(roomShift.current, -estimatedRoom);
+    if (!isScrolling.current) roomShift.current = Math.max(roomShift.current, -estimatedRoom);
     rows.style.setProperty("--room-shift", roomShift.current + "px");
   }, [estimatedRoom, offsets, rowIndices]);
 
@@ -579,11 +612,12 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (first && firstTop < top + box.clientHeight) return { id: first.dataset.message || "", offset: firstTop - top };
     // A jump past the rows drawn finds none of them in view, so the message
     // at the top is read from the rows' heights, where the window places
-    // each row.
-    const at = (items.current?.getBoundingClientRect().top ?? top) - top + roomShift.current;
-    const index = Math.min(conversation.length - 1, messageRowAt(offsets, -at));
-    const message = conversation[index];
-    return message ? { id: message.id, offset: at + offsets[index] } : null;
+    // each row, starting the room's heights above the first row drawn,
+    // which lies below the rows' top by the room as its style draws it.
+    const at = (items.current?.getBoundingClientRect().top ?? top) - top + Math.max(0, roomHeights.current + roomShift.current) - roomHeights.current;
+    const index = Math.min(messageRows.length - 1, messageRowAt(offsets, -at));
+    const row = messageRows[index];
+    return row ? { id: row.id, offset: at + offsets[index] } : null;
   };
   const placeOf = (box: HTMLElement, kept: { id: string; offset: number } | null) => ({ top: box.scrollTop, height: box.clientHeight, anchor: kept?.id ?? "", offset: kept?.offset ?? 0 });
   // remember notes where he reads after he scrolls, draws the rows that come
@@ -693,7 +727,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     const observer = new ResizeObserver(measure);
     for (const row of rows) observer.observe(row);
     return () => observer.disconnect();
-  }, [conversation, drawn.start, drawn.end, selected, openFolds, font, shown]);
+  }, [messageRows, drawn.start, drawn.end, selected, openFolds, font, shown]);
 
   useLayoutEffect(() => {
     heldValue.current = held;
@@ -892,12 +926,12 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, []);
-  const readings = usageReadings(harness, composing.usage, subscriptions, spend);
+  const readings = usageReadings(harness, now, composing.usage, subscriptions, spend, task?.account);
   const ends = turnEnds(conversation, held.isWorking);
-  const reachesEnd = spans[spans.length - 1].end === conversation.length;
+  const reachesEnd = spans[spans.length - 1].end === messageRows.length;
   const waiting = [...held.pending, ...held.sending.filter((send) => send.task === (held.task?.id ?? "") && !held.pending.some((action) => action.id === send.id)).map((send) =>
     parseAction({ id: send.id, kind: "message", task_id: send.task, text: send.text, status: "running", message: "Reaching the board.", send_now_why: "It is still reaching the board." }))];
-  const queued = waiting.filter((action) => !read.has(action.id));
+  const queued = waiting.filter((action) => !read.has(action.id) && presses.get(action.id)?.kind !== "withdraw");
   // A prompt its harness holds that names the board message which typed it
   // is that message's one row, whichever of the two the board drew first,
   // its send still reaching the board included, since a send keeps the id of
@@ -925,26 +959,26 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         onFocus={(event) => { focusedRow.current = event.target.closest<HTMLElement>("[data-message]")?.dataset.message ?? ""; }}
         onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedRow.current = ""; }}>
         <div ref={floor} className="conversation-floor" />
-        <div ref={items} className="conversation-items" style={{ paddingTop: `calc(${estimatedRoom}px + var(--room-shift, 0px))` }}>
+        <div ref={items} className="conversation-items" style={{ paddingTop: `max(0px, ${estimatedRoom}px + var(--room-shift, 0px))`, marginTop: `min(0px, ${estimatedRoom}px + var(--room-shift, 0px))` }}>
           {/* One flat list keyed by message, so a row keeps its place in the
               page, its DOM and any selection in it as the window moves. */}
           <PictureOpener value={setViewed}>{spans.flatMap((span, at) => [
             ...at > 0 ? [<div key="room-between" className="conversation-room" style={{ height: heightOf(spans[at - 1].end, span.start) }} />] : [],
-            ...conversation.slice(span.start, span.end).map((message) => {
+            ...messageRows.slice(span.start, span.end).map((message) => {
               const ended = undelivered.find((action) => UNDELIVERED_ROW + action.id === message.id);
               return ended
                 ? <QueuedMessage key={message.id} action={ended} liveAction={ended} instance={instance} name={name} variant="pane" row={message.id} onPutAway={putAwayRow} />
                 : <MessageRow key={message.id} message={message} openFolds={openFolds.get(message.id) ?? NO_FOLDS} onFold={foldRow}
-                  harness={harness} isTurnEnd={ends.has(message.id)} onRun={isWrittenReply(message, held.messages, held.isWorking) ? runCode : undefined}
+                  harness={harness} isTurnEnd={ends.has((message.members?.at(-1)?.message ?? message).id)} onRun={runCode} written={writtenBlocks(message, held.messages, held.isWorking)}
                   task={message.kind === "reply" && message.blocks.some((block) => block.kind === "call" && block.agent) ? held.task : undefined} picture={picture} keptFile={keptFile} onChild={openChild} />;
             }),
           ])}</PictureOpener>
-          <div className="conversation-room" style={{ height: heightOf(spans[spans.length - 1].end, conversation.length) }} />
+          <div className="conversation-room" style={{ height: heightOf(spans[spans.length - 1].end, messageRows.length) }} />
           {/* While the view connects it shows nothing that waits on the
               session's reading, the dither included (the Overlord,
               2026-10-28: "connecting screens don't need to display the dither
               or usage unavailable"). */}
-          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
+          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
           {/* His messages on their way, not yet in the session's record, at the
               conversation's end in its one scroll (the Overlord, 2026-10-29:
               "the double scrolls and having its own little scroll for queued
@@ -952,7 +986,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               comes before them and the list, following its end, keeps them
               right above the box. What the harness already holds was typed
               first, so it comes before what the board still holds. */}
-          {held.waiting.map((prompt) => {
+          {/* A prompt of a message he took off the board is gone with it, as
+              the session's record may still list it a moment. */}
+          {held.waiting.filter((prompt) => presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
             const action = harnessActions.get(prompt.id);
             return action
               ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />

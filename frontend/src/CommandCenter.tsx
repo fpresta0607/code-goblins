@@ -18,7 +18,7 @@ import { credentialAsk, credentialFinish, onThisMachine } from "./credentials";
 import { BrowserSignInCard } from "./browser-signin-card";
 import { signInHeading, signInOutcome } from "./browser-signins";
 import { questionAnswer, questionChoices, questionSelection } from "./questionChoices";
-import { linkedText, plainMessage } from "./messageText";
+import { linkedText, plainMessage, questionTitle } from "./messageText";
 import { personaFor, WAITING_ON_YOU } from "./workflow";
 import { EMPTY_DRAFT, QuestionCard, type Draft } from "./QuestionCard";
 import { ReviewCard, reviewImages } from "./ReviewCard";
@@ -267,7 +267,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
   // puts it.
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
-    if (shouldFocusAnswer) content.current?.querySelector<HTMLTextAreaElement>(".question-card textarea")?.focus({ preventScroll: true });
+    content.current?.querySelector<HTMLElement>(shouldFocusAnswer ? ".question-card textarea" : ".question-card .question-body, .question-card h3")?.focus({ preventScroll: true });
   }, [shownKey, shouldFocusAnswer, changeQuestion?.id]);
   const close = () => {
     if (finishing) setSent((prior) => new Set([...prior, item.key]));
@@ -309,11 +309,12 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
       onSent?.(key, null);
     }
   };
-  const send = (target: Item) => {
+  // A choice pressed on a question's card sends that choice at once.
+  const send = (target: Item, pressed?: string) => {
     const draft = drafts[target.key] || EMPTY_DRAFT;
     if (!isOpen(target)) return;
     if (target.kind === "question") {
-      const chosen = questionSelection(target.question, draft);
+      const chosen = pressed ? { selection: pressed, written: "" } : questionSelection(target.question, draft);
       const payload = questionAnswer(target.question, chosen.selection, chosen.written, draft.attached);
       if (payload) void post(target.key, payload);
     } else if (target.kind === "review" && draft.written.trim()) void post(target.key, { kind: "review_answer", review_id: target.review.id, generation: target.review.identity, text: draft.written });
@@ -410,6 +411,9 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
     return release(candidate) ? "Code Goblins" : taskOf(candidate) ? goblin ? goblinName(goblin) : taskOf(candidate) : "The CEO";
   };
   const textOf = (candidate: Item) => candidate.kind === "browser-signin" ? signInHeading(candidate.signin) : candidate.kind === "question" ? plainMessage(candidate.question.text) : candidate.kind === "review" ? reviewLine(candidate.review) : candidate.kind === "credential" ? credentialAsk(candidate.request) : candidate.run.update ? "Update to " + candidate.run.update.to + " from " + candidate.run.update.from : candidate.run.title;
+  // A waiting question's row reads its title whole, and History its whole text.
+  const titleOf = (candidate: Item) => candidate.kind === "question" ? questionTitle(candidate.question.text) : "";
+  const rowTextOf = (candidate: Item) => titleOf(candidate) || textOf(candidate);
   const created = (candidate: Item) => candidate.kind === "browser-signin" ? candidate.signin.created_at : candidate.kind === "question" ? candidate.question.created_at : candidate.kind === "review" ? candidate.review.created_at : candidate.kind === "credential" ? candidate.request.created_at : candidate.run.created_at;
   const iconOf = (candidate: Item) => candidate.kind === "browser-signin" ? "lock" : candidate.kind === "question" ? candidate.question.image_count ? "images" : "question" : candidate.kind === "review" ? candidate.review.document ? "file" : candidate.review.image_count ? "images" : "comment" : candidate.kind === "credential" ? "key" : candidate.run.update ? "download" : candidate.run.ceo_unwoken ? "refresh" : "play";
   const pageFor = (candidate: Question) => questionPage(presentations, candidate);
@@ -457,9 +461,9 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               row. A page opens only from the item's card. */}
           {needing ? <ul className="inbox-list waiting">{waiting.map((candidate) => <li key={candidate.key} className={"opens-item" + (release(candidate) ? " release-row" : "")} onClick={() => { setInbox(false); setOpen(true); show(candidate.key); }}>
             <Avatar persona={release(candidate) ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
-            <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className="inbox-summary">{textOf(candidate)}</span></span>
+            <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className={"inbox-summary" + (titleOf(candidate) ? " whole" : "")}>{rowTextOf(candidate)}</span></span>
             <time>{rowAge(created(candidate), now)}</time>
-            <button type="button" className="icon-button raised" aria-label={"Answer " + askerOf(candidate) + ": " + textOf(candidate)}><Icon name={iconOf(candidate)} /></button>
+            <button type="button" className="icon-button raised" aria-label={"Answer " + askerOf(candidate) + ": " + rowTextOf(candidate)}><Icon name={iconOf(candidate)} /></button>
           </li>)}{watching.map((event) => <li key={"watch:" + event.id}>
             <Avatar persona={event.ceo_identity ? "ceo" : personaFor(snapshot.tasks.find((task) => task.id === event.task_id))} small />
             <span className="inbox-text"><strong>{presenter(event)}</strong><span className="inbox-summary">{event.watch}</span></span>
@@ -545,7 +549,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         : !item ? null
         : gallery !== null && images.length > 0
           ? <ImageGallery images={images} index={Math.min(gallery, images.length - 1)} lavish={item.kind === "question" ? pageFor(item.question)?.url : item.kind === "review" ? item.review.lavish : undefined} onIndex={setGallery} onClose={() => setGallery(null)}
-            onChoose={item.kind === "question" && item.question.status === "pending" ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); } : undefined} />
+            onChoose={item.kind === "question" && item.question.status === "pending" && connected && !draft?.sending && !draft?.adding ? (value) => { update(item.key, { selection: "option:" + value, error: "", receipt: undefined }); setGallery(null); send(item, "option:" + value); } : undefined} />
           : <div className="card-stage"
             onPointerDown={(event) => { if (event.pointerType !== "mouse") swipe.current = { x: event.clientX, y: event.clientY }; }}
             onPointerUp={(event) => {
@@ -573,7 +577,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
                 label={sending.cleared ? sending.heading !== "Cleared" ? "It moves to your history." : "" : mark?.label !== sending.heading ? mark?.label || "" : ""} pager={pager} />
               : item.kind === "question"
               ? <QuestionCard key={shownKey} question={item.question} snapshot={snapshot} connected={connected} now={now} draft={drafts[item.key] || EMPTY_DRAFT} review={pageFor(item.question)}
-                onDraft={(changes) => update(item.key, changes)} onSend={() => send(item)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
+                onDraft={(changes) => update(item.key, changes)} onSend={(pressed) => send(item, pressed)} onDismiss={() => dismiss(item.question)} onImage={setGallery} pager={pager} />
               : item.kind === "credential"
               ? <CredentialCard key={shownKey} request={item.request} snapshot={snapshot} connected={connected} now={now} pager={pager} />
               : item.kind === "browser-signin"

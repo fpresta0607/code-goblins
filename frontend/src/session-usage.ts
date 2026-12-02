@@ -1,5 +1,6 @@
 import type { KeySpend, SubscriptionUsage } from "./types";
 import type { SessionUsage } from "./session-messages";
+import { subscriptionState } from "./subscription-usage.ts";
 
 // What a session has used, drawn from what the fleet already read: its own
 // conversation's usage and its provider's allowance. Every number comes from
@@ -8,12 +9,17 @@ import type { SessionUsage } from "./session-messages";
 // just saying context is unavailable").
 
 // One reading the usage bar draws as a pie: the share of a limit used, in
-// percent, and the numbers behind it in words.
+// percent, and the numbers behind it in words. The week's is the share left
+// instead, as the board's dial reads it (subscription-usage.ts), and left
+// holds the dial's number with the word "left" and whether the dial warns of
+// the reserve (the Overlord, 2026-10-29: "you could put it like 48% left to
+// match the usage meter dial on the left-hand side of the screen").
 export interface UsageReading {
   key: "context" | "week" | "spend";
   label: string;
   percent: number;
   detail: string;
+  left?: { text: string; isNearReserve: boolean };
 }
 
 // formatCount draws a count of tokens or bytes as pi's own footer does: a
@@ -53,25 +59,31 @@ export function formatAge(at: string, now: number): string {
   return months < 12 ? months + " months ago" : Math.floor(months / 12) + " years ago";
 }
 
-// usageReadings is every reading the session backs: the context its last
-// request carried against its model's window, the week its Claude or Codex
-// subscription has used, and, for any other harness, the spend of the
-// OpenRouter key it runs on against that key's limit.
-export function usageReadings(harness: string, usage?: SessionUsage, subscriptions: SubscriptionUsage[] = [], spend: KeySpend[] = []): UsageReading[] {
+// usageReadings is every reading the session backs at now, the board's clock:
+// the context its last request carried against its model's window, the week
+// its Claude or Codex subscription has left, its own Claude account's where
+// it runs on one, and, for any other harness, the spend of the OpenRouter key
+// it runs on against that key's limit.
+export function usageReadings(harness: string, now: number, usage?: SessionUsage, subscriptions: SubscriptionUsage[] = [], spend: KeySpend[] = [], account = ""): UsageReading[] {
   const readings: UsageReading[] = [];
   if (usage && usage.context_window > 0 && usage.context_tokens > 0) {
     readings.push({ key: "context", label: "Context", percent: share(usage.context_tokens, usage.context_window), detail: formatCount(usage.context_tokens) + " of " + formatCount(usage.context_window) + " tokens" });
   }
   if (harness === "claude" || harness === "codex") {
-    const subscription = subscriptions.find((each) => each.provider === harness);
-    if (subscription?.status === "available" && subscription.percent_remaining != null) {
-      readings.push({ key: "week", label: "Week", percent: share(100 - subscription.percent_remaining, 100), detail: subscription.resets_at ? "Resets " + resetText(subscription.resets_at) : Math.round(subscription.percent_remaining) + "% left" });
+    const subscription = subscriptions.find((each) => each.provider === harness && (each.account ?? "") === account);
+    // The week is read as the dial reads it, by the same clock, so the box
+    // draws no week while the dial shows "?".
+    const dial = subscription && subscriptionState(subscription, now);
+    if (subscription && dial && dial.remaining !== null) {
+      const reset = resetText(subscription.resets_at);
+      readings.push({ key: "week", label: "Week", percent: share(dial.remaining, 100), detail: reset ? "Resets " + reset : "Reset time unknown", left: { text: dial.text + " left", isNearReserve: dial.isNearReserve } });
     }
     return readings;
   }
   const key = spend.find((each) => each.provider === "openrouter");
   if (key?.status === "available" && key.spent_usd != null && key.limit_usd) {
-    readings.push({ key: "spend", label: "Key spend", percent: share(key.spent_usd, key.limit_usd), detail: formatUSD(key.spent_usd) + " of " + formatUSD(key.limit_usd) + (key.resets_at ? ", resets " + resetText(key.resets_at) : "") });
+    const reset = resetText(key.resets_at);
+    readings.push({ key: "spend", label: "Key spend", percent: share(key.spent_usd, key.limit_usd), detail: formatUSD(key.spent_usd) + " of " + formatUSD(key.limit_usd) + (reset ? ", resets " + reset : "") });
   }
   return readings;
 }
@@ -82,9 +94,11 @@ function share(part: number, whole: number): number {
 }
 
 // resetText draws when an allowance resets, in the words the board uses for
-// a time today or in the week ahead.
+// a time today or in the week ahead, and nothing for a time the board's dials
+// read as unknown: one that is no time, or the zero time, the year 1, the
+// supervisor sends for a reset it did not read.
 function resetText(at: string): string {
   const time = Date.parse(at);
-  if (!Number.isFinite(time)) return at;
+  if (!Number.isFinite(time) || time <= 0) return "";
   return new Date(time).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

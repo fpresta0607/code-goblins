@@ -25,3 +25,8 @@ func lockFile(path string) (func() error, bool, error) {
 	}
 	return nil, false, err
 }
+
+// isHeld is an error of a file another program holds open or locked.
+func isHeld(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
