@@ -27,10 +27,14 @@ export function WorkspaceDetails({ task, node, snapshot, onConnectors }: { task?
   const unlinked = !!node && !task;
   const resource = useResource(!queued && !unlinked && !isArchived ? path : null, parseWorkspace);
   const details = resource.data;
-  const harness = details ? harnessName(child ? node.harness : details.harness) : "";
+  // A task placed on another machine is that machine's to change, so its
+  // harness and model are read here alone, as it was given them.
+  const placed = task?.machine ? task : undefined;
+  const harnessId = placed ? placed.harness : details ? child ? node.harness : details.harness : "";
+  const harness = harnessId ? harnessName(harnessId) : "";
   // A task's own session names no model here, as its box's model button
   // shows it; a child session names the model it reported of itself.
-  const model = details && child ? sessionModel(node, task) : "";
+  const model = placed ? placed.model : details && child ? sessionModel(node, task) : "";
   const provider = modelMark(model);
   const hasConnectors = !child && !!task && !queued && !isArchived;
   return <>
@@ -41,8 +45,8 @@ export function WorkspaceDetails({ task, node, snapshot, onConnectors }: { task?
       </>}
     </Disclosure>
     <Disclosure kind="harness" title="Harness">
-      {task && !child ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <ul className="connection-list" aria-label="Harness and model">
-        {harness && <li><ConnectorMark mark={harnessMark(child ? node.harness : details?.harness || "")} label={harness} /><span className="connection-name">{harness}</span></li>}
+      {task && !child && !placed ? <EngineSelector key={task.id + task.generation} task={task} instance={snapshot.instance} /> : <ul className="connection-list" aria-label="Harness and model">
+        {harness && <li><ConnectorMark mark={harnessMark(harnessId)} label={harness} /><span className="connection-name">{harness}</span></li>}
         {model && <li><ConnectorMark mark={provider.mark} label={provider.provider} /><span className="connection-name">{model}<span className="chip">Model</span></span></li>}
       </ul>}
     </Disclosure>

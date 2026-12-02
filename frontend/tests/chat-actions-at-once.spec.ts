@@ -136,6 +136,15 @@ function busy() {
   return { answered, go: () => go() };
 }
 
+// letGo lets a held answer go and waits for it to arrive, so the snapshot the
+// supervisor publishes before it answers never reaches a page the test has
+// already closed.
+async function letGo(page: Page, held: ReturnType<typeof busy>) {
+  const answered = page.waitForResponse("**/api/actions");
+  held.go();
+  await answered;
+}
+
 // takes has the stand-in harness take his message into its turn, as its
 // record then shows, and the board settle it.
 async function takes(page: Page) {
@@ -352,6 +361,58 @@ test.describe("in Modern Chat", () => {
     expect(Date.now() - pressed, "back inside Stop's while").toBeLessThan(STOP_WAIT_MS);
     expect(typed(relay)).toBe("\x1b");
   });
+
+  test("a turn that ends while he is at another goblin gives Stop back when he comes back, so the next turn's Stop presses Escape inside Stop's while", async ({ page }) => {
+    // Arrange
+    const relay = await openOn(page, "claude", []);
+    await reportSession(page, { state: "running" });
+    const stop = box(page).getByRole("button", { name: "Stop", exact: true });
+    await stop.click();
+    const pressed = Date.now();
+    await expect.poll(() => typed(relay)).toBe("\x1b");
+
+    // Act: to Ivy, where Zeke's turn ends unseen, and back as the next one
+    // starts.
+    await card(page, IVY).click();
+    await expect(page.locator("#panel-title")).toHaveText(IVY);
+    await reportSession(page, { state: "ended" });
+    await card(page, NAME).click();
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(box(page).getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await reportSession(page, { state: "running" });
+
+    // Assert
+    await expect(stop).toBeEnabled();
+    expect(Date.now() - pressed, "Stop came back before its own while ran out").toBeLessThan(STOP_WAIT_MS);
+    await stop.click();
+    await expect.poll(() => typed(relay)).toBe("\x1b\x1b");
+  });
+
+  test("Stop on a compaction between turns still reads Stopping when he comes back from another goblin while it compacts, so a click there presses no second Escape", async ({ page }) => {
+    // Arrange: Claude Code's hooks say it compacts while the stream says its
+    // turn ended.
+    const session = "claude/goblin-session";
+    const relay = await open(page, snapshot({ sessions: [{ id: session, native_id: "goblin-session", harness: "claude", role: "goblin", task_id: GOBLIN.id, generation: GOBLIN.generation, phase: "settled", updated_at: "2026-10-22T09:05:00Z", is_compacting: true }] }, { phase: "settled", harness: "claude", session }));
+    await openGoblin(page);
+    await reportSession(page, { state: "ended" });
+    await box(page).getByRole("button", { name: "Stop", exact: true }).click();
+    const pressed = Date.now();
+    await expect.poll(() => typed(relay)).toBe("\x1b");
+
+    // Act: to Ivy and back while it still compacts, as long as the stream
+    // takes to say the turn ended.
+    await card(page, IVY).click();
+    await expect(page.locator("#panel-title")).toHaveText(IVY);
+    await card(page, NAME).click();
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(page.locator(".messages-view:not([hidden]) .reply-working")).toBeVisible();
+    await page.waitForTimeout(300);
+
+    // Assert
+    await expect(box(page).getByRole("button", { name: "Stopping", exact: true })).toBeDisabled();
+    expect(Date.now() - pressed, "back inside Stop's while").toBeLessThan(STOP_WAIT_MS);
+    expect(typed(relay)).toBe("\x1b");
+  });
 });
 
 // pressAndLook presses the button named name on queued row id from the page
@@ -395,7 +456,7 @@ test.describe("while the supervisor is busy", () => {
     await expect.poll(() => posts).toEqual([{ kind: "message_withdraw", target: "q1" }, { kind: "message_now", target: "q2" }]);
 
     // Act: the supervisor answers at last.
-    cancel.go();
+    await letGo(page, cancel);
     await page.waitForTimeout(500);
 
     // Assert: it never came back.
@@ -418,7 +479,7 @@ test.describe("while the supervisor is busy", () => {
     await expect(field(page)).toHaveValue("Read the brief");
     await expect(field(page)).toBeEnabled();
     expect(posts).toEqual([{ kind: "message_withdraw", target: "q1" }]);
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   test("his Cancel of a message that was not sent takes it out of the box's own list too, before the supervisor answers", async ({ page }) => {
@@ -436,7 +497,7 @@ test.describe("while the supervisor is busy", () => {
     // Assert: gone from the conversation and the box, with no answer yet.
     await expect(page.locator("[data-queued='q1']")).toHaveCount(0);
     await expect(list).toHaveCount(0);
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   for (const press of ["Cancel", "Send now"] as const) {
@@ -513,7 +574,7 @@ test.describe("while the supervisor is busy", () => {
 
     // Assert
     await expect(empty).toHaveText("No messages yet");
-    cancel.go();
+    await letGo(page, cancel);
   });
 
   test("a harness that does not stop its turn gives Stop back once its while to stop is up, and a second Stop presses Escape again", async ({ page }) => {

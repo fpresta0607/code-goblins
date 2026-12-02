@@ -23,9 +23,10 @@ for (const who of ["CEO", "goblin"] as const) {
       ] },
     ] } } })), at);
     await expect(log).toContainText("The latest reply arrived.");
+    // The thinking before the calls folds with them (#3036).
+    await log.locator("details.message-call-group > summary", { hasText: "Ran 1 command, edited 1 file" }).click();
     await log.locator(".message-thinking summary").click();
     await expect(log.locator(".message-thinking li")).toHaveText(["Read the file.", "Keep its order."]);
-    await log.locator("details.message-call-group > summary", { hasText: "Ran 1 command, edited 1 file" }).click();
     await log.getByText("src/example.ts", { exact: true }).click();
     await expect(log.locator(".terminal-diff")).toContainText("+new");
     await expect(field(page, name)).toHaveValue("continue from this draft");

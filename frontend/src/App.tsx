@@ -341,17 +341,18 @@ export function App() {
   // narrow for the two side by side.
   const startTour = () => { setView("Board"); switchTo(CEO_KEY, false); setTouring(true); };
   const endTour = () => { setTouring(false); if (!compact) keyboardTo(CEO_KEY); };
-  // A task the Overlord started opens on its terminal once its session is up;
+  // A task the Overlord started opens in its panel once its session is up;
   // a start that failed shows why on its card instead.
   const outcome = awaitingStart && snapshot ? startOutcome(awaitingStart, snapshot) : "wait";
   if (awaitingStart && outcome !== "wait") { setAwaitingStart(null); if (outcome === "open") { setView("Board"); switchTo(awaitingStart.id); } }
   // A home that already chose its CEO stays on the board while it comes back.
   const firstRun = !!snapshot && showsFirstRun({ ceoRuns: snapshot.ceo_runs, ceoClosed: snapshot.ceo_closed, ceoConfigured: snapshot.ceo_configured, choice: firstRunChoice });
   // The first time this browser shows the board of a home whose CEO runs, it
-  // opens as the Overlord keeps his own: the Board with the CEO's terminal
-  // beside it and the keyboard in that terminal. On a small screen an open
-  // panel takes the whole screen, so there the board shows alone. A tour owed
-  // takes the keyboard first.
+  // opens as the Overlord keeps his own: the Board with the CEO's panel
+  // beside it and the keyboard in that panel's view, the box under its
+  // messages or its terminal. On a small screen an open panel takes the
+  // whole screen, so there the board shows alone. A tour owed takes the
+  // keyboard first.
   if (opensFirst && snapshot && !firstRun) {
     setOpensFirst(false);
     if (snapshot.ceo_runs && !compact) { setView("Board"); switchTo(CEO_KEY, !tourDue); }

@@ -1,10 +1,9 @@
 import { expect, test, type Page } from "./site";
 import { box, card, field, NAME, open, OTHER, PAGE, pickStyle, snapshot, typed } from "./session-board";
 
-// The board draws every conversation as Classic, the harness's own terminal,
-// until Modern Chat is ready to be the default (the Overlord, 2026-10-28:
-// "the classic terminal worked well ... It should be the default for now").
-// These browsers saved no style of their own.
+// The board draws every conversation in Modern Chat where the browser saved
+// no style, and keeps a saved Classic, the harness's own terminal, one click
+// away (#3036). These browsers saved no style of their own.
 test.use({ chatStyle: null });
 
 const terminalInput = (page: Page) => page.getByRole("textbox", { name: "Terminal input", exact: true });
@@ -37,7 +36,7 @@ async function modernShown(page: Page, name: string): Promise<void> {
 }
 
 for (const who of ["CEO", "goblin"] as const) {
-  test(`the ${who}'s panel opens in Classic with no saved choice, and the picture in its header switches it both ways at once`, async ({ page }) => {
+  test(`the ${who}'s panel opens in Modern with no saved choice, and the picture in its header switches it both ways at once`, async ({ page }) => {
     // Arrange
     const relay = await open(page);
     const name = who === "CEO" ? "CEO" : NAME;
@@ -46,24 +45,26 @@ for (const who of ["CEO", "goblin"] as const) {
     if (who === "CEO") await page.keyboard.press("Control+Alt+1");
     else await card(page, NAME).click();
 
-    // Assert: the terminal alone, and opening it saved nothing.
-    await classicShown(page, name);
+    // Assert: the conversation and its box, and opening it saved nothing.
+    await modernShown(page, name);
     expect(await saved(page)).toBeNull();
 
     // Act and Assert: twice each way, since a style chosen once must not keep
     // the next choice from showing.
     for (let round = 0; round < 2; round++) {
-      await pickStyle(page, "Modern chat");
-      await modernShown(page, name);
-      await expect(field(page, name)).toBeFocused();
-      expect(await saved(page)).toBe("modern");
-
       await pickStyle(page, "Terminal");
       await classicShown(page, name);
       expect(await saved(page)).toBe("classic");
       // The keyboard goes to the terminal Classic draws.
       await expect(terminalInput(page)).toBeFocused();
+
+      await pickStyle(page, "Modern chat");
+      await modernShown(page, name);
+      await expect(field(page, name)).toBeFocused();
+      expect(await saved(page)).toBe("modern");
     }
+    await pickStyle(page, "Terminal");
+    await expect(terminalInput(page)).toBeFocused();
     await page.keyboard.type("x");
     await expect.poll(() => typed(relay)).toBe("x");
   });
@@ -79,7 +80,7 @@ for (const who of ["CEO", "goblin"] as const) {
     const name = who === "CEO" ? "CEO" : NAME;
     if (who === "CEO") await page.keyboard.press("Control+Alt+1");
     else await card(page, NAME).click();
-    await classicShown(page, name);
+    await modernShown(page, name);
     const menu = header(page).getByRole("menu", { name: "Chat style", exact: true });
     const item = (label: string) => menu.getByRole("menuitemradio", { name: label, exact: true });
     // How the open menu looks: its place, its surface and each item's words,
@@ -98,10 +99,10 @@ for (const who of ["CEO", "goblin"] as const) {
 
     // Assert
     await expect(styleButton(page)).toHaveAttribute("aria-expanded", "true");
-    await expect(item("Terminal")).toHaveAttribute("aria-checked", "true");
-    await expect(item("Modern chat")).toHaveAttribute("aria-checked", "false");
-    await expect(item("Terminal")).toBeFocused();
-    const terminalLook = await look();
+    await expect(item("Modern chat")).toHaveAttribute("aria-checked", "true");
+    await expect(item("Terminal")).toHaveAttribute("aria-checked", "false");
+    await expect(item("Modern chat")).toBeFocused();
+    const modernLook = await look();
 
     // Act and Assert: Escape puts it away and leaves the panel open.
     await page.keyboard.press("Escape");
@@ -109,25 +110,25 @@ for (const who of ["CEO", "goblin"] as const) {
     await expect(styleButton(page)).toBeFocused();
     await expect(page.locator(".context-pane")).toBeVisible();
 
-    // Act: Modern chat, chosen with the arrow keys.
+    // Act: Terminal, chosen with the arrow keys.
     await page.keyboard.press("Enter");
     await page.keyboard.press("ArrowDown");
-    await expect(item("Modern chat")).toBeFocused();
+    await expect(item("Terminal")).toBeFocused();
     await page.keyboard.press("Enter");
 
     // Assert
-    await modernShown(page, name);
-    await expect(field(page, name)).toBeFocused();
-    expect(await saved(page)).toBe("modern");
+    await classicShown(page, name);
+    await expect(terminalInput(page)).toBeFocused();
+    expect(await saved(page)).toBe("classic");
 
     // Act and Assert: the style shown, chosen again, changes nothing.
     await styleButton(page).click();
-    await expect(item("Modern chat")).toHaveAttribute("aria-checked", "true");
-    expect(await look(), "the same menu in Terminal and Modern chat").toEqual(terminalLook);
-    await item("Modern chat").click();
+    await expect(item("Terminal")).toHaveAttribute("aria-checked", "true");
+    expect(await look(), "the same menu in Modern chat and Terminal").toEqual(modernLook);
+    await item("Terminal").click();
     await expect(menu).toHaveCount(0);
-    await modernShown(page, name);
-    expect(await saved(page)).toBe("modern");
+    await classicShown(page, name);
+    expect(await saved(page)).toBe("classic");
     expect(typed(relay)).toBe("");
   });
 }
@@ -154,6 +155,7 @@ for (const style of ["modern", "classic"] as const) {
 
 test("a held terminal in Classic says typing is paused, with no box beside it", async ({ page }) => {
   // Arrange
+  await page.addInitScript(() => localStorage.setItem("ceo-chat-style", "classic"));
   const relay = await open(page);
   await card(page, NAME).click();
   await classicShown(page, NAME);

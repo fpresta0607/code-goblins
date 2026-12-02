@@ -75,7 +75,7 @@ func machine(host string) remoteaccess.Self {
 }
 
 func (f *fleet) worker(dir string, reading Reading) *Worker {
-	return &Worker{Dir: dir, Read: func() Reading { return reading }, Now: f.clock.now, Caller: f.caller}
+	return &Worker{Dir: dir, Read: func() Reading { return reading }, Admit: func() (string, error) { return "", nil }, Now: f.clock.now, Caller: f.caller}
 }
 
 func (f *fleet) machines(t *testing.T) []MachineState {

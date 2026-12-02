@@ -1,0 +1,9 @@
+/* An answer he gave on the Command Center or a Scrawl page, a small tile on
+   his side of the chat: what was asked on one line over the option he chose
+   (#3036). */
+.answer-tile { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2em; min-width: 0; max-width: 100%; padding: .5em .85em; border: 1px solid var(--glass-border-hover); border-radius: 12px; background: #071015; color: #d8e9e2; }
+.answer-tile-title, .answer-tile-was { margin: 0; color: var(--muted); font-size: .8125em; }
+.answer-tile-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.answer-tile-choice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .45em; }
+.answer-tile-choice > .icon { width: 1em; height: 1em; margin-top: .25em; color: var(--accent-green); }
+.answer-tile-was { overflow-wrap: anywhere; }

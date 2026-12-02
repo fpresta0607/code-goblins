@@ -338,6 +338,9 @@ function summaryOf(task: Task, tasks: Task[]): Summary {
     return { sentence: "", details: description ? [description] : [], isFailure: false, isPlain: true, ...linksOf(report) };
   }
   if (["pausing", "resuming", "stopping", "stopped"].includes(task.phase)) return { sentence: "", details: task.teardown, isFailure: false };
+  // A task placed on another machine has no log on this PC: its status says
+  // where it stands there, and Details what its start there said.
+  if (task.machine) return { sentence: "", details: task.start_error ? [task.start_error] : [], isFailure: false };
   // A queued task's status says it all; the Overlord wants no wait line. Why
   // its last start failed is behind Details, and the CEO was told.
   if (task.phase === "queued") return { sentence: "", details: task.start_error && !task.starting ? [task.start_error] : [], isFailure: false };

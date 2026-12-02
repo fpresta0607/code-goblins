@@ -114,7 +114,7 @@ func (s *Service) runAsked() {
 		case next.resume != nil:
 			err = s.changeTask(*next.resume)
 		default:
-			err = s.startQueued(next.task, true)
+			err = s.startQueued(next.task, true, "")
 		}
 		var started StartRefusal
 		var changed taskRefusal
