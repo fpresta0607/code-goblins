@@ -72,7 +72,7 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 
 The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it.
 For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
-You can also choose Classic under **Task → Workspace → Chat**.
+You can also choose Classic under **Settings → General**, the cog in the top bar.
 The hero above shows Modern selected.
 
 ## Using the board
@@ -80,7 +80,7 @@ The hero above shows Modern selected.
 ### Follow a goblin
 
 **Board** groups work into **Tasks**, **In progress** and **Completed**, with paused goblins in their own **Paused** group under In progress.
-Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Connectors** for what the fleet can reach.
+Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Settings**, the cog in the top bar, for **Connectors**, what the fleet can reach.
 The memory and disk meters show whether the machine has room for more work.
 A goblin whose heavy test run waits for room on the machine says so on its card, such as **2nd in line for the machine**, and goes on when its turn comes.
 Queued tasks have **Start** and **Remove**; running tasks have **Pause** and **Stop**, and paused tasks have **Resume**.
@@ -88,7 +88,7 @@ Queued tasks have **Start** and **Remove**; running tasks have **Pause** and **S
 In the panel, **Chat** opens the conversation and **Task** opens the work details.
 While a goblin drives its own browser, **Screen** shows that browser live.
 **Maximize the panel** gives the panel the window, with the task details beside the conversation on a wide screen; **Restore** returns to the board.
-Open **Workspace** to find the branch and working folder, **Harness** to inspect its engine, and **Changes** to load the files you want to review; the **Connectors** line opens the Connectors page.
+Open **Workspace** to find the branch and working folder, **Harness** to inspect its engine, and **Changes** to load the files you want to review; the **Connectors** line opens Settings on its Connectors tab.
 **Files on GitHub** opens the pull request's complete diff.
 
 <p align="center">
