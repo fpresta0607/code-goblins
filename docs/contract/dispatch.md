@@ -398,7 +398,7 @@ The shipped strong fallback is Claude Opus, and the small fallback is Haiku.
 No usable candidate means no dispatch.
 `last_resort` names a Pi lane over OpenRouter, `lane`, and the lanes it backs, `for`, and it is tried for those lanes only after every other candidate, so it takes their work once every Claude account is spent.
 It takes work only while [goblins openrouter-cap](../commands/openrouter-cap.md) sets a monthly cap and the key's spend this month can be read and is under it: past it a spawn, a route and a resume are refused and a queued start waits.
-A goblin counts as on that lane by its harness and model, whatever lane name its record carries, so one a resume rerouted there is held to the cap too.
+A goblin counts as on that lane by the lane name its record carries, whatever model the table now gives that lane, or by the lane's harness and model under any lane name, so one a resume rerouted there is held to the cap too.
 The shipped table names none, and a home adds one, such as `"last_resort": {"lane": "<its Pi lane>", "for": ["scout", "mechanical"]}`, listing a lane that holds build work only once the Overlord chose to send build work there.
 Its lane is a Pi lead that implements its own work, so it never names an implement role.
 

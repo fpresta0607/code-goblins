@@ -50,12 +50,13 @@ func LastResortOpen(limit *fleetconfig.OpenRouterCap, read func() openrouter.Rea
 	return true, fmt.Sprintf("OpenRouter spent $%.2f of its $%.2f monthly cap", *reading.MonthUSD, limit.MonthlyUSD)
 }
 
-// IsLastResortLane says whether lane runs as table's last resort lane does,
-// on its harness and model, whatever lane name a task recorded it under. A
-// table that names no last resort lane has none.
+// IsLastResortLane says whether lane is table's last resort lane: one named
+// for it, whatever model it runs, or one that runs on its harness and model,
+// whatever lane name a task recorded it under. A table that names no last
+// resort lane it defines has none.
 func IsLastResortLane(table routing.Table, lane routing.ExecutionLane) bool {
 	lastResort, isDefined := table.Lanes[table.LastResort.Lane]
-	return table.LastResort.Lane != "" && isDefined && lane.Harness == lastResort.Harness && lane.Model == lastResort.Model
+	return table.LastResort.Lane != "" && isDefined && (lane.Name == table.LastResort.Lane || lane.Harness == lastResort.Harness && lane.Model == lastResort.Model)
 }
 
 // lastResortReading reads the spend of the OpenRouter key a goblin of a

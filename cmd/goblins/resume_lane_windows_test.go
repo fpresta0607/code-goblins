@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -152,23 +153,28 @@ func TestResumeChecksThatItsRecordedEngineCanStillRun(t *testing.T) {
 }
 
 // A goblin a resume once rerouted onto the OpenRouter lane is recorded as
-// chosen by hand, under the lane name "explicit", and still resumes only
-// under the cap (#3033).
+// chosen by hand, under the lane name "explicit", and one recorded under the
+// lane's own name may run a model the table no longer gives it; each still
+// resumes only under the cap (#3033).
 func TestResumeOnTheOpenRouterLaneUnderAnyLaneNameAnswersToTheCap(t *testing.T) {
+	remodeled := strings.Replace(lastResortTable, `"model":"stand-in/model"`, `"model":"other/model"`, 1)
 	for _, test := range []struct {
 		name        string
+		routeLane   string
+		routingJSON string
 		monthUSD    float64
 		wantRefusal string
 	}{
-		{name: "the month under its cap", monthUSD: 5},
-		{name: "the month at its cap", monthUSD: 20, wantRefusal: "pi stand-in/model can no longer run (OpenRouter spent $20.00 this month, at its $20.00 monthly cap), and its harness was chosen by hand"},
+		{name: "rerouted there and the month under its cap", routeLane: "explicit", monthUSD: 5},
+		{name: "rerouted there and the month at its cap", routeLane: "explicit", monthUSD: 20, wantRefusal: "pi stand-in/model can no longer run (OpenRouter spent $20.00 this month, at its $20.00 monthly cap), and its harness was chosen by hand"},
+		{name: "on the lane by name, its model since changed, and the month at its cap", routeLane: "requested-pi", routingJSON: remodeled, monthUSD: 20, wantRefusal: "pi stand-in/model can no longer run (OpenRouter spent $20.00 this month, at its $20.00 monthly cap)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			h := primaryHomeFixture(t)
-			writeTestFile(t, filepath.Join(h.Data, "routing.json"), lastResortTable)
+			writeTestFile(t, filepath.Join(h.Data, "routing.json"), cmp.Or(test.routingJSON, lastResortTable))
 			writeTestFile(t, filepath.Join(h.Root, "config", "fleet.json"), cappedFleet)
-			meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: "pi", Model: "stand-in/model", Effort: "medium", RouteLane: "explicit", RouteReason: "engine changed by the CEO", Brief: briefOfKind(t, "scout", "Find why the card is red."), Worktree: t.TempDir()}
+			meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Harness: "pi", Model: "stand-in/model", Effort: "medium", RouteLane: test.routeLane, Brief: briefOfKind(t, "scout", "Find why the card is red."), Worktree: t.TempDir()}
 			prior := state.Lifecycle{Session: "session-1", Started: time.Now().Add(-time.Hour), Handoff: "saved handoff", HandoffSaved: true}
 			report := claudeWeeks(t, time.Now().UTC(), map[string]float64{"claude": 3})
 			var request spawn.SwitchRequest
