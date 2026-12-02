@@ -279,12 +279,6 @@ export function isPowerShellBlock(language: string, text: string): boolean {
   return !!command.trim() && (isTagged || !language && /^(powershell|pwsh)(\.exe)?([ \t\n]|$)/i.test(command));
 }
 
-// isWrittenReply says whether a reply's words are all written, so its code
-// blocks may run: any reply but the newest message while the session works.
-export function isWrittenReply(message: SessionMessage, messages: SessionMessage[], isWorking: boolean): boolean {
-  return message.kind === "reply" && (!isWorking || message !== messages.at(-1));
-}
-
 // copyText is what the Copy of a message that is not a reply copies: its
 // words as written, and a command with what it printed. Each text of a reply
 // has a Copy of its own.
@@ -294,50 +288,141 @@ export function copyText(message: SessionMessage): string {
 
 // A reply's blocks in the parts it is drawn in: its text and its thinking
 // that hold words, each where it was written, and each run of calls made one
-// after another as one stack. at is the first block's place in the reply.
-export type ReplyPart = { kind: "text" | "thinking"; at: number; text: string } | { kind: "calls"; at: number; calls: MessageBlock[] };
+// after another as one stack of steps, which holds the thinking before each
+// of its calls too, so thinking between two calls never splits their fold
+// (#3036); thinking before words or at the end stays a part of its own. at is
+// each block's place in the reply, a part's that of its first.
+export interface ReplyStep { at: number; block: MessageBlock }
+export type ReplyPart = { kind: "text" | "thinking"; at: number; text: string } | { kind: "steps"; at: number; steps: ReplyStep[] };
 
-// A run of a reply's calls as it shows: each call that finished as asked,
-// two or more in a row, folded into one row that opens to them (#2191), and
-// every other call its own row. A call still running, one that failed, was
-// denied or was interrupted, a question, a plan and a baby goblin are never
-// folded. A call with pictures folds as any other, since the folded row shows
-// their thumbnails at its end. at is where each starts in the run.
-export type CallRun = { kind: "fold"; at: number; calls: MessageBlock[] } | { kind: "call"; at: number; call: MessageBlock };
+// A stack of a reply's steps as it shows: each call that finished as asked,
+// two or more in a row, folded with the thinking before each into one row
+// that opens to them (#2191), and every other step its own row. A call still
+// running, one that failed, was denied or was interrupted, a question, a plan
+// and a baby goblin are never folded, and the thinking before one stays a
+// line of its own above it. A call with pictures folds as any other, since
+// the folded row shows their thumbnails at its end.
+export type CallRun = { kind: "fold"; steps: ReplyStep[] } | { kind: "step"; step: ReplyStep };
 const QUESTIONS = new Set(["askuserquestion", "request_user_input"]);
 const isFoldable = (call: MessageBlock) => (call.state === "done" || call.state === "") && !call.agent && !call.plan.length && !QUESTIONS.has(call.tool.toLowerCase());
 
-export function callRuns(calls: MessageBlock[]): CallRun[] {
+export function callRuns(steps: ReplyStep[]): CallRun[] {
+  const calls: { thinking: ReplyStep[]; call: ReplyStep }[] = [];
+  let thinking: ReplyStep[] = [];
+  for (const step of steps) {
+    if (step.block.kind !== "call") thinking.push(step);
+    else {
+      calls.push({ thinking, call: step });
+      thinking = [];
+    }
+  }
   const runs: CallRun[] = [];
+  const own = (each: ReplyStep[]) => runs.push(...each.map((step) => ({ kind: "step" as const, step })));
   let start = 0;
   while (start < calls.length) {
     let end = start;
-    while (end < calls.length && isFoldable(calls[end])) end++;
+    while (end < calls.length && isFoldable(calls[end].call.block)) end++;
     if (end - start >= 2) {
-      runs.push({ kind: "fold", at: start, calls: calls.slice(start, end) });
+      runs.push({ kind: "fold", steps: calls.slice(start, end).flatMap((each) => [...each.thinking, each.call]) });
       start = end;
       continue;
     }
-    runs.push({ kind: "call", at: start, call: calls[start] });
+    own([...calls[start].thinking, calls[start].call]);
     start++;
   }
+  own(thinking);
   return runs;
 }
 
 export function replyParts(blocks: MessageBlock[]): ReplyPart[] {
   const parts: ReplyPart[] = [];
+  let thinking: ReplyStep[] = [];
+  const thought = () => {
+    parts.push(...thinking.map(({ at, block }) => ({ kind: "thinking" as const, at, text: block.text })));
+    thinking = [];
+  };
   blocks.forEach((block, at) => {
-    const last = parts.at(-1);
-    if (block.kind !== "call") {
-      // A block whose words are only whitespace, as pi writes "\n\n"
-      // between the steps of a turn, is drawn as nothing: no prose row and no
-      // Copy under it (the Overlord, 2026-11-07: "no copy button without
-      // content").
-      if (block.text.trim()) parts.push({ kind: block.kind, at, text: block.text });
-    } else if (last?.kind === "calls") last.calls.push(block);
-    else parts.push({ kind: "calls", at, calls: [block] });
+    // A block whose words are only whitespace, as pi writes "\n\n"
+    // between the steps of a turn, is drawn as nothing: no prose row and no
+    // Copy under it (the Overlord, 2026-11-07: "no copy button without
+    // content").
+    if (block.kind !== "call" && !block.text.trim()) return;
+    if (block.kind === "thinking") thinking.push({ at, block });
+    else if (block.kind === "text") {
+      thought();
+      parts.push({ kind: "text", at, text: block.text });
+    } else {
+      const steps = [...thinking, { at, block }];
+      thinking = [];
+      const last = parts.at(-1);
+      if (last?.kind === "steps") last.steps.push(...steps);
+      else parts.push({ kind: "steps", at: steps[0].at, steps });
+    }
   });
+  thought();
   return parts;
+}
+
+// A row of a conversation as the Messages view draws it (#3036): a message,
+// or a reply joined by the replies after it that open with no words of their
+// own, so the calls made between two of a session's texts fold into one row
+// however many messages they came in, as Claude's own app shows them. A
+// joined row is one reply of all their blocks, with the id and seq of the
+// first, which it keeps as more join it, and the time of the last; members
+// are the messages it holds, each with where its blocks start among the
+// row's. A row of one message is that message.
+export type ConversationRow = SessionMessage & { members?: readonly RowMember[] };
+export interface RowMember { message: SessionMessage; at: number }
+
+// opensWithWords says whether a reply's words come before any call of it,
+// so it begins a row of its own.
+const opensWithWords = (message: SessionMessage) => message.blocks.find((block) => block.kind === "call" || block.kind === "text" && !!block.text.trim())?.kind === "text";
+
+// conversationRows is the rows a view draws of its messages, given the rows
+// it drew before: a message that began a row keeps beginning one for the
+// view's life, so an older page read in above never joins the first row the
+// view held to its own last and takes away the row he reads from (#2031); a
+// run of calls cut there shows as two folds. A joined row whose messages are
+// unchanged is the one drawn before, so it is drawn again only when they
+// change.
+export function conversationRows(messages: SessionMessage[], prior: readonly ConversationRow[]): ConversationRow[] {
+  const starts = new Set(prior.map((row) => row.id));
+  const joined = new Map(prior.filter((row) => row.members).map((row) => [row.id, row]));
+  const groups: SessionMessage[][] = [];
+  for (const message of messages) {
+    const group = groups.at(-1);
+    if (group?.at(-1)?.kind === "reply" && message.kind === "reply" && !starts.has(message.id) && !opensWithWords(message)) group.push(message);
+    else groups.push([message]);
+  }
+  return groups.map((group): ConversationRow => {
+    if (group.length === 1) return group[0];
+    const was = joined.get(group[0].id);
+    if (was?.members?.length === group.length && was.members.every((member, index) => member.message === group[index])) return was;
+    let at = 0;
+    const members = group.map((message) => {
+      const member = { message, at };
+      at += message.blocks.length;
+      return member;
+    });
+    return { ...group[0], at: group[group.length - 1].at, blocks: group.flatMap((message) => message.blocks), members };
+  });
+}
+
+// writtenBlocks is how many of a row's blocks are written whole, so the code
+// blocks of their words may run (#2051): all of them but the newest
+// message's while the session works, whose words may still grow.
+export function writtenBlocks(row: ConversationRow, messages: SessionMessage[], isWorking: boolean): number {
+  const newest = isWorking ? messages.at(-1)?.id : undefined;
+  if (row.id === newest) return 0;
+  return row.members?.find((member) => member.message.id === newest)?.at ?? row.blocks.length;
+}
+
+// blockOf names a block of a row by the message it came in and its place
+// there, which is how a code block of a reply runs (#2051).
+export function blockOf(row: ConversationRow, at: number): { message: string; block: number } {
+  let source = { message: row.id, block: at };
+  for (const member of row.members ?? []) if (member.at <= at) source = { message: member.message.id, block: at - member.at };
+  return source;
 }
 
 // The replies that end a turn, which alone show when they arrived (the

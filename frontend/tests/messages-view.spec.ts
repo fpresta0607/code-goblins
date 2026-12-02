@@ -564,16 +564,19 @@ test.describe("on a phone's touch screen", () => {
     // Every text carries its own Copy, while its turn runs too (#2048, which
     // supersedes the Overlord's 2026-10-28 "why the stray copy button in our
     // chat?").
-    const words = talk.locator('[data-message="m11"]');
-    const called = talk.locator('[data-message="m12"]');
-    await expect(called).toBeVisible();
-    for (const row of [talk.locator('[data-message="m10"]'), words]) await expect(row.getByRole("button", { name: "Copy" })).toHaveCount(1);
-    const copyButton = called.getByRole("button", { name: "Copy" });
+    // The reply led by a call is drawn in the row of the one before it
+    // (#3036), which so holds both texts, the call between them and the
+    // turn's end.
+    const called = talk.locator('[data-message="m11"]');
+    await expect(called.locator(".call-end")).toBeVisible();
+    await expect(talk.locator('[data-message="m12"]')).toHaveCount(0);
+    await expect(talk.locator('[data-message="m10"]').getByRole("button", { name: "Copy" })).toHaveCount(1);
+    await expect(called.getByRole("button", { name: "Copy" })).toHaveCount(2);
+    const copyButton = called.getByRole("button", { name: "Copy" }).last();
     await expect(copyButton).toHaveCSS("opacity", "1");
-    await expect(words.locator(".message-from")).toHaveCount(0);
     await expect(called.locator(".message-from")).toHaveCount(0);
     const copy = await box(copyButton);
-    expect(shared(copy, await contents(called.locator(".message-words"))), "Copy covers no word of the reply's text").toBe(0);
+    expect(shared(copy, await contents(called.locator(".message-words").last())), "Copy covers no word of the reply's text").toBe(0);
     expect(shared(copy, await box(called.locator(".call-end"))), "Copy covers no call state").toBe(0);
     const corner = await box(called);
     expect(copy.top >= corner.top - 1 && copy.bottom <= corner.bottom + 1, "Copy lies in the message's corner").toBe(true);

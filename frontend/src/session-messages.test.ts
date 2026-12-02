@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { callRuns, changeMessages, conversationHead, copyText, DEFAULT_MESSAGE_FONT, fencedParts, MAX_MESSAGE_FONT, messageFontFor, messagesQuery, MIN_MESSAGE_FONT, isPowerShellBlock, isWrittenReply, olderMessages, pageMessages, parseMessages, parsePage, parseSession, parseWaiting, replyParts, textParts, turnEnds, viewStanding, type SessionMessage } from "./session-messages.ts";
+import { blockOf, callRuns, changeMessages, conversationHead, conversationRows, copyText, DEFAULT_MESSAGE_FONT, fencedParts, MAX_MESSAGE_FONT, messageFontFor, messagesQuery, MIN_MESSAGE_FONT, isPowerShellBlock, olderMessages, pageMessages, parseMessages, parsePage, parseSession, parseWaiting, replyParts, textParts, turnEnds, viewStanding, writtenBlocks, type ConversationRow, type ReplyStep, type SessionMessage } from "./session-messages.ts";
 import type { Task } from "./types.ts";
 
 // A message as the supervisor serves it (internal/fleettree/messages.go).
@@ -202,8 +202,8 @@ test("a reply draws each run of calls as one stack between its words, and leaves
 
   // Assert
   assert.deepEqual(parts, [
-    { kind: "thinking", at: 0, text: "Plan it" }, { kind: "text", at: 1, text: "Reading." }, { kind: "calls", at: 2, calls: [read, grep] },
-    { kind: "text", at: 6, text: "Found it." }, { kind: "calls", at: 7, calls: [edit] },
+    { kind: "thinking", at: 0, text: "Plan it" }, { kind: "text", at: 1, text: "Reading." }, { kind: "steps", at: 2, steps: [{ at: 2, block: read }, { at: 3, block: grep }] },
+    { kind: "text", at: 6, text: "Found it." }, { kind: "steps", at: 7, steps: [{ at: 7, block: edit }] },
   ]);
   assert.deepEqual(replyParts([]), []);
 });
@@ -336,7 +336,14 @@ test("a session event without the fields the board draws is refused", () => {
 // state, with any other fields it needs.
 const reply = (blocks: Record<string, unknown>[]) => parseMessages([served(9, { kind: "reply", blocks })])[0].blocks;
 const call = (tool = "Bash", state = "done", fields: Record<string, unknown> = {}) => ({ kind: "call", tool, subject: tool, state, ...fields });
-const shape = (blocks: ReturnType<typeof reply>) => callRuns(blocks).map((run) => run.kind === "fold" ? "fold " + run.at + "+" + run.calls.length : run.call.state + " " + run.at);
+const thinking = (text: string) => ({ kind: "thinking", text });
+// A reply's blocks as one stack of steps, each at its place, and how the
+// stack shows: a fold by where it starts and how many calls it holds, and
+// each other step by its call's state, or as thinking, at its place.
+const steps = (blocks: ReturnType<typeof reply>): ReplyStep[] => blocks.map((block, at) => ({ at, block }));
+const shape = (stack: ReplyStep[]) => callRuns(stack).map((run) => run.kind === "fold"
+  ? "fold " + run.steps[0].at + "+" + run.steps.filter((step) => step.block.kind === "call").length
+  : (run.step.block.kind === "call" ? run.step.block.state : run.step.block.kind) + " " + run.step.at);
 
 for (const [name, blocks, want] of [
   ["five finished commands fold into one row", [call(), call(), call(), call(), call()], ["fold 0+5"]],
@@ -352,18 +359,91 @@ for (const [name, blocks, want] of [
     call("Read", "done", { pictures: [{ id: "p1", media_type: "image/png", bytes: 1 }] }), call(), call("view_image", "done", { pictures: [{ id: "p2", media_type: "image/png", bytes: 1 }] }),
   ], ["fold 0+3"]],
   ["a call whose outcome was never recorded folds with finished ones", [call("Read", "done", { state: undefined }), call("Read")], ["fold 0+2"]],
+  ["the thinking before each finished call folds with them, as the CEO thinks before each command", [thinking("First"), call(), thinking("Then"), call(), thinking("Last"), call()], ["fold 0+3"]],
+  ["the thinking before a call that is never folded stays a line above it", [call(), call(), thinking("Why"), call("Bash", "failed"), call(), call()], ["fold 0+2", "thinking 2", "failed 3", "fold 4+2"]],
+  ["a lone call keeps its thinking as a line of its own", [thinking("One"), call()], ["thinking 0", "done 1"]],
+  ["thinking after the last call stays a line after the fold", [call(), call(), thinking("Next")], ["fold 0+2", "thinking 2"]],
 ] as const) {
   test("calls: " + name, () => {
-    assert.deepEqual(shape(reply([...blocks])), want);
+    assert.deepEqual(shape(steps(reply([...blocks]))), want);
   });
 }
 
 test("reply text breaks a run of calls, and a blank text between calls does not", () => {
   const blocks = reply([call(), call(), { kind: "text", text: "Checked." }, call(), { kind: "text", text: "\n\n" }, call(), call()]);
 
-  const runs = replyParts(blocks).map((part) => part.kind === "calls" ? shape(part.calls) : [part.kind]);
+  const runs = replyParts(blocks).map((part) => part.kind === "steps" ? shape(part.steps) : [part.kind]);
 
-  assert.deepEqual(runs, [["fold 0+2"], ["text"], ["fold 0+3"]]);
+  assert.deepEqual(runs, [["fold 0+2"], ["text"], ["fold 3+3"]]);
+});
+
+test("thinking before a call goes into the call's stack of steps, and thinking before words or at the end stays a line of its own", () => {
+  // Arrange
+  const blocks = reply([thinking("Check the branch"), call(), thinking("Then the log"), call(), thinking("Say it"), { kind: "text", text: "Both pass." }, thinking("Done")]);
+
+  // Act
+  const parts = replyParts(blocks).map((part) => part.kind === "steps" ? "steps " + part.steps.map((step) => step.at).join(",") : part.kind + " " + part.at);
+
+  // Assert
+  assert.deepEqual(parts, ["steps 0,1,2,3", "thinking 4", "text 5", "thinking 6"]);
+});
+
+// The CEO's conversation as the supervisor serves it: his prompt and the
+// replies of its model, one message for each answer, each a minute apart.
+const said = (seq: number, text: string) => served(seq, { text });
+const answered = (seq: number, ...blocks: Record<string, unknown>[]) => served(seq, { kind: "reply", at: "2026-10-22T09:" + String(seq).padStart(2, "0") + ":00Z", source: undefined, text: undefined, blocks });
+// rowsOf names each row by the messages it holds.
+const rowsOf = (rows: ConversationRow[]) => rows.map((row) => (row.members?.map((member) => member.message.id) ?? [row.id]).join("+"));
+
+test("the CEO's replies that open with no words join the reply before them into one row, so the calls between its texts fold together", () => {
+  // Arrange
+  const messages = parseMessages([
+    said(0, "Check the branch"),
+    answered(1, { kind: "text", text: "Checking." }, call()), answered(2, call()), answered(3, thinking("Next"), call()), answered(4),
+    answered(5, thinking("Sum it up"), { kind: "text", text: "All pass." }),
+    served(6, { kind: "interrupt" }), answered(7, call()), served(8, { source: "notice", text: "Stop hook feedback" }), answered(9, call()),
+  ]);
+
+  // Act
+  const rows = conversationRows(messages, []);
+
+  // Assert
+  assert.deepEqual(rowsOf(rows), ["m0", "m1+m2+m3+m4", "m5", "m6", "m7", "m8", "m9"]);
+  const joined = rows[1];
+  assert.deepEqual([joined.id, joined.seq, joined.kind, joined.at], ["m1", 1, "reply", messages[4].at]);
+  assert.deepEqual(joined.blocks, messages.slice(1, 5).flatMap((message) => message.blocks));
+  assert.deepEqual(joined.members?.map((member) => member.at), [0, 2, 3, 5]);
+  assert.equal(rows[0], messages[0]);
+});
+
+test("a message that began a row keeps beginning one as an older page is read in above it, so the row he reads from stays", () => {
+  // Arrange
+  const [asked, opening, first, second] = parseMessages([said(0, "Check"), answered(1, { kind: "text", text: "Checking." }, call()), answered(2, call()), answered(3, call())]);
+  const drawn = conversationRows([first, second], []);
+
+  // Act
+  const rows = conversationRows([asked, opening, first, second], drawn);
+
+  // Assert
+  assert.deepEqual(rowsOf(drawn), ["m2+m3"]);
+  assert.deepEqual(rowsOf(rows), ["m0", "m1", "m2+m3"]);
+  assert.equal(rows[2], drawn[0]);
+  assert.deepEqual(rowsOf(conversationRows([asked, opening, first, second], [])), ["m0", "m1+m2+m3"]);
+});
+
+test("a joined row is the row drawn before while its messages stay the same, and keeps its id as the next reply with no words joins it", () => {
+  // Arrange
+  const [opening, first, next] = parseMessages([answered(1, { kind: "text", text: "Checking." }, call()), answered(2, call()), answered(3, call())]);
+  const drawn = conversationRows([opening, first], []);
+
+  // Act
+  const same = conversationRows([opening, first], drawn);
+  const grown = conversationRows([opening, first, next], drawn);
+
+  // Assert
+  assert.equal(same[0], drawn[0]);
+  assert.deepEqual(rowsOf(grown), ["m1+m2+m3"]);
+  assert.equal(grown[0].id, "m1");
 });
 
 test("a call keeps the id the supervisor served, and one served without an id has none", () => {
@@ -399,19 +479,30 @@ for (const [language, text, isPowerShell] of [
   });
 }
 
-test("only a reply whose words are all written may run its code blocks: never the newest message while the session works", () => {
+test("only words written whole may run their code blocks: none of the newest message's while the session works, on its own row or joined", () => {
   // Arrange
-  const message = (id: string, kind: "prompt" | "reply"): SessionMessage => ({ id, seq: 0, kind, at: "2026-11-09T12:00:00Z", source: "", queued: false, text: "", output: "", errors: "", trigger: "", blocks: [], pictures: [] });
-  const earlier = message("r1", "reply"), asked = message("p1", "prompt"), newest = message("r2", "reply");
-  const talk = [earlier, asked, newest];
+  const messages = parseMessages([said(0, "Check"), answered(1, { kind: "text", text: "Run this" }, call()), answered(2, call(), { kind: "text", text: "Or this" }), answered(3, { kind: "text", text: "Then this" })]);
+  const rows = conversationRows(messages, []);
+  const earlier = messages.slice(0, 3);
 
   // Act
-  const working = talk.map((each) => isWrittenReply(each, talk, true));
-  const stopped = talk.map((each) => isWrittenReply(each, talk, false));
-  const askedLast = [earlier, asked].map((each, _, all) => isWrittenReply(each, all, true));
+  const working = rows.map((row) => writtenBlocks(row, messages, true));
+  const stopped = rows.map((row) => writtenBlocks(row, messages, false));
+  const joinedWorking = conversationRows(earlier, []).map((row) => writtenBlocks(row, earlier, true));
 
   // Assert
-  assert.deepEqual(working, [true, false, false]);
-  assert.deepEqual(stopped, [true, false, true]);
-  assert.deepEqual(askedLast, [true, false]);
+  assert.deepEqual(working, [0, 4, 0]);
+  assert.deepEqual(stopped, [0, 4, 1]);
+  assert.deepEqual(joinedWorking, [0, 2]);
+});
+
+test("a code block of a joined row runs by the message it came in and its place there", () => {
+  // Arrange
+  const [, joined] = conversationRows(parseMessages([said(0, "Check"), answered(1, { kind: "text", text: "Run this" }, call()), answered(2, call(), { kind: "text", text: "Or this" })]), []);
+
+  // Act
+  const sources = [0, 1, 2, 3].map((at) => blockOf(joined, at));
+
+  // Assert
+  assert.deepEqual(sources, [{ message: "m1", block: 0 }, { message: "m1", block: 1 }, { message: "m2", block: 0 }, { message: "m2", block: 1 }]);
 });
