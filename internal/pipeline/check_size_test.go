@@ -88,6 +88,52 @@ func TestSizeChecksSizesARenameByItsOldPathToo(t *testing.T) {
 	}
 }
 
+// A risk path is read in the files a branch's size leaves out as well: a
+// binary file, a file the default branch marks generated and a lock file each
+// keep a change beside documentation on the strongest model.
+func TestSizeChecksReadsRiskPathsInFilesTheSizeLeavesOut(t *testing.T) {
+	for _, test := range []struct {
+		name, file, text string
+		want             Size
+		wantRule         string
+	}{
+		{"documentation alone", "", "", Light, "docs"},
+		{"a binary file", "deploy/certs/prod.pfx", "\x00\x01\x02binary", Strongest, "production"},
+		{"a file marked generated", ".github/workflows/triage.lock.yml", lines(80), Strongest, "production"},
+		{"a lock file", "deploy/package-lock.json", lines(40), Strongest, "production"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			repo, git, write := gitRepository(t)
+			git("init", "-q", "-b", "main")
+			write(".gitattributes", ".github/workflows/*.lock.yml linguist-generated=true\n")
+			write("README.md", lines(1))
+			git("add", "-A")
+			git("commit", "-q", "-m", "base")
+			main := git("rev-parse", "HEAD")
+			git("checkout", "-q", "-b", "feature")
+			write("README.md", lines(3))
+			if test.file != "" {
+				write(test.file, test.text)
+			}
+			git("add", "-A")
+			git("commit", "-q", "-m", "feature")
+			changes, err := BranchSizeOf(context.Background(), execx.OSRunner{}, repo, main)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			got := SizeChecks(changes, nil)
+
+			// Assert
+			if got.Size != test.want || got.Rule != test.wantRule {
+				t.Errorf("SizeChecks(%+v) = %+v, want %s by rule %s", changes, got, test.want, test.wantRule)
+			}
+		})
+	}
+}
+
 // The latest run with an error-severity review finding is read from the
 // gate's own record of each review round: the newest such run of the asked
 // project's branch, past a newer review of warnings alone and a newer error

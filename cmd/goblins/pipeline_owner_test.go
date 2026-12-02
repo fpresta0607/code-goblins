@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -137,9 +136,10 @@ type ownerNative struct {
 	native               []string
 	admission            []byte
 	admitted             func()
-	// isAdmissionHoldElapsed has validate-authored's bounded hold end before
-	// its gate decides, with the admitted run still working.
-	isAdmissionHoldElapsed bool
+	// admissionError is native's error for a validate-authored that exits 1
+	// after it admitted the run, which keeps working: its bounded hold ended
+	// before its gate decided, or the busy daemon lost its reply.
+	admissionError string
 }
 
 func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Result, error) {
@@ -183,8 +183,8 @@ func (n *ownerNative) Run(ctx context.Context, request execx.Request) (execx.Res
 		}
 		n.admission = data
 		n.admitted()
-		if n.isAdmissionHoldElapsed {
-			return execx.Result{ExitCode: 1, Stdout: []byte("error: wait of 8m0s elapsed while driving the run\n")}, nil
+		if n.admissionError != "" {
+			return execx.Result{ExitCode: 1, Stdout: []byte("error: " + n.admissionError + "\n")}, nil
 		}
 		return execx.Result{Stdout: []byte("authored_validation:\n  automatic_repairs_remaining: 0\n")}, nil
 	}
@@ -539,16 +539,16 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 // light, which the failure its run handed back moves up to full: its gate
 // roles start on the task's own lane, not one tier lighter. The run native
 // admitted is recorded once, as well when the admission's bounded hold
-// elapsed while that run works, which leaves the correction unresolved.
+// elapsed while that run works, which leaves the correction unresolved, and
+// when the busy daemon lost the admission's reply after it admitted the run.
 func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
 	for _, test := range []struct {
-		name          string
-		step          string
-		isHoldElapsed bool
+		name, step, admissionError, wantErr string
 	}{
-		{"test", "test", false},
-		{"lint", "lint", false},
-		{"test, its admission's hold elapsed", "test", true},
+		{"test", "test", "", ""},
+		{"lint", "lint", "", ""},
+		{"test, its admission's hold elapsed", "test", "wait of 8m0s elapsed while driving the run", "native admission hold elapsed"},
+		{"test, its admission's reply lost", "test", `"validate authored: read response: daemon validate_authored did not reply within 30s"`, "native validate-authored exited 1"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -559,7 +559,7 @@ func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
 				t.Fatal(err)
 			}
 			native.validationGeneration = meta.PipelineHash
-			native.isAdmissionHoldElapsed = test.isHoldElapsed
+			native.admissionError = test.admissionError
 			writeTestFile(t, filepath.Join(h.Data, "routing.json"), sizedRoutes)
 			ownerCommit(t, wt, map[string]string{"b.go": "b2\n"})
 			inGoblinTerminal(t, h.State, "task")
@@ -569,8 +569,8 @@ func TestPipelineOwnerCorrectionOfAnOrdinaryTaskIsCheckedInFull(t *testing.T) {
 			err = pipelineCommand(context.Background(), h, nm, native, []string{"validate-authored", "task", "--run", ownerRun, "--findings", test.step + "-failure"}, &out)
 
 			// Assert
-			if test.isHoldElapsed != errors.Is(err, pipeline.ErrUnresolved) || !test.isHoldElapsed && err != nil {
-				t.Fatalf("validate-authored: %v, want it unresolved only when its hold elapsed\n%s", err, out.String())
+			if test.wantErr == "" && err != nil || test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)) {
+				t.Fatalf("validate-authored: %v, want %q\n%s", err, test.wantErr, out.String())
 			}
 			var admission struct {
 				LaunchAssertion struct {

@@ -669,8 +669,16 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	if len(result.Stderr) > 0 {
 		fmt.Fprint(out, string(result.Stderr))
 	}
-	if checks.Rule != "" && err == nil && (result.ExitCode == 0 || isGateWaitElapsed(result)) {
-		recordCheckSize(ctx, h, reader, meta, branch, checks, out)
+	if checks.Rule != "" && err == nil {
+		isStarted := result.ExitCode == 0 || isGateWaitElapsed(result)
+		if !isStarted && pipeline.IsDaemonReplyMissed(result) && !pipeline.IsDaemonHealthMissed(result) {
+			// A start whose reply the busy daemon lost after it created the
+			// run leaves that run live on the branch, started with these checks.
+			isStarted = stillRunningGateRun(ctx, reader, meta.Project, branch) != ""
+		}
+		if isStarted {
+			recordCheckSize(ctx, h, reader, meta, branch, checks, out)
+		}
 	}
 	if scopeJournal != nil {
 		if recordErr := scopeJournal.Record(h, meta.ID, result, err); recordErr != nil {

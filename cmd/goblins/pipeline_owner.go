@@ -200,7 +200,14 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 		return err
 	}
 	admitted := pipelineAdmission(ctx, h, reader, meta, selection, worktree, branch, "validate-authored", file, out)
-	if admitted == nil || errors.Is(admitted, pipeline.ErrUnresolved) {
+	isStarted := admitted == nil || errors.Is(admitted, pipeline.ErrUnresolved)
+	if !isStarted {
+		// A reply the busy daemon lost after it admitted the correction leaves
+		// the correction's own run live on the branch, started with these checks.
+		live := stillRunningGateRun(ctx, reader, meta.Project, branch)
+		isStarted = live != "" && live != run.RunID
+	}
+	if isStarted {
 		recordCheckSize(ctx, h, reader, meta, branch, checks, out)
 	}
 	return admitted

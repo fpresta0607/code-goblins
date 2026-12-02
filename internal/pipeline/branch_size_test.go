@@ -56,6 +56,10 @@ func TestBranchSizeCountsWhatTheBranchChangesSinceItsMergeBase(t *testing.T) {
 	if size.Lines != 37 || !slices.Equal(size.Files, want) {
 		t.Errorf("BranchSizeOf = %+v; want 37 lines in %+v, largest first, with the rename counted by what it changed and its old path kept", size, want)
 	}
+	wantUncounted := []string{"api.pb.go", "go.sum", "logo.png", "schema/types.go", "web/package-lock.json"}
+	if uncounted := slices.Sorted(slices.Values(size.Uncounted)); !slices.Equal(uncounted, wantUncounted) {
+		t.Errorf("BranchSizeOf left out %q, want every file it does not count, %q, kept for the risk rules", uncounted, wantUncounted)
+	}
 }
 
 // A branch that marks its own files linguist-generated in its .gitattributes

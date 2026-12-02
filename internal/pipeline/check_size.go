@@ -68,10 +68,16 @@ var riskRules = []pathRule{
 // SizeChecks sizes a gate run's checks by the files a branch changes, as
 // BranchSizeOf counts them, under riskRules and the project's own paths by
 // rule name. A change that touches a path of a rule, before or after a
-// rename, is Strongest. Otherwise a change of documentation, tests or both
-// alone is Light, and so is one that changes at most SmallChangeLines of code
-// besides them, while a larger one, or one with no file counted, is Full.
+// rename, and in a file the size leaves out too, is Strongest. Otherwise a
+// change of documentation, tests or both alone is Light, and so is one that
+// changes at most SmallChangeLines of code besides them, while a larger one,
+// or one with no file counted, is Full.
 func SizeChecks(changes BranchSize, projectPaths map[string][]string) CheckSize {
+	for _, uncounted := range changes.Uncounted {
+		if rule, pattern, ok := riskOf(uncounted, projectPaths); ok {
+			return CheckSize{Size: Strongest, Rule: rule, Why: fmt.Sprintf("it changes %s, which %s matches", uncounted, pattern)}
+		}
+	}
 	var docs, tests, code, codeLines int
 	for _, file := range changes.Files {
 		for _, changed := range []string{file.Path, file.OldPath} {

@@ -162,6 +162,8 @@ func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Res
 			return execx.Result{Stdout: []byte("auto_fix: {review: 0}\n")}, nil
 		case "merge-base " + trusted + " HEAD":
 			return execx.Result{Stdout: []byte(trusted + "\n")}, nil
+		case "diff --numstat -z -M " + trusted + " HEAD":
+			return execx.Result{Stdout: []byte(r.numstat)}, nil
 		}
 		if len(q.Args) > 5 && q.Args[0] == "--attr-source="+trusted && q.Args[1] == "diff" && q.Args[2] == "--numstat" && q.Args[5] == trusted {
 			return execx.Result{Stdout: []byte(r.numstat)}, nil

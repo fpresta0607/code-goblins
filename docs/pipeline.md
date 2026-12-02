@@ -60,7 +60,8 @@ A new run's start sizes its checks by the files its branch changes, counted as t
 - **strongest**: a change that touches a path of credentials, merging, money or production, however small it is, and any change of a task whose frozen class is high-risk, by the rule `high-risk`.
   Each role runs on its harness's top tier, the first one the home's `data/routing.json` lists for the harness, so a home that lists Fable first runs strongest checks on Fable, and a role already on it keeps its lane.
 - **light**: a change of documentation, tests or both alone, or one that changes at most 50 lines of code besides them.
-  Each role runs one tier lighter, so a role on Opus runs on Sonnet, and a role on its harness's last tier stays.
+  Each role moves one tier down from its own lane, so a role on Fable runs on Opus, a role on Opus runs on Sonnet, and a role on its harness's last tier stays.
+  A routed task's review and verify lanes are often a tier above its own lane, so its light review and Test step can still run on Opus.
 - **full**: any other change, and one that changes no file the size counts.
   Each role runs on its own lane, as every role did before sizes.
 
@@ -83,6 +84,7 @@ Moving a live run's agents up needs the gate itself, which no-mistakes issue 549
 The Test step's commands are the project's own and do not change with the size, and this repository's `goblins gate test` already checks only what a change reaches.
 
 Each start prints `pipeline: branch <branch>'s checks are <size>, by rule <rule>: <why>`, names the tier a sized role moved to on its `pipeline gate` line, and, once native accepts the start, records `pipeline-check-size: branch=<branch> run=<id> size=<size> rule=<rule> why="<why>"` in the task's status log, naming the run it sized, so a start native refuses records none.
+A start whose reply a busy daemon lost after it created the run records that run the same way, and so does an owner's correction whose run is live on the branch after its reply was lost.
 A routing table or project record the start cannot read starts no run.
 
 ### How a run carries its own agents
