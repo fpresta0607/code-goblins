@@ -144,6 +144,7 @@ commands:
   goblins afk on [--asked "<his words>"] | off [--asked "<his words>"] | status | report | log --kind <left|his|merge|deploy|migration|install|answer|other> --what "<what>" --evidence "<evidence>" [--link <url>] [--option "<choice>"]... [--recommend "<choice>"] [--run <command.ps1|command.sh> [--admin]] | strike --at <when> --reason "<why>" | settle --at <when> --how "<what became of it>"   AFK mode, the Supreme Overlord's switch for running the fleet while he is away: on and off are his, made from a terminal of his own and refused in a goblin's; the registered CEO makes them only at his ask, with --asked and his words quoted exactly, which the switch and the report keep; off prints the report of the stretch; status says who turned it on, what was decided so far and what is held for him; log is the registered CEO recording a decision it made under the authority, with its evidence, and a his line, a step only he can take, is the card goblins question or goblins run-request makes: with --run a run item, run as administrator with --admin, and otherwise two or more --option choices and a --recommend that is one of them; strike strikes a line it logged by mistake, and settle settles a line it left for him and saw to later, which is then never asked in the Command Center
   goblins allowance-floor [<claude|codex> <percent>]   say each provider's weekly allowance floor, the percent of its week the fleet keeps back (5 unless set), or set one in the home's config/fleet.json; 0 keeps none, so goblins run until the provider refuses
   goblins accounts [add <name> | sign-in <name>]   say each Claude account the home's config/fleet.json names and whether its folder holds a sign-in; add readies its own Claude Code folder, ~/.claude-<name>, sharing your conversations, skills and settings but never your sign-in, records it once the folder is ready, and raises the run card on which the Overlord signs it in; sign-in raises that card again. A Claude goblin then starts on the account with the most week left above its floor
+  goblins openrouter-cap [<monthly-usd> <task-usd> | off]   say the dollars goblins may spend over OpenRouter, or set them in the home's config/fleet.json: the month's cap past which the routing table's last resort lane takes no work, and one task's, past which its Pi goblin is told to stop at a safe point and ask; off takes them out, and with none set that lane takes no work
   goblins start-hook accept <task-id> <file> [--fleet]   accept a start hook a goblin's seal stopped once you judged it safe: the file, by its name, its exact content and the distribution whose RECORD installs it, for the goblins of the task's project, or of every project with --fleet; their seals let it through at every install from then on and still stop it once any of the three differs
   goblins merge-local <id>
   goblins cleanup <id> [--force-archive] [--keep-issue-open <issue>... --reason "<why>"]   return a finished task's worktree, every extra worktree it recorded and its scratch folder, refusing while any of them holds uncommitted work and keeping work that is not on the default branch as a local archive tag, and refusing while an issue the task names is open or gone on GitHub unless --keep-issue-open <issue> --reason "<why>" keeps it open, which the task records
@@ -426,6 +427,31 @@ func (r commandRuntime) resolveProject(arg string) (string, error) {
 	return projectcfg.Resolve(arg, r.projectsRoot)
 }
 
+// startShortfall is this home's own check of a goblin's start on harness, ""
+// pricing it as the costliest: why its free memory, the room the starts
+// under way leave, or its free disk has no room for it, "" when it has, or
+// an error when one of them cannot be read. goblins spawn admits its start
+// with it, and a home that works for a board takes a task placed on it
+// unless it says there is no room.
+func startShortfall(h home.Home, harness string) (string, error) {
+	memory, err := supervisor.MachineMemory()
+	if err != nil {
+		return "", err
+	}
+	room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
+	if err != nil {
+		return "", fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
+	}
+	disk, err := supervisor.MachineDisk(h)
+	if err != nil {
+		return "", fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
+	}
+	if err := supervisor.CheckLaunch(memory, room, harness, disk); err != nil {
+		return err.Error(), nil
+	}
+	return "", nil
+}
+
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
 	return commandRuntime{
@@ -457,19 +483,11 @@ func defaultCommandRuntime() commandRuntime {
 				CEOSession:   func() (string, string) { return supervisor.RegisteredCEOSession(h.State) },
 				Progress:     os.Stderr,
 				Admit: func() error {
-					memory, err := supervisor.MachineMemory()
-					if err != nil {
-						return err
+					short, err := startShortfall(h, string(request.Harness))
+					if short != "" {
+						return errors.New(short)
 					}
-					room, err := supervisor.ReadRoom(h, fleettree.Processes, time.Now().UTC())
-					if err != nil {
-						return fmt.Errorf("spawn: the room for a start cannot be read, so nothing starts: %w", err)
-					}
-					disk, err := supervisor.MachineDisk(h)
-					if err != nil {
-						return fmt.Errorf("spawn: free disk cannot be read, so nothing starts: %w", err)
-					}
-					return supervisor.CheckLaunch(memory, room, string(request.Harness), disk)
+					return err
 				},
 			}
 			return service.Spawn(ctx, request)
@@ -770,6 +788,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runAllowanceFloor(args[1:], stdout, stderr, runtime)
 	case "accounts":
 		return runAccounts(args[1:], stdout, stderr, runtime)
+	case "openrouter-cap":
+		return runOpenRouterCap(args[1:], stdout, stderr, runtime)
 	case "start-hook":
 		return runStartHook(args[1:], stdout, stderr, runtime)
 	case "home":

@@ -219,12 +219,24 @@ func (s *Service) keySpendPlanFor(ceo ceoState, snapshot Snapshot) keySpendPlan 
 // environment its terminal started with: the project's own worktree manifest
 // overrides over the machine's user environment.
 func (s *Service) keySpendProfile(project string, userEnv map[string]string, defaultDir string) (string, string, map[string]string) {
+	dataDir := ""
+	if project != "" {
+		dataDir = s.Store.Home.Data
+	}
+	source := piSource(dataDir, project, userEnv, defaultDir)
+	return source.Dir, source.Profile, source.Env
+}
+
+// piSource is the Pi profile folder a session of project reads and the
+// environment its terminal starts with: the project's own worktree manifest,
+// in the home's data folder dataDir, over the machine's user environment.
+func piSource(dataDir, project string, userEnv map[string]string, defaultDir string) openrouter.Source {
 	env := maps.Clone(userEnv)
 	if env == nil {
 		env = map[string]string{}
 	}
 	if project != "" {
-		if manifest, err := worktree.Resolve(s.Store.Home.Data, project); err == nil {
+		if manifest, err := worktree.Resolve(dataDir, project); err == nil {
 			for name, value := range manifest.Env {
 				env[strings.ToUpper(name)] = value
 			}
@@ -234,7 +246,7 @@ func (s *Service) keySpendProfile(project string, userEnv map[string]string, def
 	if dir == "" {
 		dir = defaultDir
 	}
-	return dir, keySpendProfileName(dir, defaultDir), env
+	return openrouter.Source{Dir: dir, Profile: keySpendProfileName(dir, defaultDir), Env: env}
 }
 
 // keySpendProfileName names a profile folder for a person: default for Pi's
@@ -288,6 +300,11 @@ func (s *Service) userEnvironment() map[string]string {
 	if read == nil {
 		read = spawn.UserEnvironment
 	}
+	return environmentOf(read)
+}
+
+// environmentOf is the environment read gives, by name.
+func environmentOf(read func() ([]string, error)) map[string]string {
 	env := map[string]string{}
 	entries, err := read()
 	if err != nil {
