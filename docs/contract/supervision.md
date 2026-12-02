@@ -92,6 +92,13 @@
   A goblin whose API the supervisor does not know, as a pi goblin whose model names no OpenRouter provider, or one not in a native terminal, is not carried on, and its `api_error` wake says so: it is yours to act on.
   A refusal the routing rules name, such as a rate limit, a rejected credential or a provider's outage, is not an API error here: it wakes you as `harness_error` and goes to those rules.
   On 2026-11-24 about 17 goblins sat idle after the network came back, some for more than half an hour, until each was typed into or restarted by hand.
+- **A goblin that repeats a failing call wakes you once.** Once a minute `goblins serve` reads the calls each live goblin finished since its last reading, through the conversation reader the board reads through, for Claude Code, Codex and pi alike.
+  A call is its tool and its arguments as that reader shows them.
+  When a goblin makes one call a third time in a row with the same error, any number in the error, such as the time a test run took, read as the same, you get one `check` wake keyed by the task, starting `repeated_call:`, naming the goblin, the call and its error.
+  The same call succeeding, being denied or interrupted, or failing with another error, starts its count again, and other calls in between change nothing.
+  The wake is the queue's notice of the goblin's generation and that third call, so a reading again never wakes you twice for it.
+  A restarted supervisor reads the newest 50 messages of each conversation anew, so a streak longer than those may wake you a second time across a restart.
+  Before this a goblin could rerun one failing command until the stall timer fired, spending its allowance meanwhile (#3045).
 - **A goblin that waits on you wakes you until it moves on.** A live goblin waits on you when its latest report is `waiting on ceo: ...`, a `done` on a pull request no merge train takes because it is a draft, carries the `hold` label or [lands held](delivery.md#merge-trains) and never carried it, or a wait on a backlog row of kind `goblins`, and when it is paused until such a row is done, since only you end those waits.
   Once it has waited 10 minutes, the supervisor's minute sweep wakes you as a `check` wake keyed by the goblin, starting `ceo_wait:`, naming the goblin, what it waits for (its report cut short, or the row) and how long it has waited, with your next step, and again at most once every 30 minutes while the wait lasts.
   Whether a pull request is a draft or held is what the last CI poll that listed it read, by the train's own rule, so a hold that comes off ends the wait at the next poll.

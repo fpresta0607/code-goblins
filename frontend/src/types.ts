@@ -381,6 +381,8 @@ export interface Action {
   // and send_now_why says why not when it is off.
   can_send_now: boolean;
   send_now_why: string;
+  // sent_now: he asked for the queued message now, so it goes at once.
+  sent_now: boolean;
   text: string;
   file: string;
   line: number;
@@ -856,6 +858,7 @@ export function parseAction(value: unknown): Action {
     advice: string(v.advice),
     can_send_now: v.can_send_now === true,
     send_now_why: string(v.send_now_why),
+    sent_now: v.sent_now === true,
     text: string(v.text),
     file: string(v.file),
     line: number(v.line),

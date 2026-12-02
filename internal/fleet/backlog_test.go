@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
 func TestReadBacklogPreservesSectionsOrderAndUnstructuredRows(t *testing.T) {
@@ -105,7 +107,7 @@ func TestReadBacklogMissingFileIsTypedEmpty(t *testing.T) {
 }
 
 func TestReadCurrentBacklogReportsStateFailuresWithoutInventingAQueue(t *testing.T) {
-	for _, scenario := range []string{"missing state", "unreadable state", "corrupt queued outcome"} {
+	for _, scenario := range []string{"missing state", "unreadable state"} {
 		t.Run(scenario, func(t *testing.T) {
 			h := snapshotHome(t)
 			if err := os.MkdirAll(h.Data, 0o700); err != nil {
@@ -114,21 +116,12 @@ func TestReadCurrentBacklogReportsStateFailuresWithoutInventingAQueue(t *testing
 			if err := os.WriteFile(filepath.Join(h.Data, "backlog.md"), []byte("## Queued\n- [ ] next - Next task\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if scenario == "corrupt queued outcome" {
-				if err := os.MkdirAll(filepath.Join(h.State, "outcomes"), 0o700); err != nil {
+			if err := os.Remove(h.State); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "unreadable state" {
+				if err := os.WriteFile(h.State, []byte("not a directory"), 0o600); err != nil {
 					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(h.State, "outcomes", "next.json"), []byte("{"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				if err := os.Remove(h.State); err != nil {
-					t.Fatal(err)
-				}
-				if scenario == "unreadable state" {
-					if err := os.WriteFile(h.State, []byte("not a directory"), 0o600); err != nil {
-						t.Fatal(err)
-					}
 				}
 			}
 
@@ -140,6 +133,50 @@ func TestReadCurrentBacklogReportsStateFailuresWithoutInventingAQueue(t *testing
 				}
 			} else if err == nil {
 				t.Fatal("unreadable state was reported as a known queue")
+			}
+		})
+	}
+}
+
+// Issue 2990: one queued row whose delivery evidence cannot be read blanked
+// the whole backlog. The row stays and says why, the queued and parked rows
+// that wait on it say the same, and the healthy row is untouched.
+func TestReadCurrentBacklogKeepsEveryRowWhenOneDeliveryCannotBeRead(t *testing.T) {
+	for _, record := range []struct {
+		name string
+		path func(h home.Home) string
+	}{
+		{"accepted delivery", func(h home.Home) string { return state.AcceptedDeliveryPath(h.State, "broken") }},
+		{"outcome", func(h home.Home) string { return filepath.Join(h.State, "outcomes", "broken.json") }},
+	} {
+		t.Run(record.name, func(t *testing.T) {
+			// Arrange
+			h := snapshotHome(t)
+			writeBacklog(t, h.Data, "## Queued\n- [ ] broken - Broken delivery\n- [ ] healthy - Healthy row\n- [ ] waiting - Waits on the broken one blocked-by: broken\n## Parked\n- [ ] parked-waiting - Parked behind the broken one blocked-by: broken\n")
+			writeFileAt(t, record.path(h), "{")
+
+			// Act
+			backlog, err := ReadCurrentBacklog(h)
+
+			// Assert
+			if err != nil {
+				t.Fatalf("one unreadable delivery failed the backlog: %v", err)
+			}
+			if len(backlog.Queued) != 3 {
+				t.Fatalf("queued = %+v, want all three rows", backlog.Queued)
+			}
+			broken, healthy, waiting := backlog.Queued[0], backlog.Queued[1], backlog.Queued[2]
+			if !strings.HasPrefix(broken.Problem, "The delivery of broken cannot be read: ") {
+				t.Errorf("broken row problem = %q, want it to name the delivery of broken", broken.Problem)
+			}
+			if healthy.Problem != "" || len(healthy.Blockers) != 0 {
+				t.Errorf("healthy row = %+v, want no problem", healthy)
+			}
+			if waiting.Problem != "" || len(waiting.Blockers) != 1 || waiting.Blockers[0].Kind != "task" || waiting.Blockers[0].Problem != broken.Problem {
+				t.Errorf("waiting row = %+v, want its task blocker to carry %q", waiting, broken.Problem)
+			}
+			if len(backlog.Parked) != 1 || len(backlog.Parked[0].Blockers) != 1 || backlog.Parked[0].Blockers[0].Problem != broken.Problem {
+				t.Errorf("parked = %+v, want its task blocker to carry %q", backlog.Parked, broken.Problem)
 			}
 		})
 	}
