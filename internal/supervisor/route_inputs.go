@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 
+	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/project"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 )
@@ -14,6 +15,9 @@ type RouteInputs struct {
 	Table        routing.Table
 	Manifest     project.Manifest
 	ManifestPath string // "" when the project has no manifest
+	// Decide is the small model a spawn asks a brief's class, off when it
+	// names none (#3034).
+	Decide decide.Settings
 }
 
 // LoadRouteInputs reads the fleet lane table from data/routing.json and the
@@ -30,7 +34,7 @@ func LoadRouteInputs(dataDir, checkout string) (RouteInputs, error) {
 	if err != nil {
 		return RouteInputs{}, err
 	}
-	in := RouteInputs{Table: table}
+	in := RouteInputs{Table: table, Decide: policy.Decide}
 	if checkout == "" {
 		return in, nil
 	}
