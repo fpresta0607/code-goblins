@@ -220,8 +220,10 @@ const TERMINAL_ACTIVITY: Record<string, string> = { busy: "Terminal active", act
 // cardActivity is a task card's activity line: for a card the gate holds, its
 // terminal and its goblin's last report, and each gate run that waits on a
 // decision and holds no card, as one on a branch of its extra worktrees,
-// named by its branch and step (#1677).
+// named by its branch and step (#1677). A task placed on another machine
+// that did not start there says what its start said.
 export function cardActivity(task: Task): string {
+  if (task.machine) return task.start_error;
   const terminal = task.runtime?.state ?? "";
   const activity = task.gate_step && ["blocked", "review"].includes(task.phase)
     ? [(TERMINAL_ACTIVITY[terminal] || (terminal ? "Terminal: " + terminal : "Terminal state unreported")), task.report && "Last report: " + task.report].filter(Boolean).join(" · ") : "";

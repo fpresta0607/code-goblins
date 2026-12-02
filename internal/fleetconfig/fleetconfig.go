@@ -84,6 +84,20 @@ type Settings struct {
 	// keeps the claude floor back (#3032). A home that names none runs every
 	// Claude goblin on the sign-in its environment names.
 	ClaudeAccounts []ClaudeAccount `json:"claude_accounts"`
+	// OpenRouterCap is the dollars goblins may spend over OpenRouter, which
+	// the routing table's last resort lane runs on once every Claude account
+	// is at its floor (#3033). Nil keeps that lane off: the amount is the
+	// Overlord's to set.
+	OpenRouterCap *OpenRouterCap `json:"openrouter_cap"`
+}
+
+// OpenRouterCap is what goblins may spend over OpenRouter: MonthlyUSD in a
+// calendar month as the key's own spend reads it, past which the last resort
+// lane is refused, and TaskUSD in one goblin's session, past which it is
+// told to stop at a safe point and ask.
+type OpenRouterCap struct {
+	MonthlyUSD float64 `json:"monthly_usd"`
+	TaskUSD    float64 `json:"task_usd"`
 }
 
 // ClaudeAccount is one Claude account goblins run on.
@@ -289,6 +303,9 @@ func parse(data []byte) (Settings, error) {
 			}
 		}
 	}
+	if limit := settings.OpenRouterCap; limit != nil && !(limit.MonthlyUSD > 0 && limit.TaskUSD > 0 && limit.TaskUSD <= limit.MonthlyUSD) {
+		return Settings{}, fmt.Errorf("openrouter_cap: monthly_usd and task_usd must be more than 0, and task_usd no more than monthly_usd, not %v and %v", limit.MonthlyUSD, limit.TaskUSD)
+	}
 	for provider, floor := range settings.WeeklyFloorPercent {
 		if !slices.Contains(WeeklyFloorProviders, provider) {
 			return Settings{}, fmt.Errorf("weekly_floor_percent: %q is not a provider whose week the fleet measures, which are %s", provider, strings.Join(WeeklyFloorProviders, " and "))
@@ -332,6 +349,22 @@ func AddClaudeAccount(root string, account ClaudeAccount) error {
 		}
 		var err error
 		settings["claude_accounts"], err = json.Marshal(append(accounts, account))
+		return err
+	})
+}
+
+// SetOpenRouterCap sets the OpenRouter cap in root's config/fleet.json, or
+// takes it out for nil, which turns the last resort lane off, and keeps every
+// other key as it was. It refuses, writing nothing, what Read would refuse
+// after it.
+func SetOpenRouterCap(root string, limit *OpenRouterCap) error {
+	return change(root, func(settings map[string]json.RawMessage) error {
+		if limit == nil {
+			delete(settings, "openrouter_cap")
+			return nil
+		}
+		var err error
+		settings["openrouter_cap"], err = json.Marshal(limit)
 		return err
 	})
 }

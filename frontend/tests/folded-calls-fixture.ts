@@ -36,3 +36,21 @@ export const JOINS_RIGHT_WITHOUT_IDS = { ...JOINS_RIGHT, blocks: JOINS_RIGHT.blo
 export const JOINS_LEFT = { id: "reply-5", seq: 1, at, kind: "reply", blocks: [
   call("bash-16", "Bash", "npm run build", "running"), call("read-2", "Read", "frontend/src/message-calls.tsx"), call("read-3", "Read", "frontend/src/Disclosure.tsx"),
 ] };
+
+// The CEO's turn as its model answers it, one message for each answer
+// (#3036): its words with the first of six commands, each other command in an
+// answer of its own after its thinking, then its words again. failed names a
+// command that failed.
+export const SIX_COMMANDS = ["git status --short", "git log --oneline -3", "go vet ./internal/fleettree/", "npm run lint", "npm run typecheck", "git diff --stat"];
+const ceoTurn = (failed = "") => ({ conversation: "fixture-conversation", more: false, messages: [
+  PROMPT,
+  ...SIX_COMMANDS.map((command, index) => ({ id: "answer-" + index, seq: index + 1, at, kind: "reply", blocks: [
+    index ? { kind: "thinking", text: "Next, " + command } : { kind: "text", text: "Checking the branch before the push." },
+    command === failed ? call("turn-" + index, "Bash", command, "failed", "1 failing test") : call("turn-" + index, "Bash", command),
+  ] })),
+  { id: "answer-6", seq: 7, at, kind: "reply", blocks: [{ kind: "text", text: "The checks are done." }] },
+] });
+export const CEO_TURN = ceoTurn();
+export const CEO_TURN_FAILED = ceoTurn(SIX_COMMANDS[2]);
+// The CEO's next command in an answer of its own, finished.
+export const NEXT_ANSWER = { id: "answer-7", seq: 8, at, kind: "reply", blocks: [{ kind: "thinking", text: "One more" }, call("turn-7", "Bash", "git log -1")] };

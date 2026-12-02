@@ -27,6 +27,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubapi"
@@ -70,6 +71,10 @@ type Options struct {
 	// the lock after it owns the fleet alone; without it there is none.
 	LeaveFleet   func()
 	RemoteAccess *remoteaccess.Manager
+	// Link is this board's side of its link with the owner's other homes
+	// that work for it, whose machines the board lists and places tasks on;
+	// nil lists none and places nothing.
+	Link *fleetlink.Board
 	// Push sends the app badge's pushes to the push services browsers
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
@@ -242,6 +247,9 @@ type Options struct {
 	// how long the machine has been awake, which its sleep does not move;
 	// nil reads the machine's (machineClocks).
 	Clocks func() (wall time.Time, awake time.Duration)
+	// Zone is the owner's time zone, which a scheduled ask's time of day is
+	// in. nil runs no scheduled asks, as in an example home.
+	Zone *time.Location
 }
 
 type Service struct {
@@ -261,6 +269,11 @@ type Service struct {
 	// each live goblin's failing calls (repeated_calls.go). Only that reading
 	// touches it.
 	repeatedCalls map[string]*callWatch
+	// scheduledAsks is the rules of goblins schedule as the fleet wakes'
+	// last reading found them, and scheduledAsksErr why it could not read
+	// them, which the board shows (scheduled_asks.go).
+	scheduledAsks    []ScheduledAsk
+	scheduledAsksErr error
 	// boardErrors keeps an error the board would have shown the Overlord
 	// from waking the CEO more than once an hour (board_errors.go).
 	boardErrors          boardErrors
@@ -1698,6 +1711,10 @@ type Task struct {
 	Runtime RuntimeEvidence `json:"runtime"`
 	// Parent is the goblin a helper works for; empty for every other task.
 	Parent string `json:"parent,omitempty"`
+	// Machine is the machine that works for this board a task is placed
+	// on, which starts it with its own goblins spawn; empty for a task of
+	// this PC.
+	Machine string `json:"machine,omitempty"`
 	// GoblinName and GoblinTitle are the goblin's fun name and title, which
 	// the board shows in place of its id.
 	GoblinName  string `json:"goblin_name,omitempty"`
@@ -1913,6 +1930,9 @@ type Snapshot struct {
 	// AFK is AFK mode, the Overlord's switch for running the fleet while he
 	// is away, as the board shows it.
 	AFK AFKView `json:"afk"`
+	// ScheduledAsks are the rules goblins schedule keeps, each with its next
+	// run and its last.
+	ScheduledAsks []ScheduledAsk `json:"scheduled_asks,omitempty"`
 	// Projects names each live GitHub project's repository on the board and
 	// the people active there.
 	Projects []ProjectPeople `json:"projects"`
@@ -1951,6 +1971,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.MergeTrains = append([]MergeTrainView{}, s.trains...)
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
+	}
+	out.ScheduledAsks = s.scheduledAsks
+	if s.scheduledAsksErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.scheduledAsksErr.Error())
 	}
 	history := append([]Task(nil), s.history...)
 	checked, checkedIdentity := s.registration, s.registrationIdentity
@@ -2246,6 +2270,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == brief.ID }) {
 			out.Tasks = append(out.Tasks, brief)
+		}
+	}
+	if placed, err := s.placedTasks(); err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
+	} else {
+		for _, task := range placed {
+			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+				out.Tasks = append(out.Tasks, task)
+			}
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {

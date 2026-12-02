@@ -158,14 +158,11 @@ func TestCredentialTerminalStoresEachValueHiddenAndChecksItsRows(t *testing.T) {
 // stored: a name that held no value before and holds one now.
 func TestCredentialTerminalTakesTheBoardsChecksAndChecksOnlyWhatItStored(t *testing.T) {
 	// Arrange
-	b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+	b := newCredentialBoardHolding(t, []string{"STRIPE_WEBHOOK_SECRET"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 	launcher := &fakeRunLauncher{started: liveStart(t)}
 	b.service.Options.Runs = launcher
 	store, err := auth.OpenStore()
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Set(auth.Key{Project: "throwaway", Name: "STRIPE_WEBHOOK_SECRET"}, newCanary(t)); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/credentials/terminal"
@@ -316,23 +313,21 @@ func (b *credentialBoard) pendingDetails() []string {
 
 // A Run for a request whose scope already holds one of its names opens a
 // terminal for the other alone, without asking, and leaves the stored value
-// as it is. A clean finish closes the request; a failed one leaves it open
-// with only the stored name left, which a Run then asks before replacing.
+// as it is. Whether it finishes cleanly or fails, the request stays open with
+// only the stored name left, which a Run then asks before replacing: a
+// terminal that skipped a name never closes the card over it (#3029).
 func TestCredentialTerminalSkipsAStoredNameUnlessConfirmed(t *testing.T) {
 	for _, test := range []struct {
-		name  string
-		code  int
-		state string
-		again string
+		name string
+		code int
 	}{
-		{"a clean finish", 0, "saved", "already saved"},
-		{"a failed finish", 1, "open", `"existing":["STRIPE_WEBHOOK_SECRET"]`},
+		{"a clean finish", 0},
+		{"a failed finish", 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			b := newCredentialBoard(t, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
+			b := newCredentialBoardHolding(t, []string{"STRIPE_WEBHOOK_SECRET"}, "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET")
 			b.service.Options.Runs = &fakeRunLauncher{started: liveStart(t)}
-			b.typeValue("STRIPE_WEBHOOK_SECRET")
 			held, _ := b.vaultValue("STRIPE_WEBHOOK_SECRET")
 
 			// Act
@@ -345,14 +340,17 @@ func TestCredentialTerminalSkipsAStoredNameUnlessConfirmed(t *testing.T) {
 			if !slices.Equal(run.CredentialNames, []string{"STRIPE_SECRET_KEY"}) {
 				t.Fatalf("the terminal runs for %v, want the name the scope does not hold alone", run.CredentialNames)
 			}
-			if request := b.stored(); request.State != test.state || !slices.Equal(request.Saved, []string{"STRIPE_SECRET_KEY"}) || len(request.Replaced) != 0 {
-				t.Fatalf("request after its terminal = %+v, want it %s with only the typed name saved", request, test.state)
+			if request := b.stored(); request.State != "open" || !slices.Equal(request.Saved, []string{"STRIPE_SECRET_KEY"}) || len(request.Replaced) != 0 {
+				t.Fatalf("request after its terminal = %+v, want it open with only the typed name saved", request)
 			}
 			if got, _ := b.vaultValue("STRIPE_WEBHOOK_SECRET"); got != held {
 				t.Fatal("the terminal changed the value the scope already held")
 			}
-			if again.Code != http.StatusConflict || !strings.Contains(again.Body.String(), test.again) {
-				t.Fatalf("Run after the terminal = %d %s, want it refused with %s", again.Code, again.Body, test.again)
+			if again.Code != http.StatusConflict || !strings.Contains(again.Body.String(), `"existing":["STRIPE_WEBHOOK_SECRET"]`) {
+				t.Fatalf("Run after the terminal = %d %s, want it to ask before replacing the held name", again.Code, again.Body)
+			}
+			if details := b.pendingDetails(); len(details) != 1 || !strings.Contains(details[0], "the card still asks for STRIPE_WEBHOOK_SECRET") {
+				t.Fatalf("wakes = %q, want the terminal's notice to name the key still asked for", details)
 			}
 		})
 	}
