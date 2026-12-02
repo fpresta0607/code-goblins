@@ -211,6 +211,8 @@ func TestAQuestionThatMustWaitForTheCEOIsNeverTakenByDefault(t *testing.T) {
 		{"it touches production data", "blocked: Clear the old rows? options: Clear them in the production database (Recommended) | Keep them", noRun},
 		{"it touches a credential", "blocked: Which token should the import use? options: The new one (Recommended) | The old one", noRun},
 		{"it merges", "blocked: Land the branch now? options: Merge it (Recommended) | Hold it", noRun},
+		{"it names an SSH key", "blocked: Which SSH key should the import use? options: The new one (Recommended) | The old one", noRun},
+		{"it names a signing key", "blocked: Use the existing signing key or generate a new one? options: Reuse the signing key (Recommended) | Generate one", noRun},
 		{"its gate run is parked on an error finding", storeQuestion, parkedOn("awaiting_approval", `{"findings":[{"id":"r1","severity":"error","category":"style","description":"x"}]}`)},
 		{"its gate run is parked on a correctness finding", storeQuestion, parkedOn("fix_review", `{"findings":[{"id":"r1","severity":"warning","category":"correctness","description":"x"}]}`)},
 		{"its gate run failed a step", storeQuestion, parkedOn("failed", "")},
@@ -327,26 +329,65 @@ func TestTheCEOReversesAnAnswerTakenByDefault(t *testing.T) {
 // The Overlord's own change of an answer taken by default is his, so it reads
 // as his and the CEO's goblins answer cannot replace it.
 func TestTheOverlordsChangeOfADefaultAnswerIsNotTheCEOsToReplace(t *testing.T) {
+	cases := []struct {
+		name      string
+		isDrained bool
+	}{
+		{"before the drain", false},
+		{"after the drain", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s, h, record, goblin, connection := askingGoblin(t, storeQuestion, noRun)
+			readAfter(t, s, record, 10)
+			goblin.waitForLines(t, 1)
+			if tc.isDrained {
+				if err := wake.AckThrough(h.State, defaultAnswerWakes(t, h)[0].Seq); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := change(s.Store, "his-change", s.Store.Snapshot().Questions[0], "Postgres"); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			_, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprintf("notify-task-1-%d", record.Seq), "sqlite", "")
+
+			// Assert
+			if err == nil {
+				t.Error("the CEO's goblins answer replaced the Overlord's change")
+			}
+			if typed := goblin.lines(t); len(typed) != 1 {
+				t.Errorf("the goblin was typed %q, want only the default answer", typed)
+			}
+			if q := s.Store.Snapshot().Questions[0]; q.AnsweredByDefault || q.AnsweredBy != "overlord" || q.AnsweredOption != "Postgres" {
+				t.Errorf("board question = %+v, want his Postgres", q)
+			}
+		})
+	}
+}
+
+// Only the supervisor takes an answer by default: an answer the CEO's pipe
+// carries marked as one is the CEO's own, so it is final.
+func TestAnAnswerOverTheCEOsPipeIsNeverTakenByDefault(t *testing.T) {
 	// Arrange
-	s, h, record, goblin, connection := askingGoblin(t, storeQuestion, noRun)
-	readAfter(t, s, record, 10)
-	goblin.waitForLines(t, 1)
-	if err := wake.AckThrough(h.State, defaultAnswerWakes(t, h)[0].Seq); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := change(s.Store, "his-change", s.Store.Snapshot().Questions[0], "Postgres"); err != nil {
-		t.Fatal(err)
-	}
+	s, h, _, _, _ := askingGoblin(t, storeQuestion, noRun)
+	q := s.Store.Snapshot().Questions[0]
 
 	// Act
-	_, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprintf("notify-task-1-%d", record.Seq), "sqlite", "")
+	err := sendPipeRequest(h.State, runPipeRequest{Kind: "answer", Answer: &ceoAnswer{QuestionID: q.ID, Option: "SQLite", Answer: "SQLite", ByDefault: true, At: time.Now().UTC()}})
+	againErr := sendPipeRequest(h.State, runPipeRequest{Kind: "answer", Answer: &ceoAnswer{QuestionID: q.ID, Option: "Postgres", Answer: "Postgres", At: time.Now().UTC()}})
 
 	// Assert
-	if err == nil {
-		t.Error("the CEO's goblins answer replaced the Overlord's change")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if q := s.Store.Snapshot().Questions[0]; q.AnsweredByDefault || q.AnsweredBy != "overlord" || q.AnsweredOption != "Postgres" {
-		t.Errorf("board question = %+v, want his Postgres", q)
+	if againErr == nil {
+		t.Error("a later CEO answer replaced the one the pipe carried")
+	}
+	if got := s.Store.Snapshot().Questions[0]; got.AnsweredByDefault || got.AnsweredBy != "ceo" || got.AnsweredOption != "SQLite" {
+		t.Errorf("board question = %+v, want the CEO's own SQLite", got)
 	}
 }
 

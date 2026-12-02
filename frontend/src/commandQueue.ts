@@ -411,5 +411,6 @@ export function chosenOption(question: Question): string {
 }
 
 export function answeredBy(question: Question): string {
+  if (question.answered_by_default) return "Taken by default";
   return "Answered by " + (question.answered_by === "ceo" ? "the CEO" : "you");
 }

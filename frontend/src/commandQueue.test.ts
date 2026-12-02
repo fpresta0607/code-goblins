@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
+import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, standingWho, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
 import type { Action, Review } from "./types.ts";
 import { parseClosedItems, parseSnapshot, type BoardActivity } from "./types.ts";
 
@@ -200,17 +200,32 @@ test("a closed question says what was chosen, by whom and when", () => {
     question("by-you", "billing", "2026-09-24T00:10:00Z", "succeeded", { answer_id: "x", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", answered_at: at }),
     question("by-ceo", "billing", "2026-09-24T00:20:00Z", "succeeded", { answer_id: "", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }),
     question("older", "notes", "2026-09-24T00:30:00Z", "succeeded", { answer_id: "z", answer: "A", answer_kind: "option" }),
+    question("by-default", "billing", "2026-09-24T00:40:00Z", "succeeded", { answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }),
   ] });
-  const [byYou, byCeo, older] = snapshot.questions ?? [];
+  const [byYou, byCeo, older, byDefault] = snapshot.questions ?? [];
   const cases: [typeof byYou, string, string, string][] = [
     [byYou, "B", "You chose B", "Answered by you"],
     [byCeo, "A", "The CEO chose A", "Answered by the CEO"],
     [older, "A", "You chose A", "Answered by you"],
+    [byDefault, "B", "Taken by default: B", "Taken by default"],
   ];
   for (const [candidate, chosen, label, who] of cases) {
     assert.equal(chosenOption(candidate), chosen, candidate.id);
     assert.equal(settledLabel({ kind: "question", key: "question:" + candidate.id, question: candidate }, []), label, candidate.id);
     assert.equal(answeredBy(candidate), who, candidate.id);
+  }
+});
+
+test("a change card says who chose the answer it stands on", () => {
+  const at = "2026-09-24T01:00:00Z";
+  const cases: [string, Record<string, unknown>, string, string][] = [
+    ["the CEO's answer", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }, "ceo", "The CEO chose this"],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }, "ceo", "Taken by default for the CEO"],
+    ["his own answer", { status: "succeeded", answer_id: "x", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "overlord", answered_at: at }, "you", "You chose this"],
+  ];
+  for (const [name, fields, mark, label] of cases) {
+    const [candidate] = parseSnapshot({ healthy: true, questions: [question("q", "billing", "2026-09-24T00:10:00Z", "pending", fields)] }).questions ?? [];
+    assert.deepEqual(standingWho(candidate, { submission: null, sending: false, error: "" }, []), { mark, label, at }, name);
   }
 });
 

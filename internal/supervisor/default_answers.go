@@ -46,7 +46,7 @@ var mustAsk = []struct {
 	{"a defect", regexp.MustCompile(`(?i)\b(findings?|defects?|bugs?|regressions?|security|vulnerab\w*|correctness|fail\w*|errors?|flaky|broken)\b`)},
 	{"a change beyond the brief", regexp.MustCompile(`(?i)\b(scope|brief|widen\w*|beyond|outside)\b`)},
 	{"spending money or credits", regexp.MustCompile(`(?i)(\$\s?\d|\b(spend\w*|cost\w*|credits?|billing|bills?|pay\w*|purchas\w*|buy\w*|subscri\w*|usd|dollars?|budget\w*)\b)`)},
-	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|api keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`)},
+	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`)},
 }
 
 // defectCategories are the gate finding categories that are defects whatever

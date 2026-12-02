@@ -568,6 +568,8 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 		}
 	case err != nil:
 		return "", false, fmt.Errorf("question %s has not reached the board yet (%v); try again in a moment", id, err)
+	case isChange && !q.AnsweredByDefault:
+		return "", false, fmt.Errorf("the Overlord changed the answer to %s on the board; nothing was sent", id)
 	}
 	if chosen, err = pickAnswer(asked, choices, option); err != nil {
 		return "", false, err

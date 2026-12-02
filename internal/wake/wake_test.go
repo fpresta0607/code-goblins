@@ -531,8 +531,6 @@ func TestWaitedReadsToTheMinuteAndNeverNegative(t *testing.T) {
 	}
 }
 
-// A board answer rides along with its record until the CEO acks it, and the
-// ack retires the answer with the record.
 // A question the supervisor answered with the goblin's own recommendation
 // reads as taken by default in the drain, with the command that changes it,
 // and the drain acks it like any answered question (#3172).
@@ -568,6 +566,8 @@ func TestADefaultAnswerReadsAsTakenByDefaultWithTheCommandThatChangesIt(t *testi
 	}
 }
 
+// A board answer rides along with its record until the CEO acks it, and the
+// ack retires the answer with the record.
 func TestMarkAnsweredRidesAlongUntilTheAck(t *testing.T) {
 	dir := t.TempDir()
 	question, err := Append(dir, "notify", "g1", "blocked: which store? options: Postgres | SQLite")
