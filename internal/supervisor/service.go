@@ -2365,7 +2365,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 				task.Archived = true
 			}
 			// A pause that failed while its goblin ran took effect once its
-			// terminal ended: the goblin is paused, in the Paused section
+			// terminal ended: the goblin is paused, waiting in Tasks
 			// (the Overlord, 2026-10-08, of Shirley's card).
 			if pauseTookHold(s.Store.Home.State, task.Backend, record) {
 				task.Phase, task.Reason, task.At = "paused", record.Reason, record.Updated

@@ -4,7 +4,7 @@ import { expect, holdStream, type Locator, openTaskList, type Page, test } from 
 // are waiting", "merge train failed and landed of the same merge
 // train...should not duplicate", "how is there complete with conflicts??"
 // and "why when i click on completed merge trains is there no panel??".
-// Goblins paused until their pull requests merge sit in Paused with every
+// Goblins paused until their pull requests merge wait in Tasks with every
 // other paused goblin (the Overlord, 2026-10-16: "paused does it means youre
 // on the bench to be resumed"), their chips saying where their pull requests
 // stand; a batch shows as one train card listing what it landed and, with
@@ -76,7 +76,7 @@ async function open(page: Page, trains: object[] = [LANDED]) {
 
 const board = (page: Page) => page.locator(".task-board");
 const column = (page: Page, name: string) => board(page).getByRole("region", { name, exact: true });
-const pausedSection = (page: Page) => column(page, "Paused");
+const pausedSection = (page: Page) => column(page, "Waiting");
 const card = (page: Page, name: string) => board(page).locator(".task-card-shell").filter({ has: page.locator(".card-title").filter({ hasText: name }) });
 const panel = (page: Page) => page.locator(".train-panel");
 // On a phone an open panel covers the board, and Back returns to it.
@@ -354,7 +354,7 @@ for (const viewport of [{ name: "in his window", width: 1707, height: 1067 }, { 
       await page.screenshot({ path: test.info().outputPath("folded-history.png"), fullPage: true });
     });
 
-    test("goblins paused until their pull requests merge sit in Paused with their pause, and their panels say their pull requests landed", async ({ page }) => {
+    test("goblins paused until their pull requests merge wait in Tasks with their pause, and their panels say their pull requests landed", async ({ page }) => {
       await open(page);
 
       for (const [name, number] of [["Rosie - Inline Editor", 517], ["Wes - Train Conductor", 519], ["Dolly - Rank Keeper", 520], ["Pearl - Screen Model", 524]] as const) {

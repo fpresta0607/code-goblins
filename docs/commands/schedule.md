@@ -23,4 +23,4 @@ A scheduled ask carries no authority to merge or deliver, and its wake says so: 
 
 `list` prints each rule, whether it is running or paused, its ask, its next run and its last run as the supervisor kept it: when it asked the CEO, how many runs that wake covered, or why it could not ask.
 A run it could not ask stays the rule's next run until the supervisor asks it.
-The board shows the same list behind Scheduled asks on the CEO's row.
+The board shows each rule in Tasks' Scheduled list, beside the tasks held until a time, and a rule's row opens the same list in full ([Board and orchestration](../native-board.md#board-and-orchestration)).
