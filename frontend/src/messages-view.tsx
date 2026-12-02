@@ -136,13 +136,13 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // however far up he reads, so no Stop shows for a turn that ended, whatever
   // ended it (#2292).
   const isTurnRunning = report?.state === "running" || phase === "live" && isCompacting;
-  // A turn the stream says has stopped holds no Stop, so one that ended while
-  // he was at another goblin, where no box saw it end, gives Stop back with
-  // the stream's first word as he comes back (stopping-turns.ts). Before that
-  // word the view knows nothing of the turn, so a Stop still being pressed
-  // stays held.
-  const turnState = report?.state;
-  useEffect(() => { if (turnState && turnState !== "running") stoppedTurn(terminal); }, [turnState, terminal]);
+  // A turn the box no longer shows running holds no Stop, so one that ended
+  // while he was at another goblin, where no box saw it end, gives Stop back
+  // with the stream's first word as he comes back (stopping-turns.ts), while
+  // a compaction the box still shows keeps it. Before that word the view
+  // knows nothing of the turn, so a Stop still being pressed stays held.
+  const hasTurnStopped = !!report && !isTurnRunning;
+  useEffect(() => { if (hasTurnStopped) stoppedTurn(terminal); }, [hasTurnStopped, terminal]);
   const [isReconnecting, setReconnecting] = useState(false);
   const [closedWhy, setClosedWhy] = useState("");
   const [attempt, setAttempt] = useState(0);
