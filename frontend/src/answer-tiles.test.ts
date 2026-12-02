@@ -17,12 +17,6 @@ for (const [name, text, want] of [
   ["the CEO's question", "User answer to CEO question q-7. Question: " + QUESTION + " Answer: A (Recommended)", [SHIP]],
   ["the CEO's question answered in his own words", "User answer to CEO question 1031041. Question: " + QUESTION + " Answer (Other): Not before CI", [{ ...SHIP, choice: "Not before CI" }]],
   ["a question whose words hold an answer label", "The Overlord answered your question on the board. Question: Which label reads better, Answer: or Reply:? Answer: Reply:", [{ title: "Which label reads better, Answer: or Reply:?", choice: "Reply:", was: "" }]],
-  ["a question that runs on to its options", "The Overlord answered your question on the board. Question: Pick a layout - A: grid - B: list Answer: A: grid", [{ title: "Pick a layout", choice: "A: grid", was: "" }]],
-  ["a question that runs on to its verdict", "The Overlord answered your question on the board. Question: Keep Classic one click away **Recommended: yes** Answer: yes", [{ title: "Keep Classic one click away", choice: "yes", was: "" }]],
-  ["a question that runs on to its details", "The Overlord answered your question on the board. Question: Move the tiles Details: They sit on his side. Answer: yes", [{ title: "Move the tiles", choice: "yes", was: "" }]],
-  ["a question that runs on to its options line", "The Overlord answered your question on the board. Question: Which first options: the fold | the tiles Answer: the fold", [{ title: "Which first", choice: "the fold", was: "" }]],
-  ["a question whose first sentence holds marks", "The Overlord answered your question on the board. Question: **Ship it** to main - A: yes - B: no Answer: A: yes", [{ title: "Ship it to main", choice: "A: yes", was: "" }]],
-  ["a question of bullets alone, by its first", "User answer to CEO question q-8. Question: - the fold - the tiles Answer: the fold", [{ title: "The fold.", choice: "the fold", was: "" }]],
   ["several answers to the CEO's questions", "2 user answers to CEO questions, in the order he gave them. [1/2] User answer to CEO question q-1. Question: " + QUESTION + " Answer: A (Recommended) [2/2] User answer to CEO question q-2. Question: Pick a layout - A: grid - B: list Answer (Other): The grid, then the list",
     [SHIP, { title: "Pick a layout", choice: "The grid, then the list", was: "" }]],
   ["a goblin's changed answer", "The Overlord changed the answer to your question on the board. Question: " + QUESTION + " Was: A (Recommended). Now: B." + CHANGE_END, [{ ...SHIP, choice: "B", was: "A (Recommended)" }]],
@@ -42,6 +36,32 @@ for (const [name, text, want] of [
 
     // Assert
     assert.deepEqual(items, want);
+  });
+}
+
+// A question's title on its tile is its first sentence, up to its question
+// mark within the 80 characters a title holds (docs/contract/decisions.md),
+// or else the words before its first option, Details: or options:, its marks
+// dropped, in each answer the board types for it.
+const answersTo = (question: string) => [
+  "The Overlord answered your question on the board. Question: " + question + " Answer: yes",
+  "User answer to CEO question q-1. Question: " + question + " Answer: yes",
+  "The Overlord changed the answer to your question on the board. Question: " + question + " Was: no. Now: yes." + CHANGE_END,
+];
+for (const [name, question, title] of [
+  ["a bold word before its question mark", "Merge **PR 91** now? - **Recommended: merge** - Merge: it passed CI", "Merge PR 91 now?"],
+  ["a spaced hyphen before its question mark", "Land #3036 now - or wait for CI? - Now: it is green - Wait: one more run", "Land #3036 now - or wait for CI?"],
+  ["no question mark, up to its first option", "Keep **Classic** one click away - Yes: keep it - No: drop it", "Keep Classic one click away"],
+  ["a question mark past the title's 80 characters, up to its details", "Move the **tiles** to his side Details: They sit on the CEO's side, which the Overlord asked about on 1 December. Is that still right?", "Move the tiles to his side"],
+  ["no question mark, up to its line of choices", "Which **store** for the queue options: SQLite | Postgres", "Which store for the queue"],
+  ["bullets alone, by its first", "- the **fold** - the tiles", "The fold."],
+]) {
+  test(`answeredItems titles a question with ${name}`, () => {
+    // Act
+    const titles = answersTo(question).map((text) => answeredItems(text).map((item) => item.title));
+
+    // Assert
+    assert.deepEqual(titles, [[title], [title], [title]]);
   });
 }
 

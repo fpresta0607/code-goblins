@@ -25,13 +25,19 @@ const ITEMS = [
 ];
 const PAGE = /^The Overlord answered on your review page (.+?): ([\s\S]*)$/;
 
-// A question's title, its first sentence. The board types each answer on one
-// line (oneLine in internal/supervisor/ceo.go), so that sentence is the words
-// before the first "? ", keeping its "?", or before the first option, bold
-// verdict, Details: or options: joined onto that line, its marks dropped, and
-// all its words when it holds none of them.
-const FIRST_SENTENCE = /^.*?(?:\?(?= )|(?= - | \*\*| Details:| options:))/;
-const titleOf = (question: string) => plainMessage(FIRST_SENTENCE.exec(question)?.[0] ?? question);
+// A question's title, its first sentence up to its question mark, its marks
+// dropped. The board types each answer on one line (oneLine in
+// internal/supervisor/ceo.go), so the title runs through the first "?" that
+// ends a word within the 80 characters a title holds
+// (docs/contract/decisions.md), or with none there, up to the first option,
+// Details: or options: joined onto that line, or else is all its words.
+const TITLE_CHARS = 80;
+const QUESTION_MARK = /^.*?\S\?(?= |$)/;
+const RUN_ON = /^.*?(?= - | Details:| options:)/;
+const titleOf = (question: string) => {
+  const sentence = QUESTION_MARK.exec(question)?.[0];
+  return plainMessage(sentence && [...sentence].length <= TITLE_CHARS ? sentence : RUN_ON.exec(question)?.[0] ?? question);
+};
 
 const asked = (text: string): Answered[] => {
   const match = ASKED.exec(text);
