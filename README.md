@@ -79,7 +79,7 @@ The hero above shows Modern selected.
 
 ### Follow a goblin
 
-**Board** groups work into **Tasks**, **In progress** and **Completed**, with paused goblins in their own **Paused** group under In progress.
+**Board** groups work into **Tasks**, **In progress** and **Completed**, with only running work in In progress: Tasks lists the queue under **Up next**, paused goblins under **Waiting**, and work held until a time with the scheduled asks under **Scheduled**.
 Open a card to follow the goblin, use **Orchestration** for the crew's graph and child processes, or **Connectors** for what the fleet can reach.
 The memory and disk meters show whether the machine has room for more work.
 A goblin whose heavy test run waits for room on the machine says so on its card, such as **2nd in line for the machine**, and goes on when its turn comes.
