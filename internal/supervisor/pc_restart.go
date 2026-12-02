@@ -26,8 +26,8 @@ import (
 // Past poolLine the CEO panel's header offers Restart PC, on a board on this
 // PC only, proven his as AFK mode's on is. His press tells the CEO first, has
 // every working goblin write its handoff and pause until the PC has
-// restarted, ends the runs in the machine's heavy line, waits for the CEO's
-// turn to end, then restarts Windows. After he signs in, the comeback brings
+// restarted, stops the gate daemon, ends the runs in the machine's heavy
+// line, waits for the CEO's turn to end, then restarts Windows. After he signs in, the comeback brings
 // the CEO back and the scheduler resumes each goblin paused for the restart,
 // one at a time as memory allows. A goblin that does not pause stops the
 // restart short, so nothing is lost: the goblins already paused for it stay
@@ -183,7 +183,7 @@ func (s *Service) restartPC(ctx context.Context, memory Memory, signedIn time.Ti
 // short, empty when it did not.
 func (s *Service) stopForRestart(ctx context.Context, memory Memory, signedIn time.Time) (summary, problem string) {
 	stateDir := s.Store.Home.State
-	told := fmt.Sprintf("The Overlord pressed Restart PC on his board: the kernel's pools hold %.1f GB (%.1f GB paged, %.1f GB nonpaged), past the %.1f GB line past which free memory cannot hold the fleet. The supervisor now pauses every working goblin until the PC has restarted, each writing its handoff first, ends the runs in the machine's heavy line, waits for your turn to end, then restarts Windows. Start, resume and merge nothing meanwhile, and end your turn. After he signs in the comeback brings you back, and the scheduler resumes each goblin paused for the restart, one at a time as memory allows.",
+	told := fmt.Sprintf("The Overlord pressed Restart PC on his board: the kernel's pools hold %.1f GB (%.1f GB paged, %.1f GB nonpaged), past the %.1f GB line past which free memory cannot hold the fleet. The supervisor now pauses every working goblin until the PC has restarted, each writing its handoff first, stops the gate daemon, ends the runs in the machine's heavy line, waits for your turn to end, then restarts Windows. Start, resume and merge nothing meanwhile, and end your turn. After he signs in the comeback brings you back, and the scheduler resumes each goblin paused for the restart, one at a time as memory allows.",
 		gigabytes(memory.PagedPool+memory.NonpagedPool), gigabytes(memory.PagedPool), gigabytes(memory.NonpagedPool), gigabytes(poolLine))
 	if err := raiseFleetWake(stateDir, "memory", "restart", told); err != nil {
 		return "", "the CEO could not be told: " + err.Error()
@@ -200,6 +200,9 @@ func (s *Service) stopForRestart(ctx context.Context, memory Memory, signedIn ti
 		return paused, problem
 	}
 	summary = paused
+	if stopped := s.stopGateDaemon(ctx); stopped != "" {
+		summary += " " + stopped
+	}
 	if s.Options.EndHeavyRuns != nil {
 		ended, err := s.Options.EndHeavyRuns()
 		switch {

@@ -13,7 +13,8 @@ import (
 )
 
 // After a restart or sign-out, which end every terminal of the sign-in, the
-// supervisor brings the fleet back by itself: first the CEO, in its terminal,
+// supervisor brings the fleet back by itself: first the gate daemon, once,
+// and the CEO, in its terminal,
 // on its own conversation where that is small enough and on a new one where
 // not, then each goblin that was working, in its own
 // session, one at a time as memory allows. What it brings back is what the
@@ -33,6 +34,11 @@ type Comeback struct {
 	// supervisor ends it, and zero where it had not. Like a restart, that
 	// ended every terminal of the fleet, so what it ended comes back.
 	FleetEnded time.Time
+	// GateDaemon starts the gate daemon, which every goblin's gate needs,
+	// once, with a budget its startup finishes within, and returns once it
+	// answers or says why it did not start. Nil leaves the daemon to the
+	// first command that needs it.
+	GateDaemon func(ctx context.Context) error
 	// CEO brings the CEO back in its terminal after a restart or sign-out, on
 	// its own conversation where that is small enough and on a new one where
 	// not, and says why it did not come back.
@@ -76,8 +82,9 @@ const (
 )
 
 // comeBack takes the next step of the comeback checkMemory planned, at a
-// memory reading at or above the floor: the CEO first, then the next goblin
-// once memory and commit read
+// memory reading at or above the floor: the gate daemon's start and the CEO
+// first, then, once the gate daemon's start has ended, the next goblin once
+// memory and commit read
 // at or above the next-start mark twice in a row, hold, as SlotHold says it,
 // is empty, the performance cores have room and a launch has room, one at a
 // time. It reports whether anything still waits to come back, while which
@@ -95,7 +102,8 @@ func (s *Service) comeBack(memory Memory, w *fleetWakes, hold string) (bool, err
 	}
 	next := slices.IndexFunc(record.Goblins, func(entry state.ComebackEntry) bool { return entry.State == state.ComebackWaiting })
 	isCEOWaiting := record.CEO != nil && record.CEO.State == state.ComebackWaiting
-	if !isCEOWaiting && next < 0 {
+	isGateWaiting := comeback.GateDaemon != nil && record.GateDaemon != nil && record.GateDaemon.State == state.ComebackWaiting
+	if !isCEOWaiting && next < 0 && !isGateWaiting {
 		return false, nil
 	}
 	// The CEO comes back whatever the processors and the heavy line do; a
@@ -104,6 +112,14 @@ func (s *Service) comeBack(memory Memory, w *fleetWakes, hold string) (bool, err
 	// the heavy line keeps for its next test run, as a start does (#1926).
 	isBusy := !isCEOWaiting && (s.processorsBusy() != "" || hold != "")
 	s.starts.Lock()
+	// The gate daemon starts once, before any goblin comes back to need it:
+	// started by each goblin's first gate command instead, two starts on
+	// 2026-12-02 were cut off partway through their startup (#3206).
+	if isGateWaiting && !s.isGateComingBack {
+		s.isGateComingBack = true
+		go s.bringGateDaemonBack(comeback)
+		s.notify()
+	}
 	if s.starting != "" || len(s.changing) > 0 || s.isCEOComingBack {
 		s.starts.Unlock()
 		return true, nil
@@ -115,7 +131,7 @@ func (s *Service) comeBack(memory Memory, w *fleetWakes, hold string) (bool, err
 		s.notify()
 		return true, nil
 	}
-	if w.MemoryAbove < 2 || isBusy {
+	if isGateWaiting || w.MemoryAbove < 2 || isBusy {
 		s.starts.Unlock()
 		return true, nil
 	}
@@ -198,6 +214,13 @@ func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 		return state.Comeback{}, false, fmt.Errorf("nothing comes back after a restart: %w", err)
 	}
 	record := state.Comeback{SignedIn: since, SignInBegan: s.signedIn, Planned: now}
+	// What ended every terminal ended the gate daemon too, or a restart
+	// did, which no-mistakes' own start at sign-in does not always undo:
+	// on 2026-12-02 its task exited 1 at sign-in. A daemon that runs
+	// already comes back at once.
+	if s.Options.Comeback.GateDaemon != nil {
+		record.GateDaemon = &state.ComebackEntry{ID: state.ComebackGateDaemon, State: state.ComebackWaiting}
+	}
 	// What ran in the sign-in before this one says so in two places that do
 	// not outlast each other: its host's record, which the host removes when
 	// its terminal's program ends first, as a restart can end it, and the
@@ -257,6 +280,32 @@ func (s *Service) planComeback(now time.Time) (state.Comeback, bool, error) {
 		record.Goblins = append(record.Goblins, entry)
 	}
 	return record, true, state.WriteComeback(directory, record)
+}
+
+// bringGateDaemonBack starts the gate daemon and records how it went. One
+// that did not start is recorded with the reason, which the CEO is told; the
+// goblins come back all the same, and the first gate command that needs the
+// daemon starts it.
+func (s *Service) bringGateDaemonBack(comeback *Comeback) {
+	directory := s.Store.Home.State
+	startErr := comeback.GateDaemon(context.Background())
+	s.comeback.Lock()
+	record, err := state.ReadComeback(directory)
+	if err == nil && record.GateDaemon != nil {
+		entry := record.GateDaemon
+		entry.State, entry.Reason, entry.At = state.ComebackBack, "", time.Now().UTC()
+		if startErr != nil {
+			entry.State, entry.Reason = state.ComebackStopped, startErr.Error()
+			err = raiseFleetWake(directory, "check", state.ComebackGateDaemon, "The gate daemon did not start when Code Goblins came back: "+startErr.Error()+". The goblins come back all the same, and the first gate command that needs the daemon starts it.")
+		}
+		err = errors.Join(err, state.WriteComeback(directory, record))
+	}
+	s.comeback.Unlock()
+	s.starts.Lock()
+	s.isGateComingBack = false
+	s.starts.Unlock()
+	s.reportComeback(err)
+	s.runAsked()
 }
 
 // bringCEOBack brings the CEO back and records how it went.
@@ -354,14 +403,15 @@ func (s *Service) reportComeback(err error) {
 	s.notify()
 }
 
-// comebackView is the comeback the board shows: the CEO and the goblins this
-// sign-in's comeback brings back, or nil when it brings none.
+// comebackView is the comeback the board shows: the gate daemon, the CEO and
+// the goblins this sign-in's comeback brings back, or nil when it brings
+// none.
 func (s *Service) comebackView() *state.Comeback {
 	if s.Options.Comeback == nil || s.Options.Example {
 		return nil
 	}
 	record, err := state.ReadComeback(s.Store.Home.State)
-	if err != nil || record.CEO == nil && len(record.Goblins) == 0 {
+	if err != nil || record.GateDaemon == nil && record.CEO == nil && len(record.Goblins) == 0 {
 		return nil
 	}
 	return &record

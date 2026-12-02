@@ -1,6 +1,7 @@
 package supervisor
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -291,6 +292,41 @@ func TestARestartStopsShortWhenAGoblinDoesNotPause(t *testing.T) {
 		t.Errorf("a second press after the restart stopped short = %d %s, want it to try again", code, body)
 	}
 	awaitRestartState(t, s, "stopped")
+}
+
+// Restart PC asks the gate daemon to stop its own runs after every working
+// goblin paused and before the heavy line's runs end. Left running into
+// Windows' shutdown, on 2026-12-02 it started git while Windows ended its
+// agents and tests, which Windows answered with the "did not start
+// correctly" popups and the runs failed (#3206). The CEO is told what came
+// of the ask.
+func TestRestartPCStopsTheGateDaemonBeforeItEndsTheHeavyLinesRuns(t *testing.T) {
+	// Arrange
+	s, h, log, _ := restartBoard(t, 8*gigabyte)
+	hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+	s.Options.StopGateDaemon = func(context.Context) (bool, error) {
+		log.add("stop the gate daemon")
+		return true, nil
+	}
+
+	// Act
+	askTheBoard(t, s, "POST", "/api/pc/restart", "{}", nil)
+	select {
+	case <-log.restarted:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("Windows was never restarted: %v", log.recorded())
+	}
+	awaitRestartState(t, s, "restarting")
+
+	// Assert
+	events := log.recorded()
+	if want := []string{"pause first-goblin", "stop the gate daemon", "end the heavy line's runs", "restart Windows"}; !slices.Equal(events[1:], want) {
+		t.Errorf("the restart did %v, want the CEO told, then %v", events, want)
+	}
+	pending, err := wake.Pending(h.State)
+	if err != nil || len(pending) != 2 || pending[1].Detail != "The PC restarts now. Paused for the restart: first-goblin. The gate daemon stopped its own runs, so each gate run parked at a decision still waits there. Ended in the machine's heavy line: go test ./... in C:\\work, task first-goblin (pid 4242)." {
+		t.Errorf("the CEO's queue = %+v, %v, want it told the gate daemon stopped", pending, err)
+	}
 }
 
 // Restart PC is for pools past the line: under it the press is refused with
