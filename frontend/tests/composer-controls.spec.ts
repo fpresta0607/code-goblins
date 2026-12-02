@@ -141,8 +141,10 @@ test.describe("while he dictates", () => {
 
       for (const who of ["CEO", "goblin"] as const) {
         test(`the ${who}'s row lies inside the box with its usage pies, its recording control and every button whole`, async ({ page }) => {
-          // Arrange: a session whose usage is known.
+          // Arrange: a session whose usage is known, its week read just now,
+          // since the board holds a reading fresh for an hour.
           const name = who === "CEO" ? "CEO" : NAME;
+          await page.clock.install({ time: new Date(WEEK.read_at) });
           await open(page, snapshot({ subscriptions: [WEEK] }), "rebase onto main", { ...PAGE, usage: USAGE });
           if (who === "CEO") await page.keyboard.press("Control+Alt+1");
           else await openGoblin(page);

@@ -40,9 +40,8 @@ const (
 )
 
 // gateHomeMoveLock is the file in the home's state that one move of the
-// gate's home holds for its whole run, whichever gate home it reads, so a
-// move the board or a terminal starts while another runs waits on it.
-const gateHomeMoveLock = "gate-home-move.lock"
+// gate's home holds for its whole run (gatehome.MoveLock).
+const gateHomeMoveLock = gatehome.MoveLock
 
 // gateDaemon is no-mistakes' daemon of one gate home, each command run with
 // that home as NM_HOME and without no-mistakes' own update check, which runs

@@ -55,6 +55,10 @@ type copyPlan struct {
 	leftovers []string
 	aside     string
 	isAside   bool
+	// isMarked says the leftovers are the copy an earlier move left, which
+	// its marker names: a copy of the home that the home holds newer, which
+	// a failed move removes rather than puts back (#3025).
+	isMarked bool
 	// made are the places the copy made in target, the links it made again
 	// among them, which a failed move removes.
 	made []string
@@ -112,7 +116,14 @@ func planCopy(old, target, devDrive string, now time.Time) (*copyPlan, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The marker is set aside last, so a set-aside that fails partway leaves
+	// it beside what stayed, and the janitor and the next move still know
+	// that copy.
+	if i := slices.Index(plan.leftovers, moveMarker); i >= 0 {
+		plan.leftovers = append(slices.Delete(plan.leftovers, i, i+1), moveMarker)
+	}
 	_, markerErr := os.Lstat(filepath.Join(target, moveMarker))
+	plan.isMarked = markerErr == nil
 	if len(plan.leftovers) > 0 && len(plan.kept) == 0 && markerErr != nil {
 		return nil, fmt.Errorf("gate home: %s already holds %s, and no link of %s leads there, so the move does not copy over it; nothing moved", target, plan.leftovers[0], old)
 	}
@@ -134,10 +145,15 @@ func (p *copyPlan) setAside() error {
 	return nil
 }
 
-// restore puts the leftovers back where they were.
+// restore puts the leftovers back where they were, all but an earlier
+// move's copy, which goes: putting it back left a second copy of the gate's
+// home on the Dev Drive that every failed move kept (#3025).
 func (p *copyPlan) restore() error {
 	if !p.isAside {
 		return nil
+	}
+	if p.isMarked {
+		return removeTree(p.aside)
 	}
 	var errs []error
 	for _, relative := range p.leftovers {
