@@ -17,7 +17,9 @@ const pullRequestFields = `number url title headRefName headRefOid baseRefName i
 
 const listPullRequestsQuery = `query($owner:String!,$name:String!,$base:String,$head:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,baseRefName:$base,headRefName:$head,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{` + pullRequestFields + `}}}}`
 
-const viewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFields + `}}}`
+// ViewPullRequestQuery reads one pull request with its state and merge
+// readiness, for the callers that judge a head's check rollup themselves.
+const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFields + `}}}`
 
 // GraphPullRequest is a pull request as GitHub's GraphQL API gives the
 // fields pullRequestFields selects.
@@ -235,7 +237,7 @@ func viewPullRequest(ctx context.Context, github *githubapi.Client, url string) 
 			PullRequest *GraphPullRequest `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	if err := github.GraphQL(ctx, viewPullRequestQuery, map[string]any{"owner": parts[0], "name": parts[1], "number": number}, &data); err != nil {
+	if err := github.GraphQL(ctx, ViewPullRequestQuery, map[string]any{"owner": parts[0], "name": parts[1], "number": number}, &data); err != nil {
 		return GraphPullRequest{}, err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil {

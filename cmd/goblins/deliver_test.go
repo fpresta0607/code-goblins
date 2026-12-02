@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -238,14 +239,21 @@ type prMergeRunner struct {
 	origins map[string]string
 }
 
-// ServeHTTP answers the merge queue read GitHub's API serves.
+// ServeHTTP answers the two GraphQL reads of a pull request the merge makes,
+// the production gate's and the merge queue's, with one pull request that holds
+// the fields of both.
 func (r *prMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	path := strings.TrimPrefix(request.URL.RequestURI(), "/")
 	r.asked = append(r.asked, request.Method+" "+path)
-	switch {
-	case request.Method != http.MethodPost || path != "graphql":
+	if request.Method != http.MethodPost || path != "graphql" {
 		githubtest.Refuse(w, http.StatusNotFound, "Not Found")
-	case r.queueExit != 0:
+		return
+	}
+	query, _, err := githubtest.Query(request)
+	switch {
+	case err != nil:
+		githubtest.Refuse(w, http.StatusBadRequest, err.Error())
+	case r.queueExit != 0 && query == mergeQueueQuery:
 		githubtest.Refuse(w, http.StatusBadGateway, "Bad Gateway")
 	default:
 		labels, labelled := []any{}, []any{}
@@ -255,10 +263,19 @@ func (r *prMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request) 
 		for _, name := range r.labelled {
 			labelled = append(labelled, map[string]any{"label": map[string]any{"name": name}})
 		}
-		githubtest.Answer(w, map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
-			"isMergeQueueEnabled": r.queue, "isInMergeQueue": r.queued,
-			"labels": map[string]any{"nodes": labels}, "timelineItems": map[string]any{"nodes": labelled},
-		}}})
+		body := r.viewStdout
+		if body == "" {
+			body = prMergeHeadJSON
+		}
+		var view map[string]any
+		if err := json.Unmarshal([]byte(body), &view); err != nil {
+			githubtest.Refuse(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		pullRequest := githubtest.PullRequestNode(view)
+		pullRequest["isMergeQueueEnabled"], pullRequest["isInMergeQueue"] = r.queue, r.queued
+		pullRequest["labels"], pullRequest["timelineItems"] = map[string]any{"nodes": labels}, map[string]any{"nodes": labelled}
+		githubtest.Answer(w, map[string]any{"repository": map[string]any{"pullRequest": pullRequest}})
 	}
 }
 
@@ -466,8 +483,8 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 	if exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", "", ""); exit != 0 {
 		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
 	}
-	if len(runner.requests) != 2 || !slices.Equal(runner.asked, []string{"POST graphql"}) {
-		t.Errorf("ran %v and asked GitHub's API %q, want the proof and the merge run and the merge queue asked", runner.requests, runner.asked)
+	if len(runner.requests) != 1 || !slices.Equal(runner.asked, []string{"POST graphql", "POST graphql"}) {
+		t.Errorf("ran %v and asked GitHub's API %q, want the merge run and the proof and the merge queue asked", runner.requests, runner.asked)
 	}
 	if !runner.ran("gh", "pr", "merge", "https://github.com/o/r/pull/13", "--merge", "--match-head-commit", prMergeHeadOID) {
 		t.Errorf("merge was not SHA-pinned: %v", runner.requests)
@@ -478,8 +495,8 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 // beside its newer run's: goblins pr merge merges on the newer run's success
 // and refuses on its failure, whatever the older run concluded (#2228).
 func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
-	job := func(run, id int, conclusion string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","status":"COMPLETED","conclusion":%q,"detailsUrl":"https://github.com/fpresta0607/code-goblins/actions/runs/%d/job/%d"}`, conclusion, run, id)
+	job := func(run int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowRunId":%d,"event":"pull_request","status":"COMPLETED","conclusion":%q}`, run, conclusion)
 	}
 	cases := []struct {
 		name      string
@@ -487,8 +504,8 @@ func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
 		wantExit  int
 		wantMerge bool
 	}{
-		{"an older failed run and a newer green run merge", job(100, 1000, "FAILURE") + "," + job(200, 2000, "SUCCESS"), 0, true},
-		{"an older green run and a newer failed run do not", job(100, 1000, "SUCCESS") + "," + job(200, 2000, "FAILURE"), 1, false},
+		{"an older failed run and a newer green run merge", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 0, true},
+		{"an older green run and a newer failed run do not", job(100, "SUCCESS") + "," + job(200, "FAILURE"), 1, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -526,8 +543,8 @@ func TestPRMergeCommandReadsGitHubThroughTheRuntimesAPI(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
 	}
-	if !slices.Equal(runner.asked, []string{"POST graphql"}) {
-		t.Errorf("asked GitHub's API %q, want the merge queue asked through it", runner.asked)
+	if !slices.Equal(runner.asked, []string{"POST graphql", "POST graphql"}) {
+		t.Errorf("asked GitHub's API %q, want the proof and the merge queue asked through it", runner.asked)
 	}
 	if !runner.ran("gh", "pr", "merge", "https://github.com/o/r/pull/13", "--merge", "--match-head-commit", prMergeHeadOID) {
 		t.Errorf("the merge did not run: %v", runner.requests)

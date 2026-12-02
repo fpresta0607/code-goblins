@@ -43,44 +43,55 @@ type mergeQueue struct {
 // around a queue the base requires is not a fallback. github asks it, and gh
 // does while it is nil, as apiFor leaves it for a pull request on another host.
 func readMergeQueue(ctx context.Context, pullRequest string, commands execx.Runner, github *githubapi.Client) (mergeQueue, error) {
-	repository, err := pullRequestRepository(pullRequest)
-	if err != nil {
-		return mergeQueue{}, err
+	var data struct {
+		Repository struct {
+			PullRequest *struct {
+				IsMergeQueueEnabled bool `json:"isMergeQueueEnabled"`
+				IsInMergeQueue      bool `json:"isInMergeQueue"`
+				train.GraphPullRequest
+			} `json:"pullRequest"`
+		} `json:"repository"`
 	}
-	owner, name, _ := strings.Cut(repository, "/")
-	parsed, err := url.Parse(pullRequest)
-	if err != nil {
-		return mergeQueue{}, err
-	}
-	number, err := strconv.Atoi(path.Base(strings.Trim(parsed.Path, "/")))
-	if err != nil {
-		return mergeQueue{}, fmt.Errorf("%s is not a pull request's URL, so its number cannot be read", pullRequest)
-	}
-	var read struct {
-		Data struct {
-			Repository struct {
-				PullRequest *struct {
-					IsMergeQueueEnabled bool `json:"isMergeQueueEnabled"`
-					IsInMergeQueue      bool `json:"isInMergeQueue"`
-					train.GraphPullRequest
-				} `json:"pullRequest"`
-			} `json:"repository"`
-		} `json:"data"`
-	}
-	if github != nil {
-		err = github.GraphQL(ctx, mergeQueueQuery, map[string]any{"owner": owner, "name": name, "number": number}, &read.Data)
-	} else {
-		var answer string
-		if answer, err = ghText(ctx, commands, "api", "graphql", "-f", "query="+mergeQueueQuery, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number)); err == nil {
-			err = json.Unmarshal([]byte(answer), &read)
-		}
-	}
-	if err != nil {
+	if err := queryPullRequest(ctx, pullRequest, mergeQueueQuery, commands, github, &data); err != nil {
 		return mergeQueue{}, fmt.Errorf("GitHub did not say whether %s's base requires a merge queue: %w", pullRequest, err)
 	}
-	found := read.Data.Repository.PullRequest
+	found := data.Repository.PullRequest
 	if found == nil {
 		return mergeQueue{}, errors.New("GitHub did not find " + pullRequest + " to say whether its base requires a merge queue")
 	}
 	return mergeQueue{IsRequired: found.IsMergeQueueEnabled, IsQueued: found.IsInMergeQueue, HasCarriedHold: found.PullRequest().HasCarriedHold}, nil
+}
+
+// queryPullRequest asks query, which takes $owner, $name and $number, of the
+// pull request at pullRequest and decodes the answer's data into data. github
+// asks it, and gh does while it is nil, as apiFor leaves it for a pull request
+// on another host.
+func queryPullRequest(ctx context.Context, pullRequest, query string, commands execx.Runner, github *githubapi.Client, data any) error {
+	repository, err := pullRequestRepository(pullRequest)
+	if err != nil {
+		return err
+	}
+	owner, name, _ := strings.Cut(repository, "/")
+	parsed, err := url.Parse(pullRequest)
+	if err != nil {
+		return err
+	}
+	number, err := strconv.Atoi(path.Base(strings.Trim(parsed.Path, "/")))
+	if err != nil {
+		return fmt.Errorf("%s is not a pull request's URL, so its number cannot be read", pullRequest)
+	}
+	if github != nil {
+		return github.GraphQL(ctx, query, map[string]any{"owner": owner, "name": name, "number": number}, data)
+	}
+	answer, err := ghText(ctx, commands, "api", "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
+	if err != nil {
+		return err
+	}
+	var read struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(answer), &read); err != nil {
+		return err
+	}
+	return json.Unmarshal(read.Data, data)
 }

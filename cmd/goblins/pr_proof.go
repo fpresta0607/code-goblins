@@ -2,16 +2,13 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/githubapi"
 	"github.com/fpresta0607/code-goblins/internal/train"
 )
 
@@ -30,78 +27,41 @@ type prProof struct {
 	CrossRepository bool
 }
 
-type prProofCheckView struct {
-	TypeName     string `json:"__typename"`
-	Name         string `json:"name"`
-	WorkflowName string `json:"workflowName"`
-	Context      string `json:"context"`
-	Status       string `json:"status"`
-	State        string `json:"state"`
-	TargetURL    string `json:"targetUrl"`
-	DetailsURL   string `json:"detailsUrl"`
-	Conclusion   string `json:"conclusion"`
-}
-
 // prProofChecks is a head's check rollup less the workflows' draft job's
 // check, which reads whether the pull request is a draft and tests nothing
 // (train.DraftStateCheck): it neither proves a head nor refuses one. It is
-// also less every check run that a newer run of the same check supersedes: a
-// reopened pull request, or one whose merge ref GitHub recomputed after the
-// base moved, starts a new run on the same head, and the older run's jobs stay
-// in the rollup, so only a check's newest run judges the head (#2228).
-type prProofChecks []prProofCheckView
-
-func (c *prProofChecks) UnmarshalJSON(data []byte) error {
-	var rollup []prProofCheckView
-	if err := json.Unmarshal(data, &rollup); err != nil {
-		return err
-	}
-	rollup = slices.DeleteFunc(rollup, func(check prProofCheckView) bool {
-		return check.TypeName == "CheckRun" && check.Name == train.DraftStateCheck
+// also less every check run that a newer pull_request run of the same check
+// supersedes: a reopened pull request, or one whose merge ref GitHub recomputed
+// after the base moved, starts a new run on the same head, and the older run's
+// jobs stay in the rollup (#2228).
+//
+// Only pull_request runs order each other. The newest one tested the newest
+// merge ref, while a push or a workflow_dispatch run on the same head tested
+// something else, so its green says nothing of a pull_request run's failure.
+// Two jobs of one run can share a name, as matrix jobs do, so a run is never
+// compared with itself. A check run that does not meet all of that stays
+// judged.
+func prProofChecks(rollup []train.GraphCheck) []train.GraphCheck {
+	rollup = slices.DeleteFunc(slices.Clone(rollup), func(check train.GraphCheck) bool {
+		return check.Kind == "CheckRun" && check.Name == train.DraftStateCheck
 	})
 	all := slices.Clone(rollup)
-	*c = slices.DeleteFunc(rollup, func(check prProofCheckView) bool {
-		return slices.ContainsFunc(all, check.isSupersededBy)
+	return slices.DeleteFunc(rollup, func(check train.GraphCheck) bool {
+		return slices.ContainsFunc(all, func(other train.GraphCheck) bool { return isSupersededBy(check, other) })
 	})
-	return nil
 }
 
-// actionsJobPath matches the path of a check run's detailsUrl, which names the
-// workflow run and the job within it.
-var actionsJobPath = regexp.MustCompile(`^/[^/]+/[^/]+/actions/runs/(\d+)/job/(\d+)$`)
-
-// actionsOrder reads the workflow run id and the job id from a check run's
-// detailsUrl. Run ids grow in creation order, so the newest run tested the
-// newest merge ref, and a re-run of an older run's job keeps its older run id.
-// A check run whose detailsUrl does not name a job cannot be ordered.
-func (c prProofCheckView) actionsOrder() (run, job uint64, isOrdered bool) {
-	parsed, err := url.Parse(c.DetailsURL)
-	if err != nil {
-		return 0, 0, false
-	}
-	match := actionsJobPath.FindStringSubmatch(parsed.Path)
-	if match == nil {
-		return 0, 0, false
-	}
-	run, runErr := strconv.ParseUint(match[1], 10, 64)
-	job, jobErr := strconv.ParseUint(match[2], 10, 64)
-	return run, job, runErr == nil && jobErr == nil
-}
-
-// isSupersededBy reports whether other is a newer run of the same check run,
-// which a workflow and a job name identify. A check run that cannot be ordered
-// is never superseded and never supersedes: it stays judged, as it was before
-// the rollup was read by run.
-func (c prProofCheckView) isSupersededBy(other prProofCheckView) bool {
-	if c.TypeName != "CheckRun" || other.TypeName != "CheckRun" || c.WorkflowName != other.WorkflowName || c.Name != other.Name {
+// isSupersededBy reports whether other is a later pull_request run of the same
+// check as check, which a workflow name and a job name identify. Run ids grow
+// in creation order, so a strictly higher one is a later run.
+func isSupersededBy(check, other train.GraphCheck) bool {
+	run, otherRun := check.CheckSuite.WorkflowRun, other.CheckSuite.WorkflowRun
+	if check.Kind != "CheckRun" || other.Kind != "CheckRun" || run == nil || otherRun == nil {
 		return false
 	}
-	run, job, isOrdered := c.actionsOrder()
-	otherRun, otherJob, isOtherOrdered := other.actionsOrder()
-	if !isOrdered || !isOtherOrdered {
-		return false
-	}
-	return otherRun > run || (otherRun == run && otherJob > job)
+	return run.Event == "pull_request" && otherRun.Event == "pull_request" &&
+		check.WorkflowName() == other.WorkflowName() && check.Name == other.Name &&
+		otherRun.DatabaseID > run.DatabaseID
 }
 
 type prProofCheck struct {
@@ -111,38 +71,24 @@ type prProofCheck struct {
 	IsRateLimited bool
 }
 
-type prProofView struct {
-	State          string        `json:"state"`
-	IsDraft        bool          `json:"isDraft"`
-	Mergeable      string        `json:"mergeable"`
-	ReviewDecision string        `json:"reviewDecision"`
-	HeadRefOID     string        `json:"headRefOid"`
-	Checks         prProofChecks `json:"statusCheckRollup"`
-	Author         struct {
-		Login string `json:"login"`
-	} `json:"author"`
-	BaseRefName       string `json:"baseRefName"`
-	IsCrossRepository bool   `json:"isCrossRepository"`
-}
-
 // verifyPRReady turns a human convention ("make sure CI is green") into a
 // fail-closed delivery invariant. It returns the exact verified head commit so
-// the merge can be pinned to the evidence that was inspected.
-func verifyPRReady(ctx context.Context, url string, commands execx.Runner) (prProof, error) {
-	res, err := commands.Run(ctx, execx.Request{Name: "gh", Args: []string{
-		"pr", "view", url,
-		"--json", "state,isDraft,mergeable,reviewDecision,headRefOid,statusCheckRollup,author,baseRefName,isCrossRepository",
-	}})
-	if err != nil {
+// the merge can be pinned to the evidence that was inspected. It reads the pull
+// request through GitHub's GraphQL API, which names the workflow run and its
+// event behind each check run, and github asks it, and gh does while it is nil,
+// as apiFor leaves it for a pull request on another host.
+func verifyPRReady(ctx context.Context, url string, commands execx.Runner, github *githubapi.Client) (prProof, error) {
+	var data struct {
+		Repository struct {
+			PullRequest *train.GraphPullRequest `json:"pullRequest"`
+		} `json:"repository"`
+	}
+	if err := queryPullRequest(ctx, url, train.ViewPullRequestQuery, commands, github, &data); err != nil {
 		return prProof{}, fmt.Errorf("production gate: inspect PR: %w", err)
 	}
-	if res.ExitCode != 0 {
-		return prProof{}, fmt.Errorf("production gate: gh pr view exited %d: %s", res.ExitCode, strings.TrimSpace(string(res.Stderr)))
-	}
-
-	var view prProofView
-	if err := json.Unmarshal(res.Stdout, &view); err != nil {
-		return prProof{}, fmt.Errorf("production gate: decode PR evidence: %w", err)
+	view := data.Repository.PullRequest
+	if view == nil {
+		return prProof{}, errors.New("production gate: GitHub did not find the PR")
 	}
 	if view.State != "OPEN" {
 		return prProof{}, fmt.Errorf("production gate: PR state is %s, want OPEN", emptyAs(view.State, "unknown"))
@@ -162,16 +108,20 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner) (prPr
 	if view.ReviewDecision == "REVIEW_REQUIRED" {
 		return prProof{}, errors.New("production gate: required review is still pending")
 	}
-	if strings.TrimSpace(view.HeadRefOID) == "" {
+	if strings.TrimSpace(view.HeadRefOid) == "" {
 		return prProof{}, errors.New("production gate: PR head commit is missing")
 	}
-	if len(view.Checks) == 0 {
+	if view.PullRequest().IsCheckRollupIncomplete {
+		return prProof{}, errors.New("production gate: the PR's check rollup is incomplete, so a failing check may be unread; refusing an unverified merge")
+	}
+	checks := prProofChecks(view.Rollup())
+	if len(checks) == 0 {
 		return prProof{}, errors.New("production gate: PR exposes no status checks; refusing an unverified merge")
 	}
 
 	hasRun := false
 	var rateLimited []string
-	for _, check := range view.Checks {
+	for _, check := range checks {
 		normalized, err := normalizePRCheck(check)
 		if err != nil {
 			return prProof{}, err
@@ -208,11 +158,11 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner) (prPr
 		return prProof{}, errors.New("production gate: no check ran on the PR's head, every one was skipped or neutral; refusing an unverified merge")
 	}
 
-	return prProof{HeadRefOID: view.HeadRefOID, Checks: len(view.Checks) - len(rateLimited), RateLimited: rateLimited, Author: view.Author.Login, BaseRefName: view.BaseRefName, CrossRepository: view.IsCrossRepository}, nil
+	return prProof{HeadRefOID: view.HeadRefOid, Checks: len(checks) - len(rateLimited), RateLimited: rateLimited, Author: view.Author.Login, BaseRefName: view.BaseRefName, CrossRepository: view.IsCrossRepository}, nil
 }
 
-func normalizePRCheck(check prProofCheckView) (prProofCheck, error) {
-	switch check.TypeName {
+func normalizePRCheck(check train.GraphCheck) (prProofCheck, error) {
+	switch check.Kind {
 	case "CheckRun":
 		return prProofCheck{Name: check.Name, Status: check.Status, Conclusion: check.Conclusion}, nil
 	case "StatusContext":
@@ -231,11 +181,11 @@ func normalizePRCheck(check prProofCheckView) (prProofCheck, error) {
 	case "":
 		return prProofCheck{}, fmt.Errorf("production gate: status check rollup entry is missing __typename (%s)", rollupEvidence(check))
 	default:
-		return prProofCheck{}, fmt.Errorf("production gate: unsupported status check type %q (%s)", check.TypeName, rollupEvidence(check))
+		return prProofCheck{}, fmt.Errorf("production gate: unsupported status check type %q (%s)", check.Kind, rollupEvidence(check))
 	}
 }
 
-func rollupEvidence(check prProofCheckView) string {
+func rollupEvidence(check train.GraphCheck) string {
 	return fmt.Sprintf("name=%q context=%q status=%q state=%q conclusion=%q", check.Name, check.Context, check.Status, check.State, check.Conclusion)
 }
 

@@ -2,18 +2,36 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/githubtest"
+	"github.com/fpresta0607/code-goblins/internal/train"
 )
 
 type proofRunner struct {
 	stdout string
 	exit   int
 	err    error
+}
+
+// proofPullRequest answers GitHub's GraphQL read of a pull request with stdout,
+// a pull request in the shape gh pr view printed it, as GraphQL gives it.
+type proofPullRequest struct {
+	stdout string
+}
+
+// proofGHRunner answers gh api graphql with the same, for a pull request read
+// without a GitHub client.
+type proofGHRunner struct {
+	stdout string
+	args   [][]string
 }
 
 const vercelStatusContextJSON = `{"__typename":"StatusContext","context":"Vercel","startedAt":"2026-09-12T21:54:33Z","state":"SUCCESS","targetUrl":"https://vercel.com/siqstack-llc/siqshift/HmkjwsSpLBbfinmpmLtU9arpEUFf"}`
@@ -25,9 +43,30 @@ func (r proofRunner) Run(_ context.Context, req execx.Request) (execx.Result, er
 	return execx.Result{ExitCode: r.exit, Stdout: []byte(r.stdout), Stderr: []byte("gh failed")}, r.err
 }
 
+func (r proofPullRequest) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	githubtest.Answer(w, r.answer())
+}
+
+func (r proofPullRequest) answer() map[string]any {
+	var view map[string]any
+	if err := json.Unmarshal([]byte(r.stdout), &view); err != nil {
+		panic(err)
+	}
+	return map[string]any{"repository": map[string]any{"pullRequest": githubtest.PullRequestNode(view)}}
+}
+
+func (r *proofGHRunner) Run(_ context.Context, req execx.Request) (execx.Result, error) {
+	if req.Name != "gh" || len(req.Args) < 2 || req.Args[0] != "api" || req.Args[1] != "graphql" {
+		return execx.Result{}, errors.New("unexpected command")
+	}
+	r.args = append(r.args, req.Args)
+	answer, err := json.Marshal(map[string]any{"data": proofPullRequest{stdout: r.stdout}.answer()})
+	return execx.Result{Stdout: answer}, err
+}
+
 func TestVerifyPRReadyAcceptsOnlyGreenTerminalEvidence(t *testing.T) {
-	r := proofRunner{stdout: readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"NEUTRAL"},{"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED"}`)}
-	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", r)
+	r := proofPullRequest{stdout: readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"NEUTRAL"},{"__typename":"CheckRun","name":"docs","status":"COMPLETED","conclusion":"SKIPPED"}`)}
+	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(r))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +76,7 @@ func TestVerifyPRReadyAcceptsOnlyGreenTerminalEvidence(t *testing.T) {
 }
 
 func TestVerifyPRReadyAcceptsObservedVercelStatusContext(t *testing.T) {
-	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(vercelStatusContextJSON)})
+	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(vercelStatusContextJSON)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +87,7 @@ func TestVerifyPRReadyAcceptsObservedVercelStatusContext(t *testing.T) {
 
 func TestVerifyPRReadyAcceptsMixedCheckRunsAndStatusContexts(t *testing.T) {
 	checks := `{"__typename":"CheckRun","name":"verify","status":"COMPLETED","conclusion":"SUCCESS"},` + vercelStatusContextJSON
-	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(checks)})
+	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(checks)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +109,8 @@ func TestVerifyPRReadyRefusesNonSuccessfulCheckRuns(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := proofRunner{stdout: readyPRView(tc.check)}
-			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", r)
+			r := proofPullRequest{stdout: readyPRView(tc.check)}
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(r))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v, want %q", err, tc.want)
 			}
@@ -93,7 +132,7 @@ func TestVerifyPRReadyRefusesNonSuccessfulStatusContexts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			check := `{"__typename":"StatusContext","context":"Vercel","state":"` + tc.state + `"}`
-			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(check)})
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(check)}))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v, want %q", err, tc.want)
 			}
@@ -103,7 +142,7 @@ func TestVerifyPRReadyRefusesNonSuccessfulStatusContexts(t *testing.T) {
 
 func TestVerifyPRReadyValidatesEveryMixedRollupEntry(t *testing.T) {
 	checks := vercelStatusContextJSON + `,{"__typename":"CheckRun","name":"verify","status":"COMPLETED","conclusion":"FAILURE"}`
-	_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(checks)})
+	_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(checks)}))
 	if err == nil || !strings.Contains(err.Error(), "verify concluded FAILURE") {
 		t.Fatalf("err=%v", err)
 	}
@@ -120,7 +159,7 @@ func TestVerifyPRReadyRefusesUnknownRollupShapes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(tc.check)})
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(tc.check)}))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err=%v, want %q", err, tc.want)
 			}
@@ -129,8 +168,8 @@ func TestVerifyPRReadyRefusesUnknownRollupShapes(t *testing.T) {
 }
 
 func TestVerifyPRReadyRefusesUnverifiedPR(t *testing.T) {
-	r := proofRunner{stdout: `{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"","headRefOid":"abc123","statusCheckRollup":[]}`}
-	_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", r)
+	r := proofPullRequest{stdout: `{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"","headRefOid":"abc123","statusCheckRollup":[]}`}
+	_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(r))
 	if err == nil || !strings.Contains(err.Error(), "no status checks") {
 		t.Fatalf("err=%v", err)
 	}
@@ -143,7 +182,7 @@ func TestVerifyPRReadyRefusesDraftConflictAndRequestedChanges(t *testing.T) {
 		`{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"CHANGES_REQUESTED","headRefOid":"abc","statusCheckRollup":[{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}]}`,
 	}
 	for _, view := range views {
-		if _, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: view}); err == nil {
+		if _, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: view})); err == nil {
 			t.Fatalf("expected refusal for %s", view)
 		}
 	}
@@ -164,7 +203,7 @@ func TestVerifyPRReadyRefusesARollupInWhichNoCheckRan(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Act
-			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(checks)})
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(checks)}))
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), "no check ran") {
@@ -182,7 +221,7 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 	checks := `{"__typename":"CheckRun","name":"draft state","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`
 
 	// Act
-	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(checks)})
+	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(checks)}))
 
 	// Assert
 	if err != nil || proof.Checks != 1 {
@@ -192,28 +231,35 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 
 // A reopened pull request, or one whose merge ref GitHub recomputed after the
 // base moved, starts a new pull_request run on the same head, and the older
-// run's jobs stay in the head's rollup. Only each check's newest run judges the
-// head (#2228).
+// run's jobs stay in the head's rollup. Only each check's newest pull_request
+// run judges the head (#2228). A push or a workflow_dispatch run tested
+// something else, and sibling jobs of one run can share a name, so neither
+// hides another run's or job's failure.
 func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 	// Arrange
-	check := func(workflow string, run, job int, conclusion string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":%q,"status":"COMPLETED","conclusion":%q,"detailsUrl":"https://github.com/o/r/actions/runs/%d/job/%d"}`, workflow, conclusion, run, job)
+	check := func(workflow, name, event string, run int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":%q,"workflowRunId":%d,"event":%q,"status":"COMPLETED","conclusion":%q}`, name, workflow, run, event, conclusion)
 	}
+	const job = "test (macos-latest)"
 	cases := []struct {
 		name   string
 		checks string
 		want   string
 	}{
-		{"a newer run's success supersedes an older run's failure", check("go", 100, 1000, "FAILURE") + "," + check("go", 200, 2000, "SUCCESS"), ""},
-		{"a newer run's failure is not hidden by an older run's success", check("go", 100, 1000, "SUCCESS") + "," + check("go", 200, 2000, "FAILURE"), "test (macos-latest) concluded FAILURE"},
-		{"a re-run of an older run's job never supersedes a newer run", check("go", 100, 3000, "SUCCESS") + "," + check("go", 200, 2000, "FAILURE"), "test (macos-latest) concluded FAILURE"},
-		{"a later attempt of the same run supersedes an earlier one", check("go", 200, 2000, "FAILURE") + "," + check("go", 200, 2500, "SUCCESS"), ""},
-		{"the same job name in another workflow is another check", `{"__typename":"CheckRun","name":"test","workflowName":"go","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/100/job/1000"},{"__typename":"CheckRun","name":"test","workflowName":"install","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/2000"}`, "test concluded FAILURE"},
+		{"a newer pull_request run's success supersedes an older one's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), ""},
+		{"a newer pull_request run's failure is not hidden by an older one's success", check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 200, "FAILURE"), job + " concluded FAILURE"},
+		{"a newer push run's success does not hide an older pull_request run's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "push", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"a newer workflow_dispatch run's success does not hide an older pull_request run's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "workflow_dispatch", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"an older push run's failure is not hidden by a newer pull_request run's success", check("go", job, "push", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"sibling jobs of one run with one name are both judged, the failed one first", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 100, "SUCCESS"), job + " concluded FAILURE"},
+		{"sibling jobs of one run with one name are both judged, the failed one last", check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 100, "FAILURE"), job + " concluded FAILURE"},
+		{"the same job name in another workflow is another check", check("go", "test", "pull_request", 100, "FAILURE") + "," + check("install", "test", "pull_request", 200, "SUCCESS"), "test concluded FAILURE"},
+		{"a check run of no workflow is never superseded", `{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"SUCCESS"}`, "scan concluded FAILURE"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Act
-			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(tc.checks)})
+			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(tc.checks)}))
 
 			// Assert
 			if tc.want != "" {
@@ -226,6 +272,60 @@ func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 				t.Fatalf("proof=%+v err=%v, want the head proved by the one check's newest run", proof, err)
 			}
 		})
+	}
+}
+
+// A rollup GitHub gave only a page of may hold a failed check on a page not
+// read, so the gate fails closed on one, and on one that does not say whether
+// it is complete.
+func TestVerifyPRReadyRefusesAnIncompleteRollup(t *testing.T) {
+	// Arrange
+	view := strings.Replace(readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`), `"state":"OPEN"`, `"state":"OPEN","isCheckRollupIncomplete":true`, 1)
+	cases := map[string]func(contexts map[string]any){
+		"more pages follow":        func(map[string]any) {},
+		"the page info is missing": func(contexts map[string]any) { delete(contexts, "pageInfo") },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				answer := proofPullRequest{stdout: view}.answer()
+				node := answer["repository"].(map[string]any)["pullRequest"].(map[string]any)
+				commit := node["commits"].(map[string]any)["nodes"].([]any)[0].(map[string]any)["commit"].(map[string]any)
+				change(commit["statusCheckRollup"].(map[string]any)["contexts"].(map[string]any))
+				githubtest.Answer(w, answer)
+			})
+
+			// Act
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(handler))
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), "production gate: the PR's check rollup is incomplete") {
+				t.Fatalf("err=%v, want a refusal of the incomplete rollup", err)
+			}
+		})
+	}
+}
+
+// A pull request on another host has no GitHub client, so gh asks the same
+// query and its answer is judged the same.
+func TestVerifyPRReadyReadsThroughGHWhenThereIsNoGitHubClient(t *testing.T) {
+	// Arrange
+	runner := &proofGHRunner{stdout: readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`)}
+
+	// Act
+	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/7", runner, nil)
+
+	// Assert
+	if err != nil || proof.HeadRefOID != "abc123" || proof.Checks != 1 {
+		t.Fatalf("proof=%+v err=%v", proof, err)
+	}
+	if len(runner.args) != 1 {
+		t.Fatalf("gh ran %v, want one gh api graphql", runner.args)
+	}
+	for _, want := range []string{"query=" + train.ViewPullRequestQuery, "owner=o", "name=r", "number=7"} {
+		if !slices.Contains(runner.args[0], want) {
+			t.Fatalf("gh ran %v, want %q among its arguments", runner.args[0], want)
+		}
 	}
 }
 
@@ -257,7 +357,7 @@ func TestVerifyPRReadyCountsARateLimitedDeployAsNotRunNeverAsFailed(t *testing.T
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Act
-			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", proofRunner{stdout: readyPRView(tc.checks)})
+			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(tc.checks)}))
 
 			// Assert
 			if tc.want != "" {

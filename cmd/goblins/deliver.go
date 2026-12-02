@@ -400,7 +400,7 @@ func runPRMerge(args []string, stdout, stderr io.Writer, commands execx.Runner, 
 		return 1
 	}
 	github = apiFor(url, github)
-	proof, err := verifyPRReady(ctx, url, commands)
+	proof, err := verifyPRReady(ctx, url, commands, github)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
