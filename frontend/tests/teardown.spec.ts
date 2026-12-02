@@ -19,7 +19,7 @@ test("paused, resumed, stopped and restarted cards leave Windows teardown to the
     }
   });
   await openBoardPastFirstRun(page);
-  await expect(page.getByRole("region", { name: "Paused", exact: true })).not.toContainText("released");
+  await expect(page.getByRole("region", { name: "Waiting", exact: true })).not.toContainText("released");
   for (const phase of ["paused", "working", "stopped", "restarted"]) {
     const card = page.locator(".task-card").filter({ hasText: `${phase} teardown fixture` });
     await expect(card).toBeVisible();

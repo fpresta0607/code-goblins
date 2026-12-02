@@ -13,7 +13,7 @@ import { nodeStatus, statusPhase, taskColumn } from "./workflow.ts";
 // with one link on its card, its panel, its canvas node and its train's card.
 // The Overlord, 2026-10-16: "paused does it means youre on the bench to be
 // resumed". A goblin paused until its pull request merges is on the bench:
-// it reads Paused, in Paused, and its chip still says where its pull request
+// it reads Paused, waits in Tasks, and its chip still says where its pull request
 // stands.
 const REPO = "https://github.com/o/code-goblins";
 const PR = REPO + "/pull/512";
@@ -46,7 +46,7 @@ const surfaces = ({ task, trains }: { task: Task; trains: MergeTrain[] }) => ({
   chip: pullRequestTest(task, trains),
 });
 
-test("a goblin whose pull request rides a merge train reads the train's state with the train's link, and paused it reads Paused with the train on its chip", () => {
+test("a goblin whose pull request rides a merge train reads the train's state with the train's link, and paused it reads Paused, waiting in Tasks, with the train on its chip", () => {
   const testing = train("testing", "riding");
   const chip = { text: "Testing", tone: "pending", url: TRAIN_PR, tip: "CI tests #512", isOnTrain: true };
   assert.deepEqual(surfaces(board(sid(checks("passed")), [testing])), { status: "Landing on a train", phase: "pr-pending", column: "In progress", line: "", chip });
@@ -54,7 +54,7 @@ test("a goblin whose pull request rides a merge train reads the train's state wi
     ["paused until its pull request merges", pausedUntilMerge(checks("passed")), "Paused until PR #512 merges"],
     ["paused until its CI run on the pull request finishes", pausedForCI(checks("passed")), "Paused until CI finishes"],
   ] as const) {
-    assert.deepEqual(surfaces(board(goblin, [testing])), { status: "Paused", phase: "paused", column: "Paused", line: "", chip }, name);
+    assert.deepEqual(surfaces(board(goblin, [testing])), { status: "Paused", phase: "paused", column: "Tasks", line: "", chip }, name);
     assert.equal(cardStatus(board(goblin, [testing])), card, name);
   }
 });
@@ -101,19 +101,19 @@ test("a goblin waiting on its own CI reads Landing, or what broke, and its chip 
   }
 });
 
-test("a goblin paused until its pull request merges is on the bench: Paused, in Paused, and its panel says what resumes it", () => {
+test("a goblin paused until its pull request merges is on the bench: Paused, waiting in Tasks, and its panel says what resumes it", () => {
   const paused = board(pausedUntilMerge());
-  assert.deepEqual(surfaces(paused), { status: "Paused", phase: "paused", column: "Paused", line: "", chip: undefined });
+  assert.deepEqual(surfaces(paused), { status: "Paused", phase: "paused", column: "Tasks", line: "", chip: undefined });
   assert.equal(cardStatus(paused), "Paused until PR #512 merges");
   assert.match(taskSummary(paused.task, [paused.task]).details.join(" "), /It resumes by itself when PR #512 merges\./);
   // Its pause being taken and its resume under way are on the bench too.
-  for (const phase of ["pausing", "resuming"]) assert.equal(surfaces(board(pausedUntilMerge({ phase }))).column, "Paused", phase);
+  for (const phase of ["pausing", "resuming"]) assert.equal(surfaces(board(pausedUntilMerge({ phase }))).column, "Tasks", phase);
 });
 
 // The Overlord, 2026-10-08: "paused is completely stopped terminals for
-// memory reasons". Paused holds a goblin stopped for memory, by the floor or
+// memory reasons". Paused marks a goblin stopped for memory, by the floor or
 // by the CEO, or by his own Pause, and nothing else.
-test("a pause for memory reads as paused, in the Paused section, with no line under its status", () => {
+test("a pause for memory reads as paused, waiting in Tasks, with no line under its status", () => {
   for (const [name, pause] of [
     ["the memory floor in the middle of work", { reason: "memory", until: "" }],
     ["his own pause", { reason: "overlord", until: "" }],
@@ -125,7 +125,7 @@ test("a pause for memory reads as paused, in the Paused section, with no line un
     const read = surfaces(paused);
 
     // Assert
-    assert.equal(read.column, "Paused", name);
+    assert.equal(read.column, "Tasks", name);
     assert.equal(read.phase, "paused", name);
     assert.equal(read.status, "Paused", name);
     assert.equal(read.line, "", name);
@@ -134,10 +134,10 @@ test("a pause for memory reads as paused, in the Paused section, with no line un
   }
   // A pause with no condition, from before conditions were kept, needs his
   // Resume as his own does.
-  assert.equal(taskColumn(board(sid({ phase: "paused", lifecycle: { ...lifecycle({}), pause: undefined } })).task), "Paused");
+  assert.equal(taskColumn(board(sid({ phase: "paused", lifecycle: { ...lifecycle({}), pause: undefined } })).task), "Tasks");
 });
 
-test("every pause is on the bench, in Paused, whatever resumes it", () => {
+test("every pause is on the bench, waiting in Tasks, whatever resumes it", () => {
   for (const [name, pause] of [
     ["a wait on another task", { reason: "dependency", until: "task:cg-other" }],
     ["a wait on another goblin's pull request", { reason: "dependency", until: "pr:" + REPO + "/pull/600" }],
@@ -148,7 +148,7 @@ test("every pause is on the bench, in Paused, whatever resumes it", () => {
   ] as const) {
     for (const phase of ["paused", "pausing", "resuming"]) {
       const read = surfaces(board(sid({ phase, lifecycle: lifecycle(pause), ...checks("passed") })));
-      assert.equal(read.column, "Paused", name + ", " + phase);
+      assert.equal(read.column, "Tasks", name + ", " + phase);
     }
     assert.equal(surfaces(board(sid({ phase: "paused", lifecycle: lifecycle(pause) }))).phase, "paused", name);
   }

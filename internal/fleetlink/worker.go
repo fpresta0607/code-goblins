@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -87,7 +88,9 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 // when it cannot tell, which leaves the task's own start to say why, and
 // Spawn runs this home's own goblins with args, as its supervisor starts a
 // queued task, for a task placed on it, whose brief it keeps under DataDir
-// and whose record StateDir holds.
+// and whose record StateDir holds. Report, given tasks it started for the
+// board that the board follows, with when each was placed, says how each
+// stands here, by id, leaving out one it cannot say yet.
 type Worker struct {
 	Dir      string
 	DataDir  string
@@ -95,32 +98,43 @@ type Worker struct {
 	Read     func() Reading
 	Admit    func() (string, error)
 	Spawn    func(ctx context.Context, args []string) (string, error)
+	Report   func(started map[string]time.Time) (map[string]Report, error)
 	Now      func() time.Time
 	Caller   *http.Client
 	mu       sync.Mutex
 	answer   beatAnswer
 	running  string
+	// board is the fingerprint of the board this home works for now: a
+	// task it took for another board is not this one's.
+	board string
 }
+
+// errUntold marks what kept this machine, once the board heard its beat,
+// from telling the board how the tasks it started for it stand.
+var errUntold = errors.New("this machine could not say how its tasks stand")
 
 // Run beats now and every beatEvery until ctx ends, while this home works
 // for a board, so it joins without a restart. It says each new failure
-// once, and when the board hears it again.
+// once, and when it clears.
 func (w *Worker) Run(ctx context.Context, say func(string)) {
 	tick := time.NewTicker(beatEvery)
 	defer tick.Stop()
-	last := ""
+	last, cleared := "", ""
 	for {
-		problem := ""
-		if err := w.Beat(ctx); err != nil {
-			problem = err.Error()
+		problem, clears := "", ""
+		switch err := w.Beat(ctx); {
+		case errors.Is(err, errUntold):
+			problem, clears = "link: "+err.Error(), "link: this machine says how its tasks stand again"
+		case err != nil:
+			problem, clears = "link: the board did not hear this machine: "+err.Error(), "link: the board hears this machine again"
 		}
 		switch {
 		case problem != "" && problem != last:
-			say("link: the board did not hear this machine: " + problem)
+			say(problem)
 		case problem == "" && last != "":
-			say("link: the board hears this machine again")
+			say(cleared)
 		}
-		last = problem
+		last, cleared = problem, clears
 		select {
 		case <-ctx.Done():
 			return
@@ -131,7 +145,8 @@ func (w *Worker) Run(ctx context.Context, say func(string)) {
 
 // Beat tells the board this home works for how it stands, takes the next
 // task waiting for it once it starts no other, and starts the task it took.
-// A home that works for no board does nothing.
+// A home that works for no board does nothing. A report or record of this
+// home that fails once the board heard the beat is said as errUntold.
 func (w *Worker) Beat(ctx context.Context) error {
 	data, err := fsx.ReadFile(filepath.Join(w.Dir, boardFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -144,7 +159,10 @@ func (w *Worker) Beat(ctx context.Context) error {
 	if err := json.Unmarshal(data, &paired); err != nil {
 		return fmt.Errorf("the board this machine works for cannot be read; run goblins join with a new link: %w", err)
 	}
-	call, err := w.beatCall()
+	w.mu.Lock()
+	w.board = fingerprint(paired.Key)
+	w.mu.Unlock()
+	call, reportErr, err := w.beatCall()
 	if err != nil {
 		return err
 	}
@@ -165,7 +183,7 @@ func (w *Worker) Beat(ctx context.Context) error {
 			return fmt.Errorf("the board's answer names the task %q of the project %q, which this machine cannot take", placement.ID, placement.Project)
 		}
 	}
-	for _, id := range answer.Waiting {
+	for _, id := range slices.Concat(answer.Waiting, answer.Following) {
 		if state.ValidTaskID(id) != nil {
 			return fmt.Errorf("the board's answer names %q, which is not a task's name", id)
 		}
@@ -173,25 +191,53 @@ func (w *Worker) Beat(ctx context.Context) error {
 	w.mu.Lock()
 	w.answer = answer
 	w.mu.Unlock()
-	return w.startTaken()
+	if err := errors.Join(w.startTaken(), reportErr); err != nil {
+		return fmt.Errorf("%w: %w", errUntold, err)
+	}
+	return nil
 }
 
 // beatCall is how this home stands, the waiting task it takes when it
-// starts no other and its start check finds room, and how the starts of the
-// tasks the board last said it took went. A start check that finds no room
-// takes nothing, so the task waits on the board for room here rather than
-// fails.
-func (w *Worker) beatCall() (beatCall, error) {
-	call := beatCall{Reading: w.Read()}
+// starts no other and its start check finds room, how the starts of the
+// tasks the board last said it took went, and how the tasks it started that
+// the board follows stand. A start check that finds no room takes nothing,
+// so the task waits on the board for room here rather than fails. A report
+// that cannot be read leaves the beat to go without it, and is said as
+// reportErr.
+func (w *Worker) beatCall() (call beatCall, reportErr error, err error) {
+	call = beatCall{Reading: w.Read()}
+	started, reportErr, err := w.standing(&call)
+	if err != nil || w.Report == nil || len(started) == 0 {
+		return call, reportErr, err
+	}
+	reports, err := w.Report(started)
+	if err != nil {
+		return call, errors.Join(reportErr, err), nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(started)) {
+		if report, isReported := reports[id]; isReported {
+			report.ID, report.PlacedAt = id, started[id]
+			call.Reports = append(call.Reports, report)
+		}
+	}
+	return call, reportErr, nil
+}
+
+// standing adds to call how the starts of the tasks the board last said
+// this home took went, and the waiting task it takes when it starts no
+// other and its start check finds room, and returns when each task it
+// started that the board follows was placed. A record that cannot be read
+// leaves its task out, and is said as unread.
+func (w *Worker) standing(call *beatCall) (started map[string]time.Time, unread error, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	isBusy := w.running != ""
 	for _, placement := range w.answer.Taken {
 		record, err := w.took(placement)
-		if err != nil {
-			return beatCall{}, err
-		}
 		switch {
+		case err != nil:
+			unread = errors.Join(unread, fmt.Errorf("this machine's record of %s cannot be read: %w", placement.ID, err))
+			isBusy = true
 		case record == nil || !record.IsDone:
 			isBusy = true
 		default:
@@ -205,23 +251,46 @@ func (w *Worker) beatCall() (beatCall, error) {
 			call.Take = w.answer.Waiting[:1]
 		}
 	}
-	return call, nil
+	started = map[string]time.Time{}
+	for _, id := range w.answer.Following {
+		record, err := w.record(id)
+		if err != nil {
+			unread = errors.Join(unread, fmt.Errorf("this machine's record of %s cannot be read: %w", id, err))
+			continue
+		}
+		if record != nil && record.IsDone && record.Error == "" {
+			started[id] = record.PlacedAt
+		}
+	}
+	return started, unread, nil
 }
 
 // tookDir holds, in a home that works for a board, one record for each task
 // placed on it that it took, so it starts each once.
 const tookDir = "took"
 
-// tookRecord is how the start of a task this home took went.
+// tookRecord is how the start of a task this home took went, and the
+// fingerprint of the board it took it for.
 type tookRecord struct {
 	PlacedAt time.Time `json:"placed_at"`
 	IsDone   bool      `json:"done"`
 	Error    string    `json:"error,omitempty"`
+	Board    string    `json:"board"`
 }
 
 // took is this home's record of placement, or nil before it took it.
 func (w *Worker) took(placement Placement) (*tookRecord, error) {
-	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, placement.ID+".json"))
+	record, err := w.record(placement.ID)
+	if record == nil || !record.PlacedAt.Equal(placement.PlacedAt) {
+		return nil, err
+	}
+	return record, nil
+}
+
+// record is this home's record of the last placement of task id it took
+// for the board it works for now, or nil.
+func (w *Worker) record(id string) (*tookRecord, error) {
+	data, err := fsx.ReadFile(filepath.Join(w.Dir, tookDir, id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -232,7 +301,7 @@ func (w *Worker) took(placement Placement) (*tookRecord, error) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, err
 	}
-	if !record.PlacedAt.Equal(placement.PlacedAt) {
+	if record.Board != w.board {
 		return nil, nil
 	}
 	return &record, nil
@@ -240,14 +309,15 @@ func (w *Worker) took(placement Placement) (*tookRecord, error) {
 
 // startTaken starts the task the board says this home took, once: a start
 // a stop of this home cut short counts as started when the task's record
-// is here, and failed otherwise.
+// is here, and failed otherwise. A task whose record cannot be read is
+// left alone, which standing says.
 func (w *Worker) startTaken() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, placement := range w.answer.Taken {
 		record, err := w.took(placement)
 		if err != nil {
-			return err
+			continue
 		}
 		switch {
 		case record != nil && record.IsDone:
@@ -309,8 +379,10 @@ func (w *Worker) spawn(placement Placement) (string, error) {
 	return w.Spawn(context.Background(), args)
 }
 
-// keep writes this home's record of the task id it took.
+// keep writes this home's record of the task id it took for the board it
+// works for. The caller holds w.mu.
 func (w *Worker) keep(id string, record tookRecord) error {
+	record.Board = w.board
 	data, err := json.Marshal(record)
 	if err != nil {
 		return err

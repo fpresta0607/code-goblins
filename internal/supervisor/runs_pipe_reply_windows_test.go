@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/fpresta0607/code-goblins/internal/afk"
+	"github.com/fpresta0607/code-goblins/internal/auth"
 )
 
 func replyPipe(t *testing.T, s *Service, ctx context.Context) (*os.File, <-chan struct{}) {
@@ -87,7 +88,8 @@ func TestEveryPipeReplySurvivesAClientThatReadsAfterTheHandlerReplies(t *testing
 			// Arrange
 			store, h := testStore(t)
 			_, identity, _, ceo := primaryFixture(t, store)
-			s := &Service{Store: store, Options: Options{CEO: ceo}, looks: make(chan chan struct{})}
+			t.Setenv(auth.StoreDirEnv, t.TempDir())
+			s := &Service{Store: store, Options: Options{CEO: ceo, Credentials: auth.OpenStore}, looks: make(chan chan struct{})}
 			asOverlordsTerminal(s)
 			now := time.Now().UTC()
 			question := Question{ID: "pipe-question", Identity: identity, Text: "Which store?", Options: []string{"SQLite", "Postgres"}, CreatedAt: now}

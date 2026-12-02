@@ -44,9 +44,9 @@ for (const [action, id, status] of [
   });
 }
 
-test("a Resume keeps the card where paused goblins sit while it resumes", () => {
+test("a Resume keeps the card in Tasks, where paused goblins wait, while it resumes", () => {
   const shown = withClicks(snapshot(7), new Map([["paused-one", { action: "resume", revision: null }]]));
-  assert.equal(card(shown, "paused-one").column, "Paused");
+  assert.equal(card(shown, "paused-one").column, "Tasks");
 });
 
 test("a snapshot with no click pending is drawn as it came", () => {

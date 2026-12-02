@@ -7,7 +7,7 @@ import { BRAND_MARKS } from "./brandMarks";
 import { Icon } from "./Icon";
 import { Notice } from "./notice";
 import { ownsTaskSession, sessionTitle } from "./lineageTree";
-import { ALREADY_FINISHED, harnessName, harnessTip, liveCeoSession, nodeStatus, personaFor, pullRequestBadge, pullRequestLabel, safePullRequest, waitingTarget } from "./workflow";
+import { ALREADY_FINISHED, harnessName, harnessTip, nodeStatus, personaFor, pullRequestBadge, pullRequestLabel, safePullRequest, waitingTarget } from "./workflow";
 import { reviewLine, waitingItems, type Item } from "./commandQueue";
 import { credentialAsk } from "./credentials";
 import { signInHeading } from "./browser-signins";
@@ -20,7 +20,7 @@ import { RestartPcButton } from "./restart-pc-button";
 import { UpdateCheckButton } from "./update-check-button";
 import { finishedEvidence, goblinName, taskSummary } from "./task-words";
 import { RawDetails } from "./raw-details";
-import { taskStatus } from "./task-status";
+import { ceoStatus, taskStatus } from "./task-status";
 import { PeopleRow } from "./people-row";
 import { TicketLink } from "./ticket-link";
 import { PullRequestTestLink } from "./pull-request-test-link";
@@ -64,7 +64,6 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
   const [feedback, showFeedback] = useClickFeedback();
   const ceo = !task && !node;
   const owner = !!task && ownsTaskSession(node, task);
-  const ceoSession = liveCeoSession(snapshot);
   // A queued task's title is its task line under the heading, so one with no
   // goblin named yet is headed by its id, never by its title twice (#1600).
   const title = ceo ? "CEO" : node ? sessionTitle(node, task) : task?.phase === "queued" && !task.goblin_name ? task.id : task ? goblinName(task) : "";
@@ -72,7 +71,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
   // A goblin's own panel reads its task's one status, as its card does; the
   // CEO and a child session read their sessions'.
   const { text: status, phase } = owner ? taskStatus(task, snapshot)
-    : ceo ? { text: nodeStatus({ id: "ceo", title, session: ceoSession, relation: "", status: snapshot.registration ? "Registration stale" : ceoSession ? undefined : "Supervising" }), phase: snapshot.registration ? "stale" : ceoSession?.runtime?.state || ceoSession?.phase || "working" }
+    : ceo ? ceoStatus(snapshot)
       : { text: nodeStatus({ id: title, title, task, session: node, relation: "" }, false, snapshot.tasks, trains), phase: node?.runtime?.state || node?.phase || "" };
   const harness = task?.harness || node?.harness || "";
   const engine = harness ? harnessTip(harness, task?.model || node?.model || "", task?.effort || "") : "";
@@ -129,6 +128,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
     {owner && task.phase === "queued" && <TaskAdjustment key={task.id} task={task} snapshot={snapshot} />}
     {goblinTask && <p className="panel-whole-name">{title} · {goblinTask}</p>}
     {engine && <p className="muted">{engine}</p>}
+    {owner && task.route_reason && <p className="muted">Why this model: {task.route_reason}</p>}
     {projectLine}{helper}{partOf}
     {!ceo && <p className={"panel-status plain-status phase-" + phase}><span className="status-dot" />{status}{awaitedLink}</p>}
     {evidence && <p className="muted">{evidence}</p>}

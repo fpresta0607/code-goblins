@@ -55,7 +55,7 @@ var gateCauses = []gateCause{
 // for a cause it had not woken for, names each cause, and files a new one
 // whose root is the gate's own code on the gate's repository. A cause the
 // sweep no longer finds is forgotten, so it wakes again when it comes back.
-// The fleet never removes anything in the gate's home: its own reaper does.
+// The fleet never removes a run's checkout from the gate's home: its own reaper does.
 func (s *Service) checkGateGrowth(w *fleetWakes, now time.Time) error {
 	record, err := janitor.ReadRecord(s.Store.Home.State)
 	if err != nil || record.Gate == nil || record.Gate.PastRetention == nil {
@@ -84,7 +84,7 @@ func (s *Service) checkGateGrowth(w *fleetWakes, now time.Time) error {
 		runs := cause.runs(past)
 		parts = append(parts, fmt.Sprintf("%d %s (the oldest last written %s ago)", runs.Count, cause.wakeText, durationText(now.Sub(runs.Oldest).Round(time.Hour))))
 	}
-	detail := fmt.Sprintf("gate_growth: the gate's home at %s holds %.1f GB and keeps completed runs' checkouts past its %s worktree.retention: %s. The fleet never removes anything in the gate's home.",
+	detail := fmt.Sprintf("gate_growth: the gate's home at %s holds %.1f GB and keeps completed runs' checkouts past its %s worktree.retention: %s. The fleet never removes a run's checkout from the gate's home.",
 		strings.Join(record.Gate.Folders, " and "), held, durationText(past.Retention), strings.Join(parts, "; "))
 	if err := raiseFleetWake(s.Store.Home.State, "disk", "gate-growth", detail); err != nil {
 		return err
