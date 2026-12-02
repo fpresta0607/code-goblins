@@ -3057,7 +3057,7 @@ A name the scope held before the card was filed is one the asker wants replaced,
 The card records those names when it is filed, so a filing is refused when the credential store cannot be opened or listed, and a card filed before the board recorded them takes the names it last found stored as held when the board loads it (#3127).
 A name stored after the card was filed, by any route, such as the card's own copied `goblins auth store` line, counts as done: its row shows stored outside the card, and saving the other key closes the card.
 When a save or a terminal's open finds every name the card asks for stored, it closes the card then as saved, as a save would, ends its goblin's wait, tells the CEO the names stored outside it, and is refused saying the card closed, so no open card is left with nothing to ask.
-No key was saved on such a card, so its task is granted no service: on a goblin's card the CEO's notice says so and gives the `goblins auth grant <task> <service>...` line for the services that read those keys, to run if the goblin needs them.
+The keys stored outside a card grant its task no service: on a goblin's card the CEO's notice says the keys stored outside it granted the task no service and gives the `goblins auth grant <task> <service>...` line for the services that read those keys, to run if the goblin needs them.
 While the request's terminal is open, its save is refused and it does not expire; it expires on the first check after the terminal ends.
 A name the project's scope already holds is replaced only when the save confirms it; otherwise the save is refused naming the names to confirm, and nothing is stored.
 Every refusal stores nothing and leaves the request open.

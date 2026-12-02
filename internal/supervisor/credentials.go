@@ -988,7 +988,7 @@ func (s *Service) heldNames(request CredentialRequest) (auth.Store, []string, er
 				if len(services) == 0 {
 					services = []string{"<service>"}
 				}
-				notice += "; no service was granted to " + updated.Task + ", since no key was saved on the card: if it needs these keys, grant them with goblins auth grant " + updated.Task + " " + strings.Join(services, " ")
+				notice += "; the keys stored outside it granted " + updated.Task + " no service: if it needs them, grant them with goblins auth grant " + updated.Task + " " + strings.Join(services, " ")
 			}
 			s.credentialNotice(updated, notice)
 			return nil, nil, credentialRefusal{status: http.StatusConflict, Message: "Every key this card asks for is stored now, so it closed."}

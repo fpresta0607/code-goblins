@@ -383,8 +383,8 @@ func TestCredentialRequestClosesOnceTheBoardFindsEveryKeyStoredOutsideIt(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pending) != 1 || !strings.Contains(pending[0].Detail, "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET stored for throwaway outside its card") || strings.Contains(pending[0].Detail, "still asks") {
-		t.Fatalf("wakes = %+v, want one telling the CEO both keys were stored outside the card and nothing expired", pending)
+	if len(pending) != 1 || !strings.Contains(pending[0].Detail, "STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET stored for throwaway outside its card") || strings.Contains(pending[0].Detail, "still asks") || strings.Contains(pending[0].Detail, "no service") {
+		t.Fatalf("wakes = %+v, want one telling the CEO both keys were stored outside the card, nothing expired and, with no task, no grant line", pending)
 	}
 }
 
