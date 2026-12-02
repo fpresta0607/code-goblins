@@ -21,9 +21,9 @@ import (
 const quitReport = "Paused for the quit: first-goblin. Ended 3 processes: 2 goblins.exe and 1 claude.exe. Free memory went from 3.0 GB to 19.0 GB, so 16.0 GB came back. When you open Code Goblins again, each goblin paused for the quit resumes where it stopped."
 
 // quitRuntime is a home whose supervisor, a stand-in process, runs at a
-// board that answers as it, and whose quit request does quit, which writes
-// what the quit did. Who may quit is the supervisor's own proof, tested
-// there.
+// board that answers as the supervisor its record names, and whose quit
+// request does quit, which writes what the quit did. Who may quit is the
+// supervisor's own proof, tested there.
 func quitRuntime(t *testing.T, quit func(h home.Home, board *exec.Cmd) error) (commandRuntime, home.Home, *int) {
 	t.Helper()
 	dir := t.TempDir()
@@ -37,11 +37,12 @@ func quitRuntime(t *testing.T, quit func(h home.Home, board *exec.Cmd) error) (c
 	}
 	t.Cleanup(func() { _ = board.Process.Kill(); _ = board.Wait() })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/alive" {
+		record, err := readBoardRecord(h.State)
+		if r.URL.Path != "/api/alive" || err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		_, _ = fmt.Fprintf(w, `{"pid":%d}`, board.Process.Pid)
+		_, _ = fmt.Fprintf(w, `{"pid":%d}`, record.PID)
 	}))
 	t.Cleanup(server.Close)
 	if err := writeBoardRecord(h.State, boardRecord{PID: board.Process.Pid, URL: server.URL}); err != nil {
@@ -88,19 +89,23 @@ func waitBriefly(t *testing.T) {
 // prints what ended and how much memory came back. A board that stops
 // answering while its supervisor runs, as one slow to answer on a machine
 // short of memory does, is still quitting: the supervisor stopped only once
-// its process has.
+// its process has, read as lock records read a process on each system. A
+// supervisor whose process could not be read before it was asked is never
+// taken for one that stopped.
 func TestGoblinsQuitPrintsWhatEndedAndHowMuchMemoryCameBack(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		isUnanswered bool
+		isUnread     bool
 	}{
 		{name: "a board that answers"},
 		{name: "a board that stops answering while its supervisor runs", isUnanswered: true},
+		{name: "a supervisor whose process could not be read before it was asked", isUnread: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
 			waitBriefly(t)
-			runtime, _, asks := quitRuntime(t, func(h home.Home, board *exec.Cmd) error {
+			runtime, h, asks := quitRuntime(t, func(h home.Home, board *exec.Cmd) error {
 				if c.isUnanswered {
 					if err := writeBoardRecord(h.State, boardRecord{PID: board.Process.Pid, URL: "http://127.0.0.1:1"}); err != nil {
 						return err
@@ -112,6 +117,20 @@ func TestGoblinsQuitPrintsWhatEndedAndHowMuchMemoryCameBack(t *testing.T) {
 				}()
 				return nil
 			})
+			if c.isUnread {
+				gone := lastingProgram(1)
+				if err := gone.Run(); err != nil {
+					t.Fatal(err)
+				}
+				record, err := readBoardRecord(h.State)
+				if err == nil {
+					record.PID = gone.Process.Pid
+					err = writeBoardRecord(h.State, record)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			// Act
 			exit, stdout, stderr := quitCommand(runtime)

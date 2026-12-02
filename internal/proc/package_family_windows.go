@@ -17,8 +17,9 @@ const packageFamilyLength = 64 + 1
 // PackageFamily is the family of the package process pid runs from, as a
 // program installed from the Microsoft Store runs from its own, or "" for one
 // that runs from none. A process that exited runs from none, and so does one
-// this user may not read, which runs as another account: WSL keeps each
-// user's distributions apart, so it runs from none of his.
+// this user may not read, or whose token he may not read, as Windows audio
+// runs: it runs as another account, and WSL keeps each user's distributions
+// apart, so it runs from none of his.
 func PackageFamily(pid int) (string, error) {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
@@ -34,7 +35,7 @@ func PackageFamily(pid int) (string, error) {
 	switch windows.Errno(code) {
 	case windows.ERROR_SUCCESS:
 		return windows.UTF16ToString(name), nil
-	case windows.APPMODEL_ERROR_NO_PACKAGE:
+	case windows.APPMODEL_ERROR_NO_PACKAGE, windows.ERROR_ACCESS_DENIED:
 		return "", nil
 	}
 	return "", fmt.Errorf("proc: read the package of process %d: %w", pid, windows.Errno(code))

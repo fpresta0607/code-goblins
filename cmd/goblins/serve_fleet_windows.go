@@ -70,7 +70,13 @@ func serveFleet(ctx context.Context, h home.Home, stderr io.Writer) (*supervisor
 		}
 	}()
 	fleet := &supervisor.Fleet{End: func(ctx context.Context) (supervisor.FleetEnd, error) {
-		return endFleet(ctx, h, owner)
+		return endFleet(ctx, h, owner, wslMachine{
+			processes:     proc.Processes,
+			arguments:     proc.Arguments,
+			packageOf:     proc.PackageFamily,
+			distributions: readWSLDistributions,
+			commands:      execx.OSRunner{},
+		})
 	}}
 	return fleet, ended, sync.OnceFunc(func() {
 		if err := owner.Release(); err != nil {
@@ -111,8 +117,9 @@ func adoptHosts(h home.Home) {
 }
 
 // endFleet ends every process of h's fleet but this supervisor, for a quit,
-// in the order docs/native-board.md#quitting gives.
-func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervisor.FleetEnd, error) {
+// in the order docs/native-board.md#quitting gives, reading and stopping its
+// WSL distributions through wsl.
+func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner, wsl wslMachine) (supervisor.FleetEnd, error) {
 	var end supervisor.FleetEnd
 	adoptHosts(h)
 	gateEnded, gateLeft := endGateDaemon(ctx, h)
@@ -123,13 +130,7 @@ func endFleet(ctx context.Context, h home.Home, owner *fleetjob.Owner) (supervis
 	if members, err := owner.Members(); err != nil {
 		end.Left = append(end.Left, "Every WSL distribution was left running, since the fleet's processes could not be read: "+err.Error()+".")
 	} else {
-		end.Left = append(end.Left, endFleetWSL(ctx, members, outside, wslMachine{
-			processes:     proc.Processes,
-			arguments:     proc.Arguments,
-			packageOf:     proc.PackageFamily,
-			distributions: readWSLDistributions,
-			commands:      execx.OSRunner{},
-		})...)
+		end.Left = append(end.Left, endFleetWSL(ctx, members, outside, wsl)...)
 	}
 	ended, err := owner.EndOthers(ctx)
 	end.Ended = slices.Concat(gateEnded, ended)
@@ -211,30 +212,31 @@ type wslDistributions struct {
 // endFleetWSL stops each WSL distribution a wsl.exe of the fleet runs in, one
 // among members, the fleet's job, or in outside, the trees of the hosts the
 // quit ends by their records, since ending that wsl.exe leaves its work
-// inside running. It leaves one a wsl.exe outside the fleet runs in too, one
-// whose package a program outside the fleet runs from, as the
-// distribution's own launcher does, and Docker Desktop's. It stops none when
-// what a wsl.exe runs in, what package a program runs from or WSL's record
-// of its distributions cannot be read, and says what it stopped and left.
+// inside running. Which of them is a wsl.exe, and what else runs, is read
+// from the machine's processes. It leaves one a wsl.exe outside the fleet
+// runs in too, one whose package a program outside the fleet runs from, as
+// the distribution's own launcher does, and Docker Desktop's. It stops none
+// when the machine's processes, what a wsl.exe runs in, what package a
+// program of this user runs from or WSL's record of its distributions cannot
+// be read, and says what it stopped and left.
 func endFleetWSL(ctx context.Context, members []proc.Entry, outside [][]proc.ServiceProcess, machine wslMachine) []string {
 	isFleet := map[int]bool{}
-	hasWSL := false
 	for _, member := range members {
 		isFleet[member.PID] = true
-		hasWSL = hasWSL || strings.EqualFold(member.ExeBase, "wsl.exe")
 	}
 	for _, tree := range outside {
 		for _, process := range tree {
 			isFleet[process.PID] = true
-			hasWSL = hasWSL || strings.EqualFold(process.ExeBase, "wsl.exe")
 		}
-	}
-	if !hasWSL {
-		return nil
 	}
 	running, err := machine.processes()
 	if err != nil {
-		return []string{"Every WSL distribution was left running, since the machine's processes could not be read: " + err.Error() + "."}
+		return []string{"No WSL distribution was stopped, since the machine's processes could not be read: " + err.Error() + "."}
+	}
+	if !slices.ContainsFunc(running, func(process proc.Entry) bool {
+		return isFleet[process.PID] && strings.EqualFold(process.ExeBase, "wsl.exe")
+	}) {
+		return nil
 	}
 	distributions, err := machine.distributions()
 	if err != nil {

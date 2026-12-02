@@ -10,6 +10,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
@@ -45,8 +46,11 @@ func runQuit(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		fmt.Fprintln(stdout, "Code Goblins is not running, so there is nothing to quit. If goblins stop left goblins running, open Code Goblins, then quit it.")
 		return 0
 	}
-	running := serveProcess{pid: record.PID}
-	running.start, _ = proc.StartTime(record.PID)
+	started, isStartRead := proc.StartTime(record.PID)
+	instance, instanceErr := lock.InstanceOf(record.PID)
+	hostname, _ := os.Hostname()
+	running := lock.Info{PID: record.PID, Start: started, Instance: instance, Hostname: hostname}
+	isIdentified := isStartRead && instanceErr == nil
 	asked := time.Now()
 	if err := runtime.quitRequest()(h); err != nil {
 		fmt.Fprintln(stderr, "goblins quit: "+err.Error())
@@ -57,7 +61,7 @@ func runQuit(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		fmt.Fprintln(stdout, "This terminal is one the fleet started, so it ends with the fleet. The desktop window says what ended.")
 	}
 	for deadline := asked.Add(quitWait); time.Now().Before(deadline); time.Sleep(quitLook) {
-		isStopped := !processIs(running)
+		isStopped := isIdentified && !running.Alive()
 		if quit, err := supervisor.ReadQuit(h.State); err == nil && quit.State == "ended" && quit.At.After(asked) {
 			fmt.Fprintln(stdout, quit.Report)
 			return 0

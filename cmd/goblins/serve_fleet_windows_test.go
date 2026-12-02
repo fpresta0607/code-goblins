@@ -555,13 +555,18 @@ func TestAQuitStopsOnlyTheWSLDistributionsTheFleetAloneUses(t *testing.T) {
 // under it, only while the process with that pid started before the pid was
 // recorded: one that started later took the pid of a daemon that ended, and
 // is another program, which the quit leaves running. A pid file that names
-// no process leaves the daemon running, and says so. The gate's home here is
-// the test's own, so no gate daemon of this machine is read or ended.
+// no process leaves the daemon running, and says so. A move of the gate's
+// home stops and starts the daemon itself, so the quit leaves it to the
+// move, and a daemon in the fleet's job ends with the rest of the job. The
+// gate's home here is the test's own, so no gate daemon of this machine is
+// read or ended.
 func TestAQuitEndsTheGateDaemonOnlyWhileItsRecordedPidIsTheDaemons(t *testing.T) {
 	for _, c := range []struct {
 		name        string
 		isLater     bool
 		isUnnamed   bool
+		isMoving    bool
+		isInFleet   bool
 		wantEnded   bool
 		wantSaidFor func(pid int) string
 	}{
@@ -572,12 +577,22 @@ func TestAQuitEndsTheGateDaemonOnlyWhileItsRecordedPidIsTheDaemons(t *testing.T)
 		{name: "a pid file that names no process", isUnnamed: true, wantSaidFor: func(int) string {
 			return "The gate daemon was left running, since its pid file could not be read: pipeline: the gate daemon's pid file names no process."
 		}},
+		{name: "a daemon a move of the gate's home holds", isMoving: true, wantSaidFor: func(int) string {
+			return "The gate's home is moving, so the quit left the gate daemon running for the move."
+		}},
+		{name: "a daemon in the fleet's job", isInFleet: true, wantSaidFor: func(int) string { return "" }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
 			gateRoot := t.TempDir()
 			t.Setenv(gatehome.Variable, gateRoot)
 			h := testHome(t)
+			if c.isMoving {
+				holdGateMove(t, h.State)
+			}
+			if c.isInFleet {
+				ownFleet(t, h.State)
+			}
 			daemon := hiddenLastingProgram(t)
 			agent := backgroundOf(t, daemon.pid)
 			pidFile := filepath.Join(gateRoot, "daemon.pid")
@@ -613,6 +628,145 @@ func TestAQuitEndsTheGateDaemonOnlyWhileItsRecordedPidIsTheDaemons(t *testing.T)
 				}
 			}
 		})
+	}
+}
+
+// holdGateMove holds the lock a move of the gate's home holds for its whole
+// run, as a move under way does, until the test ends.
+func holdGateMove(t *testing.T, stateDir string) {
+	t.Helper()
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(filepath.Join(stateDir, gateHomeMoveLock), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { held.Close() })
+	if err := windows.LockFileEx(windows.Handle(held.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, new(windows.Overlapped)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ownFleet makes this test's process the owner of the fleet of the home at
+// stateDir, as goblins serve makes its supervisor, so each process the test
+// starts after it runs in the fleet's job. The fleet is let go when the test
+// ends, so what the test started never ends with it.
+func ownFleet(t *testing.T, stateDir string) *fleetjob.Owner {
+	t.Helper()
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := fleetjob.Own(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := owner.Release(); err != nil {
+			t.Errorf("the test's fleet could not be let go: %v", err)
+		}
+	})
+	return owner
+}
+
+// The Overlord, 2026-12-01: a quit ends every process the fleet started. A
+// quit ends what runs in the fleet's job, and a goblin a stopped supervisor
+// left running, which no later fleet can take in, by its host's record with
+// every process under it: the WSL distribution that goblin's wsl.exe runs a
+// build in stops too, and the quit names a host whose record it could not
+// read as one that may still run. The goblin's wsl.exe is a stand-in the
+// machine's process list names wsl.exe, since a stand-in may not be a file
+// named for a Windows program (standin.IsWindowsProgram). The runner records
+// each wsl --terminate and runs none, and the gate's home is the test's own.
+func TestAQuitEndsTheFleetAndTheGoblinsAStoppedSupervisorLeftRunning(t *testing.T) {
+	// Arrange
+	t.Setenv(gatehome.Variable, t.TempDir())
+	h := testHome(t)
+	leftJob, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { windows.CloseHandle(leftJob) })
+	leftHost := hiddenLastingProgram(t)
+	inJob(t, leftJob, leftHost.pid)
+	leftWSL := backgroundOf(t, leftHost.pid)
+	writeHostRecord(t, h.State, host.Record{ID: "left", HostPID: leftHost.pid, Started: leftHost.start.Add(time.Second)})
+	if err := os.WriteFile(filepath.Join(h.State, "hosts", "broken.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner := ownFleet(t, h.State)
+	member := hiddenLastingProgram(t)
+	if isMember, err := fleetjob.Contains(h.State, member.pid); err != nil || !isMember {
+		t.Fatalf("the stand-in member is not in the fleet's job (in it: %t, %v)", isMember, err)
+	}
+	if err := fleetjob.Join(h.State, leftHost.pid, leftHost.start); err == nil {
+		t.Fatal("the goblin a stopped supervisor left joined the fleet, want it held in that supervisor's job")
+	}
+	isStandIn := map[int]bool{os.Getpid(): true, member.pid: true, leftHost.pid: true, leftWSL.pid: true}
+	runner := &gateDaemonRunner{}
+	machine := wslMachine{
+		processes: func() ([]proc.Entry, error) {
+			running, err := proc.Processes()
+			running = slices.DeleteFunc(running, func(process proc.Entry) bool { return !isStandIn[process.PID] })
+			for index := range running {
+				if running[index].PID == leftWSL.pid {
+					running[index].ExeBase = "wsl.exe"
+				}
+			}
+			return running, err
+		},
+		arguments: func(pid int) ([]string, error) {
+			if pid != leftWSL.pid {
+				return nil, errors.New("access is denied")
+			}
+			return []string{"wsl.exe", "-d", "Debian", "--", "make"}, nil
+		},
+		packageOf: func(int) (string, error) { return "", nil },
+		distributions: func() (wslDistributions, error) {
+			return wslDistributions{packages: map[string]string{"debian": ""}}, nil
+		},
+		commands: runner,
+	}
+
+	// Act
+	end, err := endFleet(context.Background(), h, owner, machine)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("endFleet: %v", err)
+	}
+	if len(runner.requests) != 1 || runner.requests[0].Name != "wsl.exe" || !slices.Equal(runner.requests[0].Args, []string{"--terminate", "Debian"}) {
+		t.Errorf("the quit ran %+v, want wsl --terminate Debian alone", runner.requests)
+	}
+	if !slices.Contains(end.Left, "Stopped the WSL distribution Debian, which only the fleet's programs used.") {
+		t.Errorf("the quit says it left %q, want it to say it stopped Debian", end.Left)
+	}
+	if !slices.ContainsFunc(end.Left, func(line string) bool {
+		return strings.HasPrefix(line, "The goblin host broken may still run, since its record could not be read: ")
+	}) {
+		t.Errorf("the quit says it left %q, want the host whose record could not be read", end.Left)
+	}
+	for name, process := range map[string]serveProcess{"the fleet's member": member, "the left goblin's host": leftHost, "its wsl.exe": leftWSL} {
+		if !slices.ContainsFunc(end.Ended, func(entry proc.Entry) bool { return entry.PID == process.pid }) {
+			t.Errorf("%s (pid %d) is not among those ended: %+v", name, process.pid, end.Ended)
+		}
+		if !awaitExit(process, 30*time.Second) {
+			t.Errorf("%s (pid %d) still runs after the quit", name, process.pid)
+		}
+	}
+}
+
+// inJob puts process pid in job, as a supervisor that stopped held its
+// goblins in a job of its own.
+func inJob(t *testing.T, job windows.Handle, pid int) {
+	t.Helper()
+	process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	if err := windows.AssignProcessToJobObject(job, process); err != nil {
+		t.Fatal(err)
 	}
 }
 

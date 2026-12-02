@@ -2360,7 +2360,8 @@ The daemon serves every home on the machine, so the runs another home has in it 
 Each WSL distribution that only the fleet's own `wsl.exe` ran in, one in the fleet's job or under a goblin's host the quit ends by its record, stops with `wsl --terminate`.
 One that a program outside Code Goblins runs in too is left running.
 So is one while a program outside Code Goblins runs from the package WSL records for it, as its own launcher, such as `ubuntu.exe` opened from the Start menu, does without a `wsl.exe`.
-Docker Desktop's own distributions are never stopped, and none is when what a `wsl.exe` runs in, what package a program runs from, WSL's record of its distributions or the default distribution cannot be read.
+Docker Desktop's own distributions are never stopped, and none is when the machine's processes, what a `wsl.exe` runs in, what package a program of the Overlord's account runs from, WSL's record of its distributions or the default distribution cannot be read.
+A program whose process or token his account may not read, as Windows audio's, runs as another account, and WSL keeps each account's distributions apart, so it runs from none of his packages.
 A service a distribution runs by itself, with no `wsl.exe` on Windows, cannot be told apart, so it stops with a distribution only the fleet's `wsl.exe` ran in.
 Then every other process in the fleet's job ends, the CEO's terminal among them.
 Last, each goblin's host that runs outside the fleet's job, as one a stopped supervisor left running, ends with every process under it, by its host record.

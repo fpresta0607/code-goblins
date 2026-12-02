@@ -142,3 +142,54 @@ func TestPackageFamilyOfAProcessFromNoPackageIsNone(t *testing.T) {
 		t.Errorf("PackageFamily(this test) = %q, %v, want none", family, err)
 	}
 }
+
+// A process whose token this user may not read runs as another account, as
+// Windows audio's does, so it runs from none of his packages: its package
+// reads as none, never as an error, which would leave every WSL distribution
+// a quit could stop running.
+func TestPackageFamilyOfAProcessWhoseTokenItMayNotReadIsNone(t *testing.T) {
+	// Arrange
+	pid := lastingUnder(t, 0)
+	refuseTokenQuery(t, pid)
+
+	// Act
+	family, err := proc.PackageFamily(pid)
+
+	// Assert
+	if err != nil || family != "" {
+		t.Errorf("PackageFamily of a process whose token may not be read = %q, %v, want none", family, err)
+	}
+}
+
+// refuseTokenQuery sets the security of the token of process pid to refuse
+// every account a read of it, as the token of another account's process
+// refuses this user.
+func refuseTokenQuery(t *testing.T, pid int) {
+	t.Helper()
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(process)
+	var token windows.Token
+	if err := windows.OpenProcessToken(process, windows.WRITE_DAC, &token); err != nil {
+		t.Fatal(err)
+	}
+	defer token.Close()
+	descriptor, err := windows.SecurityDescriptorFromString("D:(D;;0x8;;;WD)(A;;0xf01ff;;;WD)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := descriptor.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetSecurityInfo(windows.Handle(token), windows.SE_KERNEL_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+	var check windows.Token
+	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &check); err == nil {
+		check.Close()
+		t.Skip("this test process may read any token, as one with the debug privilege may, so a refused read cannot be staged")
+	}
+}
