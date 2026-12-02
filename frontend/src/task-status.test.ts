@@ -279,11 +279,11 @@ test("every phase and wait of a goblin reads one state, in its column, and only 
     ["done, its pull request merged with checks passed", done({ merged: true, ...checks("passed") }), {}, "Merged, verifying", "merged", "In progress"],
     ["delivered, its merge unverified", { phase: "done", report: "done", pr: PR }, {}, "Landing, waits to merge", "done", "In progress"],
     ["delivered, its pull request merged and unverified", { phase: "done", report: "done", pr: PR, merged: true }, {}, "Merged, verifying", "merged", "In progress"],
-    ["paused for memory", pause({ reason: "memory" }), {}, "Paused until memory frees", "paused", "Paused"],
-    ["paused by the Overlord", pause({ reason: "overlord" }), {}, "Paused until you resume it", "paused", "Paused"],
-    ["paused for the PC's restart", pause({ reason: "restart", until: "2026-11-02T08:00:00Z" }), {}, "Paused until after the restart", "paused", "Paused"],
-    ["paused until a goblin delivers", pause({ reason: "dependency", until: "task:nina-task" }), {}, "Paused until Nina delivers", "paused", "Paused"],
-    ["paused until a pull request merges", pause({ reason: "dependency", until: "pr:" + PR }), {}, "Paused until PR #512 merges", "paused", "Paused"],
+    ["paused for memory", pause({ reason: "memory" }), {}, "Paused until memory frees", "paused", "Tasks"],
+    ["paused by the Overlord", pause({ reason: "overlord" }), {}, "Paused until you resume it", "paused", "Tasks"],
+    ["paused for the PC's restart", pause({ reason: "restart", until: "2026-11-02T08:00:00Z" }), {}, "Paused until after the restart", "paused", "Tasks"],
+    ["paused until a goblin delivers", pause({ reason: "dependency", until: "task:nina-task" }), {}, "Paused until Nina delivers", "paused", "Tasks"],
+    ["paused until a pull request merges", pause({ reason: "dependency", until: "pr:" + PR }), {}, "Paused until PR #512 merges", "paused", "Tasks"],
   ];
 
   for (const [name, fields, extra, text, phase, column] of cases) {
@@ -296,7 +296,7 @@ test("every phase and wait of a goblin reads one state, in its column, and only 
     // Assert
     assert.deepEqual(status, { text, phase }, name);
     assert.equal(taskColumn(zane(snapshot)), column, name);
-    assert.equal(status.text.startsWith("Paused"), column === "Paused", name + ": only a stopped goblin reads Paused, and never under In progress");
+    assert.equal(status.text.startsWith("Paused"), phase === "paused" && column === "Tasks", name + ": only a stopped goblin reads Paused, and it waits in Tasks, never under In progress");
     assert.doesNotMatch(status.text, /memory$/, name + ": never the word memory alone");
   }
 });

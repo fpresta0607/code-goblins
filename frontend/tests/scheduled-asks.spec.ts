@@ -7,6 +7,10 @@ const asks = [
   { name: "weekly-audit", project: "code-goblins", ask: "Audit the backlog", schedule: "every 60 minutes", paused: true, next: "" },
 ];
 
+test.use({ timezoneId: "America/Chicago", locale: "en-US" });
+
+// The asks sit in Tasks' schedule list, a row each with its next run, and a
+// row opens the window that lists them in full (#3119).
 for (const width of [1440, 390, 320]) {
   test(`scheduled asks list each rule with its next and last run at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
@@ -14,7 +18,12 @@ for (const width of [1440, 390, 320]) {
     await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, scheduled_asks: asks });
     await page.goto("/");
     await page.getByRole("button", { name: "Board", exact: true }).click();
-    const opener = page.getByRole("button", { name: "Scheduled asks: 1 of 2 running", exact: true });
+    const schedule = page.getByRole("region", { name: "Tasks", exact: true }).getByRole("region", { name: "Scheduled", exact: true });
+    await expect(schedule.getByRole("heading")).toHaveText("Scheduled21 on · 1 paused");
+    const opener = schedule.getByRole("button", { name: /^pull-requests/ });
+    await expect(opener).toContainText("Next Mon 7:00 AM");
+    await expect(schedule.getByRole("button", { name: /^weekly-audit/ })).toContainText("Paused");
+    await expect(page.getByRole("button", { name: /^Scheduled asks/ })).toHaveCount(0);
     await opener.click();
     const panel = page.getByRole("dialog", { name: "Scheduled asks" });
     const rows = panel.getByRole("listitem");
@@ -36,10 +45,11 @@ for (const width of [1440, 390, 320]) {
   });
 }
 
-test("a board with no scheduled asks shows no button for them", async ({ page }) => {
+test("a board with nothing scheduled shows no schedule list", async ({ page }) => {
   await page.clock.install({ time: new Date(NOW) });
   await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, ceo_runs: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Board", exact: true }).click();
-  await expect(page.getByRole("button", { name: /^Scheduled asks/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Tasks", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Scheduled", exact: true })).toHaveCount(0);
 });

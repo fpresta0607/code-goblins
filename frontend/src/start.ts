@@ -273,7 +273,7 @@ export function nextInOrder(snapshot: Snapshot, now: number): NextUp | null {
   return queued.length ? { id: queued[0].id, text: nextChip(snapshot.memory), tone } : null;
 }
 
-// The Paused group top first, as its goblins resume: one resuming now or
+// The Waiting group top first, as its goblins resume: one resuming now or
 // whose Resume the Overlord clicked, which the supervisor takes before any
 // other; then each whose pause cleared or clears with memory, in his In
 // progress order, the order the supervisor resumes them in, so Next up is

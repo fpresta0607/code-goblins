@@ -158,8 +158,9 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
 .workspace.with-pane:has(.changes-section[open]) { grid-template-columns: minmax(290px, .9fr) 10px minmax(0, 1.1fr); }
 .canvas-region { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--glass-border); border-radius: var(--radius); box-shadow: inset 0 2px 18px #0009; background: linear-gradient(rgba(3, 5, 10, 0.4), rgba(3, 5, 10, 0.4)), url('/assets/goblin-workshop.webp') right bottom / cover; position: relative; }
 /* The board is a kanban: Tasks, In progress and Completed side by side, with
-   Paused inside In progress; stacked puts them one under another, as a narrow
-   board always does. Each column ends below its last card. */
+   Up next, Waiting and Scheduled inside Tasks; stacked puts them one under
+   another, as a narrow board always does. Each column ends below its last
+   card. */
 .task-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 22px; min-height: 100%; padding: 28px 24px; }
 .task-board.stacked { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; padding: 24px; }
 /* The CEO pinned above the columns is a plain bar, a card like the columns
@@ -175,9 +176,11 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
 .ceo-rest p { flex: 1; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .ceo-rest-portrait { display: grid; place-items: center; width: 56px; height: 56px; min-height: 56px; padding: 0; flex: none; border: 1px solid var(--glass-border); border-radius: 12px; background: var(--glass-bg), var(--hero-surface); }
 .ceo-rest-portrait .goblin-avatar { width: 48px; height: 48px; }
-/* Paused tasks sit inside In progress, after its working cards, under a thin
-   labelled divider, like a page break. */
-.paused-tasks { display: grid; gap: 16px; margin-top: 22px; }
+/* Tasks holds its groups one under another, Up next, then Waiting, then
+   Scheduled, each under a thin labelled divider, like a page break, while
+   another group shows. */
+.task-group { display: grid; gap: 16px; margin-top: 22px; }
+.task-queue-heading { margin-bottom: 16px; }
 .column-divider { display: flex; align-items: center; gap: 10px; margin: 0; color: #edf4f3; font: 700 1rem/1.3 var(--font-body); }
 .column-divider::before, .column-divider::after { content: ""; flex: 1; height: 1px; background: var(--glass-border-hover); }
 /* The first-run page: one card over the workshop, what is already set up,
@@ -1311,8 +1314,9 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .task-meters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; }
 .task-meters .memory { flex: 1 1 160px; min-width: 0; margin: 0; }
 @media (max-width: 40rem) {
-  .board-column:has(> .task-meters) { display: flex; flex-direction: column; }
-  .board-column > .task-meters { order: 1; margin: 14px 0 0; }
+  .board-column:has(.task-queue > .task-meters) { display: flex; flex-direction: column; }
+  .board-column .task-queue:has(> .task-meters) { display: contents; }
+  .board-column .task-queue > .task-meters { order: 1; margin: 14px 0 0; }
 }
 .subscription-dial { display: flex; align-items: center; gap: 6px; min-width: 96px; border-radius: var(--radius); cursor: help; }
 .subscription-dial:focus-visible { outline: var(--focus-ring); outline-offset: 3px; }
@@ -1359,7 +1363,7 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .ranked-item:hover, .ranked-item:focus-within { z-index: 3; }
 .ranked-item.dragging { z-index: 5; }
 /* A ranked card's number sits before its portrait, so the lines under them
-   still take the card's whole width. Paused moves its cards the same way with
+   still take the card's whole width. Waiting moves its cards the same way with
    no numbers. */
 .numbered .ranked-item > .notice { margin-left: 44px; }
 .numbered .ranked-item .task-card > .goblin-avatar { margin-left: 34px; }
