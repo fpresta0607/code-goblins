@@ -181,7 +181,13 @@ A full bound makes room by dropping its oldest succeeded, failed or unconfirmed 
 
 ## Board and orchestration
 
-The header switches between Board, Orchestration and Connectors, with one main view visible at a time and one contextual pane on the right.
+The header switches between Home, Board, Orchestration and Connectors, with one main view visible at a time and one contextual pane on the right.
+Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
+Over it the CEO sits at the top centre with its state, its panel's status, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
+Choosing anything but the CEO from Home, by a goblin there, a board address or the switch keys, opens the Board; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
+On a phone Home is one 56 px row, a menu of the other views, the CEO with its state and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for three views alone, so there the brand, which opens Home on every screen, is the way back to it.
+The CEO's picture there is today's until the 3D goblin is on main (#3054).
+`frontend/tests/home.spec.ts` checks Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
 The first load fetches only what the first screen draws, under 1.5 MB at a phone's width, with its pictures as WebP (#1599).
 Orchestration and the family tree that takes its place on a small screen, the Command Center, a file's diff and a command's terminal each fetch their code the first time they are shown; until the Command Center's code arrives its button counts what waits on him, as the tab's title and the app's badge do.
 `frontend/tests/first-paint.spec.ts` measures that load: on main at 83505e5de it fetched 4.7 MB, a 1.3 MB script and 3.1 MB of PNG pictures.

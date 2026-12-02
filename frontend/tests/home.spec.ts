@@ -1,0 +1,142 @@
+import { expect, test, type Page } from "./site";
+import { at, box, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
+
+// Home (#3053), his focused chat with the CEO and the view the board opens
+// on: the CEO's conversation alone in one 720 px column with today's box,
+// the CEO at the top centre with its state, and the goblins at work either
+// side, one waiting on him in amber. The supervisor and the CEO's
+// conversation are played by tests/session-board.ts.
+test.use({ opensOnBoard: false });
+
+const CEO = { id: "ceo-1", native_id: "n-ceo", harness: "claude", role: "ceo", task_id: "", generation: "ceo-g1", phase: "working" };
+const IVY = OTHER.goblin_name + " - " + OTHER.goblin_title;
+const DEX = { ...GOBLIN, id: "cg-dex", title: "Taste the tests; Claude Code", goblin_name: "Dex", goblin_title: "Test Taster", generation: "cg-dex-1" };
+const RESTING = { ...GOBLIN, id: "cg-rest", title: "Rest a while; Claude Code", goblin_name: "Rex", goblin_title: "Napper", phase: "paused", generation: "cg-rest-1" };
+// Ivy's question is an item in his Command Center, so her card reads Waiting
+// on you.
+const IVY_WAITS = { id: "waiting-cg-other-1", identity: "i".repeat(64), task: OTHER.id, title: "Waiting on you: pick the settings layout", state: "open", created_at: at, updated_at: at };
+const board = () => snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, DEX, RESTING], reviews: [IVY_WAITS] });
+
+const AMBER = "rgb(243, 197, 120)";
+const views = (page: Page) => page.getByRole("group", { name: "Workspace view" });
+const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
+const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the goblins at work" });
+const conversation = (page: Page) => home(page).getByRole("region", { name: "Messages", exact: true });
+const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO at the top centre with its state and the goblins at work either side", async ({ page }, testInfo) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Act
+  await open(page, board());
+
+  // Assert: Home, and nothing of the Board or a goblin's panel.
+  await expect(views(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(conversation(page)).toContainText("Read the brief");
+  await expect(box(page, "CEO")).toBeVisible();
+  await expect(page.locator(".task-board")).toBeHidden();
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(box(page, NAME)).toHaveCount(0);
+
+  // Assert: the CEO with its state between the goblins at work, Zeke and
+  // Ivy on its left and Dex on its right, and no paused goblin.
+  const ceo = crew(page).locator(".home-ceo");
+  await expect(ceo).toHaveText("CEO Working");
+  await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
+  const [zeke, dex, centre] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), ceo].map(async (part) => (await part.boundingBox())!));
+  expect(zeke.x + zeke.width).toBeLessThanOrEqual(centre.x);
+  expect(dex.x).toBeGreaterThanOrEqual(centre.x + centre.width);
+  expect(Math.abs(centre.x + centre.width / 2 - 720), "the CEO at the top centre").toBeLessThan(2);
+  expect((await crew(page).locator(".goblin-avatar").first().boundingBox())!.width).toBe(40);
+
+  // Assert: one 720 px column, the box as wide as the conversation.
+  const [column, field] = await Promise.all([home(page).locator(".conversation-items"), box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
+  expect(column.width).toBeLessThanOrEqual(720);
+  expect(field.width).toBeLessThanOrEqual(720);
+  // The conversation keeps a scrollbar's gutter on its right, as in the
+  // CEO's panel, so its column sits that half gutter left of the box.
+  expect(Math.abs(field.x + field.width / 2 - (column.x + column.width / 2)), "the box under the conversation's column").toBeLessThan(8);
+  expect(await sidewaysScroll(page)).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
+});
+
+test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, and Home brings the CEO's conversation back", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, board());
+  const ivy = crew(page).getByRole("button", { name: "Open " + IVY + ", waiting on you", exact: true });
+  await expect(ivy).toHaveCSS("color", AMBER);
+  await expect(crew(page).getByRole("button", { name: "Open " + NAME, exact: true })).not.toHaveCSS("color", AMBER);
+
+  // Act
+  await ivy.click();
+
+  // Assert
+  await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#panel-title")).toHaveText(IVY);
+  await expect(page.locator(".task-board")).toBeVisible();
+
+  // Act
+  await views(page).getByRole("button", { name: "Home", exact: true }).click();
+
+  // Assert
+  await expect(conversation(page)).toContainText("Read the brief");
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(page.locator(".task-board")).toBeHidden();
+});
+
+test("Escape on Home keeps the CEO's conversation, since Home has no panel to close", async ({ page }) => {
+  // Arrange
+  await open(page, board());
+  await expect(conversation(page)).toContainText("Read the brief");
+
+  // Act
+  await page.locator("body").press("Escape");
+
+  // Assert
+  await expect(conversation(page)).toBeVisible();
+  await expect(box(page, "CEO")).toBeVisible();
+});
+
+test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its state and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
+  // Arrange
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Act
+  await open(page, board());
+
+  // Assert: the one row.
+  const row = page.locator(".topbar");
+  await expect(row.locator(".home-ceo")).toHaveText("CEO Working");
+  expect((await row.boundingBox())!.height).toBe(56);
+  await expect(row.getByRole("button", { name: "Views", exact: true })).toBeVisible();
+  await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");
+  await expect(views(page)).toHaveCount(0);
+  await expect(crew(page)).toHaveCount(0);
+
+  // Assert: then the conversation and the box, 12 px in from each side.
+  await expect(conversation(page)).toContainText("Read the brief");
+  const field = (await box(page, "CEO").boundingBox())!;
+  expect(field.x).toBe(12);
+  expect(390 - field.x - field.width).toBe(12);
+  expect(await sidewaysScroll(page)).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath("home-390.png") });
+
+  // Act: the menu opens the Board.
+  await row.getByRole("button", { name: "Views", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Board", exact: true }).click();
+
+  // Assert
+  await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".task-board")).toBeVisible();
+
+  // Act: the brand, the phone's way to Home, since its bar has room for
+  // three views alone.
+  await expect(views(page).getByRole("button")).toHaveText(["Board", "Orchestration", "Connectors"]);
+  await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
+
+  // Assert
+  await expect(row.locator(".home-ceo")).toHaveText("CEO Working");
+  await expect(conversation(page)).toContainText("Read the brief");
+});
