@@ -17,11 +17,13 @@ import { copiedHtml, copySelected, picturesIn } from "./selection-copy";
 import { changeMessages, conversationHead, isWrittenReply, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
 import { attachZoomGesture } from "./terminal-zoom";
 import { object, parseAction, string, type Action, type KeySpend, type SubscriptionUsage, type Task, type TreeNode } from "./types";
+import { useStoppingTurn } from "./stopping-turns";
 import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
 import { harnessInk } from "./harness-ink";
 import { QueuedMessage } from "./queued-message";
+import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
@@ -97,6 +99,8 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // What he sent that the board has not shown yet, drawn at once on its way.
   const sending = usePendingSends();
   const link = useTerminalLink(terminal);
+  const isStopping = useStoppingTurn(terminal);
+  const presses = useQueuedPresses();
   const said = link?.screen?.isWorking && link.screen.doing || "";
   const list = useRef<HTMLDivElement>(null);
   const items = useRef<HTMLDivElement>(null);
@@ -180,8 +184,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // roomHeights is the window's heights the room stands for when it was last
   // laid out, roomShift how far the room stands from them, and roomTop the
   // message drawn first then. The room's style draws its window's heights
-  // with the rows and takes its shift from --room-shift, and is never read
-  // back, as Chromium gives it to six significant digits.
+  // with the rows and takes its shift from --room-shift, a room below nothing
+  // as the rows' offset above the list's top, and is never read back, as
+  // Chromium gives it to six significant digits.
   const roomHeights = useRef(0);
   const roomShift = useRef(0);
   const roomTop = useRef("");
@@ -379,7 +384,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
       // How far the message he reads moved in the list's content since the
       // view noted it, whatever his scroll did meanwhile.
       const change = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - kept.offset - observedTop.current;
-      if (isScrolling.current && estimated > 0 && room - change >= 0) {
+      // While he scrolls the room takes it while rows are left above it, and
+      // whatever would take it below nothing: the rows drawn are then held
+      // above the list's top by what it could not take until his scroll
+      // rests, as a scroll position written meanwhile is dropped (#2031).
+      if (isScrolling.current && (estimated > 0 || Math.min(room, room - change) < 0)) {
         if (Math.abs(change) > .5) {
           roomShift.current -= change;
           rows.style.setProperty("--room-shift", roomShift.current + "px");
@@ -396,6 +405,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         const owed = isScrolling.current ? 0 : estimated > 0 ? Math.min(roomShift.current, 0) : roomShift.current;
         const moving = change - owed;
         let moved = 0;
+        if (room < 0) rows.style.setProperty("--room-shift", -estimated + "px");
         if (Math.abs(moving) > .5) {
           const top = box.scrollTop;
           box.scrollTop = top + moving;
@@ -420,9 +430,11 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     // place arrive, and WebKit can lay the list out between the two: near the
     // end, a list short of them pulls his scroll up to what is left, and keeps
     // it there once they arrive. The floor holds the list's height through
-    // that, and takes its own here, before the follow reads the height.
+    // that, and takes its own here, before the follow reads the height: the
+    // rows' and the list's padding, less what holds the rows above its top.
     const { paddingTop, paddingBottom } = getComputedStyle(box);
-    if (floor.current) floor.current.style.height = rows.getBoundingClientRect().height + parseFloat(paddingTop) + parseFloat(paddingBottom) + "px";
+    const heldAbove = Math.min(0, roomHeights.current + roomShift.current);
+    if (floor.current) floor.current.style.height = rows.getBoundingClientRect().height + heldAbove + parseFloat(paddingTop) + parseFloat(paddingBottom) + "px";
     if (following.current) {
       box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
       observedTop.current = box.scrollTop;
@@ -545,12 +557,14 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const heightOf = (start: number, end: number) => offsets[end] - offsets[start];
 
   // The room above the rows drawn holds the window's heights of the rows it
-  // stands for, never less than nothing. A row drawn into it from above lays
-  // out at its own height where the room held the window's, an estimate until
-  // the row is measured, so the room keeps the difference and nothing below
-  // moves for it. The window's heights are drawn with the rows they stand for,
-  // in the same commit, so nothing that lays the list out before this runs
-  // finds rows gone from it without their room.
+  // stands for, and at rest never less than nothing: while his scroll runs it
+  // lends beyond itself, holding the rows drawn above the list's top, until
+  // his scroll rests and settle gives that back (#2031). A row drawn into it
+  // from above lays out at its own height where the room held the window's,
+  // an estimate until the row is measured, so the room keeps the difference
+  // and nothing below moves for it. The window's heights are drawn with the
+  // rows they stand for, in the same commit, so nothing that lays the list
+  // out before this runs finds rows gone from it without their room.
   const estimatedRoom = heightOf(0, spans[0].start);
   useLayoutEffect(() => {
     const rows = items.current;
@@ -566,7 +580,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     }
     roomTop.current = drawnRows[0]?.dataset.message ?? "";
     roomHeights.current = estimatedRoom;
-    roomShift.current = Math.max(roomShift.current, -estimatedRoom);
+    if (!isScrolling.current) roomShift.current = Math.max(roomShift.current, -estimatedRoom);
     rows.style.setProperty("--room-shift", roomShift.current + "px");
   }, [estimatedRoom, offsets, rowIndices]);
 
@@ -579,8 +593,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (first && firstTop < top + box.clientHeight) return { id: first.dataset.message || "", offset: firstTop - top };
     // A jump past the rows drawn finds none of them in view, so the message
     // at the top is read from the rows' heights, where the window places
-    // each row.
-    const at = (items.current?.getBoundingClientRect().top ?? top) - top + roomShift.current;
+    // each row, starting the room's heights above the first row drawn,
+    // which lies below the rows' top by the room as its style draws it.
+    const at = (items.current?.getBoundingClientRect().top ?? top) - top + Math.max(0, roomHeights.current + roomShift.current) - roomHeights.current;
     const index = Math.min(conversation.length - 1, messageRowAt(offsets, -at));
     const message = conversation[index];
     return message ? { id: message.id, offset: at + offsets[index] } : null;
@@ -897,7 +912,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const reachesEnd = spans[spans.length - 1].end === conversation.length;
   const waiting = [...held.pending, ...held.sending.filter((send) => send.task === (held.task?.id ?? "") && !held.pending.some((action) => action.id === send.id)).map((send) =>
     parseAction({ id: send.id, kind: "message", task_id: send.task, text: send.text, status: "running", message: "Reaching the board.", send_now_why: "It is still reaching the board." }))];
-  const queued = waiting.filter((action) => !read.has(action.id));
+  const queued = waiting.filter((action) => !read.has(action.id) && presses.get(action.id)?.kind !== "withdraw");
   // A prompt its harness holds that names the board message which typed it
   // is that message's one row, whichever of the two the board drew first,
   // its send still reaching the board included, since a send keeps the id of
@@ -925,7 +940,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
         onFocus={(event) => { focusedRow.current = event.target.closest<HTMLElement>("[data-message]")?.dataset.message ?? ""; }}
         onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedRow.current = ""; }}>
         <div ref={floor} className="conversation-floor" />
-        <div ref={items} className="conversation-items" style={{ paddingTop: `calc(${estimatedRoom}px + var(--room-shift, 0px))` }}>
+        <div ref={items} className="conversation-items" style={{ paddingTop: `max(0px, ${estimatedRoom}px + var(--room-shift, 0px))`, marginTop: `min(0px, ${estimatedRoom}px + var(--room-shift, 0px))` }}>
           {/* One flat list keyed by message, so a row keeps its place in the
               page, its DOM and any selection in it as the window moves. */}
           <PictureOpener value={setViewed}>{spans.flatMap((span, at) => [
@@ -944,7 +959,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               session's reading, the dither included (the Overlord,
               2026-10-28: "connecting screens don't need to display the dither
               or usage unavailable"). */}
-          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
+          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
           {/* His messages on their way, not yet in the session's record, at the
               conversation's end in its one scroll (the Overlord, 2026-10-29:
               "the double scrolls and having its own little scroll for queued
@@ -952,7 +967,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               comes before them and the list, following its end, keeps them
               right above the box. What the harness already holds was typed
               first, so it comes before what the board still holds. */}
-          {held.waiting.map((prompt) => {
+          {/* A prompt of a message he took off the board is gone with it, as
+              the session's record may still list it a moment. */}
+          {held.waiting.filter((prompt) => presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
             const action = harnessActions.get(prompt.id);
             return action
               ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />

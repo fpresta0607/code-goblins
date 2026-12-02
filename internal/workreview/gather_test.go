@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,6 +137,34 @@ func TestGatherSaysAProjectItCannotResolveAndLeavesItsWorkOut(t *testing.T) {
 	for _, item := range items {
 		if item.ID == "held-elsewhere" {
 			t.Fatalf("items hold %+v, want the row of the unresolved project left out", item)
+		}
+	}
+	if len(items) != 6 {
+		t.Fatalf("%d items, want the other 6", len(items))
+	}
+}
+
+// Issue 2990: the current backlog keeps a queued row whose delivery cannot be
+// read. Gather must not take it for ordinary queued work: a full read might
+// have found it delivered.
+func TestGatherDropsAQueuedRowWhoseDeliveryCannotBeRead(t *testing.T) {
+	// Arrange
+	h, checkout := fixtureHome(t)
+	writeFixture(t, state.AcceptedDeliveryPath(h.State, "queued-done"), "{", time.Time{})
+
+	// Act
+	items, dropped, problems, err := Gather(h, fixtureResolver(checkout), time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC))
+
+	// Assert
+	if err != nil || len(problems) != 1 || !strings.HasPrefix(problems[0], "row queued-done is not read: The delivery of queued-done cannot be read: ") {
+		t.Fatalf("Gather: problems %q, err %v, want one naming the delivery of queued-done", problems, err)
+	}
+	if len(dropped) != 1 || dropped[0].ID != "queued-done" || dropped[0].Repository != "acme/widgets" {
+		t.Fatalf("dropped %+v, want queued-done placed in acme/widgets", dropped)
+	}
+	for _, item := range items {
+		if item.ID == "queued-done" {
+			t.Fatalf("items hold %+v, want the row whose delivery cannot be read left out", item)
 		}
 	}
 	if len(items) != 6 {

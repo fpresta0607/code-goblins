@@ -82,6 +82,9 @@ type Snapshot struct {
 	Backlog     BacklogRows     `json:"backlog"`
 	Secondmates []SecondmateRow `json:"secondmates"`
 	Completed   []state.Outcome `json:"completed"`
+	// Issues names, in plain words, each record the snapshot could not read
+	// and left out or marked on its row.
+	Issues []string `json:"issues,omitempty"`
 }
 
 // SecondmateRow is deliberately empty because secondmates are outside Plan 3.
@@ -168,6 +171,11 @@ func BuildSnapshot(ctx context.Context, h home.Home, endpoint EndpointReader) (S
 		Tasks:       []TaskRow{},
 		Backlog:     backlog,
 		Secondmates: []SecondmateRow{},
+	}
+	for _, row := range backlog.Queued {
+		if row.Problem != "" {
+			snapshot.Issues = append(snapshot.Issues, row.Problem)
+		}
 	}
 
 	entries, err := os.ReadDir(h.State)
@@ -267,7 +275,8 @@ func BuildSnapshot(ctx context.Context, h home.Home, endpoint EndpointReader) (S
 		}
 		outcome, err := state.ReadOutcome(h.State, id)
 		if err != nil {
-			return Snapshot{}, err
+			snapshot.Issues = append(snapshot.Issues, "The outcome of "+id+" cannot be read: "+err.Error())
+			continue
 		}
 		if record, err := state.ReadLifecycle(h.State, id); err == nil && record.Generation == outcome.Generation {
 			if status := record.TeardownStatus(); status != "" {
