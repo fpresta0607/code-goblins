@@ -195,6 +195,75 @@ func TestAnUnreadProcessIsReadAgainOnlyWhileItStartsAsThisUser(t *testing.T) {
 	}
 }
 
+// replaceProcArgs makes the kernel's record of what a process was started
+// with read as failing with errno the first failures times it is read, as a
+// process part-way through its exec reads, until the test ends.
+func replaceProcArgs(t *testing.T, errno error, failures int) {
+	t.Helper()
+	read := readProcArgs
+	readProcArgs = func(pid int) ([]byte, error) {
+		if failures > 0 {
+			failures--
+			return nil, errno
+		}
+		return read(pid)
+	}
+	t.Cleanup(func() { readProcArgs = read })
+}
+
+// startSleep starts a sleep that the test ends.
+func startSleep(t *testing.T) *exec.Cmd {
+	t.Helper()
+	child := exec.Command("sleep", "600")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	return child
+}
+
+func TestArgumentsReadsAProcessAgainWhileItsExecSetsThemUp(t *testing.T) {
+	// Oracle: kern.procargs2 fails with EIO, and at times EINVAL, for a
+	// process part-way through its exec (#2714).
+	for _, errno := range []error{unix.EIO, unix.EINVAL} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			// Arrange
+			child := startSleep(t)
+			replaceProcArgs(t, errno, 1)
+
+			// Act
+			arguments, err := Arguments(child.Process.Pid)
+
+			// Assert
+			if err != nil || !slices.Equal(arguments, child.Args) {
+				t.Fatalf("Arguments = %q, %v; want %q", arguments, err, child.Args)
+			}
+		})
+	}
+}
+
+func TestArgumentsOfAProcessPastItsStartThatCannotBeReadIsUnreadableAtOnce(t *testing.T) {
+	// Arrange: a process over a second old, whose record cannot be read.
+	child := startSleep(t)
+	time.Sleep(1100 * time.Millisecond)
+	replaceProcArgs(t, unix.EIO, 1_000_000)
+	start := time.Now()
+
+	// Act
+	_, err := Arguments(child.Process.Pid)
+
+	// Assert
+	if !errors.Is(err, ErrCommandLineUnreadable) {
+		t.Fatalf("Arguments error = %v, want %v", err, ErrCommandLineUnreadable)
+	}
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Errorf("Arguments read a process past its start again for %s", took)
+	}
+}
+
 func TestParseStartedWithReadsTheArgumentsAndTheEnvironment(t *testing.T) {
 	tests := []struct {
 		name            string
