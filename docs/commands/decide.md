@@ -16,12 +16,12 @@ A `decide` block no question could be asked with, such as one that names a model
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
 
-Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn asked it for, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
+Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn or a resume's reroute asked it for, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
 The key goes only in the request's authorization header and is never recorded or printed.
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
-Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet, so a run stopped at the budget continues where it stopped and an item that failed is asked again.
+Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet in the question's present words, so a run stopped at the budget continues where it stopped, and an item that failed, or a question reworded since, is asked again.
 A reused answer is judged again against this run's floor.
 `--worst-usd` is what one call may cost at most and has no default, so each run states its own bound.
 Every call the record holds, of any model, counts against `--budget-usd` at the cost its reply reported, or at `--worst-usd` when it reported none, and no call is made that could cross it.
