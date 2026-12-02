@@ -1,6 +1,6 @@
 import { CEO_DOOR, expect, test, type Page } from "./site";
 import { box, open, openGoblin, snapshot } from "./session-board";
-import { openTaskList } from "./site";
+import { openSettings, openTaskList } from "./site";
 
 // Every place Modern Chat names a session's harness shows that harness's own
 // mark, the one the board draws on its card, from one shared component (the
@@ -8,9 +8,9 @@ import { openTaskList } from "./site";
 // the modern chat, that it is using the right icon"), and the row under the
 // message shows the session's own model. The panel's header draws no mark:
 // its row keeps the session's name, and a goblin's Task view names the
-// harness, the model and the effort in words (#1987), and the CEO's its
-// harness alone, in its Harness section (#2438, #2846). The supervisor is
-// played by tests/session-board.ts.
+// harness, the model and the effort in words (#1987), and Settings' CEO tab
+// the CEO's harness alone (#2438, #2846, #3041). The supervisor is played by
+// tests/session-board.ts.
 
 const SESSIONS = [
   { harness: "claude", name: "Claude Code", model: "claude-opus-5-5", shown: "Opus 5.5" },
@@ -45,10 +45,11 @@ for (const session of SESSIONS) {
   });
 }
 
-// The CEO's panel has no task, and its Task view names its harness in its
-// Harness section alone, beside Restart, so its details name no harness,
-// model or effort (#2438), and nothing in it names a model or an effort
-// (#2846): the box's model button shows them from the CEO's engine record
+// The CEO's panel has no task, and its Task view has no Harness section: its
+// harness is named in Settings' CEO tab alone, beside Restart (#3041), so its
+// details name no harness, model or effort (#2438), and nothing in that tab
+// names a model or an effort (#2846): the box's model button shows them from
+// the CEO's engine record
 // (model-effort.spec.ts), pending, refused or before it exists. What the
 // CEO's session reported of itself as it started is no second record, and is
 // never shown.
@@ -63,7 +64,7 @@ const CATALOG = { harnesses: [{ id: "claude", name: "Claude Code", models: [
   { id: "claude-fable-5-2", name: "Fable 5.2", efforts: ["high", "xhigh"], default_effort: "high" },
 ] }] };
 for (const ceo of CEO_ENGINES) {
-  test(`the CEO's Task view with ${ceo.why} names no harness in its details, and its Harness section names its harness alone`, async ({ page }) => {
+  test(`the CEO's Task view with ${ceo.why} names no harness, and Settings' CEO tab names its harness alone`, async ({ page }) => {
     // Arrange: a CEO whose session reported Opus 5.5 as it started.
     const [claude] = SESSIONS;
     await open(page, snapshot({ sessions: [{ id: "ceo-1", harness: claude.harness, role: "ceo", model: claude.model }], ...(ceo.engine && { ceo_engine: { harness: claude.harness, model: "claude-fable-5-2", effort: "high", waiting: "", ...ceo.engine } }) }));
@@ -73,13 +74,17 @@ for (const ceo of CEO_ENGINES) {
     await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
     await expect(page.locator("#panel-title")).toHaveText("CEO");
     const details = await openTaskList(page);
-    const harness = page.locator(".goblin-panel > .panel-task details.harness");
-    await harness.locator("> summary").click();
 
     // Assert
     await expect(page.locator(".goblin-panel > .panel-header .mark")).toHaveCount(0);
+    await expect(page.locator(".goblin-panel > .panel-task details.harness")).toHaveCount(0);
     await expect(details).not.toContainText("Claude Code");
     await expect(details).not.toContainText("Opus 5.5");
+
+    // Act
+    const harness = (await openSettings(page, "CEO")).getByRole("tabpanel", { name: "CEO" });
+
+    // Assert
     await expect(harness.getByRole("button", { name: "Harness: " + claude.name })).toBeVisible();
     await expect(harness.getByRole("combobox")).toHaveCount(0);
     for (const shown of ["Fable 5.2", "claude-fable-5-2", "Pending", "could not be applied"]) await expect(harness, "no model and no record state").not.toContainText(shown);

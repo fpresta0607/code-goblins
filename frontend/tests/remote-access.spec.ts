@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, openTaskList, type Page, servePages, test } from "./site";
+import { expect, holdStream, openSettings, type Page, servePages, test } from "./site";
 
 const URL = "https://my-desktop.example.ts.net:4311";
 const SERVE = "tailscale serve --bg --https=4311 http://127.0.0.1:4310";
@@ -15,8 +15,8 @@ type Status = Record<string, unknown>;
 
 const BOARD = { healthy: true, instance: "fixture", revision: 1, attention: [], tasks: [], afk: { state: "off" }, ceo_runs: true, ceo_harness: "claude", ceo_terminal: "ceo", ceo_terminal_since: "2026-10-08T09:00:00Z", sessions: [{ id: "ceo-1", harness: "claude", role: "ceo" }] };
 
-// open shows the CEO's Task panel's Remote access section, as this PC sees
-// the board or, with origin, as a phone sees the private board. The
+// open shows Settings' Remote access section, as this PC sees the board or,
+// with origin, as a phone sees the private board. The
 // supervisor is played by one status that each press but a fix moves on, and
 // a press can be slowed, during which a read answers what it read before the
 // press. The board's stream is the test's to move on with push, and machines
@@ -69,11 +69,9 @@ async function open(page: Page, first: Status, { fail = false, origin = "", slow
     await servePages(page.context(), origin);
     await page.goto(origin + "/");
   } else await page.goto("/");
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await openTaskList(page);
-  await page.locator(".disclosure.remote-access > summary").click();
+  const settings = await openSettings(page, "Devices");
   const push = (snapshot: Status) => page.evaluate((data) => (window as unknown as { pushSnapshot: (data: string) => void }).pushSnapshot(data), JSON.stringify({ ...BOARD, ...snapshot }));
-  return { actions, reads, push, pushes, panel: page.getByRole("region", { name: "Remote access" }), setStatus: (next: Status) => { status = next; } };
+  return { actions, reads, push, pushes, panel: settings.getByRole("region", { name: "Remote access" }), setStatus: (next: Status) => { status = next; } };
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -347,8 +345,8 @@ test("a phone on the private board turns AFK on and off", async ({ page }) => {
     asked.push(body);
     return route.fulfill({ json: { state: body.on ? "on" : "off" } });
   });
-  // The switch is on the CEO's bar, under the panel a phone fills.
-  await page.getByRole("button", { name: /^Back to / }).click();
+  // The switch is on the CEO's bar, under the Settings that open over it.
+  await page.getByRole("button", { name: "Close settings" }).click();
   const afk = page.getByRole("switch", { name: "AFK mode" });
   await expect(afk).toHaveAttribute("aria-checked", "false");
   await expect(afk).toBeEnabled();
@@ -506,6 +504,8 @@ async function installedApp(page: Page, { answer = "granted", isSubscribed = fal
   }, { answer, isSubscribed, app: APP, heldKey, isRevoked });
 }
 
+// The App badge is in Settings' General tab, where the Devices tab is not.
+const showGeneral = (page: Page) => page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "General", exact: true }).click();
 const badgeCalls = (page: Page) => page.evaluate(() => (window as unknown as { badgeCalls: string[] }).badgeCalls);
 
 // CEO decision 1008918: the app's badge counts each new item while the app is
@@ -515,6 +515,7 @@ test("in the Home Screen app, the App badge asks for notifications only when he 
   // Arrange
   await installedApp(page);
   const { panel, pushes } = await open(page, ON, { origin: URL });
+  await showGeneral(page);
   const badge = page.getByRole("switch", { name: "App badge", exact: true });
   await expect(badge).toHaveAttribute("aria-checked", "false");
   expect(await badgeCalls(page)).toEqual([]);
@@ -532,6 +533,7 @@ test("in the Home Screen app, the App badge asks for notifications only when he 
   await expect(badge).toHaveAttribute("aria-checked", "false");
   expect(pushes).toEqual([{ subscribe: APP }, { unsubscribe: APP.endpoint }]);
   expect(await badgeCalls(page)).toContain("unsubscribe");
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Devices", exact: true }).click();
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
 });
 
@@ -539,6 +541,7 @@ test("an app whose notifications he refuses keeps the badge off and says where t
   // Arrange
   await installedApp(page, { answer: "denied" });
   const { pushes } = await open(page, ON, { origin: URL });
+  await showGeneral(page);
   const badge = page.getByRole("switch", { name: "App badge", exact: true });
 
   // Act
@@ -564,6 +567,7 @@ for (const [name, options, told, calls, isOn] of [
     // Arrange and act
     await installedApp(page, { isSubscribed: true, ...options });
     const { pushes } = await open(page, ON, { origin: URL });
+    await showGeneral(page);
 
     // Assert
     await expect.poll(() => pushes).toEqual(told);
@@ -596,6 +600,7 @@ test("an app added to the PC's own board has no App badge", async ({ page }) => 
 
   // Assert
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await showGeneral(page);
   await expect(page.getByRole("switch", { name: "App badge" })).toHaveCount(0);
 });
 
@@ -605,5 +610,28 @@ test("the board in a browser tab, not added to a Home Screen, has no App badge",
 
   // Assert
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await showGeneral(page);
   await expect(page.getByRole("switch", { name: "App badge" })).toHaveCount(0);
 });
+
+// An example board has no PC behind it to reach, pair or push from, so its
+// Settings has no Devices tab and its General no App badge, even in the Home
+// Screen app, where a board that is not an example offers both.
+for (const isExample of [false, true]) {
+  test(`in the Home Screen app, ${isExample ? "an example board's Settings has no Devices tab and no App badge" : "a board's Settings has its Devices tab and the App badge"}`, async ({ page }) => {
+    // Arrange
+    await installedApp(page);
+    await holdStream(page, { ...BOARD, example: isExample });
+    await page.route("**/api/**", (route) => route.fulfill({ json: {} }));
+    await servePages(page.context(), URL);
+    await page.goto(URL + "/");
+
+    // Act
+    const settings = await openSettings(page);
+
+    // Assert
+    await expect(settings.getByRole("tab")).toHaveText(isExample ? ["General", "Connectors", "CEO"] : ["General", "Connectors", "CEO", "Devices"]);
+    await expect(settings.getByRole("radiogroup", { name: "Chat style" })).toBeVisible();
+    await expect(settings.getByRole("switch", { name: "App badge", exact: true })).toHaveCount(isExample ? 0 : 1);
+  });
+}
