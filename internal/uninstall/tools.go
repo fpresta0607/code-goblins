@@ -89,11 +89,13 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 		action = Remove
 	}
 	var items []Item
-	gateRoot, isGateNamed := "", false
-	if slices.ContainsFunc(fetched.Tools, isNoMistakes) {
-		if gateRoot, isGateNamed, err = m.gateHome(); err != nil {
-			return nil, err
-		}
+	gateRoot, isGateNamed, err := m.gateHome()
+	if err != nil {
+		return nil, err
+	}
+	isGateGoing, err := m.removesNoMistakes(choices)
+	if err != nil {
+		return nil, err
 	}
 	npmRoot := ""
 	for _, tool := range fetched.Tools {
@@ -128,7 +130,7 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 	}
 	// NM_HOME names no-mistakes' home, which goes with no-mistakes, so the
 	// variable goes too.
-	if isGateNamed {
+	if isGateNamed && slices.ContainsFunc(fetched.Tools, isNoMistakes) {
 		items = append(items, Item{Action: action, Group: GroupTools, What: "its NM_HOME, which names no-mistakes's home " + gateRoot, Where: `HKCU\Environment\` + gatehome.Variable, do: func(context.Context) error {
 			if err := m.Install.Env.Unset(gatehome.Variable); err != nil {
 				return err
@@ -141,7 +143,11 @@ func (m Machine) tools(ctx context.Context, choices Choices) ([]Item, error) {
 			items = append(items, Item{Action: action, Group: GroupTools, What: "the skill " + filepath.Base(skill), Where: skill, do: func(context.Context) error { return fsx.RemoveAll(skill) }})
 		}
 	}
+	// The gate's home stays with no-mistakes, even where the install made it.
 	for _, place := range fetched.Places {
+		if action == Remove && !isGateGoing && (within(gateRoot, place) || within(place, gateRoot)) {
+			continue
+		}
 		if isThere, _ := there(place); isThere {
 			items = append(items, Item{Action: action, Group: GroupTools, What: "a place of the tools' own, " + filepath.Base(place), Where: place, Bytes: sizeOf(place), do: func(context.Context) error { return fsx.RemoveAll(place) }})
 		}

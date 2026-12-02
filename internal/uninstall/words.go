@@ -221,7 +221,7 @@ func runningWords(items []Item) string {
 func toolWords(items []Item) string {
 	var names []string
 	for _, item := range items {
-		if !strings.HasPrefix(item.What, "the skill ") && !strings.HasPrefix(item.What, "its PATH entry") && !strings.HasPrefix(item.What, "its NM_HOME") &&!strings.HasPrefix(item.What, "a place of the tools") && !slices.Contains(names, item.What) {
+		if !strings.HasPrefix(item.What, "the skill ") && !strings.HasPrefix(item.What, "its PATH entry") && !strings.HasPrefix(item.What, "its NM_HOME") && !strings.HasPrefix(item.What, "a place of the tools") && !slices.Contains(names, item.What) {
 			names = append(names, item.What)
 		}
 	}

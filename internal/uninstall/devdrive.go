@@ -46,7 +46,7 @@ func (m Machine) devDrive(ctx context.Context, choices Choices) ([]Item, error) 
 		return nil, nil
 	}
 	letter := filepath.VolumeName(folder)
-	gate, gateRoot, err := m.gateHomeOn(folder)
+	gates, gateRoot, err := m.gateHomeOn(folder)
 	if err != nil {
 		return nil, err
 	}
@@ -54,13 +54,12 @@ func (m Machine) devDrive(ctx context.Context, choices Choices) ([]Item, error) 
 	if err != nil {
 		return nil, err
 	}
-	isGateKept := gate != "" && !isGateGoing
+	isGateKept := len(gates) > 0 && !isGateGoing
 	var items []Item
-	switch {
-	case isGateKept:
-		items = append(items, Item{Action: Leave, Group: GroupDevDrive, What: "no-mistakes's home " + gate + ", since no-mistakes stays", Where: gate})
-	case gate != "":
-		if isThere, _ := there(gate); isThere {
+	for _, gate := range gates {
+		if isGateKept {
+			items = append(items, Item{Action: Leave, Group: GroupDevDrive, What: "no-mistakes's home " + gate + ", since no-mistakes stays", Where: gate})
+		} else if isThere, _ := there(gate); isThere {
 			items = append(items, Item{Action: Remove, Group: GroupDevDrive, What: "no-mistakes's home on the Dev Drive " + letter, Where: gate, Bytes: sizeOf(gate), do: func(ctx context.Context) error {
 				m.stopGate(ctx, filepath.Join(m.LocalAppData, "no-mistakes", "no-mistakes.exe"), gateRoot)
 				return fsx.RemoveAll(gate)
@@ -71,7 +70,7 @@ func (m Machine) devDrive(ctx context.Context, choices Choices) ([]Item, error) 
 	// home when that stays.
 	folderItems := func(what string) ([]Item, error) {
 		if isGateKept {
-			rest, err := restOf(folder, gate, what+", all but no-mistakes's home")
+			rest, err := restOf(folder, gates, what+", all but no-mistakes's home")
 			return append(items, rest...), err
 		}
 		isThere, err := there(folder)
@@ -179,9 +178,9 @@ func othersOn(letter, folder string) ([]string, error) {
 	return others, nil
 }
 
-// restOf is the item that removes everything in folder but the entry that
-// is keep or holds it, or nothing when that entry is all there is.
-func restOf(folder, keep, what string) ([]Item, error) {
+// restOf is the item that removes everything in folder but the entries that
+// are in a place of kept or hold one, or nothing when those are all there is.
+func restOf(folder string, kept []string, what string) ([]Item, error) {
 	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -193,7 +192,7 @@ func restOf(folder, keep, what string) ([]Item, error) {
 	var bytes int64
 	for _, entry := range entries {
 		path := filepath.Join(folder, entry.Name())
-		if within(keep, path) {
+		if slices.ContainsFunc(kept, func(keep string) bool { return within(keep, path) || within(path, keep) }) {
 			continue
 		}
 		rest = append(rest, path)

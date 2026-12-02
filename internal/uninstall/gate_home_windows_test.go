@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -43,36 +42,65 @@ func (g *gateStops) Run(_ context.Context, request execx.Request) (execx.Result,
 	return execx.Result{Stdout: []byte("0")}, nil
 }
 
+// The layouts of the gate's home a gateHomeMachine has.
+const (
+	// layoutNamed is a gate home in the Dev Drive folder the user's NM_HOME
+	// names, as goblins install places it.
+	layoutNamed = "named"
+	// layoutLinked is no-mistakes' default home in the profile reaching its
+	// place in the Dev Drive folder through a junction, as a move by hand
+	// left it.
+	layoutLinked = "linked"
+	// layoutJunctionHome is no-mistakes' default home in the profile that is
+	// itself a junction to another folder in the Dev Drive folder.
+	layoutJunctionHome = "junction home"
+	// layoutJunctionEntry is no-mistakes' default home in the profile with
+	// an entry that is a junction to another folder in the Dev Drive folder.
+	layoutJunctionEntry = "junction entry"
+)
+
 // gateHomeMachine is a machine whose Dev Drive folder holds a goblin's
-// worktree and the gate's home: named by the user's NM_HOME, or, linked,
-// reached from no-mistakes' default home in the profile through a junction
-// as a move by hand left it. The uninstall's own NM_HOME names another
-// folder, as a terminal started before the move carries. It returns the
-// machine, the Dev Drive folder, the gate's home there, and the home
+// worktree and the gate's files, in layout. The uninstall's own NM_HOME
+// names another folder, as a terminal started before the move carries. It
+// returns the machine, the Dev Drive folder, the folder there that holds the
+// gate's files, the place there the gate's home reaches, and the home
 // no-mistakes knows.
-func gateHomeMachine(t *testing.T, isNoMistakesTheInstalls, isLinked bool) (Machine, string, string, string) {
+func gateHomeMachine(t *testing.T, layout string, isNoMistakesTheInstalls, isHomeRecorded bool) (Machine, string, string, string, string) {
 	t.Helper()
 	m := testMachine(t)
 	t.Setenv(installbase.UserEnvFileVariable, filepath.Join(t.TempDir(), "user-env.json"))
 	t.Setenv("NM_HOME", filepath.Join(t.TempDir(), "the uninstall's own"))
 	m.Install.Env = installbase.NewEnvStore(nil)
 	folder := filepath.Join(t.TempDir(), "CodeGoblins")
-	gate := filepath.Join(folder, "no-mistakes")
+	gate := filepath.Join(folder, map[string]string{layoutJunctionHome: "nm", layoutJunctionEntry: "gate-worktrees"}[layout])
+	if gate == folder {
+		gate = filepath.Join(folder, "no-mistakes")
+	}
 	write(t, filepath.Join(folder, "worktrees", "goblin", "README.md"), "x")
 	write(t, filepath.Join(gate, "state.sqlite"), "x")
 	write(t, filepath.Join(gate, "repos", "code-goblins.git", "HEAD"), "ref: refs/heads/main")
 	write(t, filepath.Join(gate, "config.yaml"), "x")
-	known := gate
-	if isLinked {
-		known = filepath.Join(m.Profile, ".no-mistakes")
-		if err := os.MkdirAll(known, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(known, "repos"), filepath.Join(gate, "repos")).CombinedOutput(); err != nil {
+	known, reached := filepath.Join(m.Profile, ".no-mistakes"), gate
+	junction := func(link, target string) {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
 			t.Fatalf("mklink /J: %v: %s", err, out)
 		}
-	} else if err := m.Install.Env.Set("NM_HOME", gate); err != nil {
-		t.Fatal(err)
+	}
+	switch layout {
+	case layoutNamed:
+		known = gate
+		if err := m.Install.Env.Set("NM_HOME", gate); err != nil {
+			t.Fatal(err)
+		}
+	case layoutLinked:
+		write(t, filepath.Join(known, "config.yaml"), "x")
+		reached = filepath.Join(gate, "repos")
+		junction(filepath.Join(known, "repos"), reached)
+	case layoutJunctionHome:
+		junction(known, gate)
+	case layoutJunctionEntry:
+		write(t, filepath.Join(known, "state.sqlite"), "x")
+		junction(filepath.Join(known, "worktrees"), gate)
 	}
 	if err := home.WriteDevDriveConfig(m.Home.Root, home.DevDriveConfig{Root: folder}); err != nil {
 		t.Fatal(err)
@@ -82,9 +110,12 @@ func gateHomeMachine(t *testing.T, isNoMistakesTheInstalls, isLinked bool) (Mach
 	if isNoMistakesTheInstalls {
 		fetched.Tools = []FetchedTool{{Name: "no-mistakes", Kind: "release"}}
 	}
+	if isHomeRecorded {
+		fetched.Places = []string{known}
+	}
 	record, _ := json.Marshal(fetched)
 	write(t, filepath.Join(m.Home.State, FetchedFile), string(record))
-	return m, folder, gate, known
+	return m, folder, gate, reached, known
 }
 
 // gateHomePlan is the plan of the Dev Drive and the tools, the groups that
@@ -103,34 +134,49 @@ func gateHomePlan(m Machine, choices Choices) Plan {
 
 // The gate's home in the Dev Drive folder stays with no-mistakes: an
 // uninstall that keeps the tools, or that removes them while no-mistakes is
-// the person's own, removes the rest of the folder, keeps the gate's
-// database, repositories and config, leaves NM_HOME naming them, and says
-// so. One that removes no-mistakes stops its daemon first, with the NM_HOME
-// that names the gate's home rather than the uninstall's own, then removes
-// that home and unsets NM_HOME.
+// the person's own, even one whose install recorded that home as a place it
+// made, removes the rest of the folder, keeps the gate's database,
+// repositories and config and every place in the folder the home reaches,
+// leaves NM_HOME naming them, and says so. One that removes no-mistakes stops
+// its daemon first, with the NM_HOME that names the gate's home rather than
+// the uninstall's own, then removes that home and unsets NM_HOME. Either way
+// the Dev Drive's line says it removed the Code Goblins folder, the last
+// thing it removes.
 func TestTheGatesHomeInTheDevDriveFolderGoesOnlyWithNoMistakes(t *testing.T) {
 	for name, test := range map[string]struct {
-		choices                           Choices
-		isNoMistakesTheInstalls, isLinked bool
-		isGateGoing                       bool
+		layout                                  string
+		choices                                 Choices
+		isNoMistakesTheInstalls, isHomeRecorded bool
+		isGateGoing                             bool
 	}{
-		"the tools stay":                         {isNoMistakesTheInstalls: true},
-		"the tools go but no-mistakes is theirs": {choices: Choices{RemoveTools: true}},
-		"the tools go with no-mistakes":          {choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isGateGoing: true},
-		"a linked home, the tools stay":          {isNoMistakesTheInstalls: true, isLinked: true},
-		"a linked home, the tools go":            {choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isLinked: true, isGateGoing: true},
+		"the tools stay":                                                           {layout: layoutNamed, isNoMistakesTheInstalls: true},
+		"the tools go but no-mistakes is theirs":                                   {layout: layoutNamed, choices: Choices{RemoveTools: true}},
+		"the tools go but no-mistakes is theirs, its home recorded":                {layout: layoutNamed, choices: Choices{RemoveTools: true}, isHomeRecorded: true},
+		"the tools go with no-mistakes":                                            {layout: layoutNamed, choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isGateGoing: true},
+		"a linked home, the tools stay":                                            {layout: layoutLinked, isNoMistakesTheInstalls: true},
+		"a linked home, the tools go but no-mistakes is theirs, its home recorded": {layout: layoutLinked, choices: Choices{RemoveTools: true}, isHomeRecorded: true},
+		"a linked home, the tools go":                                              {layout: layoutLinked, choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isGateGoing: true},
+		"a home that is a junction elsewhere, the tools stay":                      {layout: layoutJunctionHome, isNoMistakesTheInstalls: true},
+		"a home that is a junction elsewhere, the tools go":                        {layout: layoutJunctionHome, choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isGateGoing: true},
+		"a home with a junction elsewhere, the tools stay":                         {layout: layoutJunctionEntry, isNoMistakesTheInstalls: true},
+		"a home with a junction elsewhere, the tools go":                           {layout: layoutJunctionEntry, choices: Choices{RemoveTools: true}, isNoMistakesTheInstalls: true, isGateGoing: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
-			m, folder, gate, known := gateHomeMachine(t, test.isNoMistakesTheInstalls, test.isLinked)
+			m, folder, gate, reached, known := gateHomeMachine(t, test.layout, test.isNoMistakesTheInstalls, test.isHomeRecorded)
 			runner := &gateStops{program: filepath.Join(m.LocalAppData, "no-mistakes", "no-mistakes.exe"), database: filepath.Join(gate, "state.sqlite")}
 			m.Commands = runner
 			plan := gateHomePlan(m, test.choices)
 			var summary bytes.Buffer
 			plan.WriteSummary(&summary)
+			devDriveDone := ""
 
 			// Act
-			outcome := plan.Run(context.Background(), func(Group, []Item, []Left, bool) {})
+			outcome := plan.Run(context.Background(), func(group Group, done []Item, _ []Left, _ bool) {
+				if group == GroupDevDrive && len(done) > 0 {
+					devDriveDone = plan.GroupDone(group, done)
+				}
+			})
 
 			// Assert
 			if len(outcome.Left) > 0 {
@@ -138,6 +184,9 @@ func TestTheGatesHomeInTheDevDriveFolderGoesOnlyWithNoMistakes(t *testing.T) {
 			}
 			if isThere, _ := there(filepath.Join(folder, "worktrees")); isThere {
 				t.Errorf("the goblin's worktree in the Dev Drive folder is still there")
+			}
+			if want := "Removed the Code Goblins folder on your Dev Drive " + filepath.VolumeName(folder); !strings.HasPrefix(devDriveDone, want) {
+				t.Errorf("the Dev Drive's line says %q, want it to start %q", devDriveDone, want)
 			}
 			named, isNamed, err := m.Install.Env.Get("NM_HOME")
 			if err != nil {
@@ -149,13 +198,16 @@ func TestTheGatesHomeInTheDevDriveFolderGoesOnlyWithNoMistakes(t *testing.T) {
 						t.Errorf("the gate's %s is gone with no-mistakes staying", file)
 					}
 				}
-				if want := !test.isLinked; isNamed != want || (isNamed && named != gate) {
+				if isThere, _ := there(known); !isThere {
+					t.Errorf("the home no-mistakes knows, %s, is gone with no-mistakes staying", known)
+				}
+				if want := test.layout == layoutNamed; isNamed != want || (isNamed && named != gate) {
 					t.Errorf("the user's NM_HOME = %q (set %v), want it to name %s still: %v", named, isNamed, gate, want)
 				}
 				if len(runner.stops) > 0 {
 					t.Errorf("stopped the daemon of no-mistakes, which stays: %+v", runner.stops)
 				}
-				if want := "It leaves no-mistakes's home " + gate + ", since no-mistakes stays."; !strings.Contains(summary.String(), want) {
+				if want := "It leaves no-mistakes's home " + reached + ", since no-mistakes stays."; !strings.Contains(summary.String(), want) {
 					t.Errorf("the summary says\n%s\nwant it to say %q", summary.String(), want)
 				}
 				return
@@ -173,6 +225,46 @@ func TestTheGatesHomeInTheDevDriveFolderGoesOnlyWithNoMistakes(t *testing.T) {
 				if stop.home != known {
 					t.Errorf("the daemon was stopped with NM_HOME %q, want %s, the home no-mistakes knows", stop.home, known)
 				}
+			}
+			if want := "  Tools it installed       no-mistakes\n"; !strings.Contains(summary.String(), want) {
+				t.Errorf("the summary says\n%s\nwant its tools to be %q, no-mistakes alone", summary.String(), want)
+			}
+		})
+	}
+}
+
+// The person's choice reaches the Dev Drive's part of the whole plan:
+// removing the tools removes the no-mistakes the install fetched with its
+// home on the Dev Drive, and keeping them leaves both.
+func TestTheWholePlanRemovesTheGatesHomeOnlyWhenTheToolsGo(t *testing.T) {
+	for name, test := range map[string]struct {
+		choices Choices
+		want    Action
+	}{
+		"the tools stay": {want: Leave},
+		"the tools go":   {choices: Choices{RemoveTools: true}, want: Remove},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			m, _, gate, _, _ := gateHomeMachine(t, layoutNamed, true, false)
+			m.Processes = func(context.Context) ([]Running, error) { return nil, nil }
+			m.Vault = &fakeVault{}
+
+			// Act
+			plan, err := NewPlan(context.Background(), m, test.choices)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actions []Action
+			for _, item := range plan.Items {
+				if item.Group == GroupDevDrive && item.Where == gate {
+					actions = append(actions, item.Action)
+				}
+			}
+			if len(actions) != 1 || actions[0] != test.want {
+				t.Errorf("the plan's Dev Drive part does %v with the gate's home %s, want %s", actions, gate, test.want)
 			}
 		})
 	}

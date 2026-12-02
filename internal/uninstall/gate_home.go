@@ -28,23 +28,45 @@ func (m Machine) gateHome() (string, bool, error) {
 	return filepath.Join(m.Profile, ".no-mistakes"), false, nil
 }
 
-// gateHomeOn is where the gate's home is in the Dev Drive folder: the home
-// itself when NM_HOME names it there, or its place there when a home in the
-// profile reaches it through junctions, as a move by hand made it. It is ""
-// when the gate's home has no place in folder. It also returns the gate's
-// home as no-mistakes knows it, which its daemon is stopped with.
-func (m Machine) gateHomeOn(folder string) (string, string, error) {
+// gateHomeOn are the places in the Dev Drive folder the gate's home reaches:
+// the home itself when NM_HOME names it there, and where the home, its
+// entries or theirs lead when they are junctions or links into folder, as a
+// move by hand made them, whatever folder they lead to. It also returns the
+// gate's home as no-mistakes knows it, which its daemon is stopped with.
+func (m Machine) gateHomeOn(folder string) ([]string, string, error) {
 	root, _, err := m.gateHome()
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
-	switch gatehome.Read(root, folder).Place {
-	case gatehome.PlaceDevDrive:
-		return root, root, nil
-	case gatehome.PlaceLinked:
-		return gatehome.Target(folder), root, nil
+	var reached []string
+	if within(root, folder) {
+		reached = append(reached, root)
 	}
-	return "", root, nil
+	reach := func(path string) bool {
+		target, err := os.Readlink(path)
+		if err != nil {
+			return false
+		}
+		if within(target, folder) && !slices.ContainsFunc(reached, func(place string) bool { return within(target, place) }) {
+			reached = append(reached, filepath.Clean(target))
+		}
+		return true
+	}
+	if reach(root) {
+		return reached, root, nil
+	}
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		path := filepath.Join(root, entry.Name())
+		if reach(path) || !entry.IsDir() {
+			continue
+		}
+		children, _ := os.ReadDir(path)
+		for _, child := range children {
+			reach(filepath.Join(path, child.Name()))
+		}
+	}
+	return reached, root, nil
 }
 
 // removesNoMistakes reports whether the uninstall removes no-mistakes, and
