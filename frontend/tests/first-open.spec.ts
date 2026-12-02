@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, holdStream, openTaskList, type Page, test } from "./site";
+import { CEO_DOOR, expect, holdStream, openSettings, type Page, test } from "./site";
 
 // The DOM renderer makes terminal output observable in headless screenshots.
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
@@ -145,7 +145,7 @@ test("reopening a configured home with no registered CEO stays on the board and 
   expect(setupRequests).toEqual([]);
 });
 
-test("reopening with the saved CEO running keeps the board and its Restart control", async ({ page }) => {
+test("reopening with the saved CEO running keeps the board and its Restart control in Settings", async ({ page }) => {
   // Arrange
   const setupRequests: string[] = [];
   page.on("request", (request) => {
@@ -155,13 +155,11 @@ test("reopening with the saved CEO running keeps the board and its Restart contr
 
   // Act
   await page.reload();
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await openTaskList(page);
+  const settings = await openSettings(page);
 
   // Assert
   await expect(board(page)).toBeVisible();
-  await page.locator(".panel-content > .disclosure.harness > summary").click();
-  await expect(page.locator(".panel-content > .disclosure.harness").getByRole("button", { name: "Restart the CEO" })).toBeEnabled();
+  await expect(settings.getByRole("button", { name: "Restart the CEO" })).toBeEnabled();
   await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toHaveCount(0);
   expect(setupRequests).toEqual([]);
 });

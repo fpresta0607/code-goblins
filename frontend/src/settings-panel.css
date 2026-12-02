@@ -1,0 +1,16 @@
+/* Settings slides in at the window's right edge over the board, the full
+   height of the window and as wide as a panel's column, or the whole window
+   on a phone. Its sections stack and scroll inside it. */
+.settings-panel { position: fixed; inset: 0 0 0 auto; width: min(440px, 100vw); height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: auto; border: 0; border-left: 1px solid var(--glass-border-hover); color: #edf4f3; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
+.settings-panel::backdrop { background: #03050aba; }
+.settings-body { display: grid; gap: 22px; padding: 18px 20px 28px; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-head h2 { margin: 0; font: 400 1.375rem/1.2 var(--font-display); }
+.settings-body > section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
+.settings-body > section > .labelled-button { justify-self: start; }
+.settings-panel .chat-style-setting { margin-top: 0; padding-top: 0; border-top: 0; }
+.settings-panel h3 { margin: 0; color: var(--muted); font: 700 0.8125rem/1.2 var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; }
+.settings-panel p { margin: 0; }
+.settings-panel dl { display: grid; gap: 8px; margin: 0; }
+.settings-panel dt { color: var(--muted); font-size: 0.8125rem; }
+.settings-panel dd { margin: 0; overflow-wrap: anywhere; }

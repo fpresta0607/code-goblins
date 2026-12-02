@@ -66,6 +66,7 @@ const TerminalDeck = boardPage(() => import("./TerminalDeck").then((module) => m
 // arrive the first time it is shown.
 const Orchestration = boardPage(() => import("./Orchestration").then((module) => module.Orchestration), "Orchestration");
 const Lineage = boardPage(() => import("./Lineage").then((module) => module.Lineage), "Orchestration");
+const SettingsPanel = boardPage(() => import("./settings-panel").then((module) => module.SettingsPanel), "Settings");
 // The build this tab last reloaded onto the supervisor's because a page could
 // not arrive, kept for the tab's life. A browser that cannot keep it never
 // reloads for a missing page, since it could not tell a second reload from
@@ -166,6 +167,7 @@ export function App() {
     if (tourDue) store(VOICE_HINT_KEY, "dismissed");
   }, [tourDue]);
   const [touring, setTouring] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // awaitingStart is the Start the Overlord made, until its task is up or a
   // snapshot of it shows it failed.
   const [awaitingStart, setAwaitingStart] = useState<AcceptedStart | null>(null);
@@ -517,7 +519,7 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  // The Connectors page, from the top bar or from a goblin's task panel. A
+  // The Connectors page, from Settings or from a goblin's task panel. A
   // panel that covers the canvas, maximized or filling a phone, is closed so
   // the page shows.
   const openConnectors = () => {
@@ -592,12 +594,12 @@ export function App() {
       </a>
       <div className="view-switch" role="group" aria-label="Workspace view">
         {(["Board", "Orchestration"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => { if (firstRun) setFirstRunChoice("board"); setView(name); }}>{name}</button>)}
-        <button aria-pressed={!firstRun && view === "Connectors"} onClick={() => { if (firstRun) setFirstRunChoice("board"); openConnectors(); }}>Connectors</button>
       </div>
       <div className="topbar-controls">
-        {/* A small screen has no room for the tour's button, nor for the
-            layout's, since a board that narrow is always stacked. */}
-        {snapshot && !firstRun && !compact && <button className="icon-button" aria-label="Replay the tour" onClick={startTour}><Icon name="question" /></button>}
+        {/* The cog opens Settings, which holds the tour and Connectors
+            (#3041). A small screen has no room for the layout's button,
+            since a board that narrow is always stacked. */}
+        {snapshot && !firstRun && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(true)}><Icon name="settings" /></button>}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -671,6 +673,8 @@ export function App() {
       </aside>
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
+    {settingsOpen && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact}
+      onClose={() => setSettingsOpen(false)} onTour={() => { setSettingsOpen(false); startTour(); }} onConnectors={() => { setSettingsOpen(false); openConnectors(); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;
 }

@@ -154,12 +154,12 @@ See the [handoff command reference](docs/commands/handoff.md).
 
 ### Connectors
 
-**Connectors** in the header shows what the fleet can reach as a tree of where each connector lives, the widest scope first: this PC, which every goblin gets, each project, one git repository, with the goblins running in it under it, and your own Claude and Codex, which goblins start without.
-**Needs a look** gathers only what failed or is out of place, from every scope, with the action that fixes it where there is one.
-Search looks through every scope, and the page shows names and states, never a secret's value.
+**Connectors** opens from **Settings**, the cog in the top bar, and shows what the fleet can reach, laid out as a plugins page: each connector is one row with its logo, its name and one quiet line of its status.
+A list of places sits at its left: **Needs a look**, which gathers only what failed or is out of place with the action that fixes it, then this PC, your own Claude and Codex, each project with the goblins working in it, and **Discover**, where **Add** puts a well-known service or another project's connector into a project.
+A switch narrows the page to one harness or account, Claude, Codex, Pi or OpenRouter, search looks through every place, and the page shows names and states, never a secret's value.
 
 <p align="center">
-  <img src="docs/images/connectors.webp" alt="Example Connectors page with its tree of scopes, this PC, the projects with their goblins and your own Claude and Codex, beside the cards of Needs a look" width="1000" />
+  <img src="docs/images/connectors.webp" alt="Example Connectors page with its places at the left, Needs a look, All, this PC, your own Claude and Codex, the projects with their goblins and Discover, beside the rows of Needs a look" width="1000" />
   <br />
   <sub>Example workspace: see where each connector lives and who gets it before a goblin needs it.</sub>
 </p>
@@ -184,7 +184,7 @@ See the [board and review guide](docs/native-board.md) and the [review-surface s
 ### Your phone
 
 1. Connect [Tailscale](https://tailscale.com/download) on the Windows PC and phone using the same personal account.
-2. On the PC, open **CEO → Task → Remote access** and turn on **Tailscale**.
+2. On the PC, open **Settings** (the cog in the top bar), find **Remote access** under **Devices**, and turn on **Tailscale**.
 3. Open the private HTTPS link shown there on your phone while Tailscale is connected.
 4. To open review pages too, enable the separate **Scrawl reviews** switch on the PC.
    On iPhone, Safari's **Share → Add to Home Screen** keeps the board beside your apps.

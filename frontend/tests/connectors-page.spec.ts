@@ -7,8 +7,8 @@ import { expect, holdStream, openTaskList, taskList, test, type Locator, type Pa
 // in a detail view the row opens, a search box over every connector with an
 // empty state, and Discover for adding. Where the page is wide the places
 // connectors live stay at its left; on a phone the list is the home and each
-// place opens as its own page. One page in the board, reached from its top
-// bar, whose supervisor is played here.
+// place opens as its own page. One page in the board, reached from Settings,
+// whose supervisor is played here.
 const goblin = (id: string, name: string, title: string, project: string) => ({
   id, title: "A made-up task of " + name, goblin_name: name, goblin_title: title, project, phase: "working", verified: false,
   generation: id + "-1", harness: "claude", model: "claude-opus-5-5", effort: "xhigh", backend: "native", since: "2026-11-10T09:00:00Z",
@@ -20,7 +20,13 @@ const BOARD = {
 };
 const ZEKE = "Zeke - Touch Wrangler", IVY = "Ivy - Window Painter";
 
-// The board, with the Connectors page chosen from its top bar.
+// Settings, the top bar's cog, opens the Connectors page (#3041).
+async function openFromSettings(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Open Connectors" }).click();
+}
+
+// The board, with the Connectors page opened from Settings.
 async function open(page: Page, supervisor: Supervisor, width: number): Promise<Locator> {
   await page.setViewportSize({ width, height: 1100 });
   await page.clock.install({ time: Date.parse(NOW) });
@@ -28,7 +34,7 @@ async function open(page: Page, supervisor: Supervisor, width: number): Promise<
   await holdStream(page, BOARD);
   await play(page, supervisor);
   await page.goto("/");
-  await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
+  await openFromSettings(page);
   const main = page.getByRole("main", { name: "Connectors" });
   await expect(main.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
   await expect(main.getByRole("status").first()).toContainText("Checked");
@@ -593,7 +599,7 @@ for (const width of [1440, 390]) {
     const main = page.getByRole("main", { name: "Connectors" });
     await expect(main.getByRole("heading", { name: "Connectors", exact: true })).toBeVisible();
     await expect(main.getByRole("searchbox", { name: "Search connectors" })).toBeVisible();
-    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button", { pressed: true })).toHaveCount(0);
     if (width === 1440) await expect(page.locator("aside.context-pane")).toBeVisible();
     else await expect(page.locator("aside.context-pane")).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -612,10 +618,11 @@ for (const width of [1440, 390]) {
   });
 }
 
-// The top bar's switch gained its third view here, and at 320px it was wider
-// than the bar, so the whole board scrolled sideways.
+// The top bar's switch once had a third view, Connectors, and at 320px it was
+// wider than the bar, so the whole board scrolled sideways. Settings' cog
+// took its place (#3041).
 for (const width of [320, 360]) {
-  test(`the top bar's three views fit a ${width}px screen, each name whole`, async ({ page }) => {
+  test(`the top bar's views and its cog fit a ${width}px screen, each name whole`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 800 });
     await page.addInitScript(() => localStorage.setItem("ceo-first-open", "shown"));
@@ -625,7 +632,8 @@ for (const width of [320, 360]) {
     // Act
     await page.goto("/");
     const views = page.getByRole("group", { name: "Workspace view" });
-    await expect(views.getByRole("button")).toHaveText(["Board", "Orchestration", "Connectors"]);
+    await expect(views.getByRole("button")).toHaveText(["Board", "Orchestration"]);
+    await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => document.fonts.ready);
 
     // Assert
@@ -655,7 +663,7 @@ for (const width of [1440, 390]) {
     await page.goto("/");
 
     // Act
-    await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Connectors", exact: true }).click();
+    await openFromSettings(page);
     const main = page.getByRole("main", { name: "Connectors" });
     await expect(names(section(main, "This PC"))).toHaveText(["GitHub CLI", "Vercel CLI", "Google Cloud CLI"]);
     await openProject(main, width === 1440, "acme");

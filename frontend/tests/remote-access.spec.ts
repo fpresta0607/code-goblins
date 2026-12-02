@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, openTaskList, type Page, servePages, test } from "./site";
+import { expect, openSettings, type Page, servePages, test } from "./site";
 
 const URL = "https://my-desktop.example.ts.net:4311";
 const SERVE = "tailscale serve --bg --https=4311 http://127.0.0.1:4310";
@@ -15,8 +15,8 @@ type Status = Record<string, unknown>;
 
 const BOARD = { healthy: true, instance: "fixture", revision: 1, attention: [], tasks: [], afk: { state: "off" }, ceo_runs: true, ceo_harness: "claude", ceo_terminal: "ceo", ceo_terminal_since: "2026-10-08T09:00:00Z", sessions: [{ id: "ceo-1", harness: "claude", role: "ceo" }] };
 
-// open shows the CEO's Task panel's Remote access section, as this PC sees
-// the board or, with origin, as a phone sees the private board. The
+// open shows Settings' Remote access section, as this PC sees the board or,
+// with origin, as a phone sees the private board. The
 // supervisor is played by one status that each press but a fix moves on, and
 // a press can be slowed, during which a read answers what it read before the
 // press. The board's stream is the test's to move on with push, and machines
@@ -69,11 +69,9 @@ async function open(page: Page, first: Status, { fail = false, origin = "", slow
     await servePages(page.context(), origin);
     await page.goto(origin + "/");
   } else await page.goto("/");
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await openTaskList(page);
-  await page.locator(".disclosure.remote-access > summary").click();
+  const settings = await openSettings(page);
   const push = (snapshot: Status) => page.evaluate((data) => (window as unknown as { pushSnapshot: (data: string) => void }).pushSnapshot(data), JSON.stringify({ ...BOARD, ...snapshot }));
-  return { actions, reads, push, pushes, panel: page.getByRole("region", { name: "Remote access" }), setStatus: (next: Status) => { status = next; } };
+  return { actions, reads, push, pushes, panel: settings.getByRole("region", { name: "Remote access" }), setStatus: (next: Status) => { status = next; } };
 }
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -347,8 +345,8 @@ test("a phone on the private board turns AFK on and off", async ({ page }) => {
     asked.push(body);
     return route.fulfill({ json: { state: body.on ? "on" : "off" } });
   });
-  // The switch is on the CEO's bar, under the panel a phone fills.
-  await page.getByRole("button", { name: /^Back to / }).click();
+  // The switch is on the CEO's bar, under the Settings that open over it.
+  await page.getByRole("button", { name: "Close settings" }).click();
   const afk = page.getByRole("switch", { name: "AFK mode" });
   await expect(afk).toHaveAttribute("aria-checked", "false");
   await expect(afk).toBeEnabled();

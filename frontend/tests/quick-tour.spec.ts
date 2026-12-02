@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./site";
+import { expect, openSettings, test, type Locator, type Page } from "./site";
 
 // The DOM renderer makes terminal output observable in headless screenshots.
 test.use({ hadTour: false, launchOptions: { args: ["--disable-webgl"] } });
@@ -7,8 +7,9 @@ test.use({ hadTour: false, launchOptions: { args: ["--disable-webgl"] } });
 // it works, explaining how to use it would be really nice for new users".
 // Approved on his review page, 2026-10-06: the CEO walks a new user through
 // three steps on the first open, each lighting one part of the board and
-// saying one line; it is skippable at once, shown once, and replayed from the
-// question mark in the top bar, in the browser and the desktop window alike.
+// saying one line; it is skippable at once, shown once, and replayed from
+// Settings, the cog button in the top bar, in the browser and the desktop
+// window alike.
 const since = "2026-09-30T20:00:00Z";
 const task = (id: string, phase: string, fields: Record<string, unknown> = {}) => ({ id, title: id, project: "code-goblins", phase, verified: false, generation: id + "-1", since, ...fields });
 const TASKS = [
@@ -128,7 +129,7 @@ for (const [name, viewport, scale] of [
 
       // Assert: step 3, the Command Center, and where the tour replays from.
       await expect(tour(page).getByRole("heading", { name: "When I need you, it waits here." })).toBeVisible();
-      await expect(tour(page).getByText("Replay this tour with the question mark button.")).toBeVisible();
+      await expect(tour(page).getByText("Replay this tour from Settings, the cog button.")).toBeVisible();
       await lights(page, commandCenter(page));
       await page.screenshot({ path: testInfo.outputPath("3-when-i-need-you.png"), animations: "disabled" });
 
@@ -187,7 +188,7 @@ test.describe("in the desktop window", () => {
     await expect(tour(page)).toHaveCount(0);
   });
 
-  test("a browser that has used the board before shows no tour, and the question mark replays it from any panel", async ({ page }) => {
+  test("a browser that has used the board before shows no tour, and Settings replays it from any panel", async ({ page }) => {
     // Arrange
     await open(page, running, { "ceo-first-open": "shown" });
     await expect(page.getByRole("heading", { name: "Review the work" })).toBeVisible();
@@ -196,7 +197,7 @@ test.describe("in the desktop window", () => {
     await expect(page.locator("#panel-title")).toHaveText("working-one");
 
     // Act
-    await page.getByRole("button", { name: "Replay the tour" }).click();
+    await (await openSettings(page)).getByRole("button", { name: "Replay the tour" }).click();
 
     // Assert: it begins at the CEO's terminal, wherever the panel was.
     await expect(tour(page).getByRole("heading", { name: "I'm the CEO. Tell me what to build." })).toBeVisible();
@@ -204,7 +205,7 @@ test.describe("in the desktop window", () => {
     await lights(page, panel(page));
   });
 
-  test("a browser that keeps nothing is owed no tour, since it could not keep it to once, and the question mark still shows it", async ({ page }) => {
+  test("a browser that keeps nothing is owed no tour, since it could not keep it to once, and Settings still shows it", async ({ page }) => {
     // Arrange: every open of this browser looks like its first.
     await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new Error("storage blocked"); } }));
 
@@ -219,7 +220,7 @@ test.describe("in the desktop window", () => {
     await expect(tour(page)).toHaveCount(0);
 
     // Act
-    await page.getByRole("button", { name: "Replay the tour" }).click();
+    await (await openSettings(page)).getByRole("button", { name: "Replay the tour" }).click();
 
     // Assert
     await expect(tour(page).getByRole("heading", { name: "I'm the CEO. Tell me what to build." })).toBeVisible();

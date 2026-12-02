@@ -1,9 +1,10 @@
-import { CEO_DOOR, expect, openTaskList, taskList, type Page, test } from "./site";
+import { CEO_DOOR, expect, openSettings, openTaskList, taskList, type Page, test } from "./site";
 
 // The Overlord, 2026-10-13: every harness control belongs in a category of
 // its own named Harness, for queued tasks, active goblins and the CEO.
 // Nothing stands below the selectors, and an active goblin gets the CEO's
-// Restart with its harness.
+// Restart with its harness. On #3041 the CEO's moved out of its panel into
+// Settings, which the top bar's cog opens.
 const catalog = { harnesses: [
   { id: "codex", name: "Codex", models: [
     { id: "current-model", name: "Current model", efforts: ["low", "high", "xhigh"], default_effort: "high" },
@@ -59,51 +60,61 @@ async function openCeo(page: Page) {
 
 const harness = (page: Page) => page.locator("details.harness");
 
-for (const who of ["goblin", "CEO"] as const) {
-  for (const transition of ["breakpoint", "maximize", "disclosure"] as const) {
-    test(`${who} keeps its unsaved harness choice through ${transition}`, async ({ page }) => {
-      // Arrange
-      await page.addInitScript(() => localStorage.setItem("ceo-pane-width", "800"));
-      const posts = await open(page, [task("paused")]);
-      if (who === "goblin") await openTask(page);
-      else await openCeo(page);
-      await harness(page).locator("> summary").click();
-      const model = harness(page).getByRole("combobox", { name: "Model", exact: true });
-      if (who === "goblin") await model.selectOption("next-model");
-      else {
-        await harness(page).getByRole("button", { name: "Harness: Codex" }).click();
-        await page.getByRole("menuitemradio", { name: "Claude Code", exact: true }).click();
-      }
+for (const transition of ["breakpoint", "maximize", "disclosure"] as const) {
+  test(`goblin keeps its unsaved harness choice through ${transition}`, async ({ page }) => {
+    // Arrange
+    await page.addInitScript(() => localStorage.setItem("ceo-pane-width", "800"));
+    const posts = await open(page, [task("paused")]);
+    await openTask(page);
+    await harness(page).locator("> summary").click();
+    const model = harness(page).getByRole("combobox", { name: "Model", exact: true });
+    await model.selectOption("next-model");
 
-      // Act
-      if (transition === "breakpoint") {
-        await page.locator(".context-pane").evaluate((pane) => { pane.style.width = "1000px"; });
-        await expect(page.locator(".panel-view-switch")).toBeVisible();
-        await page.locator(".context-pane").evaluate((pane) => { pane.style.width = "800px"; });
-      } else if (transition === "maximize") {
-        await page.getByRole("button", { name: "Maximize the panel", exact: true }).click();
-        await expect(page.locator(".panel-view-switch")).toHaveCount(0);
-        await page.getByRole("button", { name: "Restore the panel", exact: true }).click();
-      } else {
-        await page.locator(".panel-view-switch").getByRole("button", { name: "Chat", exact: true }).click();
-        await expect(harness(page)).toBeHidden();
-      }
-      await openTaskList(page);
+    // Act
+    if (transition === "breakpoint") {
+      await page.locator(".context-pane").evaluate((pane) => { pane.style.width = "1000px"; });
+      await expect(page.locator(".panel-view-switch")).toBeVisible();
+      await page.locator(".context-pane").evaluate((pane) => { pane.style.width = "800px"; });
+    } else if (transition === "maximize") {
+      await page.getByRole("button", { name: "Maximize the panel", exact: true }).click();
+      await expect(page.locator(".panel-view-switch")).toHaveCount(0);
+      await page.getByRole("button", { name: "Restore the panel", exact: true }).click();
+    } else {
+      await page.locator(".panel-view-switch").getByRole("button", { name: "Chat", exact: true }).click();
+      await expect(harness(page)).toBeHidden();
+    }
+    await openTaskList(page);
 
-      // Assert
-      await expect(harness(page)).toHaveAttribute("open", "");
-      if (who === "goblin") {
-        await expect(model).toHaveValue("next-model");
-        await harness(page).getByRole("button", { name: "Save for Resume", exact: true }).click();
-        await expect.poll(() => posts).toEqual([{ path: "/api/tasks/engine", body: { task: "engine-task", generation: "s1", revision: "q1", harness: "codex", model: "next-model", effort: "low", when: "" } }]);
-      } else {
-        await expect(harness(page).getByRole("button", { name: "Harness: Claude Code" })).toBeVisible();
-        await harness(page).getByRole("button", { name: "Restart the CEO" }).click();
-        await expect.poll(() => posts).toEqual([{ path: "/api/ceo/restart", body: { harness: "claude" } }]);
-      }
-    });
-  }
+    // Assert
+    await expect(harness(page)).toHaveAttribute("open", "");
+    await expect(model).toHaveValue("next-model");
+    await harness(page).getByRole("button", { name: "Save for Resume", exact: true }).click();
+    await expect.poll(() => posts).toEqual([{ path: "/api/tasks/engine", body: { task: "engine-task", generation: "s1", revision: "q1", harness: "codex", model: "next-model", effort: "low", when: "" } }]);
+  });
 }
+
+// The CEO's selector is in Settings, a modal dialog over the board, so the
+// panel's own transitions never reach it. The window's crossing the phone
+// breakpoint does, as it changes what Settings holds.
+test("the CEO keeps its unsaved harness choice in Settings through the window crossing the phone breakpoint", async ({ page }) => {
+  // Arrange
+  const posts = await open(page, []);
+  const settings = await openSettings(page);
+  await settings.getByRole("button", { name: "Harness: Codex" }).click();
+  await page.getByRole("menuitemradio", { name: "Claude Code", exact: true }).click();
+  await expect(settings.getByRole("button", { name: "Replay the tour" })).toBeVisible();
+
+  // Act
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(settings.getByRole("button", { name: "Replay the tour" })).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await expect(settings.getByRole("button", { name: "Replay the tour" })).toBeVisible();
+
+  // Assert
+  await expect(settings.getByRole("button", { name: "Harness: Claude Code" })).toBeVisible();
+  await settings.getByRole("button", { name: "Restart the CEO" }).click();
+  await expect.poll(() => posts).toEqual([{ path: "/api/ceo/restart", body: { harness: "claude" } }]);
+});
 
 for (const phase of ["queued", "paused"]) {
   test(`a ${phase} task's selectors are under Harness, with nothing under them`, async ({ page }) => {
@@ -198,35 +209,36 @@ test("a paused task's harness chosen away and back again drafts that harness's f
   await expect.poll(() => posts).toEqual([{ path: "/api/tasks/engine", body: { task: "engine-task", generation: "s1", revision: "q1", harness: "codex", model: "current-model", effort: "high", when: "" } }]);
 });
 
-test("the CEO's Harness holds Restart and its harness, and no model or effort of its own", async ({ page }) => {
+test("Settings holds the CEO's Restart and its harness, and no model or effort of its own", async ({ page }) => {
   // Arrange: a CEO whose engine record names its model and effort.
   const posts = await open(page, [], { ceo_engine: { harness: "codex", model: "next-model", effort: "low", pending: false, problem: "", waiting: "" } });
-  await openCeo(page);
+  const settings = await openSettings(page);
 
   // Act
-  await harness(page).locator("> summary").click();
-  await harness(page).getByRole("button", { name: "Restart the CEO" }).click();
+  await settings.getByRole("button", { name: "Restart the CEO" }).click();
 
   // Assert
-  await expect(harness(page).getByRole("button", { name: "Harness: Codex" })).toBeVisible();
-  await expect(harness(page).getByRole("combobox", { name: "Model" })).toHaveCount(0);
-  await expect(harness(page).getByRole("combobox", { name: "Effort" })).toHaveCount(0);
+  await expect(settings.getByRole("button", { name: "Harness: Codex" })).toBeVisible();
+  await expect(settings.getByRole("combobox", { name: "Model" })).toHaveCount(0);
+  await expect(settings.getByRole("combobox", { name: "Effort" })).toHaveCount(0);
   await expect.poll(() => posts).toEqual([{ path: "/api/ceo/restart", body: { harness: "codex" } }]);
 });
 
-test("the CEO's Restart and harness are under Harness in its panel, not in its header", async ({ page }) => {
+test("the CEO's Restart and harness are in Settings, not in its panel or its header", async ({ page }) => {
   // Arrange
   const posts = await open(page, []);
   await openCeo(page);
 
   // Assert
   await expect(page.locator(".panel-header").getByRole("button", { name: "Restart the CEO" })).toHaveCount(0);
+  await expect(page.locator(".goblin-panel").getByRole("button", { name: /Restart the CEO|^Harness:/ })).toHaveCount(0);
+  await expect(harness(page)).toHaveCount(0);
 
   // Act
-  await harness(page).locator("> summary").click();
-  await harness(page).getByRole("button", { name: "Restart the CEO" }).click();
+  const settings = await openSettings(page);
+  await settings.getByRole("button", { name: "Restart the CEO" }).click();
 
   // Assert
-  await expect(harness(page).getByRole("button", { name: "Harness: Codex" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Harness: Codex" })).toBeVisible();
   await expect.poll(() => posts).toEqual([{ path: "/api/ceo/restart", body: { harness: "codex" } }]);
 });
