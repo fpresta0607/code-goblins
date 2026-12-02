@@ -23,11 +23,12 @@ const listPullRequestsQuery = `query($owner:String!,$name:String!,$base:String,$
 
 // ViewPullRequestQuery reads one pull request with its state and merge
 // readiness, for the callers that judge a head's check rollup themselves.
-// Only it asks each check suite which pull requests it matches: GitHub
-// charges a nested connection once for every parent it may return, so in the
-// list's 100 pull requests of 100 checks the same field would cost about 100
-// more points a read, while here it costs about one.
-const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFieldsBeforeSuite + `matchingPullRequests(first:2){nodes{number}} ` + pullRequestFieldsAfterSuite + `}}}`
+// Only it asks which branch each check suite ran for and which pull requests,
+// in any state, have the pull request's head branch as theirs: GitHub charges
+// a nested connection once for every parent it may return, so in the list's
+// 100 pull requests the same connection would cost about 100 more points a
+// read, while here it costs about one.
+const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus headRef{associatedPullRequests(first:2,states:[OPEN,CLOSED,MERGED]){nodes{number}}} ` + pullRequestFieldsBeforeSuite + `branch{name} ` + pullRequestFieldsAfterSuite + `}}}`
 
 // GraphPullRequest is a pull request as GitHub's GraphQL API gives the
 // fields pullRequestFields selects.
@@ -44,7 +45,17 @@ type GraphPullRequest struct {
 	Mergeable         string `json:"mergeable"`
 	MergeStateStatus  string `json:"mergeStateStatus"`
 	ReviewDecision    string `json:"reviewDecision"`
-	Author            struct {
+	// HeadRef is the pull request's head branch, nil when it is deleted, with
+	// the first two pull requests in any state whose head it is. Only
+	// ViewPullRequestQuery reads it.
+	HeadRef *struct {
+		AssociatedPullRequests struct {
+			Nodes []struct {
+				Number int `json:"number"`
+			} `json:"nodes"`
+		} `json:"associatedPullRequests"`
+	} `json:"headRef"`
+	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
 	Labels struct {
@@ -100,15 +111,11 @@ type GraphCheck struct {
 		Repository struct {
 			NameWithOwner string `json:"nameWithOwner"`
 		} `json:"repository"`
-		// MatchingPullRequests are the first two pull requests the suite's
-		// head commit and branch match, so one that lists two is shared.
-		// Only ViewPullRequestQuery reads them; a listed pull request's are
-		// empty.
-		MatchingPullRequests struct {
-			Nodes []struct {
-				Number int `json:"number"`
-			} `json:"nodes"`
-		} `json:"matchingPullRequests"`
+		// Branch is the branch the suite ran for, nil when GitHub does not
+		// name one. Only ViewPullRequestQuery reads it.
+		Branch *struct {
+			Name string `json:"name"`
+		} `json:"branch"`
 		WorkflowRun *struct {
 			NodeID     string `json:"id"`
 			DatabaseID int64  `json:"databaseId"`

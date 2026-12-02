@@ -64,8 +64,8 @@ func readMergeQueue(ctx context.Context, pullRequest string, commands execx.Runn
 
 // queryPullRequest asks query, which takes $owner, $name and $number, of the
 // pull request at pullRequest and decodes the answer's data into data. github
-// asks it, and gh does while it is nil, as apiFor leaves it for a pull request
-// on another host.
+// asks it, and gh does, of the pull request's host, while it is nil, as apiFor
+// leaves it for a pull request on another host.
 func queryPullRequest(ctx context.Context, pullRequest, query string, commands execx.Runner, github *githubapi.Client, data any) error {
 	repository, err := pullRequestRepository(pullRequest)
 	if err != nil {
@@ -83,7 +83,7 @@ func queryPullRequest(ctx context.Context, pullRequest, query string, commands e
 	if github != nil {
 		return github.GraphQL(ctx, query, map[string]any{"owner": owner, "name": name, "number": number}, data)
 	}
-	answer, err := ghText(ctx, commands, "api", "graphql", "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
+	answer, err := ghText(ctx, commands, "api", "graphql", "--hostname", parsed.Host, "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
 	if err != nil {
 		return err
 	}

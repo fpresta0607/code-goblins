@@ -43,16 +43,25 @@ type prProof struct {
 // judged.
 //
 // The rollup is the head commit's, so it holds the pull_request runs of every
-// pull request that has this head, such as one branch opened into two bases.
-// Only the runs of this pull request, number, order each other: another pull
-// request's newer green run says nothing of this one's failure.
-func prProofChecks(rollup []train.GraphCheck, number int) []train.GraphCheck {
-	rollup = slices.DeleteFunc(slices.Clone(rollup), func(check train.GraphCheck) bool {
+// pull request that has this head, such as one branch opened into two bases,
+// even after that other pull request is closed. Only the runs of view's own
+// head branch order each other, and only while view is the one pull request,
+// in any state, that branch has ever been the head of: another pull request's
+// newer green run says nothing of this one's failure.
+func prProofChecks(view train.GraphPullRequest) []train.GraphCheck {
+	rollup := slices.DeleteFunc(view.Rollup(), func(check train.GraphCheck) bool {
 		return check.Kind == "CheckRun" && check.Name == train.DraftStateCheck
 	})
+	branch := ""
+	if view.HeadRef != nil {
+		associated := view.HeadRef.AssociatedPullRequests.Nodes
+		if len(associated) == 1 && associated[0].Number == view.Number {
+			branch = view.HeadRefName
+		}
+	}
 	all := slices.Clone(rollup)
 	return slices.DeleteFunc(rollup, func(check train.GraphCheck) bool {
-		return slices.ContainsFunc(all, func(other train.GraphCheck) bool { return isSupersededBy(check, other, number) })
+		return slices.ContainsFunc(all, func(other train.GraphCheck) bool { return isSupersededBy(check, other, branch) })
 	})
 }
 
@@ -60,12 +69,12 @@ func prProofChecks(rollup []train.GraphCheck, number int) []train.GraphCheck {
 // check as check, which a workflow and a job name identify. The workflow is its
 // id, not its name, because two workflow files can share a name and one's green
 // job must not hide the other's failed one; an id of zero is unknown and
-// matches nothing. Both runs must belong to the one pull request, number,
-// because the rollup is the head's and every pull request on that head shares
-// it; a suite that matches none, two or another pull request is neither
-// superseded nor superseding. Run ids grow in creation order, so a strictly
-// higher one is a later run.
-func isSupersededBy(check, other train.GraphCheck, number int) bool {
+// matches nothing. Both suites must have run for branch, the pull request's own
+// head branch, which is empty when it cannot be told apart from another pull
+// request's; a suite of no branch or another one is neither superseded nor
+// superseding. Run ids grow in creation order, so a strictly higher one is a
+// later run.
+func isSupersededBy(check, other train.GraphCheck, branch string) bool {
 	run, otherRun := check.CheckSuite.WorkflowRun, other.CheckSuite.WorkflowRun
 	if check.Kind != "CheckRun" || other.Kind != "CheckRun" || run == nil || otherRun == nil {
 		return false
@@ -73,14 +82,13 @@ func isSupersededBy(check, other train.GraphCheck, number int) bool {
 	return run.Event == "pull_request" && otherRun.Event == "pull_request" &&
 		run.Workflow.DatabaseID != 0 && run.Workflow.DatabaseID == otherRun.Workflow.DatabaseID &&
 		check.Name == other.Name && otherRun.DatabaseID > run.DatabaseID &&
-		matchesOnly(check, number) && matchesOnly(other, number)
+		ranFor(check, branch) && ranFor(other, branch)
 }
 
-// matchesOnly reports whether the pull request check's suite matches is
-// number alone.
-func matchesOnly(check train.GraphCheck, number int) bool {
-	matching := check.CheckSuite.MatchingPullRequests.Nodes
-	return len(matching) == 1 && matching[0].Number == number
+// ranFor reports whether check's suite ran for branch, which is not empty.
+func ranFor(check train.GraphCheck, branch string) bool {
+	suite := check.CheckSuite.Branch
+	return branch != "" && suite != nil && suite.Name == branch
 }
 
 type prProofCheck struct {
@@ -133,7 +141,7 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner, githu
 	if view.PullRequest().IsCheckRollupIncomplete {
 		return prProof{}, errors.New("production gate: the PR's check rollup is incomplete, so a failing check may be unread; refusing an unverified merge")
 	}
-	checks := prProofChecks(view.Rollup(), view.Number)
+	checks := prProofChecks(*view)
 	if len(checks) == 0 {
 		return prProof{}, errors.New("production gate: PR exposes no status checks; refusing an unverified merge")
 	}

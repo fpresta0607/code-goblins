@@ -487,24 +487,29 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 
 // A reopened pull request's head keeps its older run's jobs in the rollup
 // beside its newer run's: goblins pr merge merges on the newer run's success
-// and refuses on its failure, whatever the older run concluded (#2228).
+// and refuses on its failure, whatever the older run concluded (#2228). While
+// a closed pull request shares its head branch, that one's runs are on the
+// head too, so every run is judged.
 func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
 	job := func(run int, conclusion string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowId":10,"workflowRunId":%d,"event":"pull_request","matchingPullRequests":[13],"status":"COMPLETED","conclusion":%q}`, run, conclusion)
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowId":10,"workflowRunId":%d,"event":"pull_request","branch":"fix/x","status":"COMPLETED","conclusion":%q}`, run, conclusion)
 	}
 	cases := []struct {
-		name      string
-		rollup    string
-		wantExit  int
-		wantMerge bool
+		name       string
+		associated string
+		rollup     string
+		wantExit   int
+		wantMerge  bool
 	}{
-		{"an older failed run and a newer green run merge", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 0, true},
-		{"an older green run and a newer failed run do not", job(100, "SUCCESS") + "," + job(200, "FAILURE"), 1, false},
+		{"an older failed run and a newer green run merge", "[13]", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 0, true},
+		{"an older green run and a newer failed run do not", "[13]", job(100, "SUCCESS") + "," + job(200, "FAILURE"), 1, false},
+		{"an older failed run and a newer green run do not while a closed pull request shares the head branch", "[13,14]", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 1, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			view := strings.Replace(prMergeHeadJSON, `{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}`, tc.rollup, 1)
+			view = strings.Replace(view, `"number":13,`, `"number":13,"associatedPullRequests":`+tc.associated+`,`, 1)
 			runner := &prMergeRunner{viewStdout: view, localOid: prMergeHeadOID}
 			var stdout, stderr bytes.Buffer
 

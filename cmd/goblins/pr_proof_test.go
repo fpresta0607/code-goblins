@@ -235,44 +235,57 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 // run judges the head (#2228). A push or a workflow_dispatch run tested
 // something else, and sibling jobs of one run can share a name, so neither
 // hides another run's or job's failure. A workflow is its id, because two
-// workflow files can share a name, and the runs are of this pull request alone,
-// because the head's rollup also holds the runs of every other pull request on
-// that head.
+// workflow files can share a name, and the runs are of this pull request's head
+// branch alone, while no other pull request in any state has that branch as its
+// head, because the head's rollup also holds the runs of every other pull
+// request on that head.
 func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 	// Arrange
 	workflowIDs := map[string]int{"go": 10, "install": 20}
-	suited := func(workflow string, workflowID int, name, event string, run int, conclusion, matching string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":%q,"workflowId":%d,"workflowRunId":%d,"event":%q,"matchingPullRequests":%s,"status":"COMPLETED","conclusion":%q}`, name, workflow, workflowID, run, event, matching, conclusion)
+	suited := func(workflow string, workflowID int, name, event string, run int, conclusion, branch string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":%q,"workflowId":%d,"workflowRunId":%d,"event":%q,"branch":%q,"status":"COMPLETED","conclusion":%q}`, name, workflow, workflowID, run, event, branch, conclusion)
 	}
 	check := func(workflow, name, event string, run int, conclusion string) string {
-		return suited(workflow, workflowIDs[workflow], name, event, run, conclusion, "[1]")
+		return suited(workflow, workflowIDs[workflow], name, event, run, conclusion, "fix/x")
 	}
-	const job = "test (macos-latest)"
+	const (
+		job         = "test (macos-latest)"
+		ownHead     = `"headRefName":"fix/x","associatedPullRequests":[1]`
+		sharedHead  = `"headRefName":"fix/x","associatedPullRequests":[1,2]`
+		othersHead  = `"headRefName":"fix/x","associatedPullRequests":[2]`
+		deletedHead = `"headRefName":"fix/x"`
+	)
+	reopened := check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS")
 	cases := []struct {
 		name   string
+		head   string
 		checks string
 		want   string
 	}{
-		{"a newer pull_request run's success supersedes an older one's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), ""},
-		{"a newer pull_request run's failure is not hidden by an older one's success", check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 200, "FAILURE"), job + " concluded FAILURE"},
-		{"a newer push run's success does not hide an older pull_request run's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "push", 200, "SUCCESS"), job + " concluded FAILURE"},
-		{"a newer workflow_dispatch run's success does not hide an older pull_request run's failure", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "workflow_dispatch", 200, "SUCCESS"), job + " concluded FAILURE"},
-		{"an older push run's failure is not hidden by a newer pull_request run's success", check("go", job, "push", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
-		{"sibling jobs of one run with one name are both judged, the failed one first", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 100, "SUCCESS"), job + " concluded FAILURE"},
-		{"sibling jobs of one run with one name are both judged, the failed one last", check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 100, "FAILURE"), job + " concluded FAILURE"},
-		{"the same job name in another workflow is another check", check("go", "test", "pull_request", 100, "FAILURE") + "," + check("install", "test", "pull_request", 200, "SUCCESS"), "test concluded FAILURE"},
-		{"two workflows of one name are two checks, the older one's failure is not hidden", suited("CI", 11, job, "pull_request", 100, "FAILURE", "[1]") + "," + suited("CI", 12, job, "pull_request", 200, "SUCCESS", "[1]"), job + " concluded FAILURE"},
-		{"a workflow of no id supersedes nothing", suited("go", 0, job, "pull_request", 100, "FAILURE", "[1]") + "," + suited("go", 0, job, "pull_request", 200, "SUCCESS", "[1]"), job + " concluded FAILURE"},
-		{"a newer run of a suite shared with another pull request does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[1,2]"), job + " concluded FAILURE"},
-		{"a newer run of another pull request's suite does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[2]"), job + " concluded FAILURE"},
-		{"a newer run of a suite that matches no pull request does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[]"), job + " concluded FAILURE"},
-		{"an older run of a shared suite is judged beside a newer run of this pull request's", suited("go", 10, job, "pull_request", 100, "FAILURE", "[1,2]") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
-		{"a check run of no workflow is never superseded", `{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"SUCCESS"}`, "scan concluded FAILURE"},
+		{"a newer pull_request run's success supersedes an older one's failure", ownHead, reopened, ""},
+		{"a newer pull_request run's failure is not hidden by an older one's success", ownHead, check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 200, "FAILURE"), job + " concluded FAILURE"},
+		{"a newer push run's success does not hide an older pull_request run's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "push", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"a newer workflow_dispatch run's success does not hide an older pull_request run's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "workflow_dispatch", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"an older push run's failure is not hidden by a newer pull_request run's success", ownHead, check("go", job, "push", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"sibling jobs of one run with one name are both judged, the failed one first", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 100, "SUCCESS"), job + " concluded FAILURE"},
+		{"sibling jobs of one run with one name are both judged, the failed one last", ownHead, check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 100, "FAILURE"), job + " concluded FAILURE"},
+		{"the same job name in another workflow is another check", ownHead, check("go", "test", "pull_request", 100, "FAILURE") + "," + check("install", "test", "pull_request", 200, "SUCCESS"), "test concluded FAILURE"},
+		{"two workflows of one name are two checks, the older one's failure is not hidden", ownHead, suited("CI", 11, job, "pull_request", 100, "FAILURE", "fix/x") + "," + suited("CI", 12, job, "pull_request", 200, "SUCCESS", "fix/x"), job + " concluded FAILURE"},
+		{"a workflow of no id supersedes nothing", ownHead, suited("go", 0, job, "pull_request", 100, "FAILURE", "fix/x") + "," + suited("go", 0, job, "pull_request", 200, "SUCCESS", "fix/x"), job + " concluded FAILURE"},
+		{"a newer run does not hide a failure while a closed sibling pull request shares the head branch", sharedHead, reopened, job + " concluded FAILURE"},
+		{"a newer run does not hide a failure while the head branch is only another pull request's", othersHead, reopened, job + " concluded FAILURE"},
+		{"a newer run does not hide a failure while the head branch is deleted", deletedHead, reopened, job + " concluded FAILURE"},
+		{"a newer run of a suite on another branch does not hide a failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "copy/x"), job + " concluded FAILURE"},
+		{"a newer run of a suite of no branch does not hide a failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", ""), job + " concluded FAILURE"},
+		{"an older run of a suite on another branch is judged beside a newer run of this pull request's", ownHead, suited("go", 10, job, "pull_request", 100, "FAILURE", "copy/x") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"a check run of no workflow is never superseded", ownHead, `{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"SUCCESS"}`, "scan concluded FAILURE"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			view := strings.Replace(readyPRView(tc.checks), `"number":1,`, `"number":1,`+tc.head+`,`, 1)
+
 			// Act
-			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: readyPRView(tc.checks)}))
+			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: view}))
 
 			// Assert
 			if tc.want != "" {
@@ -320,25 +333,34 @@ func TestVerifyPRReadyRefusesAnIncompleteRollup(t *testing.T) {
 }
 
 // A pull request on another host has no GitHub client, so gh asks the same
-// query and its answer is judged the same.
+// query of the pull request's host, not of gh's default one, and its answer is
+// judged the same.
 func TestVerifyPRReadyReadsThroughGHWhenThereIsNoGitHubClient(t *testing.T) {
-	// Arrange
-	runner := &proofGHRunner{stdout: readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`)}
+	for _, host := range []string{"github.com", "github.example.com"} {
+		t.Run(host, func(t *testing.T) {
+			// Arrange
+			runner := &proofGHRunner{stdout: readyPRView(`{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`)}
 
-	// Act
-	proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/7", runner, nil)
+			// Act
+			proof, err := verifyPRReady(context.Background(), "https://"+host+"/o/r/pull/7", runner, nil)
 
-	// Assert
-	if err != nil || proof.HeadRefOID != "abc123" || proof.Checks != 1 {
-		t.Fatalf("proof=%+v err=%v", proof, err)
-	}
-	if len(runner.args) != 1 {
-		t.Fatalf("gh ran %v, want one gh api graphql", runner.args)
-	}
-	for _, want := range []string{"query=" + train.ViewPullRequestQuery, "owner=o", "name=r", "number=7"} {
-		if !slices.Contains(runner.args[0], want) {
-			t.Fatalf("gh ran %v, want %q among its arguments", runner.args[0], want)
-		}
+			// Assert
+			if err != nil || proof.HeadRefOID != "abc123" || proof.Checks != 1 {
+				t.Fatalf("proof=%+v err=%v", proof, err)
+			}
+			if len(runner.args) != 1 {
+				t.Fatalf("gh ran %v, want one gh api graphql", runner.args)
+			}
+			arguments := runner.args[0]
+			if flag := slices.Index(arguments, "--hostname"); flag < 0 || flag+1 == len(arguments) || arguments[flag+1] != host {
+				t.Fatalf("gh ran %v, want --hostname %s", arguments, host)
+			}
+			for _, want := range []string{"query=" + train.ViewPullRequestQuery, "owner=o", "name=r", "number=7"} {
+				if !slices.Contains(arguments, want) {
+					t.Fatalf("gh ran %v, want %q among its arguments", arguments, want)
+				}
+			}
+		})
 	}
 }
 
