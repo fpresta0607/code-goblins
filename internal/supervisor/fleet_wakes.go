@@ -142,6 +142,9 @@ type fleetWakes struct {
 	// on, each live goblin told its folders passed goblin_disk_gb, and how
 	// many sends to it failed.
 	GoblinFolders map[string]folderNotice `json:"goblin_folders,omitempty"`
+	// TaskSpend holds, by task and generation, each live Pi goblin told its
+	// session passed the OpenRouter task stop, and how many sends failed.
+	TaskSpend map[string]folderNotice `json:"task_spend,omitempty"`
 	// HandleHolder names the process past the handle line the CEO was woken
 	// for, by its pid and start, until a reading finds none past it.
 	HandleHolder string `json:"handle_holder,omitempty"`
@@ -363,7 +366,7 @@ func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
 	w, readErr := readFleetWakes(stateDir)
 	err := errors.Join(readErr, s.pauseAtAllowanceFloor(ctx, &w, now), s.pollCI(ctx, &w, now, currentTime))
 	err = errors.Join(err, s.reconcilePreparedWaits(ctx, &w, now))
-	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now))
+	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkTaskSpend(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now))
 	w.RootReadings = s.currentRootReadings()
 	// The reading's end is its start and the time the machine was awake
 	// through it: a sleep that fell inside the reading, in its progress probe

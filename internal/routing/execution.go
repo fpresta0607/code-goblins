@@ -3,6 +3,7 @@ package routing
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -137,7 +138,8 @@ func Choose(a Assessment, t Table, usable Usable) (Choice, error) {
 }
 
 // fallbackOrder uses only the capability ordering declared by the policy.
-// Model names and unrelated lanes provide no evidence of equivalence.
+// Model names and unrelated lanes provide no evidence of equivalence. The
+// last resort lane comes after every other lane, for the lanes it names.
 func fallbackOrder(wanted string, t Table) []string {
 	order := []string{wanted}
 	seen := map[string]bool{wanted: true}
@@ -155,6 +157,9 @@ func fallbackOrder(wanted string, t Table) []string {
 	}
 	add(t.DefaultLane)
 	add(t.EscalateTo)
+	if slices.Contains(t.LastResort.For, wanted) {
+		add(t.LastResort.Lane)
+	}
 	return order
 }
 

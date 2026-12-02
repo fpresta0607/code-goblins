@@ -12,7 +12,7 @@ const card = (changes: Partial<CredentialRequest> = {}): CredentialRequest => ({
   task_generation: "", grant_service: "",
   project: "acme-shop", names: [], plain: [], labels: {}, why: "Create the shop's test account", link: "https://example.com/signup", steps: ["Create the account", "Accept the terms"],
   window: false, window_state: "", received: [], mail: null,
-  env_file: "", existing: [], hints: [], services: {}, state: "open", saved: [], replaced: [], typed: [], fetched: [], written: [], reason: "",
+  env_file: "", existing: [], held: [], hints: [], services: {}, state: "open", saved: [], replaced: [], typed: [], fetched: [], written: [], reason: "",
   created_at: "2026-10-14T23:00:00Z", expires_at: "2026-10-15T23:00:00Z", closed_at: "", fetch: null, ...changes,
 });
 
