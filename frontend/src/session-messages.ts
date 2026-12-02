@@ -317,7 +317,6 @@ export function callRuns(steps: ReplyStep[]): CallRun[] {
     }
   }
   const runs: CallRun[] = [];
-  const own = (each: ReplyStep[]) => runs.push(...each.map((step) => ({ kind: "step" as const, step })));
   let start = 0;
   while (start < calls.length) {
     let end = start;
@@ -327,10 +326,9 @@ export function callRuns(steps: ReplyStep[]): CallRun[] {
       start = end;
       continue;
     }
-    own([...calls[start].thinking, calls[start].call]);
+    runs.push(...[...calls[start].thinking, calls[start].call].map((step) => ({ kind: "step" as const, step })));
     start++;
   }
-  own(thinking);
   return runs;
 }
 

@@ -1,4 +1,4 @@
-import { plainMessage, questionTitle } from "./messageText.ts";
+import { plainMessage } from "./messageText.ts";
 
 // An answer he gave on the Command Center or on a Scrawl page, which the chat
 // draws as a small tile with what was asked and the option he chose, in place
@@ -25,9 +25,13 @@ const ITEMS = [
 ];
 const PAGE = /^The Overlord answered on your review page (.+?): ([\s\S]*)$/;
 
-// A question's title as its Command Center row reads it: its title line, or
-// its words on one line when it has none.
-const titleOf = (question: string) => questionTitle(question) || plainMessage(question);
+// A question's title, its first sentence. The board types each answer on one
+// line (oneLine in internal/supervisor/ceo.go), so that sentence is the words
+// before the first "? ", keeping its "?", or before the first option, bold
+// verdict, Details: or options: joined onto that line, its marks dropped, and
+// all its words when it holds none of them.
+const FIRST_SENTENCE = /^.*?(?:\?(?= )|(?= - | \*\*| Details:| options:))/;
+const titleOf = (question: string) => plainMessage(FIRST_SENTENCE.exec(question)?.[0] ?? question);
 
 const asked = (text: string): Answered[] => {
   const match = ASKED.exec(text);

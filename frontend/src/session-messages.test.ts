@@ -362,7 +362,6 @@ for (const [name, blocks, want] of [
   ["the thinking before each finished call folds with them, as the CEO thinks before each command", [thinking("First"), call(), thinking("Then"), call(), thinking("Last"), call()], ["fold 0+3"]],
   ["the thinking before a call that is never folded stays a line above it", [call(), call(), thinking("Why"), call("Bash", "failed"), call(), call()], ["fold 0+2", "thinking 2", "failed 3", "fold 4+2"]],
   ["a lone call keeps its thinking as a line of its own", [thinking("One"), call()], ["thinking 0", "done 1"]],
-  ["thinking after the last call stays a line after the fold", [call(), call(), thinking("Next")], ["fold 0+2", "thinking 2"]],
 ] as const) {
   test("calls: " + name, () => {
     assert.deepEqual(shape(steps(reply([...blocks]))), want);
@@ -377,16 +376,19 @@ test("reply text breaks a run of calls, and a blank text between calls does not"
   assert.deepEqual(runs, [["fold 0+2"], ["text"], ["fold 3+3"]]);
 });
 
-test("thinking before a call goes into the call's stack of steps, and thinking before words or at the end stays a line of its own", () => {
-  // Arrange
-  const blocks = reply([thinking("Check the branch"), call(), thinking("Then the log"), call(), thinking("Say it"), { kind: "text", text: "Both pass." }, thinking("Done")]);
+for (const [name, blocks, want] of [
+  ["thinking before a call goes into the call's stack of steps, and thinking before words or at the end stays a line of its own",
+    [thinking("Check the branch"), call(), thinking("Then the log"), call(), thinking("Say it"), { kind: "text", text: "Both pass." }, thinking("Done")], ["steps 0,1,2,3", "thinking 4", "text 5", "thinking 6"]],
+  ["thinking after a stack's last call is a part of its own after the steps, never a step of them", [call(), call(), thinking("Next")], ["steps 0,1", "thinking 2"]],
+] as const) {
+  test(name, () => {
+    // Act
+    const parts = replyParts(reply([...blocks])).map((part) => part.kind === "steps" ? "steps " + part.steps.map((step) => step.at).join(",") : part.kind + " " + part.at);
 
-  // Act
-  const parts = replyParts(blocks).map((part) => part.kind === "steps" ? "steps " + part.steps.map((step) => step.at).join(",") : part.kind + " " + part.at);
-
-  // Assert
-  assert.deepEqual(parts, ["steps 0,1,2,3", "thinking 4", "text 5", "thinking 6"]);
-});
+    // Assert
+    assert.deepEqual(parts, want);
+  });
+}
 
 // The CEO's conversation as the supervisor serves it: his prompt and the
 // replies of its model, one message for each answer, each a minute apart.

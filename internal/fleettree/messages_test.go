@@ -1255,6 +1255,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 					prompted("u4", "User answer to CEO question q-1. Question: Ship it? Answer: Yes"),
 					prompted("u5", "Overlord: keep the tests\n<system-reminder>Claude Code's own note</system-reminder>"),
 					prompted("u6", harness.RESUME_LEAD+` Read C:\work\state\instruction.md and follow it exactly: it is your instruction from the CEO.`),
+					prompted("u7", routing.OverlordPrefix+"User answer to CEO question q-2. Question: Ship it? - A: yes - B: no Answer: A: yes"),
 				}
 			},
 			want: []Message{
@@ -1264,6 +1265,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 				prompt(3, "u4", FromAnswer, "User answer to CEO question q-1. Question: Ship it? Answer: Yes"),
 				prompt(4, "u5", FromOverlord, "Overlord: keep the tests"),
 				prompt(5, "u6", FromCEO, harness.RESUME_LEAD+` Read C:\work\state\instruction.md and follow it exactly: it is your instruction from the CEO.`),
+				prompt(6, "u7", FromAnswer, "User answer to CEO question q-2. Question: Ship it? - A: yes - B: no Answer: A: yes"),
 			},
 		},
 		{

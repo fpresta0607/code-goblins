@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answeredItems, type Answered } from "./answer-tiles.ts";
 
-// A question as an asker writes one: its title, its options and the details
-// a card folds away.
-const QUESTION = "Ship the fold across messages?\n- A: yes\n- B: not yet\nDetails:\nIt folds the CEO's calls.\noptions: A (Recommended) | B";
+// A question as the board types it in an answer, on one line (oneLine in
+// internal/supervisor/ceo.go): its title, its options, its verdict and the
+// details a card folds away, each line of the asker's joined by a space.
+const QUESTION = "Ship the fold across messages? - A: yes - B: not yet **Recommended: A** Details: It folds the CEO's calls. options: A (Recommended) | B";
 const SHIP: Answered = { title: "Ship the fold across messages?", choice: "A (Recommended)", was: "" };
 const CHANGE_END = " Act on the new answer: undo or redo what the first answer started.";
 
@@ -16,9 +17,14 @@ for (const [name, text, want] of [
   ["the CEO's question", "User answer to CEO question q-7. Question: " + QUESTION + " Answer: A (Recommended)", [SHIP]],
   ["the CEO's question answered in his own words", "User answer to CEO question 1031041. Question: " + QUESTION + " Answer (Other): Not before CI", [{ ...SHIP, choice: "Not before CI" }]],
   ["a question whose words hold an answer label", "The Overlord answered your question on the board. Question: Which label reads better, Answer: or Reply:? Answer: Reply:", [{ title: "Which label reads better, Answer: or Reply:?", choice: "Reply:", was: "" }]],
-  ["a question with no title", "User answer to CEO question q-8. Question: - the fold\n- the tiles Answer: the fold", [{ title: "The fold. The tiles.", choice: "the fold", was: "" }]],
-  ["several answers to the CEO's questions", "2 user answers to CEO questions, in the order he gave them. [1/2] User answer to CEO question q-1. Question: Ship it? Answer: Yes [2/2] User answer to CEO question q-2. Question: Which first? Answer (Other): The fold, then the tiles",
-    [{ title: "Ship it?", choice: "Yes", was: "" }, { title: "Which first?", choice: "The fold, then the tiles", was: "" }]],
+  ["a question that runs on to its options", "The Overlord answered your question on the board. Question: Pick a layout - A: grid - B: list Answer: A: grid", [{ title: "Pick a layout", choice: "A: grid", was: "" }]],
+  ["a question that runs on to its verdict", "The Overlord answered your question on the board. Question: Keep Classic one click away **Recommended: yes** Answer: yes", [{ title: "Keep Classic one click away", choice: "yes", was: "" }]],
+  ["a question that runs on to its details", "The Overlord answered your question on the board. Question: Move the tiles Details: They sit on his side. Answer: yes", [{ title: "Move the tiles", choice: "yes", was: "" }]],
+  ["a question that runs on to its options line", "The Overlord answered your question on the board. Question: Which first options: the fold | the tiles Answer: the fold", [{ title: "Which first", choice: "the fold", was: "" }]],
+  ["a question whose first sentence holds marks", "The Overlord answered your question on the board. Question: **Ship it** to main - A: yes - B: no Answer: A: yes", [{ title: "Ship it to main", choice: "A: yes", was: "" }]],
+  ["a question of bullets alone, by its first", "User answer to CEO question q-8. Question: - the fold - the tiles Answer: the fold", [{ title: "The fold.", choice: "the fold", was: "" }]],
+  ["several answers to the CEO's questions", "2 user answers to CEO questions, in the order he gave them. [1/2] User answer to CEO question q-1. Question: " + QUESTION + " Answer: A (Recommended) [2/2] User answer to CEO question q-2. Question: Pick a layout - A: grid - B: list Answer (Other): The grid, then the list",
+    [SHIP, { title: "Pick a layout", choice: "The grid, then the list", was: "" }]],
   ["a goblin's changed answer", "The Overlord changed the answer to your question on the board. Question: " + QUESTION + " Was: A (Recommended). Now: B." + CHANGE_END, [{ ...SHIP, choice: "B", was: "A (Recommended)" }]],
   ["the CEO's answer changed to his own words", "The Overlord changed the answer to your question q-2 on the board. Question: Ship it? Was: Yes. Now, in his own words: Wait for CI." + CHANGE_END, [{ title: "Ship it?", choice: "Wait for CI", was: "Yes" }]],
   ["a goblin's changed answer the CEO acts on", "The Overlord changed the answer to cg-docs's question q-3 on the board. cg-docs restarted, ended or cannot be reached, so act on it yourself. Question: Ship it? Was: Yes. Now: No." + CHANGE_END, [{ title: "Ship it?", choice: "No", was: "Yes" }]],
@@ -28,7 +34,7 @@ for (const [name, text, want] of [
   ["a command", "The Overlord answered your command run-5 (Restart the relay) instead of running it: Not now, it is serving", [{ title: "Restart the relay", choice: "Not now, it is serving", was: "" }]],
   ["a card", "The Overlord answered your card cred-6 (Sign in to the registry) instead of taking its step: Use the read-only token", [{ title: "Sign in to the registry", choice: "Use the read-only token", was: "" }]],
   ["a Scrawl page", "The Overlord answered on your review page C:\\pages\\fold-before-after.html: Build it as shown", [{ title: "fold-before-after", choice: "Build it as shown", was: "" }]],
-  ["notes on a Scrawl page", "The Overlord answered on your review page C:\\pages\\plan.html: 1. On the whole page: Good\n2. On the cell \"A\": Drop it", [{ title: "plan", choice: "1. On the whole page: Good\n2. On the cell \"A\": Drop it", was: "" }]],
+  ["notes on a Scrawl page", "The Overlord answered on your review page C:\\pages\\plan.html: 1. On the whole page: Good 2. On the cell \"A\": Drop it", [{ title: "plan", choice: "1. On the whole page: Good 2. On the cell \"A\": Drop it", was: "" }]],
 ] as [string, string, Answered[]][]) {
   test(`answeredItems reads ${name}`, () => {
     // Act
