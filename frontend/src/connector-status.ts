@@ -1,4 +1,3 @@
-import { ago } from "./browser-logins.ts";
 import type { ConnectorItem, ConnectorLevel } from "./connector-snapshot.ts";
 
 // A status's tone: verified, the only green, only when a probe, a sign-in check
@@ -14,16 +13,12 @@ export function statusTone(status: string): ConnectorTone {
   return TROUBLE.has(status) ? "trouble" : "quiet";
 }
 
-export const LEVEL_WORDS: Record<ConnectorLevel, string> = { pc: "This PC", account: "Account", project: "Project", goblin: "Goblin" };
-
 // Where a connector lives, which says who gets it (#3010): Global, on this PC,
 // every goblin gets with no grant, the harness sign-ins included; Local, a
 // project's, its goblins get when granted; Goblin, what one goblin's session
 // holds; and Yours only, the connectors and servers of the Overlord's own
 // Claude and Codex sessions, which goblins start without.
 export type ConnectorScope = "global" | "local" | "goblin" | "yours";
-
-export const SCOPE_WORDS: Record<ConnectorScope, string> = { global: "Global", local: "Local", goblin: "Goblin", yours: "Yours only" };
 
 // The groups of Your Claude and Codex, in the order its page reads them.
 export const YOURS_GROUPS = ["account_connector", "user_config"];
@@ -47,10 +42,6 @@ export function hasChecked(checkedAt: string): boolean {
 export function isStale(level: ConnectorLevel, checkedAt: string, now: number): boolean {
   const life = LEVEL_LIFE_MS[level];
   return !!life && hasChecked(checkedAt) && now - Date.parse(checkedAt) > life;
-}
-
-export function checkedWords(checkedAt: string, now: number): string {
-  return hasChecked(checkedAt) ? "checked " + ago(checkedAt, now) : "not checked yet";
 }
 
 // An item's status in a word, which depends on what it is: a tool on the PC is

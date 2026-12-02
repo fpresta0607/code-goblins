@@ -7,6 +7,7 @@ import { expect, test, type Page } from "./site";
 // Technical details.
 
 const LONG_TITLE = "Move the nightly import to 02:00 so it no longer runs into the database backups?";
+const UNTITLED = "Approve the step that rewrites the nightly import so it waits for the database backup to finish, retries each locked table three times, and reports every skipped table to the CEO before morning?";
 
 async function openInbox(page: Page) {
   await page.goto("/tests/fixtures/question-titles.html");
@@ -56,5 +57,32 @@ for (const width of [1440, 390]) {
     expect(title!.y + title!.height).toBeLessThanOrEqual(first!.y);
     expect(await card.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     await page.screenshot({ path: testInfo.outputPath(`question-card-${width}.png`) });
+  });
+
+  // A first line past 80 characters, as an AFK step's own words can be, is no
+  // title: its row keeps the two-line clamp and its card draws no heading.
+  test(`a question whose first line is past 80 characters keeps the clamped row and draws no title at ${width}px`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/fixtures/question-titles.html?untitled");
+
+    // Act
+    await page.getByLabel("Command Center, 1 waiting on you").click();
+    const row = page.getByRole("region", { name: "Waiting on you", exact: true }).locator(".inbox-summary");
+
+    // Assert
+    await expect(row).toContainText(UNTITLED);
+    await expect(row).not.toHaveClass(/\bwhole\b/);
+    const { height, lineHeight } = await row.evaluate((element) => ({ height: element.clientHeight, lineHeight: parseFloat(getComputedStyle(element).lineHeight) }));
+    expect(height).toBeLessThanOrEqual(lineHeight * 2 + 1);
+
+    // Act
+    await page.goto("/tests/fixtures/question-titles.html?untitled");
+    await page.getByRole("button", { name: "Open the long question", exact: true }).click();
+
+    // Assert
+    const card = page.getByRole("dialog").locator(".question-card");
+    await expect(card.locator(".question-decision")).toContainText(UNTITLED);
+    await expect(card.locator("h3.question-title")).toHaveCount(0);
   });
 }
