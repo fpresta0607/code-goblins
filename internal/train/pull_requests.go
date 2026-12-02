@@ -13,13 +13,21 @@ import (
 // pullRequestFields selects what Riders, a train and the supervisor read of a
 // pull request in GitHub's GraphQL API: the fields PullRequest holds, and the
 // check rollup of its head as gh's own query asks for it.
-const pullRequestFields = `number url title headRefName headRefOid baseRefName isDraft isCrossRepository mergeable reviewDecision author{login} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{...on LabeledEvent{label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} workflowRun{id databaseId runAttempt event file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}}}}}}}`
+const pullRequestFields = pullRequestFieldsBeforeSuite + pullRequestFieldsAfterSuite
+
+const pullRequestFieldsBeforeSuite = `number url title headRefName headRefOid baseRefName isDraft isCrossRepository mergeable reviewDecision author{login} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{...on LabeledEvent{label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} `
+
+const pullRequestFieldsAfterSuite = `workflowRun{id databaseId runAttempt event file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}}}}}}}`
 
 const listPullRequestsQuery = `query($owner:String!,$name:String!,$base:String,$head:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,baseRefName:$base,headRefName:$head,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{` + pullRequestFields + `}}}}`
 
 // ViewPullRequestQuery reads one pull request with its state and merge
 // readiness, for the callers that judge a head's check rollup themselves.
-const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFields + `}}}`
+// Only it asks each check suite which pull requests it matches: GitHub
+// charges a nested connection once for every parent it may return, so in the
+// list's 100 pull requests of 100 checks the same field would cost about 100
+// more points a read, while here it costs about one.
+const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFieldsBeforeSuite + `matchingPullRequests(first:2){nodes{number}} ` + pullRequestFieldsAfterSuite + `}}}`
 
 // GraphPullRequest is a pull request as GitHub's GraphQL API gives the
 // fields pullRequestFields selects.
@@ -92,6 +100,15 @@ type GraphCheck struct {
 		Repository struct {
 			NameWithOwner string `json:"nameWithOwner"`
 		} `json:"repository"`
+		// MatchingPullRequests are the first two pull requests the suite's
+		// head commit and branch match, so one that lists two is shared.
+		// Only ViewPullRequestQuery reads them; a listed pull request's are
+		// empty.
+		MatchingPullRequests struct {
+			Nodes []struct {
+				Number int `json:"number"`
+			} `json:"nodes"`
+		} `json:"matchingPullRequests"`
 		WorkflowRun *struct {
 			NodeID     string `json:"id"`
 			DatabaseID int64  `json:"databaseId"`

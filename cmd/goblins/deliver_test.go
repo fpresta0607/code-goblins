@@ -198,7 +198,7 @@ const (
 )
 
 // The gh pr view payload this code parses, in the shape gh 2.86 emits.
-const prMergeHeadJSON = `{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"fix/x","headRefOid":"` + prMergeHeadOID + `","headRepository":{"name":"code-goblins"},"headRepositoryOwner":{"login":"fpresta0607"},"statusCheckRollup":[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]}`
+const prMergeHeadJSON = `{"number":13,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"fix/x","headRefOid":"` + prMergeHeadOID + `","headRepository":{"name":"code-goblins"},"headRepositoryOwner":{"login":"fpresta0607"},"statusCheckRollup":[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]}`
 
 // gh's message for a DELETE of a ref that is not there, which is what a
 // repository with "Automatically delete head branches" enabled produces.
@@ -216,7 +216,6 @@ type prMergeRunner struct {
 
 	mergeExit    int
 	viewStdout   string
-	viewExit     int
 	deleteExit   int
 	deleteStderr string
 	// localOid is the commit `git rev-parse` resolves the local branch to; an
@@ -292,7 +291,7 @@ func (r *prMergeRunner) Run(_ context.Context, request execx.Request) (execx.Res
 		if body == "" {
 			body = prMergeHeadJSON
 		}
-		return execx.Result{ExitCode: r.viewExit, Stdout: []byte(body)}, nil
+		return execx.Result{Stdout: []byte(body)}, nil
 	case request.Name == "gh" && request.Args[0] == "api" && request.Args[1] == "graphql":
 		return execx.Result{}, errors.New("gh started for a read GitHub's API answers: gh " + strings.Join(request.Args, " "))
 	case request.Name == "gh" && request.Args[0] == "api":
@@ -319,11 +318,6 @@ func (r *prMergeRunner) Run(_ context.Context, request execx.Request) (execx.Res
 		return execx.Result{Stdout: []byte(origin + "\n")}, nil
 	}
 	return execx.Result{}, errors.New("unexpected command: " + request.Name)
-}
-
-// mergeQueueAnswer is GitHub's answer to the merge queue query.
-func mergeQueueAnswer(queue, queued bool) string {
-	return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"isMergeQueueEnabled":%t,"isInMergeQueue":%t}}}}`, queue, queued)
 }
 
 func (r *prMergeRunner) ran(name string, args ...string) bool {
@@ -496,7 +490,7 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 // and refuses on its failure, whatever the older run concluded (#2228).
 func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
 	job := func(run int, conclusion string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowRunId":%d,"event":"pull_request","status":"COMPLETED","conclusion":%q}`, run, conclusion)
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowId":10,"workflowRunId":%d,"event":"pull_request","matchingPullRequests":[13],"status":"COMPLETED","conclusion":%q}`, run, conclusion)
 	}
 	cases := []struct {
 		name      string

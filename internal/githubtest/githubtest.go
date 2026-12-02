@@ -127,13 +127,20 @@ func PullRequestNode(pull map[string]any) map[string]any {
 				context[key] = value
 			}
 			delete(context, "workflowName")
+			delete(context, "matchingPullRequests")
 			if _, hasSuite := check["checkSuite"]; !hasSuite {
+				matching := []any{}
+				numbers, _ := check["matchingPullRequests"].([]any)
+				for _, number := range numbers {
+					matching = append(matching, map[string]any{"number": number})
+				}
 				suite := map[string]any{
 					"id": check["checkSuiteNodeId"], "databaseId": check["checkSuiteId"],
-					"app":         map[string]any{"databaseId": check["appId"]},
-					"commit":      map[string]any{"oid": check["headSha"]},
-					"repository":  map[string]any{"nameWithOwner": check["repository"]},
-					"workflowRun": nil,
+					"app":                  map[string]any{"databaseId": check["appId"]},
+					"commit":               map[string]any{"oid": check["headSha"]},
+					"repository":           map[string]any{"nameWithOwner": check["repository"]},
+					"workflowRun":          nil,
+					"matchingPullRequests": map[string]any{"nodes": matching},
 				}
 				if workflow, _ := check["workflowName"].(string); workflow != "" {
 					suite["workflowRun"] = map[string]any{

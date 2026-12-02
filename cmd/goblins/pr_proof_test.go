@@ -234,11 +234,18 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 // run's jobs stay in the head's rollup. Only each check's newest pull_request
 // run judges the head (#2228). A push or a workflow_dispatch run tested
 // something else, and sibling jobs of one run can share a name, so neither
-// hides another run's or job's failure.
+// hides another run's or job's failure. A workflow is its id, because two
+// workflow files can share a name, and the runs are of this pull request alone,
+// because the head's rollup also holds the runs of every other pull request on
+// that head.
 func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 	// Arrange
+	workflowIDs := map[string]int{"go": 10, "install": 20}
+	suited := func(workflow string, workflowID int, name, event string, run int, conclusion, matching string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":%q,"workflowId":%d,"workflowRunId":%d,"event":%q,"matchingPullRequests":%s,"status":"COMPLETED","conclusion":%q}`, name, workflow, workflowID, run, event, matching, conclusion)
+	}
 	check := func(workflow, name, event string, run int, conclusion string) string {
-		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":%q,"workflowRunId":%d,"event":%q,"status":"COMPLETED","conclusion":%q}`, name, workflow, run, event, conclusion)
+		return suited(workflow, workflowIDs[workflow], name, event, run, conclusion, "[1]")
 	}
 	const job = "test (macos-latest)"
 	cases := []struct {
@@ -254,6 +261,12 @@ func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 		{"sibling jobs of one run with one name are both judged, the failed one first", check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 100, "SUCCESS"), job + " concluded FAILURE"},
 		{"sibling jobs of one run with one name are both judged, the failed one last", check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 100, "FAILURE"), job + " concluded FAILURE"},
 		{"the same job name in another workflow is another check", check("go", "test", "pull_request", 100, "FAILURE") + "," + check("install", "test", "pull_request", 200, "SUCCESS"), "test concluded FAILURE"},
+		{"two workflows of one name are two checks, the older one's failure is not hidden", suited("CI", 11, job, "pull_request", 100, "FAILURE", "[1]") + "," + suited("CI", 12, job, "pull_request", 200, "SUCCESS", "[1]"), job + " concluded FAILURE"},
+		{"a workflow of no id supersedes nothing", suited("go", 0, job, "pull_request", 100, "FAILURE", "[1]") + "," + suited("go", 0, job, "pull_request", 200, "SUCCESS", "[1]"), job + " concluded FAILURE"},
+		{"a newer run of a suite shared with another pull request does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[1,2]"), job + " concluded FAILURE"},
+		{"a newer run of another pull request's suite does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[2]"), job + " concluded FAILURE"},
+		{"a newer run of a suite that matches no pull request does not hide a failure", check("go", job, "pull_request", 100, "FAILURE") + "," + suited("go", 10, job, "pull_request", 200, "SUCCESS", "[]"), job + " concluded FAILURE"},
+		{"an older run of a shared suite is judged beside a newer run of this pull request's", suited("go", 10, job, "pull_request", 100, "FAILURE", "[1,2]") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
 		{"a check run of no workflow is never superseded", `{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"FAILURE"},{"__typename":"CheckRun","name":"scan","status":"COMPLETED","conclusion":"SUCCESS"}`, "scan concluded FAILURE"},
 	}
 	for _, tc := range cases {
@@ -330,7 +343,7 @@ func TestVerifyPRReadyReadsThroughGHWhenThereIsNoGitHubClient(t *testing.T) {
 }
 
 func readyPRView(checks string) string {
-	return `{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefOid":"abc123","statusCheckRollup":[` + checks + `]}`
+	return `{"number":1,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefOid":"abc123","statusCheckRollup":[` + checks + `]}`
 }
 
 func TestVerifyPRReadyCountsARateLimitedDeployAsNotRunNeverAsFailed(t *testing.T) {
