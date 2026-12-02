@@ -261,12 +261,13 @@ test("the CEO's last AFK report opens from its Task view, not from the header", 
 // #2438, the Overlord on 2026-11-12, of the CEO's panel on his phone: "Fix
 // spacing at top of task panel we don't need the Claude code . Fable 5.2 and
 // button has no padding between dropdown break line". The CEO's Task view
-// names no harness, model or effort, which its Harness section says, and its
-// AFK report has as much room under it, before Workspace's rule, as over it,
-// under the header's rule. A goblin's Task view keeps its line, the one place
-// that says which model that goblin runs.
+// names no harness, model or effort, which Settings says, and its AFK report
+// has room over it, under the header's rule. A goblin's Task view keeps its
+// line, the one place that says which model that goblin runs. Since #3041 the
+// CEO's Harness, with its Workspace, is in Settings, so no Workspace rule
+// follows its report.
 for (const width of [1440, 390]) {
-  test(`the CEO's Task view at ${width}px names no harness, and its AFK report has as much room under it as over it`, async ({ page }, testInfo) => {
+  test(`the CEO's Task view at ${width}px names no harness, and its AFK report has room over it and no Workspace under it`, async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     await open(page, snapshot({ afk: { state: "off", page: REPORT } }));
@@ -284,11 +285,8 @@ for (const width of [1440, 390]) {
     await expect(task.locator(".panel-header-details")).not.toContainText("Claude Code");
     const top = await box(task);
     const button = await box(report);
-    const rule = await box(task.locator(".workspace-details"));
-    const above = button.y - top.y;
-    const below = rule.y - (button.y + button.height);
-    expect(below, "room under the report, before Workspace's rule").toBeGreaterThanOrEqual(12);
-    expect(Math.abs(below - above), "room under the report against room over it").toBeLessThanOrEqual(1);
+    expect(button.y - top.y, "room over the report, under the header's rule").toBeGreaterThanOrEqual(12);
+    await expect(task.locator(".workspace-details")).toHaveCount(0);
   });
 
   test(`a goblin's Task view at ${width}px keeps its harness, model and effort`, async ({ page }) => {
