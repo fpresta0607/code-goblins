@@ -1,8 +1,12 @@
 # goblins spawn
 
-`goblins spawn <id> --project <p> --brief <b> [--harness <h>] [--mode <m>] [--delivery-exception "<authority and reason>"] [--model <m>] [--effort <e>] [--class <c>] [--title "<short title>"] [--yolo] [--overlap-ok "<why>"]`
+`goblins spawn <id> --project <p> --brief <b> [--harness <h>] [--mode <m>] [--delivery-exception "<authority and reason>"] [--model <m>] [--effort <e>] [--class <c>] [--title "<short title>"] [--yolo] [--overlap-ok "<why>"] [--machine <machine>]`
 
 Dispatch one goblin (ship task).
+A task of a project set to run on another machine with `goblins link runs-on` is sent there and starts nothing on this PC: that machine's own `goblins spawn` starts it, and it waits while the machine is out of reach (see [another machine works for this board](../remote-access.md#another-machine-works-for-this-board)).
+`--machine <machine>` sends it to that paired machine whatever its project's setting.
+The supervisor names the machine it chose this way, so where a task goes is chosen once.
+A task placed on a machine already is refused here, and `--delivery-exception` is refused for one, since the machine that runs it approves its own.
 Prepare and finalize its brief under the [brief readiness contract](brief.md), which applies to automatic and explicit starts.
 A helper's spawn, which the supervisor runs with `--parent`, checks the [helper contract](../contract/dispatch.md#helper-goblins) instead.
 A brief changed during admission refuses this attempt before task, worktree or policy state is published; review its final choices before retrying.

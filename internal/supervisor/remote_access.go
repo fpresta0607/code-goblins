@@ -107,9 +107,9 @@ func (h *HTTP) remoteMachines(w http.ResponseWriter, r *http.Request) {
 // board, each with how it stands.
 func (h *HTTP) linkedMachines(w http.ResponseWriter, r *http.Request) {
 	machines := []fleetlink.MachineState{}
-	if h.Link != nil {
+	if link := h.Service.Options.Link; link != nil {
 		var err error
-		if machines, err = h.Link.Machines(); err != nil {
+		if machines, err = link.Machines(); err != nil {
 			apiError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

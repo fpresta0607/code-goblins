@@ -21,8 +21,12 @@ import (
 )
 
 // machinesDir holds one file per machine paired with this board, named by
-// the machine's name on the tailnet.
-const machinesDir = "machines"
+// the machine's name on the tailnet, and heardDir its last beat, so every
+// command on this PC reads how it stands.
+const (
+	machinesDir = "machines"
+	heardDir    = "heard"
+)
 
 // reachFor is how long a paired machine counts as connected after its last
 // beat: three beats.
@@ -47,19 +51,20 @@ var (
 )
 
 // Board is this home's side of its link with the homes that work for it:
-// it makes one-use links, pairs a machine that brings one, and hears each
-// paired machine's beat. Self reads this PC on its tailnet.
+// it makes one-use links, pairs a machine that brings one, hears each
+// paired machine's beat and hands it the tasks placed on it. Self reads
+// this PC on its tailnet.
 type Board struct {
-	Dir   string
-	Self  func(ctx context.Context) (remoteaccess.Self, error)
-	Now   func() time.Time
-	mu    sync.Mutex
-	heard map[string]beat
+	Dir  string
+	Self func(ctx context.Context) (remoteaccess.Self, error)
+	Now  func() time.Time
+	mu   sync.Mutex
 }
 
-type beat struct {
-	at      time.Time
-	reading Reading
+// heard is a paired machine's last beat.
+type heard struct {
+	At time.Time `json:"at"`
+	Reading
 }
 
 // Machine is a home paired to work for this board.
@@ -69,10 +74,13 @@ type Machine struct {
 }
 
 // Reading is how a home that works for this board stands, which it sends
-// with each beat: how many goblins run on it and its free memory.
+// with each beat: how many goblins run on it, its free memory, and whether
+// its own start check refused the next task waiting for it, which then
+// waits for room.
 type Reading struct {
 	Goblins    int    `json:"goblins"`
 	FreeMemory uint64 `json:"free_memory,omitempty"`
+	IsFull     bool   `json:"full,omitempty"`
 }
 
 // MachineState is how a paired machine stands now: connected, while it beat
@@ -162,25 +170,45 @@ func (b *Board) join(w http.ResponseWriter, r *http.Request, body []byte) {
 	answer(w, key, call.Proof, joinAnswer{Name: shortName(self.Host), Host: self.Host, Key: key.Public().(ed25519.PublicKey)})
 }
 
-// beat hears how a paired machine stands.
+// beat hears how a paired machine stands, hands it the tasks it takes and
+// hears how their starts went, and answers with the tasks placed on it.
 func (b *Board) beat(w http.ResponseWriter, r *http.Request, body []byte) {
 	machine, key, err := b.caller(r, body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	var reading Reading
-	if json.Unmarshal(body, &reading) != nil {
+	var call beatCall
+	if json.Unmarshal(body, &call) != nil {
 		http.Error(w, "The beat cannot be read", http.StatusBadRequest)
 		return
 	}
-	b.mu.Lock()
-	if b.heard == nil {
-		b.heard = map[string]beat{}
+	data, err := json.Marshal(heard{At: b.now().UTC(), Reading: call.Reading})
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(b.Dir, heardDir), 0o700)
 	}
-	b.heard[machine.Name] = beat{at: b.now(), reading: reading}
-	b.mu.Unlock()
-	answer(w, key, r.Header.Get(signatureHeader), struct{}{})
+	if err == nil {
+		err = fsx.AtomicWriteFile(filepath.Join(b.Dir, heardDir, machine.Name+".json"), data)
+	}
+	if err != nil {
+		http.Error(w, "The board could not keep the beat: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	for _, id := range call.Take {
+		b.take(machine.Name, id)
+	}
+	for _, result := range call.Results {
+		if err := b.settle(machine.Name, result); err != nil {
+			http.Error(w, "The board could not keep how a start went: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	placed, err := b.placedOn(machine.Name)
+	if err != nil {
+		http.Error(w, "The board cannot read the tasks placed on this machine: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	answer(w, key, r.Header.Get(signatureHeader), placed)
 }
 
 // caller is the paired machine that signed r, with the board's key to
@@ -254,8 +282,6 @@ func (b *Board) Machines() ([]MachineState, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	machines := []MachineState{}
 	for _, entry := range entries {
 		name, isRecord := strings.CutSuffix(entry.Name(), ".json")
@@ -263,8 +289,13 @@ func (b *Board) Machines() ([]MachineState, error) {
 			continue
 		}
 		state := MachineState{Name: name, State: "out_of_reach"}
-		if heard, ok := b.heard[name]; ok && b.now().Sub(heard.at) < reachFor {
-			state.State, state.Reading = "connected", heard.reading
+		data, err := fsx.ReadFile(filepath.Join(b.Dir, heardDir, name+".json"))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		var last heard
+		if err == nil && json.Unmarshal(data, &last) == nil && b.now().Sub(last.At) < reachFor {
+			state.State, state.Reading = "connected", last.Reading
 		}
 		machines = append(machines, state)
 	}
@@ -280,7 +311,13 @@ func (b *Board) Remove(name string) error {
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("no machine named %q is paired with this board", name)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(b.Dir, heardDir, name+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // shortName is a machine's name on its tailnet, the first label of its
