@@ -68,6 +68,13 @@ The selected repository must still belong to the fleet and have issues enabled, 
 This setting grants no credentials, moves no existing issues and leaves code repository operations and test identities unchanged.
 New issues carry an opaque source identity so projects sharing one issue repository remain distinct; existing issues without that identity belong to the repository that holds them.
 
+### Risk paths
+
+The optional `risk_paths` field adds the project's own paths whose change keeps a gate run's checks on the strongest model however small it is, by rule, for example `"risk_paths": {"production": ["services/api/"], "schema": ["*.sql"]}`.
+A rule name every project has, which is credentials, merging, money or production, gains the paths, and any other name is a rule of its own.
+Each rule name is one word with at least one path, and a path pattern that cannot be read is refused when the record loads.
+[Checks sized by risk](pipeline.md#checks-sized-by-risk) says how a run is sized and how the patterns match.
+
 ### Execution routing
 
 Board starts and automatic starts pass only the engine settings explicitly named by the backlog row or brief, with the row winning separately for each field.

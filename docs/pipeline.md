@@ -53,6 +53,36 @@ A gate with neither is refused, and the refusal names both ways to name them: `g
 The harness is read from the task's record when a run starts and is not frozen in the snapshot, so after `goblins switch` the next run follows the new harness.
 A run already started keeps the agents it started with.
 
+### Checks sized by risk
+
+A new run's start sizes its checks by the files its branch changes, counted as the branch's size counts them, and moves every gate role along its harness's tiers (docs/contract/dispatch.md, Model routing).
+
+- **strongest**: a change that touches a path of credentials, merging, money or production, however small it is.
+  Each role runs on its harness's top tier, and a role already on it keeps its lane.
+- **light**: a change of documentation, tests or both alone, or one that changes at most 50 lines of code besides them.
+  Each role runs one tier lighter, so a role on Opus runs on Sonnet, and a role on its harness's last tier stays.
+- **full**: any other change, and one that changes no file the size counts.
+  Each role runs on its own lane, as every role did before sizes.
+
+A mixed change takes the larger size: documentation with a deploy script is strongest, and documentation with a larger change of code is full.
+A model the tiers do not rank, and a harness with no tiers, keeps its lane at every size.
+Documentation is a `.md`, `.mdx`, `.markdown`, `.rst`, `.adoc` or `.txt` file, or any file under `docs/`.
+A test is a file test runners find by its name, such as `_test.go`, `test_*.py` or `.test.ts`, or a file under a `testdata`, `tests` or `__tests__` folder.
+
+The risk rules match paths as a `.gitignore` line does, ignoring case: a pattern with no slash, or only a trailing one, matches a file or folder name at any depth, and any other matches from the repository's top.
+The rules every project has are in `internal/pipeline/check_size.go`, with names such as `*auth*`, `*secret*`, `*landing*`, `*billing*` and `*deploy*` and the folder `.github/workflows/`.
+A path matched in error only costs depth.
+A project adds its own paths by rule in its project record's `risk_paths`, such as `{"production": ["services/api/"], "schema": ["*.sql"]}`, and a rule name the record adds is a rule of its own.
+The record is the CEO's, so a branch cannot make its own change lighter.
+
+A run's agents are fixed when it starts, so a light run whose review finds an error-severity problem keeps its lighter agents to its end.
+The branch's next run starts full instead: once any earlier run of the branch found an error-severity problem in review, a change sized light is moved up to full by the rule `moved-up`.
+Moving a live run's agents up needs the gate itself, which no-mistakes issue 549 asks for.
+The Test step's commands are the project's own and do not change with the size, and this repository's `goblins gate test` already checks only what a change reaches.
+
+Each start prints `pipeline: branch <branch>'s checks are <size>, by rule <rule>: <why>`, names the tier a sized role moved to on its `pipeline gate` line, and records `pipeline-check-size: branch=<branch> size=<size> rule=<rule> why="<why>"` in the task's status log.
+A routing table or project record the start cannot read starts no run.
+
 ### How a run carries its own agents
 
 One no-mistakes daemon serves every goblin, and v1.75.1 reads its agent chain from two places only: the machine's `config.yaml` and the repository's trusted default-branch `.no-mistakes.yaml`.

@@ -179,7 +179,15 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err := pipeline.GateHarness(meta.Harness); err != nil {
 		return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
 	}
-	launch, err := gateLaunchSelection(ctx, reader.Commands, reader.Root, meta, selection, trusted, out)
+	changes, err := pipeline.BranchSizeOf(ctx, reader.Commands, worktree, trusted)
+	if err != nil {
+		return err
+	}
+	checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, branch, changes, fmt.Sprintf("its run %s failed its %s step", run.RunID, run.Step), out)
+	if err != nil {
+		return err
+	}
+	launch, err := gateLaunchSelection(ctx, reader.Commands, reader.Root, meta, selection, trusted, checks, tiers, out)
 	if err != nil {
 		return err
 	}

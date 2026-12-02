@@ -25,6 +25,8 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
+	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
+	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 	"github.com/fpresta0607/code-goblins/internal/wake"
@@ -571,6 +573,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			return err
 		}
 		var start pipeline.Start
+		var changes pipeline.BranchSize
 		if check.ReattachRun != "" {
 			// The native bounded wait expiring is not a failed run: the run
 			// keeps working, and this start reattaches to it. no-mistakes starts
@@ -580,7 +583,10 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			start = pipeline.Start{Args: []string{"axi", "run"}}
 			fmt.Fprintf(out, "pipeline: reattached to run %s on %s, which keeps its own intent, closing issues and review budget; no new run starts\n", check.ReattachRun, branch)
 		} else {
-			if err := checkBranchSize(ctx, h, commands, meta.ID, gated, branch, check.TrustedHead, sizeOverride, out); err != nil {
+			if changes, err = pipeline.BranchSizeOf(ctx, commands, gated, check.TrustedHead); err != nil {
+				return err
+			}
+			if err := checkBranchSize(h, meta.ID, branch, changes, sizeOverride, out); err != nil {
 				return err
 			}
 			cooldown, _, err := worktree.Service{Commands: commands}.Cooldown(ctx, gated, time.Now())
@@ -601,7 +607,11 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			if err := pipeline.GateHarness(meta.Harness); err != nil {
 				return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
 			}
-			launch, err := launchSelectionArgs(ctx, commands, root, meta, selection, check.TrustedHead, out)
+			checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, branch, changes, "", out)
+			if err != nil {
+				return err
+			}
+			launch, err := launchSelectionArgs(ctx, commands, root, meta, selection, check.TrustedHead, checks, tiers, out)
 			if err != nil {
 				return err
 			}
@@ -696,15 +706,51 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	return nil
 }
 
+// sizeGateChecks sizes a gate start's checks by what its branch changes,
+// under the project record's own risk paths, and loads the tiers its roles
+// move along. Since a run's agents are fixed when it starts, a light change
+// is checked in full once a run of the branch found a problem in it: found,
+// for a start that continues a run whose gate handed back a failure, or else
+// an earlier run's error-severity review finding. The size is said on out and
+// recorded in the task's status log.
+func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, branch string, changes pipeline.BranchSize, found string, out io.Writer) (pipeline.CheckSize, routing.Table, error) {
+	manifest, _, err := projectcfg.LoadForCheckout(h.Data, meta.Project)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	routes, err := routing.Load(h.Data)
+	if err != nil {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	tiers, err := routes.LaneTable()
+	if err != nil {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	checks := pipeline.SizeChecks(changes, manifest.RiskPaths)
+	if checks.Size == pipeline.Light && found == "" {
+		run, err := reader.ReviewErrorRun(ctx, meta.Project, branch)
+		if err != nil {
+			return pipeline.CheckSize{}, routing.Table{}, err
+		}
+		if run != "" {
+			found = fmt.Sprintf("its run %s found an error-severity problem in review", run)
+		}
+	}
+	if checks.Size == pipeline.Light && found != "" {
+		checks = pipeline.CheckSize{Size: pipeline.Full, Rule: "moved-up", Why: fmt.Sprintf("%s, so a change sized light by rule %s is checked in full", found, checks.Rule)}
+	}
+	fmt.Fprintf(out, "pipeline: branch %s's checks are %s, by rule %s: %s\n", branch, checks.Size, checks.Rule, checks.Why)
+	if err := state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-check-size: branch=%s size=%s rule=%s why=%q", branch, checks.Size, checks.Rule, checks.Why)); err != nil {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	return checks, tiers, nil
+}
+
 // checkBranchSize refuses a new gate run on a branch that changes more lines
 // than one review pass takes, naming its size and its largest files, unless
 // the CEO gave a reason to start it anyway, which goes to the task's status
 // log before the run starts (issue 2002).
-func checkBranchSize(ctx context.Context, h home.Home, commands execx.Runner, id, worktree, branch, base, sizeOverride string, out io.Writer) error {
-	size, err := pipeline.BranchSizeOf(ctx, commands, worktree, base)
-	if err != nil {
-		return err
-	}
+func checkBranchSize(h home.Home, id, branch string, size pipeline.BranchSize, sizeOverride string, out io.Writer) error {
 	if size.Lines <= pipeline.ReviewLineLimit {
 		return nil
 	}

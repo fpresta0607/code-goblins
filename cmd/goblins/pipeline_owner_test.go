@@ -508,6 +508,11 @@ func TestPipelineOwnerCorrectionIsAdmittedToItsRunsOwnLineage(t *testing.T) {
 			if !strings.Contains(status, fmt.Sprintf("pipeline-owner-correction: run=%s step=%s findings=%s-failure by=task", ownerRun, step, step)) || !strings.Contains(status, "pipeline-admission: operation=validate-authored") {
 				t.Fatalf("status log %q, want the owner's correction and its admission recorded", lines)
 			}
+			// The correction is a small change of code, which its failed run
+			// moves up to full.
+			if want := fmt.Sprintf(`pipeline-check-size: branch=%s size=full rule=moved-up why="its run %s failed its %s step, so a change sized light by rule small is checked in full"`, ownerBranch, ownerRun, step); !strings.Contains(status, want) {
+				t.Fatalf("status log %q, want %s", lines, want)
+			}
 		})
 	}
 }

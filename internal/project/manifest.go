@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
@@ -166,6 +168,11 @@ type Manifest struct {
 	Trains          Trains            `json:"trains,omitzero"`
 	Routing         Routing           `json:"routing,omitempty"`
 	Budgets         map[string]Budget `json:"budgets,omitempty"`
+
+	// RiskPaths are the project's own paths whose change keeps a gate run's
+	// checks on the strongest model however small it is, by rule, beside
+	// the rules every project has, as pipeline.SizeChecks reads them.
+	RiskPaths map[string][]string `json:"risk_paths,omitempty"`
 }
 
 var issueRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
@@ -217,6 +224,16 @@ func (m Manifest) Validate() error {
 		return fmt.Errorf("project manifest: test_evidence %q is not %s", m.TestEvidence, HostedCIEvidence)
 	case m.TestEvidence == HostedCIEvidence && m.LightTest == nil:
 		return errors.New("project manifest: test_evidence hosted-ci needs light_test, the bound its gate Test runs under")
+	}
+	for rule, paths := range m.RiskPaths {
+		if rule == "" || strings.ContainsFunc(rule, unicode.IsSpace) || len(paths) == 0 {
+			return fmt.Errorf("project manifest: risk_paths %q needs a rule name of one word and at least one path", rule)
+		}
+		for _, pattern := range paths {
+			if _, err := path.Match(pattern, ""); strings.TrimSpace(pattern) == "" || err != nil {
+				return fmt.Errorf("project manifest: risk_paths %s names %q, which is no path pattern", rule, pattern)
+			}
+		}
 	}
 	if m.IssueRepository != "" {
 		_, name, _ := strings.Cut(m.IssueRepository, "/")
