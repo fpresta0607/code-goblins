@@ -77,7 +77,7 @@ commands:
   host      run one goblin terminal in a process of its own; goblins starts it, not you
   attach    show a native terminal in this console, the CEO's unless one is named; --state <dir> names the fleet's state folder; Ctrl-] leaves it running
   status    whether the supervisor runs: its board, what the fleet is doing, naming each task handed off to a cloud session with the pull request its packet is in, and its pid; exits 1 when none runs
-  stop      ask the supervisor to stop and wait until it has; --force ends its process tree instead
+  stop      ask the supervisor to stop and wait until it has, or with --force end its process tree instead, and leave every goblin running
   setup     as goblins setup: run the quick start again and choose the agent the CEO starts as
   resume    with no task named, as goblins resume: restart a running CEO in its terminal on its conversation, or bring a closed one back, then bring back every goblin whose terminal ended. goblins resume --harness <claude|codex|pi> starts fresh when the harness changes and remembers the choice. Run outside the CEO's own terminal. goblins resume <id> resumes a paused task
   update    run as the home's own build: update the home from the newest published release, checked against its SHA256SUMS (--check only says how this build stands; --to <tag> refuses a newer one published since); run by a verified candidate build: install it as this home's bin\goblins.exe, restart only the supervisor on it, and put the previous build back and restart that instead if anything fails; bin keeps the current build alone, the previous one kept in state\update for the rollback; --recover finishes an update that stopped part way by putting the previous build back
@@ -304,6 +304,12 @@ type commandRuntime struct {
 	repositoryOf func(ctx context.Context, checkout string) (string, error)
 	// github runs gh and git for goblins issue file; nil runs the machine's.
 	github execx.Runner
+	// tailscale runs Tailscale's CLI for goblins link and join; nil runs the
+	// machine's.
+	tailscale execx.Runner
+	// linkCaller reaches the board goblins join pairs with; nil calls it
+	// directly.
+	linkCaller *http.Client
 	// githubAPI reads and writes GitHub's API for every command and the
 	// board: one client, so a process asks gh for a token at most once.
 	githubAPI *githubapi.Client
@@ -724,6 +730,10 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runServe(args[1:], stdout, stderr, runtime)
 	case "remote":
 		return runRemote(args[1:], stdout, stderr, runtime)
+	case "link":
+		return runLink(args[1:], stdout, stderr, runtime)
+	case "join":
+		return runJoin(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":

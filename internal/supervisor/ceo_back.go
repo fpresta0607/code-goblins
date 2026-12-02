@@ -18,6 +18,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lock"
+	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/update"
 )
 
@@ -143,8 +144,10 @@ func (s *Service) keepCEOBack(ctx context.Context, every time.Duration) {
 // of the try; a newer end is the next look's, as any end is. An end joins the
 // row when its CEO ran under ceoBackHeld and started within ceoBackHeld of the
 // row's last end; otherwise the row starts again, with that end when its CEO
-// ran under ceoBackHeld. A CEO of the sign-in before is the comeback's, and a
-// CEO that runs again takes back the item that left it stopped.
+// ran under ceoBackHeld. A CEO of the sign-in before is the comeback's, and
+// so is one of the fleet that ended before this supervisor's, unless the
+// comeback found it running when it planned. A CEO that runs again takes
+// back the item that left it stopped.
 func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 	comeback := s.Options.Comeback
 	if comeback == nil || comeback.CEOEnded == nil || s.Options.Example {
@@ -168,13 +171,16 @@ func (s *Service) bringEndedCEOBack(ctx context.Context, now time.Time) error {
 		return nil
 	}
 	s.comeback.Lock()
-	signedIn, err := s.signInBegan()
+	since, err := s.comebackSince()
+	signedIn := s.signedIn
+	planned, plannedErr := state.ReadComeback(stateDir)
 	s.comeback.Unlock()
 	if err != nil {
 		return fmt.Errorf("a CEO whose terminal ended is not brought back: %w", err)
 	}
 	ended := lastCEOEnd(stateDir, primary, now)
-	if ended.isAsked || ended.Start.Before(signedIn) {
+	isFoundRunning := plannedErr == nil && planned.SignedIn.Equal(since) && planned.CEO == nil
+	if ended.isAsked || ended.Start.Before(signedIn) || ended.Start.Before(since) && !isFoundRunning {
 		return nil
 	}
 	record, err := readCEOBack(stateDir)

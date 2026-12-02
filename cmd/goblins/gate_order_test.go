@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -346,6 +347,73 @@ func TestTaskPrioritySaysWhenItCannotBeRead(t *testing.T) {
 			// Assert
 			if priority != "" || !strings.HasPrefix(says.String(), "goblins gate turn: its task's priority cannot be read, so it takes a place in line as a run with no task: ") {
 				t.Errorf("taskPriority = %q and said %q; want none, and why under the run's own name", priority, says.String())
+			}
+		})
+	}
+}
+
+// A gate's own check, goblins gate lint or goblins gate test run as the gate's
+// step in its run's checkout, goes ahead of a goblin's own turn that asked
+// before it, as a gate's Test step does: on 2026-12-01 a code-goblins gate's
+// Lint step waited over 14 minutes behind two goblins' own turns (#2573). The
+// same command that a gate's agent runs there, or a goblin runs in its own
+// worktree, keeps its place behind that turn.
+func TestAGatesOwnCheckGoesAheadOfAGoblinsOwnTurn(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		check     string
+		agent     string
+		isOwn     bool
+		wantAhead bool
+	}{
+		{name: "the gate's lint step", check: "lint", wantAhead: true},
+		{name: "the gate's test step", check: "test", wantAhead: true},
+		{name: "a gate agent's lint", check: "lint", agent: "1"},
+		{name: "a goblin's own lint", check: "lint", isOwn: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			project, _, _ := taskGate(t, "## Queued\n\n- [ ] cg-example - The run's task (repo: demo) (kind: ship)\n")
+			if test.isOwn {
+				t.Chdir(filepath.Join(project, ".worktrees", "gb-cg-example"))
+			}
+			slots := turnLine(t)
+			t.Setenv(gateAgentVariable, test.agent)
+			holder := holdTheTurn(t)
+			goblin := verify.Admission{Dir: slots, Floor: 4 << 30, Available: func() (uint64, error) { return 64 << 30, nil }, Who: "a goblin's own turn", Budget: time.Hour, Limit: time.Minute, Poll: 10 * time.Millisecond}
+			goblinEnded := make(chan error, 1)
+			go func() {
+				turn, err := goblin.Wait(context.Background())
+				goblinEnded <- errors.Join(err, turn.Release())
+			}()
+			inLine(t, slots, "the goblin's own turn waits", func(waiting []verify.Standing) bool { return len(waiting) == 1 })
+			var stdout, stderr lockedBuffer
+			checkEnded := make(chan int, 1)
+			go func() {
+				checkEnded <- runWithRuntime([]string{"gate", test.check}, &stdout, &stderr, standIn())
+			}()
+
+			// Act
+			// A card being written stands unnamed for a moment, so the check
+			// is in line once its own card, which names its level, is.
+			waiting := inLine(t, slots, "the check waits behind the holder", func(waiting []verify.Standing) bool {
+				return len(waiting) == 2 && slices.ContainsFunc(waiting, func(run verify.Standing) bool { return strings.Contains(run.Who, " level, in ") })
+			})
+
+			// Assert
+			if isAhead := waiting[0].Who != goblin.Who; isAhead != test.wantAhead || waiting[0].IsTestStep != test.wantAhead {
+				t.Errorf("the line waits as %+v; want the check ahead of the goblin's own turn as a gate's Test step: %t", waiting, test.wantAhead)
+			}
+			if err := holder.Release(); err != nil {
+				t.Fatal(err)
+			}
+			for _, ended := range []func() bool{
+				func() bool { return <-checkEnded == 0 },
+				func() bool { return <-goblinEnded == nil },
+			} {
+				if !ended() {
+					t.Errorf("a run in line did not end well: stdout=%s stderr=%s", stdout.String(), stderr.String())
+				}
 			}
 		})
 	}
