@@ -1060,12 +1060,12 @@ func printGatePlan(w io.Writer, plan gatetest.Plan, defaulted bool) {
 		fmt.Fprintf(w, "goblins gate test: level %s, asked for; the change requires %s: %s\n", plan.Level, plan.Required, plan.Why)
 	}
 	switch {
+	case plan.Everything:
+		fmt.Fprintf(w, "goblins gate test: go.mod or go.sum changed since %.8s, which reaches every package\n", plan.Base)
 	case len(plan.Vet) == 0 && len(plan.Guards) > 0:
 		fmt.Fprintf(w, "goblins gate test: no Go package changed since %.8s; required repository guards still run\n", plan.Base)
 	case len(plan.Vet) == 0:
 		fmt.Fprintf(w, "goblins gate test: no Go package changed since %.8s, so there is nothing to test here; CI runs every package\n", plan.Base)
-	case plan.Everything:
-		fmt.Fprintf(w, "goblins gate test: go.mod or go.sum changed since %.8s, which reaches every package\n", plan.Base)
 	case plan.Level == gatetest.Full:
 		fmt.Fprintf(w, "goblins gate test: every package is tested; the change since %.8s reaches %d package(s)\n", plan.Base, len(plan.Choices))
 	default:

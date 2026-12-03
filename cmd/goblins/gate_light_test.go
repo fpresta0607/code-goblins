@@ -246,15 +246,18 @@ func TestGateTurnsShowsALightRunApartFromTheSlots(t *testing.T) {
 
 // With no --level, goblins gate test runs the changed level when its environment
 // says the project's hosted CI is its test evidence, naming the tests it runs
-// and what it leaves to CI, and the fast level otherwise.
+// and what it leaves to CI, and the fast level otherwise. After go.mod changed
+// the changed level says so, though it vets nothing itself.
 func TestGateTestRunsTheChangedLevelForAProjectWhoseHostedCIIsItsTestEvidence(t *testing.T) {
+	editedTest := "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"example.com/m/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif os.Getenv(\"GOBLINS_HOME\") != \"\" || a.A() == 0 {\n\t\tt.Fatal(\"the fleet's GOBLINS_HOME reached the test\")\n\t}\n}\n\nfunc TestB2(t *testing.T) {}\n"
 	for _, row := range []struct {
 		name    string
 		value   string
+		change  map[string]string
 		want    []string
 		notWant string
 	}{
-		{"hosted CI", "hosted-ci", []string{
+		{"hosted CI", "hosted-ci", map[string]string{"b/b_test.go": editedTest}, []string{
 			"goblins gate test: the project's hosted CI is its test evidence",
 			"goblins gate test: level changed, the default, since CI runs every package; the change requires affected: the default for a change",
 			"- tests of example.com/m/b (added or edited, each run 3 times: TestB2)",
@@ -263,14 +266,23 @@ func TestGateTestRunsTheChangedLevelForAProjectWhoseHostedCIIsItsTestEvidence(t 
 			"would run: go vet example.com/m/b",
 			"would run: go test -json -count=3 -p 2 -timeout 45m -run ^(TestB2)$ example.com/m/b",
 		}, "would run: go test -json -count=1 -p 2 -timeout 45m example.com/m/b"},
-		{"no evidence", "", []string{
+		{"hosted CI after go.mod changed", "hosted-ci", map[string]string{"b/b_test.go": editedTest, "go.mod": "module example.com/m\n\ngo 1.22\n\n// changed\n"}, []string{
+			"goblins gate test: level changed, the default, since CI runs every package; the change requires full: go.mod or go.sum changed",
+			"goblins gate test: go.mod or go.sum changed since ",
+			"- tests of example.com/m/b (added or edited, each run 3 times: TestB2)",
+			"left to CI:",
+			"- tests of every package (CI runs them before the merge)",
+			"- go vet of every package (go.mod or go.sum changed)",
+			"would run: go test -json -count=3 -p 2 -timeout 45m -run ^(TestB2)$ example.com/m/b",
+		}, "no Go package changed"},
+		{"no evidence", "", map[string]string{"b/b_test.go": editedTest}, []string{
 			"goblins gate test: level fast, the default, since CI runs every package; the change requires affected: the default for a change",
 			"would run: go test -json -count=1 -p 2 -timeout 45m example.com/m/b",
 		}, "level changed"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			// Arrange
-			dir := testStepModule(t, nil, map[string]string{"b/b_test.go": "package b\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"example.com/m/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif os.Getenv(\"GOBLINS_HOME\") != \"\" || a.A() == 0 {\n\t\tt.Fatal(\"the fleet's GOBLINS_HOME reached the test\")\n\t}\n}\n\nfunc TestB2(t *testing.T) {}\n"})
+			dir := testStepModule(t, nil, row.change)
 			t.Chdir(dir)
 			t.Setenv(testEvidenceVariable, row.value)
 			var stdout, stderr bytes.Buffer
