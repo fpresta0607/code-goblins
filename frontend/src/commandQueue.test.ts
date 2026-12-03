@@ -201,13 +201,15 @@ test("a closed question says what was chosen, by whom and when", () => {
     question("by-ceo", "billing", "2026-09-24T00:20:00Z", "succeeded", { answer_id: "", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }),
     question("older", "notes", "2026-09-24T00:30:00Z", "succeeded", { answer_id: "z", answer: "A", answer_kind: "option" }),
     question("by-default", "billing", "2026-09-24T00:40:00Z", "succeeded", { answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }),
+    question("by-ruling", "billing", "2026-09-24T00:50:00Z", "succeeded", { answer_id: "", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab", answered_at: at }),
   ] });
-  const [byYou, byCeo, older, byDefault] = snapshot.questions ?? [];
+  const [byYou, byCeo, older, byDefault, byRuling] = snapshot.questions ?? [];
   const cases: [typeof byYou, string, string, string][] = [
     [byYou, "B", "You chose B", "Answered by you"],
     [byCeo, "A", "The CEO chose A", "Answered by the CEO"],
     [older, "A", "You chose A", "Answered by you"],
     [byDefault, "B", "Taken by default: B", "Taken by default"],
+    [byRuling, "A", "By ruling: A", "Taken by ruling ruling-0123456789ab"],
   ];
   for (const [candidate, chosen, label, who] of cases) {
     assert.equal(chosenOption(candidate), chosen, candidate.id);
@@ -221,6 +223,7 @@ test("a change card says who chose the answer it stands on", () => {
   const cases: [string, Record<string, unknown>, string, string][] = [
     ["the CEO's answer", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }, "ceo", "The CEO chose this"],
     ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }, "ceo", "Taken by default for the CEO"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab", answered_at: at }, "ceo", "Taken by ruling for the CEO"],
     ["his own answer", { status: "succeeded", answer_id: "x", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "overlord", answered_at: at }, "you", "You chose this"],
   ];
   for (const [name, fields, mark, label] of cases) {
@@ -252,6 +255,7 @@ test("History gives the CEO's reason, or the CEO's answer his change replaced, o
     ["the CEO's answer with a reason", { status: "succeeded", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, "Reason: Ship it Friday"],
     ["the CEO's answer without one", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, ""],
     ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_by_default: true }, "The goblin's own recommendation, taken once the CEO left it unanswered"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab" }, "Ruling ruling-0123456789ab, the earlier answer to the same case that the goblin named"],
     ["his change to the CEO's answer", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", replaced_answer: "A" }, "Changed from A"],
     ["his written answer that reads like one", { status: "succeeded", answer_id: "x", answer: "A. but slower", answer_kind: "other", answered_by: "overlord" }, ""],
   ];
@@ -294,6 +298,7 @@ test("only an answer that reached its asker counts as answered", () => {
     ["a question cleared after a failure", { status: "cleared", answer_id: "x", answer: "A", answer_kind: "option" }, "cleared", "Closed without an answer", "close"],
     ["a superseded question without a message", { status: "superseded" }, "superseded", "Superseded. The asker was replaced.", "close"],
     ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true }, "answered", "Taken by default: B", "check-double"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_ruling: "ruling-0123456789ab" }, "answered", "By ruling: B", "check-double"],
     ["a question the CEO answered and retired with --ack-blocking", { status: "succeeded", answered_by: "ceo", message: "Answered by the CEO." }, "answered", "The CEO answered it", "check-double"],
     ["a pending question", { status: "pending" }, "pending", "Waiting on you", "close"],
     ["an answer he gave in chat, recorded by the CEO", { status: "succeeded", answer: "Stop them", answer_kind: "option", answered_option: "Stop them", answered_by: "overlord", answered_in: "chat" }, "answered", "You answered in chat · recorded by the CEO", "check-double"],

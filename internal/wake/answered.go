@@ -16,15 +16,21 @@ import (
 // the goblin filed.
 const answeredDir = ".wake-answered"
 
-// AnsweredByOverlord, AnsweredByCEO and AnsweredByDefault name who answered
-// a blocking notify: the Overlord on the board, the CEO with goblins answer,
-// or the supervisor with the goblin's own recommendation once the question
-// waited for the CEO as long as config/fleet.json allows (#3172).
+// AnsweredByOverlord, AnsweredByCEO, AnsweredByDefault and AnsweredByRuling
+// name who answered a blocking notify: the Overlord on the board, the CEO
+// with goblins answer, the supervisor with the goblin's own recommendation
+// once the question waited for the CEO as long as config/fleet.json allows
+// (#3172), or the supervisor with the ruling the question named (#3173).
 const (
 	AnsweredByOverlord = "overlord"
 	AnsweredByCEO      = "ceo"
 	AnsweredByDefault  = "default"
+	AnsweredByRuling   = "ruling"
 )
+
+// IsTakenForCEO reports whether by is the supervisor answering in the CEO's
+// place, by default or by a ruling, which the CEO may still change.
+func IsTakenForCEO(by string) bool { return by == AnsweredByDefault || by == AnsweredByRuling }
 
 type answeredMarker struct {
 	By     string `json:"by"`

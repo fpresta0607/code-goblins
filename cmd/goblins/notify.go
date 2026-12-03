@@ -134,6 +134,7 @@ func runNotify(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	run := fs.String("run", "", "with --waiting-on overlord or --blocked, a .ps1 or .sh file holding a command the Overlord must run, such as a sign-in: his card shows the exact command and runs it with one click in a terminal on his card, where he types into it")
 	follows := fs.String("follows", "", "with --waiting-on overlord, the question ID of a decision open for you, your own question with choices or the CEO's question for you, when this wait is that decision: it is hidden while the decision is open and closed by its answer; one of --follows or --separate is required while a decision for you is open")
 	separate := fs.Bool("separate", false, "with --waiting-on overlord, this wait is a card of its own, not a decision open for you, as a wait with --lavish, --link or --run, or one beside a file you delivered, always is; one of --follows or --separate is required while a decision for you is open")
+	ruling := fs.String("ruling", "", "with --blocked, the id of a ruling goblins rulings showed that settles your case, whose choice is one of your options: the supervisor answers with that choice at once, the CEO hears of it and may overrule it, and a question about a defect, a wider change, spending or production waits for the CEO all the same")
 	messageFile := fs.String("message-file", "", "with a --blocked question with choices or with --run, "+messageFileUsage)
 	var images []string
 	fs.Func("image", "a review image for a --blocked question's choice; repeat it once for each choice, in order", func(v string) error {
@@ -453,6 +454,18 @@ func runNotify(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	if question, options, asked := wake.Question(wake.Record{Kind: "notify", Detail: verb + ": " + detail}); *blocked != "" && parent == "" && asked && (len(options) > 0 || wake.Page(question) != "") {
 		if err := questionFitsCard(question); err != nil {
 			fmt.Fprintln(stderr, "goblins notify: "+err.Error())
+			return 2
+		}
+	}
+	// The ruling's line joins the question once the card has held the
+	// goblin's own words to its limits, which never count the line it adds.
+	if *ruling != "" {
+		if parent != "" {
+			fmt.Fprintf(stderr, "goblins notify: --ruling goes with a question to the CEO, and a helper's goes to its parent %s, which answers it\n", parent)
+			return 2
+		}
+		if detail, err = withRuling(h.State, verb, detail, *ruling); err != nil {
+			fmt.Fprintln(stderr, "goblins notify: --ruling "+err.Error())
 			return 2
 		}
 	}
@@ -797,4 +810,50 @@ func lavishPageFile(file string) (string, error) {
 		return "", fmt.Errorf("%s is not an HTML file", page)
 	}
 	return page, nil
+}
+
+// withRuling is a goblin's question detail with the line that names the
+// ruling it relies on, after its first line, where its status line and every
+// reader of the question show it (#3173). The ruling must be live, its
+// choice one of the question's, its question one that shares words with this
+// one, and this question one a ruling may settle.
+func withRuling(stateDir, verb, detail, id string) (string, error) {
+	if verb != "blocked" {
+		return "", errors.New("goes with --blocked: it names the ruling that answers your question")
+	}
+	ruling, err := memory.ReadRuling(stateDir, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("%s names no ruling kept; goblins rulings \"<question>\" shows the ones that match", id)
+	}
+	if err != nil {
+		return "", err
+	}
+	asked, options, _ := wake.Question(wake.Record{Kind: "notify", Detail: verb + ": " + detail})
+	choices := make([]string, len(options))
+	for i, option := range options {
+		choices[i] = strings.TrimSpace(strings.TrimSuffix(option, "(Recommended)"))
+	}
+	switch {
+	case !ruling.RetiredAt.IsZero():
+		return "", fmt.Errorf("%s was retired on %s: %s; ask the CEO instead", id, memory.FormatDate(ruling.RetiredAt), ruling.RetiredReason)
+	case ruling.Kind != memory.RoutineKind:
+		return "", fmt.Errorf("%s was about %s, which always waits for the CEO, so it settles no question", id, ruling.Kind)
+	case !slices.Contains(choices, ruling.Choice):
+		return "", fmt.Errorf("%s chose %q, which is none of your options; give that choice as one of them, or ask the CEO without --ruling", id, ruling.Choice)
+	}
+	if fits, err := memory.RulingFits(stateDir, id, asked); err != nil {
+		return "", err
+	} else if !fits {
+		return "", fmt.Errorf("%s answered %q, which shares no words with your question, so it is about another case; ask the CEO without --ruling", id, ruling.Question)
+	}
+	if kind := supervisor.QuestionKind(asked, options); kind != memory.RoutineKind {
+		return "", fmt.Errorf("your question is about %s, which always waits for the CEO; ask it without --ruling", kind)
+	}
+	at := strings.LastIndex(detail, " options: ")
+	first, rest, hasRest := strings.Cut(detail[:at], "\n")
+	named := first + "\n" + memory.RulingLine(ruling)
+	if hasRest {
+		named += "\n" + rest
+	}
+	return named + detail[at:], nil
 }

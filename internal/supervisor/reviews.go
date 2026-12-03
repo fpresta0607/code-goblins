@@ -1235,6 +1235,8 @@ func (s *Store) closeFollowUps(q Question, who string, at time.Time) {
 	switch {
 	case q.AnsweredByDefault:
 		reason = "The decision it waited on, " + q.ID + ", was taken by default with the goblin's own recommendation."
+	case q.AnsweredRuling != "":
+		reason = "The decision it waited on, " + q.ID + ", was taken by ruling " + q.AnsweredRuling + "."
 	case who == "ceo":
 		reason = "The CEO answered the decision it waited on, " + q.ID + "."
 	}
