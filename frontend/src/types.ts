@@ -229,6 +229,10 @@ export interface LocalChecks { commit: string; level: string; required_level: st
 // deployed, failed or cancelled, workflows names them, and link is the page
 // of the run that failed or was cancelled, else of the newest one.
 export interface Deployment { commit: string; state: string; workflows: string[]; link: string; at: string }
+// CeoJob is a long command the CEO ran, running as a job of its own outside
+// its session: its goblins arguments, the task it acts on, if any, its limit,
+// when it started and, once it ended, when, with what exit and its last words.
+export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 // MergeTrain is a merge train: green pull requests merged onto base on a
 // branch of its own, which its pull request lets CI test together once.
 // state is testing, landed, stopped or failed, runs counts its CI runs and
@@ -604,6 +608,9 @@ export interface Snapshot {
   // merge_trains are the trains running and those finished in the last
   // hours, newest first.
   merge_trains?: MergeTrain[];
+  // ceo_jobs are the CEO's long commands running as jobs and those that
+  // ended in the last day, newest first.
+  ceo_jobs?: CeoJob[];
 }
 // AfkHeld is an item that waited on the Overlord in the Command Center while
 // AFK mode was on: its key there, its goblin (empty for the CEO's own), what
@@ -1028,6 +1035,11 @@ function parseMergeTrain(value: unknown): MergeTrain {
     earlier: array(t.earlier).map(parseMergeTrain),
   };
 }
+function parseCeoJob(value: unknown): CeoJob {
+  const j = object(value);
+  const optional = (field: unknown) => field === undefined ? "" : string(field);
+  return { id: string(j.id), args: strings(j.args), subject: optional(j.subject), limit_seconds: number(j.limit_seconds), started: string(j.started), state: string(j.state), ended: optional(j.ended), exit: number(j.exit), outcome: optional(j.outcome) };
+}
 function parseComebackEntry(value: unknown): ComebackEntry {
   const entry = object(value);
   const state = string(entry.state);
@@ -1167,6 +1179,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
     merge_trains: array(v.merge_trains).map(parseMergeTrain),
+    ceo_jobs: array(v.ceo_jobs).map(parseCeoJob),
     issues: strings(v.issues),
     attention: strings(v.attention),
     history_count: v.history_count === undefined ? 0 : number(v.history_count),

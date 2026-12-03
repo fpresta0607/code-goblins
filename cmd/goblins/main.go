@@ -20,6 +20,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/actionsbilling"
 	"github.com/fpresta0607/code-goblins/internal/afk"
 	"github.com/fpresta0607/code-goblins/internal/auth"
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/cirunner"
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/defender"
@@ -39,6 +40,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/installbase"
 	"github.com/fpresta0607/code-goblins/internal/lifecycle"
+	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/measure"
 	"github.com/fpresta0607/code-goblins/internal/onboarding"
 	"github.com/fpresta0607/code-goblins/internal/openrouter"
@@ -93,7 +95,7 @@ commands:
   dev-drive say whether the home's worktrees, scratch and package caches are on a Dev Drive, a drive Windows 11 formats for developer work that Defender scans in performance mode (not an exclusion), whether this machine has or can have one, and why not; setup: ask for the next step, which the board puts in the Command Center as one item to run where it needs a person and takes itself where it does not; move --to <folder>: put new goblins' worktrees, scratch and caches in <folder> on a trusted Dev Drive, keeping every started goblin's folders where they are
   defender  [--since <time|day|length>] [--json]: list what Microsoft Defender recorded under the fleet's folders since then, its detections and the samples it sent to Microsoft, each file with the task and test that made it; it only reads Defender's own records
   doctor    check the tools goblins needs (git, gh, claude, herdr, codex, pi, tasks-axi, quota-axi, no-mistakes, gh-axi, chrome-devtools-axi) and each harness's version beside its newest; --fix installs the newest Codex and pi once each starts to its composer in a terminal of its own, while nothing runs from its install
-  pipeline  config-drift | config-apply | migrate <id> | run <id> [--branch <b>] --intent-file <file> [--closes <issue>]... [--size-override <reason>] | respond <id> [--branch <b> | --run <run>] --action <fix|approve> [--findings <ids>] [--instructions <text>] [--scope-decision <answered-notify-sequence>] | recover <id> [--branch <b> | --run <run>] | terminal-preflight <id> --run <predecessor> | validate-authored <id> [--branch <b>] --admission-file <file> | validate-authored <id> --run <run> --findings <ids> | validate-terminal <id> [--branch <b>] --admission-file <file>; validation admission requires the registered primary CEO, except a goblin's own correction of a handed-back failure
+  pipeline  config-drift | config-apply | migrate <id> | run <id> [--branch <b>] --intent-file <file> [--closes <issue>]... [--size-override <reason>] | respond <id> [--branch <b> | --run <run>] --action <fix|approve> [--findings <ids>] [--instructions <text>] [--scope-decision <answered-notify-sequence>] | status <id> [--run <run>] | recover <id> [--branch <b> | --run <run>] | terminal-preflight <id> --run <predecessor> | validate-authored <id> [--branch <b>] --admission-file <file> | validate-authored <id> --run <run> --findings <ids> | validate-terminal <id> [--branch <b>] --admission-file <file>; validation admission requires the registered primary CEO, except a goblin's own correction of a handed-back failure
   drain     print or acknowledge the wake queue and recovery episode, and list the lessons waiting for the CEO's word
   watch     run one triage cycle by hand (manual diagnostics; the hooks are the production entry)
   session-start  print the full session-start digest by hand (manual diagnostics; the SessionStart hook is the production entry)
@@ -142,6 +144,7 @@ commands:
   goblins pr check <id> <url>
   goblins pr merge <url> [--method <merge|squash|rebase>] [--delete-branch] [--verified "<what verified it>"]   where the base requires a merge queue it adds the pull request to the queue instead, never with --admin; while AFK mode is on this is the CEO's own merge word: it needs --verified, a goblin's pull request whose head holds its base's tip unless a merge queue tests the merge, and no --delete-branch, and it is logged with its evidence before it merges
   goblins pr train <project>   a merge train: merge every green pull request goblins finished onto main in queue order on a train branch, open a train PR, let CI test them together once, then merge the train PR, so main takes the commit CI tested and GitHub marks each PR that rode merged, and check main's tree equals the train's; a red run has its failed checks run again once and, red a second time, is halved until the PR that breaks it is found, every half that passes lands, and its goblin gets the failure; held (label hold), draft and conflicting PRs never ride; joins the train already running there, and waits until it is over
+  goblins job stop <id>   end a long command of the CEO's that runs as a job (pipeline run, respond, validate-authored or validate-terminal, pr train, memory sync, memory lesson accept, memory scope) with everything it started; the CEO is woken once, as when a job ends by itself, and the board shows each job with its age
   goblins afk on [--asked "<his words>"] | off [--asked "<his words>"] | status | report | log --kind <left|his|merge|deploy|migration|install|answer|other> --what "<what>" --evidence "<evidence>" [--link <url>] [--option "<choice>"]... [--recommend "<choice>"] [--run <command.ps1|command.sh> [--admin]] | strike --at <when> --reason "<why>" | settle --at <when> --how "<what became of it>"   AFK mode, the Supreme Overlord's switch for running the fleet while he is away: on and off are his, made from a terminal of his own and refused in a goblin's; the registered CEO makes them only at his ask, with --asked and his words quoted exactly, which the switch and the report keep; off prints the report of the stretch; status says who turned it on, what was decided so far and what is held for him; log is the registered CEO recording a decision it made under the authority, with its evidence, and a his line, a step only he can take, is the card goblins question or goblins run-request makes: with --run a run item, run as administrator with --admin, and otherwise two or more --option choices and a --recommend that is one of them; strike strikes a line it logged by mistake, and settle settles a line it left for him and saw to later, which is then never asked in the Command Center
   goblins allowance-floor [<claude|codex> <percent>]   say each provider's weekly allowance floor, the percent of its week the fleet keeps back (5 unless set), or set one in the home's config/fleet.json; 0 keeps none, so goblins run until the provider refuses
   goblins accounts [add <name> | sign-in <name>]   say each Claude account the home's config/fleet.json names and whether its folder holds a sign-in; add readies its own Claude Code folder, ~/.claude-<name>, sharing your conversations, skills and settings but never your sign-in, records it once the folder is ready, and raises the run card on which the Overlord signs it in; sign-in raises that card again. A Claude goblin then starts on the account with the most week left above its floor
@@ -423,6 +426,14 @@ type commandRuntime struct {
 	// gate turn, which goblins gate turn --detach starts the run it detaches
 	// with; nil is this binary's gate turn.
 	gateTurnSelf []string
+	// launchJob starts the hidden runner of a job the CEO's long command runs
+	// as (startCEOJob) with jobSelf; nil runs such a command in place, as
+	// every runtime but goblins' own does.
+	launchJob func(self []string, h home.Home, job ceojob.Job) (lock.Info, error)
+	// jobSelf is the program and leading arguments that run goblins, which a
+	// job's runner is started as and starts its command with: this program
+	// in goblins' own runtime.
+	jobSelf []string
 	// trainEvery is how often goblins pr train looks at its train's CI. Zero, in
 	// every runtime but a test's, is the trainEvery constant.
 	trainEvery time.Duration
@@ -464,6 +475,9 @@ func startShortfall(h home.Home, harness string) (string, error) {
 
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
+	// A program that cannot name itself starts no job's runner and no job's
+	// command, and each says so where it fails.
+	executable, _ := os.Executable()
 	return commandRuntime{
 		resolveHome:     home.Resolve,
 		requestHelper:   supervisor.RequestHelper,
@@ -637,6 +651,8 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		launchJob:          launchCEOJob,
+		jobSelf:            []string{executable},
 		startSupervisor:    supervisor.Start,
 		startNativeCEO:     startNativeCEO,
 		attachNative:       attachNative,
@@ -754,7 +770,16 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 	if refusedWhileInstalling(args, stderr, runtime) {
 		return 1
 	}
+	// The CEO runs nothing long in its own session: its long commands run as
+	// jobs, which return at once and tell it how they ended with a wake.
+	if limit, subject, isJob := ceoJobOf(args); isJob && runtime.launchJob != nil && inCEOTerminal(os.Getenv) {
+		if exit, isStarted := startCEOJob(args, limit, subject, stdout, stderr, runtime); isStarted {
+			return exit
+		}
+	}
 	switch args[0] {
+	case "job":
+		return runJob(args[1:], stdout, stderr, runtime)
 	case "attach":
 		return runAttach(args[1:], stdout, stderr, runtime)
 	case "status":
