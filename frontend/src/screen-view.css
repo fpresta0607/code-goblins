@@ -33,3 +33,46 @@
 .screen-page-shell > header .brand-mark img { width: 32px; height: 32px; }
 .screen-page-shell > main { display: flex; flex: 1; min-height: 0; }
 .credential-card .screen-stage { flex: none; aspect-ratio: 16 / 10; }
+
+/* A goblin's browser as a tile on Home (#3208): a browser's own 44 px
+   toolbar, with the goblin's name by a live dot, the page's host in a field,
+   its step and the tile's tools, the page edge to edge under one hairline,
+   and the goblin's steps under it in 25 px rows: a done one ticked on a soft
+   green disc, the one underway a turning ring in bold. */
+.screen-view.tile { gap: 0; height: 100%; background: #0d1317; }
+.screen-view.tile > .screen-bar { flex-wrap: nowrap; justify-content: flex-start; gap: 8px; min-height: 44px; padding: 0 8px; border-bottom: 1px solid rgba(237, 244, 243, 0.07); background: #151b20; color: #edf4f3; font-size: .8125rem; font-weight: 600; }
+.screen-owner { display: flex; align-items: center; gap: 6px; flex: none; margin: 0; font-weight: 700; }
+.screen-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #5f6c76; }
+.screen-dot.live { background: #00e59b; }
+.screen-address { flex: 1; min-width: 0; height: 28px; margin: 0; padding: 0 10px; border-radius: 6px; background: #0a0e12; font-weight: 400; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.screen-step-count { flex: none; color: #8d9ba6; font-size: .78125rem; white-space: nowrap; }
+.screen-take, .screen-view.tile .screen-bar > button:not(.tile-tool) { flex: none; min-height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: rgba(237, 244, 243, 0.08); color: #edf4f3; font-size: .8125rem; font-weight: 600; box-shadow: none; }
+.screen-take:hover { background: rgba(237, 244, 243, 0.05); }
+.screen-view.tile .screen-note { flex: none; max-width: 40%; color: #8d9ba6; font-size: .78125rem; }
+.screen-view.tile > .screen-hand-back, .screen-view.tile > .screen-status, .screen-view.tile > .notice { margin: 8px; }
+.screen-view.tile .screen-stage { border: 0; border-radius: 0; background: #0a0e12; }
+.screen-view.tile .screen-canvas { margin: 0 auto; }
+.screen-closed { margin: 16px; color: #8d9ba6; }
+.screen-steps { flex: none; max-height: calc(6 * 25px + 16px); margin: 0; padding: 8px 12px; overflow: auto; border-top: 1px solid rgba(237, 244, 243, 0.07); list-style: none; color: #edf4f3; font-size: .8125rem; font-weight: 600; }
+.screen-steps > li { display: flex; align-items: center; gap: 10px; min-height: 25px; }
+.screen-steps > li::before { content: ""; flex: none; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; }
+.screen-steps > li.done::before { background: rgba(0, 229, 155, 0.16) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 7.2l2 2 4-4.4' fill='none' stroke='%2300e59b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.screen-steps > li.underway { font-weight: 800; }
+.screen-steps > li.underway::before { border: 2px solid #00e59b; border-right-color: transparent; animation: step-turn .9s linear infinite; }
+@keyframes step-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .screen-steps > li.underway::before { animation: none; } }
+@container tile (max-width: 480px) {
+  .screen-step-count { display: none; }
+}
+@container tile (max-height: 420px) {
+  .screen-steps { padding-block: 4px; overflow: hidden; }
+  .screen-steps > li:not(:last-child) { display: none; }
+}
+/* Full screen gives the page all of Home and moves the steps to a column at
+   its side. */
+.home-panel.full .screen-view.tile { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+.home-panel.full .screen-view.tile:has(> .screen-steps) { grid-template-columns: minmax(0, 1fr) 280px; }
+.home-panel.full .screen-view.tile > * { grid-column: 1; }
+.home-panel.full .screen-view.tile > .screen-bar { grid-column: 1 / -1; grid-row: 1; }
+.home-panel.full .screen-view.tile > .screen-stage { grid-row: 5; }
+.home-panel.full .screen-view.tile > .screen-steps { grid-column: 2; grid-row: 2 / -1; max-height: none; border-top: 0; border-left: 1px solid rgba(237, 244, 243, 0.07); }

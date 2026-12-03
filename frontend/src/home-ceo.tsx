@@ -1,4 +1,5 @@
 import type { Snapshot } from "./types";
+import { Avatar } from "./Avatar";
 import { CeoStatePicture, type CeoState } from "./ceo-state";
 import { ceoStatus } from "./task-status";
 
@@ -14,13 +15,14 @@ const PICTURES: Record<string, CeoState> = {
 };
 
 // The CEO on Home (#3053): the 3D goblin in its state (#3054) with its name
-// and the word of its state under it, at the top centre on a desktop and in
-// the one row over the conversation on a phone. While a goblin picked on Home
-// fills the column (#3123), a press on the CEO brings its conversation back.
-export function HomeCeo({ snapshot, onBack }: { snapshot: Snapshot; onBack?: () => void }) {
+// and the word of its state under it, at the top centre on a desktop, and
+// isFlat, its 2D picture with them in the one row over the conversation on a
+// phone (#3208). While a goblin picked on Home fills the column (#3123), a
+// press on the CEO brings its conversation back.
+export function HomeCeo({ snapshot, isFlat = false, onBack }: { snapshot: Snapshot; isFlat?: boolean; onBack?: () => void }) {
   const { text, phase } = ceoStatus(snapshot);
   const content = <>
-    <CeoStatePicture state={PICTURES[phase] ?? "idle"} />
+    {isFlat ? <Avatar persona="ceo" small /> : <CeoStatePicture state={PICTURES[phase] ?? "idle"} />}
     <p><strong>CEO</strong> <span className="home-ceo-state">{text}</span></p>
   </>;
   return onBack ? <button className={"home-ceo phase-" + phase} aria-label="Open the CEO's conversation" onClick={onBack}>{content}</button>

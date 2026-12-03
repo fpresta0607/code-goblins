@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
-import { boolean, number, object, string } from "./types";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { array, boolean, number, object, string } from "./types";
 import { Icon } from "./Icon";
 import { Notice } from "./notice";
 import { isLeaveKey, isPasteKey, keyMessage, mouseMessage, pagePoint, wheelMessage, type FrameSize } from "./screen-input";
@@ -8,8 +8,13 @@ import "./screen-view.css";
 // ScreenState is what the supervisor tells a view of the browser: who drives
 // it, whether this view may take it, its page by title and host alone,
 // whether that page has an entry before in its history while he drives
-// (#2901), and where on that page its goblin last pressed its mouse (#2537).
-interface ScreenState { isDriven: boolean; canDrive: boolean; title: string; host: string; hasPage: boolean; canGoBack: boolean; driveNote: string; pointer: PagePlace | null }
+// (#2901), where on that page its goblin last pressed its mouse (#2537), and
+// its goblin's last steps in it, the newest underway while isStepping
+// (#3208).
+interface ScreenState { isDriven: boolean; canDrive: boolean; title: string; host: string; hasPage: boolean; canGoBack: boolean; driveNote: string; pointer: PagePlace | null; steps: BrowserStep[]; isStepping: boolean }
+
+// BrowserStep is one thing the goblin did in its browser, in words.
+interface BrowserStep { number: number; words: string }
 
 // PagePlace is a place on the goblin's page, in its CSS pixels.
 interface PagePlace { x: number; y: number }
@@ -21,7 +26,8 @@ function parseSaid(text: string): Said | null {
     const said = object(JSON.parse(text));
     if (said.type === "state") {
       const pointer = said.pointer == null ? null : object(said.pointer);
-      return { kind: "state", state: { isDriven: boolean(said.is_driven), canDrive: boolean(said.can_drive), title: string(said.title), host: string(said.host), hasPage: boolean(said.has_page), canGoBack: boolean(said.can_go_back), driveNote: string(said.drive_note), pointer: pointer && { x: number(pointer.x), y: number(pointer.y) } } };
+      const steps = said.steps == null ? [] : array(said.steps).map((each) => { const step = object(each); return { number: number(step.number), words: string(step.words) }; });
+      return { kind: "state", state: { isDriven: boolean(said.is_driven), canDrive: boolean(said.can_drive), title: string(said.title), host: string(said.host), hasPage: boolean(said.has_page), canGoBack: boolean(said.can_go_back), driveNote: string(said.drive_note), pointer: pointer && { x: number(pointer.x), y: number(pointer.y) }, steps, isStepping: boolean(said.is_stepping) } };
     }
     if (said.type === "frame") return { kind: "frame", data: string(said.data), size: { width: number(said.width), height: number(said.height) } };
   } catch { /* a message of no shape the view knows is passed by */ }
@@ -59,9 +65,13 @@ const isPageVisible = () => document.visibilityState === "visible";
 // keyboard as it opens, as one a chat row opened does (#2362). Where the
 // goblin last pressed its mouse is marked on its page, a ring drawn over the
 // frame as a state or a frame arrives and at no other time, and not while
-// he drives (#2537).
-export function ScreenView({ task, generation, name, instance, connected, isFull = false, shouldFocus = false }: {
-  task: string; generation: string; name: string; instance: string; connected: boolean; isFull?: boolean; shouldFocus?: boolean;
+// he drives (#2537). As a tile on Home (#3208) it wears a browser's own
+// toolbar, with the goblin's name, the page's host, its step and the tile's
+// own tools, after the tile's lead, such as a phone's back arrow, and lists
+// the goblin's steps under the page, the newest marked underway while the
+// goblin still works in it.
+export function ScreenView({ task, generation, name, instance, connected, isFull = false, shouldFocus = false, isTile = false, lead, tools }: {
+  task: string; generation: string; name: string; instance: string; connected: boolean; isFull?: boolean; shouldFocus?: boolean; isTile?: boolean; lead?: ReactNode; tools?: ReactNode;
 }) {
   const region = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -77,9 +87,16 @@ export function ScreenView({ task, generation, name, instance, connected, isFull
   const [hasFrame, setHasFrame] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [words, setWords] = useState("");
+  const stepList = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (shouldFocus) region.current?.focus();
   }, [shouldFocus]);
+  // The newest step comes into sight as it arrives.
+  const newestStep = state?.steps.at(-1)?.number;
+  useEffect(() => {
+    const list = stepList.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [newestStep]);
   useEffect(() => {
     const element = region.current;
     if (!element) return;
@@ -266,19 +283,31 @@ export function ScreenView({ task, generation, name, instance, connected, isFull
     : isDriving ? "You are driving " + name + "'s browser. Your clicks and keys on the screen go to its page. F6 leaves the screen."
     : state.isDriven ? name + "'s browser is being driven from the board on your PC or your private board."
     : name + " drives its browser.";
-  return <section ref={region} className={"screen-view" + (isFull ? " full" : "") + (isDriving ? " driving" : "")} aria-label={name + "'s browser"} tabIndex={-1}>
-    <div className="screen-bar">
+  const takeOrNote = state && !state.isDriven && (state.canDrive
+    ? <button type="button" className={isTile ? "screen-take" : "primary"} onClick={take}>Take control</button>
+    : <span className="muted screen-note">{state.driveNote}</span>);
+  const backButton = isDriving && <button type="button" disabled={!state.canGoBack} onClick={back}>Back</button>;
+  const steps = state?.steps ?? [];
+  const newest = steps.at(-1);
+  return <section ref={region} className={"screen-view" + (isFull ? " full" : "") + (isTile ? " tile" : "") + (isDriving ? " driving" : "")} aria-label={name + "'s browser"} tabIndex={-1}>
+    {isTile ? <div className="screen-bar">
+      {lead}
+      <p className="screen-owner"><span className={"screen-dot" + (state ? " live" : "")} aria-hidden="true" /><strong>{name}</strong></p>
+      <p className="screen-address" title={pageName}>{state?.hasPage ? state.host || state.title || "Untitled page" : state ? "No page is open" : "Not connected"}</p>
+      {newest && <span className="screen-step-count">Step {newest.number}</span>}
+      {tools}
+      {backButton}
+      {takeOrNote}
+    </div> : <div className="screen-bar">
       <p className="screen-page" title={pageName}><Icon name="screen" /><span>{state ? state.hasPage ? <><strong>{state.title || "Untitled page"}</strong>{state.host && <span className="muted"> {state.host}</span>}</> : "No page is open" : name + "'s browser"}</span></p>
-      {state && !state.isDriven && (state.canDrive
-        ? <button type="button" className="primary" onClick={take}>Take control</button>
-        : <span className="muted screen-note">{state.driveNote}</span>)}
-      {isDriving && <button type="button" disabled={!state.canGoBack} onClick={back}>Back</button>}
-    </div>
+      {takeOrNote}
+      {backButton}
+    </div>}
     {state?.isDriven && <form className="screen-hand-back" onSubmit={handBack}>
       <label>What you did <input ref={handBackWords} value={words} maxLength={300} autoComplete="off" placeholder="Signed in" onChange={(event) => setWords(event.target.value)} /></label>
       <button type="submit" className="primary">Hand back</button>
     </form>}
-    <p className="screen-status" role="status">{status}</p>
+    <p className={"screen-status" + (isTile && !isDriving ? " sr-only" : "")} role="status">{status}</p>
     {closedWhy && <Notice form="box" tone="warning" actions={<button type="button" disabled={!connected} onClick={() => setAttempt((prior) => prior + 1)}>Reconnect</button>}>{closedWhy}</Notice>}
     <div className="screen-stage">
       <canvas ref={canvas} className="screen-canvas" hidden={!hasFrame} tabIndex={isDriving ? 0 : -1}
@@ -294,5 +323,11 @@ export function ScreenView({ task, generation, name, instance, connected, isFull
         onContextMenu={(event) => { if (isDriving) event.preventDefault(); }} />
       {!hasFrame && isLive && !closedWhy && <p className="screen-waiting muted">Waiting for the page to draw</p>}
     </div>
+    {isTile && steps.length > 0 && <ol ref={stepList} className="screen-steps" aria-label={name + "'s steps"}>
+      {steps.map((step) => {
+        const isUnderway = !!state?.isStepping && step === newest;
+        return <li key={step.number} className={isUnderway ? "underway" : "done"} aria-current={isUnderway ? "step" : undefined}>{step.words}</li>;
+      })}
+    </ol>}
   </section>;
 }

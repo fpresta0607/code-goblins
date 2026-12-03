@@ -6,8 +6,14 @@
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
+/* What scrolls up under the crew fades out over 56 px instead of stopping
+   at a hard line, from the moment it scrolls (#3208). A browser without
+   scroll timelines draws the fade throughout. */
+@property --home-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes home-fade { to { --home-fade: 56px; } }
+.context-pane.home .conversation { mask-image: linear-gradient(to bottom, transparent, #000 var(--home-fade)); animation: home-fade linear both; animation-timeline: scroll(self); animation-range: 0 56px; }
 
-.home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
+.home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 0 16px; }
 .home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .home-side:first-child { justify-content: flex-end; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 88px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
@@ -24,29 +30,46 @@ button.home-ceo:hover, button.home-ceo:focus-visible { background: var(--glass-b
 .home-ceo strong { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--mint); }
 .home-ceo-state { font-size: .75rem; color: var(--accent-green); }
 
-/* On a phone Home is one 56 px row, the menu of the other views, the CEO
-   and its state, and the Command Center's button with its count, then the
-   conversation and the box with 12 px gutters. */
+/* On a phone Home is one 56 px row, the menu of the other views, the CEO's
+   2D picture and its state, + with the tiles to open over the chat, and the
+   Command Center's button with its count, then the conversation and the box
+   with 12 px gutters (#3208). */
 .topbar.home-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; height: 56px; padding: 0 10px; }
-.home-row .panel-more-menu { left: 0; right: auto; }
+.home-row > .panel-more .panel-more-menu { left: 0; right: auto; }
 .home-row .home-ceo { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
-.home-row .home-ceo .ceo-state { width: 36px; height: 36px; }
+.home-row .home-ceo .goblin-avatar { width: 36px; height: 36px; }
 .home-row .home-ceo p { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row .home-ceo strong { font-size: .9375rem; }
 /* The shell's own 6 px edge and 6 px here make the 12 px gutters. */
 .fills-phone .context-pane.home .conversation { padding-inline: 6px; }
 .fills-phone .context-pane.home .composer-dock { padding-inline: 6px; padding-bottom: 6px; }
 
-/* Home's row of panels under the top bar (#3125), apart from the view
-   switch, and the open panels in a grid on the right of the chat, each in
-   the panel's glass with a draggable edge between them. */
-.home-panel-row { display: flex; justify-content: flex-end; gap: 6px; flex: none; }
-.home-panel-row button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-color: var(--glass-border); border-radius: 999px; background: transparent; color: var(--muted); }
-.home-panel-row button:hover { color: #edf4f3; }
-.home-panel-row button[aria-pressed="true"] { border-color: var(--mint); background: var(--glass-bg-hover); color: #f4fbff; }
+/* Home's row of tiles under the top bar (#3125), apart from the view switch,
+   and the open tiles in a grid on the right of the chat with a draggable edge
+   between them. Each tile is the panel's surface under a bar for its head,
+   with one hairline between them, 8 px corners and one depth, and no border
+   or glow; the row's open buttons are filled, never ringed (#3208). */
+.home-panel-row { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex: none; }
+.home-panel-row button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #8d9ba6; font-size: .8125rem; font-weight: 600; box-shadow: none; }
+.home-panel-row button .icon { width: 16px; height: 16px; }
+.home-panel-row button:hover { background: rgba(237, 244, 243, 0.05); color: #edf4f3; }
+.home-panel-row button[aria-pressed="true"] { background: rgba(237, 244, 243, 0.08); color: #edf4f3; }
+.home-panel-row .panel-more > .icon-button { justify-content: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 6px; }
 .home-panels { display: grid; gap: 0; min-width: 0; min-height: 0; }
-.home-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
+.home-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; border: 0; border-radius: 8px; background: #0d1317; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); }
 .home-panel.tasks { padding: 14px 16px; }
+.tile-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 0 8px; border-bottom: 1px solid rgba(237, 244, 243, 0.07); background: #151b20; color: #edf4f3; font-size: .8125rem; }
+.tile-bar > .icon { width: 16px; height: 16px; color: #8d9ba6; }
+.tile-bar > strong { flex: 1; min-width: 0; font-weight: 700; }
+.home-panel.tasks > .tile-bar { top: -14px; margin: -14px -16px 8px; }
+.tile-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #8d9ba6; box-shadow: none; }
+.tile-tool:hover, .tile-tool[aria-pressed="true"] { background: rgba(237, 244, 243, 0.08); color: #edf4f3; }
+.tile-tool .icon { width: 16px; height: 16px; }
+/* A goblin's browser folds its steps to the newest in a short tile. */
+.home-panel.browser { overflow: hidden; container: tile / size; }
+/* The tile in full screen covers the chat and spans the grid, over the
+   tiles it leaves as they are. */
+.home-panels.has-full > .home-panel:not(.full), .home-panels.has-full > .home-edge { visibility: hidden; }
 .home-panel.terminal { overflow: hidden; }
 .deck-slot, .deck-host { display: contents; }
 .home-edge { display: flex; min-width: 0; min-height: 0; }

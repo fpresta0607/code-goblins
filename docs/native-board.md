@@ -183,6 +183,7 @@ A full bound makes room by dropping its oldest succeeded, failed or unconfirmed 
 
 The header switches between Home, Board and Orchestration, with one main view visible at a time and one contextual pane on the right.
 Its cog, where the tour's question mark was, opens Settings (`frontend/src/settings-panel.tsx`, #3041, the Overlord, 2026-12-02: "can we repalce teh help icon with a setting cog that pull a side bar or settings panel?"): a side panel at the window's right edge, the whole window on a phone, whose code arrives the first time it opens, never with Home.
+The cog is a gear with eight teeth (#3208).
 The cog shows in first run too, where Settings opens over the first-run screen and leaves it as it was, and its General tab has no Replay the tour there.
 Its tabs under its title hold the board's settings, each one press further and each working as it did where it was before (the Overlord, 2026-12-02: "connectors will just be apart of the settings" and "clean settings tbss"): General, with Replay the tour, the chat style and the app badge; Connectors, the Connectors page itself, for which the panel widens to 960 px so the page keeps its places at its left; CEO, with the CEO's project root, the Dev Drive, and its harness with Restart; and Devices, with Remote access and the paired machines.
 The arrow keys move between the tabs, and a tab once shown keeps what it holds while Settings is open, so a harness picked and not yet restarted outlasts a look at another tab.
@@ -192,27 +193,35 @@ Settings holds no model: the model and its effort are picked in the chat box's m
 A chat's picture keeps its Chat style menu on purpose: it switches that panel's view in place, as Zed's in-place toggles do, rather than holding a setting.
 Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, in one 720 px column, centred while no panel is open, and Modern Chat there whatever style the panel keeps, for the CEO and for a goblin picked there alike.
 Over it the CEO sits at the top centre with its state, its panel's status, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber.
+They sit with no room above them, and once the conversation scrolls its top 56 px fade out under them (#3208).
 A click on a goblin there opens its conversation and box in the same column, with its picture marked as picked, and a click on the CEO then brings the CEO's conversation back (#3123).
 Choosing a goblin from Home any other way, by a card in its Tasks panel, a board address or the switch keys, opens the Board, and a chat row's Open screen opens the goblin's Screen view there; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
-Under the top bar, apart from the view switch, Home has a row of three panels, Tasks, Terminal and Diagnostics (#3125).
-A press opens or closes one, and the open ones are kept in this browser (`ceo-home-panels`).
+Under the top bar, apart from the view switch, Home has a row of its tiles (#3125, #3208): Tasks, Terminal and Diagnostics, each goblin's browser that is open by the goblin's name, and + last.
+A press on Tasks, Terminal or Diagnostics opens or closes it, a press on a goblin's browser closes it, and + is a menu of the browsers of the goblins at work, each by the goblin's name and never with the word tile.
+The open tiles are kept in this browser (`ceo-home-panels`), at most three, so a fourth closes the one opened first, and a goblin no longer on the board takes its browser's tile with it.
 On a desktop they sit in a grid on the right of the chat in the order they opened.
 The first takes the whole side, a second stacks under it, and a third opens a second column as tall as both.
 Every edge drags by pointer or by its arrow keys, the chat's edge, the one between the columns and the one between the stacked panels, and each keeps its size in this browser.
 A drag leaves the chat at least 420 px wide.
+Each tile is the panel's surface under a 36 px bar with its icon, its name and Close, with 8 px corners, one depth and no border, and the row's open buttons are filled, never ringed.
 Tasks is the Board's Tasks panel (#3119), Up next, Waiting and Scheduled, without the machine meters, and a card there opens its task on the Board.
 Terminal shows the terminal of the conversation in the chat column, the one its box sends through, moved there without connecting again.
 Diagnostics, whose code arrives the first time it opens (#3121), holds the machine meters, Needs a look and what the memory guard last did.
 Needs a look lists each goblin's helper, job or gate run that failed or went silent, with how long ago, and a press on one opens that goblin on Home.
 With nothing to look at Diagnostics says so in one line, and before any reading of the machine it says none has arrived.
-On a phone the row shows the panels as icons, each still named, and one panel at a time covers the chat under the row until it closes.
+A goblin's browser is its Screen view under a browser's own 44 px toolbar: the goblin's name by a live dot, the page's host in a field, the number of its newest step, Full screen, Open on the Board, Close and Take control.
+Under the page its steps from the supervisor (see "A goblin's own browser" below) list in 25 px rows, a done one ticked and the newest turning in bold while the goblin still uses its browser, and a short tile folds them to the newest.
+A goblin's commands say only what it did, never what it will do, so the tile shows no step still to come and its bar reads Step 4, not Step 4 of 6.
+Full screen gives the page all of Home with its steps in a 280 px column at its side, until the same button or Escape brings the tile back, and Open on the Board opens the goblin's Screen view in its panel on the Board.
+A goblin whose browser is not open has a tile that says so under the same toolbar.
+On a phone the chat is Home's main view and the row is not shown: + sits in the top row, and its menu opens Tasks, Terminal, Diagnostics or a goblin's browser, one at a time over the chat, whose bar's back arrow returns to the chat.
 A goblin picked in Diagnostics there puts the panel away, and the CEO in the top row brings the CEO's conversation back.
-On a phone Home is one 56 px row, a menu of the other views, the CEO with its state and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for Board and Orchestration beside the cog alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.
-The CEO there is the 3D goblin in the picture of its state (#3054), the same state its word says: working, thinking as a turn starts, idle while it waits for his next message or after he stopped it, done as a turn finishes, waiting in amber while it waits or is blocked, and failed while it reads Not running, never started or closed, once its session ended, its registration went stale or no fresh evidence says what it does.
+On a phone Home is one 56 px row, a menu of the other views, the CEO with its state, the cog, + and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for Board and Orchestration beside the cog alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.
+The CEO there is its 2D picture, as a chat draws it (#3208), and at the top centre of a desktop's Home it is the 3D goblin in the picture of its state (#3054), the same state its word says: working, thinking as a turn starts, idle while it waits for his next message or after he stopped it, done as a turn finishes, waiting in amber while it waits or is blocked, and failed while it reads Not running, never started or closed, once its session ended, its registration went stale or no fresh evidence says what it does.
 Home is held to Zed's lightness (the Overlord, 2026-12-02): it loads no view it does not show, so the canvas behind it draws nothing and Orchestration's code waits for its tab, and nothing moves while nothing changes.
 Until the first snapshot it says it is connecting to the supervisor under the usual top bar.
 On a desktop the CEO's box takes the keyboard when the board opens on Home and when he presses Home, and a goblin's box takes it when he picks the goblin there; a phone, whose keyboard would cover Home, is handed none.
-`frontend/tests/home.spec.ts` and `frontend/tests/home-panels.spec.ts` check Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
+`frontend/tests/home.spec.ts`, `frontend/tests/home-panels.spec.ts` and `frontend/tests/home-tiles.spec.ts` check Home at 1440 px and 390 px; every other browser spec opens the Board tab first, once, in `frontend/tests/site.ts`.
 The first load fetches only what the first screen draws, under 1.5 MB at a phone's width, with its pictures as WebP (#1599).
 Orchestration and the family tree that takes its place on a small screen, the Command Center, a file's diff and a command's terminal each fetch their code the first time they are shown; until the Command Center's code arrives its button counts what waits on him, as the tab's title and the app's badge do.
 `frontend/tests/first-paint.spec.ts` measures that load: on main at 83505e5de it fetched 4.7 MB, a 1.3 MB script and 3.1 MB of PNG pictures.
@@ -3228,8 +3237,9 @@ A title that reads as an address, with no space and a scheme's :// or a host fol
 It sends the page's screencast as JPEG frames, each only once the view drew the one before, so a slow board is sent no more than it draws.
 Where the goblin last pressed its mouse on the page shown, the view's state names that place in the page's CSS pixels, `pointer: {x, y}`, and nothing else of the command, and the view draws a ring there over the frame as that state or a frame arrives and at no other time, and not while he drives (#2537).
 The view's state also carries its goblin's last 50 steps in the browser, `steps: [{number, words}]`, numbered from the browser's start, and `is_stepping`, which says the newest is underway, for the minute the browser reads as in use (#3208).
-A step is a page it opened, by its host alone, as "Opened shop.example.test", or "Opened a page" for one with no web host, a reload, a press of its mouse, once for a double click, named by the control under it, as "Pressed Checkout", and the keys it typed into one field, named by that field, as "Typed in Full name".
-The board names the control and the field by their accessible names through a DevTools session of its own on the page, within 3 seconds, and a step it cannot name keeps "Pressed on the page" or "Typed in a field".
+A step is a page it opened, by its host alone, as "Opened shop.example.test", or "Opened a page" for one with no web host, a reload, a press of its mouse, once for a double click, named by the control under it, as "Pressed Checkout", and the keys it typed into one field, named by that field, as "Typed in Full name", until a key that types nothing, such as Tab, may move it to another.
+The board names the control and the field by their accessible names through a DevTools session of its own on the page, before it passes the goblin's command on, so it reads the page the command acts on, and waits at most a second for them.
+A step it cannot name keeps "Pressed on the page" or "Typed in a field".
 A step never carries what was typed, nor more of an address than its host.
 A view streams only while it is on screen in a visible tab: one switched away from, scrolled out of sight, in a closed Command Center or in a hidden tab closes its socket, and the supervisor stops the page's screencast as it closes, so no frame is made or sent for nobody.
 At most 16 views are open at once; another is closed with "Too many screens are open."

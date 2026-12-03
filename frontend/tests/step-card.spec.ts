@@ -134,7 +134,7 @@ test("Take control opens the goblin's own browser at the page, whose screen the 
   const views: string[] = [];
   await page.routeWebSocket("**/api/screen?*", (socket) => {
     views.push(socket.url());
-    socket.send(JSON.stringify({ type: "state", is_driven: true, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false }));
+    socket.send(JSON.stringify({ type: "state", is_driven: true, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false, steps: [], is_stepping: false }));
   });
   const card = await openCard(page, WINDOW);
   await expect(card.getByRole("list", { name: "What to do" }).getByRole("listitem").first()).toHaveText("Press Take control below");
@@ -183,7 +183,7 @@ test.describe("on his private board at phone width", () => {
     await page.routeWebSocket("**/api/screen?*", (socket) => {
       views.push(socket);
       socket.onMessage((data) => { said.push(JSON.parse(String(data)) as Record<string, unknown>); });
-      socket.send(JSON.stringify({ type: "state", is_driven: true, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false }));
+      socket.send(JSON.stringify({ type: "state", is_driven: true, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false, steps: [], is_stepping: false }));
     });
     const card = await openCard(page, WINDOW, board);
     const take = card.getByRole("button", { name: "Take control", exact: true });

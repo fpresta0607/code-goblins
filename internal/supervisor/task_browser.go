@@ -138,8 +138,8 @@ type taskBrowser struct {
 	// pointer is where the goblin last pressed its mouse, for its views.
 	pointer screenPointer
 	// steps are its goblin's last browserSteps steps in it, stepped counts
-	// them all, and isTyping says its goblin's last command was its keys,
-	// so the keys typed into one field are one step.
+	// them all, and isTyping says its goblin still types into one field, so
+	// the keys typed there are one step.
 	steps    []browserStep
 	stepped  int
 	isTyping bool
@@ -316,8 +316,9 @@ func (t *taskBrowsers) isInUse(task, generation string) bool {
 // is use: the browser reads as in use for t.inUse, which the board hears of
 // as it starts and as it lapses, and its unused close counts from it. A
 // press of its mouse is where its views show its pointer, and a command that
-// is a step is told to its views, named once the board looked at what it
-// acted on (#3208).
+// is a step is told to its views and named by what it acts on (#3208). The
+// board looks before it returns, so before the command goes on to the
+// browser, since a press on a link can leave the page it pressed on.
 func (t *taskBrowsers) use(b *taskBrowser, command browserlogin.Command) {
 	if isSetup(command.Method) {
 		return
@@ -351,21 +352,21 @@ func (t *taskBrowsers) use(b *taskBrowser, command browserlogin.Command) {
 		wakeViewersLocked(b)
 	}
 	words, verb, find := commandStep(command, b.isTyping)
-	b.isTyping = isKeys(command)
+	b.isTyping = typingAfter(command, b.isTyping)
 	if words != "" {
 		b.stepped++
 		b.steps = append(b.steps, browserStep{Number: b.stepped, Words: words})
 		b.steps = b.steps[max(0, len(b.steps)-browserSteps):]
 		wakeViewersLocked(b)
-		if find != nil && command.Target != "" {
-			t.work.Add(1)
-			go t.nameStep(b, b.stepped, command.Target, verb, find)
-		}
 	}
+	step := b.stepped
 	t.settleLocked(b)
 	t.mu.Unlock()
 	if !wasInUse {
 		t.notify()
+	}
+	if words != "" && find != nil && command.Target != "" {
+		t.nameStep(b, step, command.Target, verb, find)
 	}
 }
 
@@ -373,7 +374,6 @@ func (t *taskBrowsers) use(b *taskBrowser, command browserlogin.Command) {
 // DevTools session of the board's own on that page, and tells b's views. A
 // step it cannot name in stepNaming keeps the words it had.
 func (t *taskBrowsers) nameStep(b *taskBrowser, number int, target, verb string, find stepFinder) {
-	defer t.work.Done()
 	ctx, cancel := context.WithTimeout(context.Background(), stepNaming)
 	defer cancel()
 	client, err := b.source.Open(ctx)

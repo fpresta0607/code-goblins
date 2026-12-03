@@ -9,8 +9,9 @@ import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
 import { HomeCeo } from "./home-ceo";
 import { HomeCrew } from "./home-crew";
-import { HOME_PANELS, HomePanelRow, type HomePanelName } from "./home-panel-row";
-import { fitBetween, gridMinimum, HomePanels, trackBetween } from "./home-panels";
+import { browserTile, HOME_PANEL_ICONS, HOME_PANELS, HomePanelRow, isHomePanel, tileTask, type AddableTile, type HomePanelName, type HomeTile } from "./home-panel-row";
+import { fitBetween, gridMinimum, HomePanels, trackBetween, type HomePanel } from "./home-panels";
+import { HomeBrowserTile } from "./home-browser-tile";
 import { TasksPanel } from "./TasksPanel";
 import { PanelMore } from "./panel-more";
 import { CommandCenterMenu } from "./command-center-menu";
@@ -54,7 +55,7 @@ import { useVisualViewport } from "./use-visual-viewport";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { Composer } from "./composer";
 import { useTerminalLink } from "./terminal-link";
-import { ceoEngine, liveCeoSession } from "./workflow";
+import { ceoEngine, isAtWork, liveCeoSession } from "./workflow";
 import { messagesQuery, type MessagePage } from "./session-messages";
 import { isPendingMessage, messagesTo, takesMessages } from "./messages";
 import { CHAT_STYLE_CHANGED, useChatStyle, type ChatStyle } from "./chat-style";
@@ -88,6 +89,9 @@ const PANE_WIDTH_KEY = "ceo-pane-width";
 const HOME_PANELS_KEY = "ceo-home-panels";
 const HOME_WIDTH_KEY = "ceo-home-panels-width";
 const MIN_HOME_CHAT = 420;
+// The most tiles Home's grid holds beside its chat: a fourth opened closes
+// the one opened first.
+const MAX_HOME_TILES = 3;
 // Recorded once this browser has shown the board, so its first open, and
 // only that one, arranges the panel for him.
 const FIRST_OPEN_KEY = "ceo-first-open";
@@ -154,7 +158,8 @@ export function App() {
   const [resizing, setResizing] = useState(false);
   const [maximizedChoice, setMaximizedChoice] = useState(() => ({ task: stored(MAXIMIZED_KEYS.task), terminal: stored(MAXIMIZED_KEYS.terminal) }));
   const [terminalOpened, setTerminalOpened] = useState(false);
-  const [homePanels, setHomePanels] = useState<HomePanelName[]>(() => (stored(HOME_PANELS_KEY) ?? "").split(",").flatMap((word) => HOME_PANELS.filter((name) => name === word)));
+  const [homePanels, setHomePanels] = useState<HomeTile[]>(() => (stored(HOME_PANELS_KEY) ?? "").split(",").flatMap((word): HomeTile[] => isHomePanel(word) ? [word] : tileTask(word) ? [browserTile(tileTask(word))] : []));
+  const [homeFull, setHomeFull] = useState("");
   const [homeWidth, setHomeWidth] = useState<number | null>(() => Number(stored(HOME_WIDTH_KEY)) || null);
   const homeGrid = useRef<HTMLElement>(null);
   // The one terminal deck draws into a host that moves between the panel's
@@ -594,19 +599,41 @@ export function App() {
     setSelectionEpoch((epoch) => epoch + 1);
     if (compact) { setHomePanels([]); store(HOME_PANELS_KEY, ""); } else keyboardTo(next.id);
   };
-  // Home's panels (#3125): on a desktop every open one, in the grid beside
-  // the chat, and on a phone the last one opened, over the chat. A press in
-  // the row opens a panel after the others or closes it, and on a phone opens
-  // it in place of the one shown.
-  const homeShown = !isHomeShown ? [] : compact ? homePanels.slice(-1) : homePanels;
-  const togglePanel = (name: HomePanelName) => {
-    const isOpen = homeShown.includes(name);
-    const next = compact ? isOpen ? [] : [name] : isOpen ? homePanels.filter((each) => each !== name) : [...homePanels, name];
+  // Home's tiles (#3125, #3208): on a desktop every open one, at most three,
+  // in the grid beside the chat, and on a phone the last one opened, over
+  // the chat. A press in the row opens a tile after the others or closes it,
+  // and on a phone the + menu opens one in place of the one shown. A goblin's
+  // browser shows while its goblin is on the board, and one in full screen
+  // covers the chat as a phone's tile does. Any change to the tiles leaves
+  // full screen, so a tile opened shows, and the tiles kept are those shown.
+  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => !tileTask(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
+  const homeShown = compact ? homeKept.slice(-1) : homeKept;
+  const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
+  const showTiles = (next: HomeTile[]) => {
     setHomePanels(next);
     store(HOME_PANELS_KEY, next.join(","));
+    setHomeFull("");
+  };
+  const togglePanel = (name: HomeTile) => {
+    const isOpen = homeShown.includes(name);
+    showTiles(compact ? isOpen ? [] : [name] : isOpen ? homeKept.filter((each) => each !== name) : [...homeKept, name].slice(-MAX_HOME_TILES));
   };
   const isHomeDivided = !compact && homeShown.length > 0;
-  const isHomeCovered = compact && homeShown.length > 0;
+  const isHomeCovered = compact && homeShown.length > 0 || !!fullTile;
+  // The goblins whose browsers Home shows, and those + can add, each by its
+  // goblin's name.
+  const browserNamed = (task: Task): AddableTile => ({ tile: browserTile(task.id), name: (task.goblin_name || goblinName(task)) + "'s browser" });
+  const homeBrowsers = !snapshot ? [] : homeShown.flatMap((tile) => snapshot.tasks.filter((each) => each.id === tileTask(tile)).map(browserNamed));
+  const homeAddable = !snapshot ? [] : snapshot.tasks.filter((each) => isAtWork(each) && !homeShown.includes(browserTile(each.id))).map(browserNamed);
+  // A phone's tile covers the chat, and its back arrow returns to it.
+  const backToChat = <button type="button" className="tile-tool" aria-label="Back to the chat" onClick={() => showTiles([])}><Icon name="back" /></button>;
+  // A panel's head on Home: its name in a bar, with Close, or a phone's back
+  // arrow, as a goblin's browser wears its toolbar (#3208).
+  const tileHead = (name: HomePanelName) => <div className="tile-bar">
+    {compact && backToChat}
+    <Icon name={HOME_PANEL_ICONS[name]} /><strong>{name}</strong>
+    {!compact && <button type="button" className="tile-tool" aria-label={"Close " + name} data-tip="Close" onClick={() => togglePanel(name)}><Icon name="close" /></button>}
+  </div>;
   const homeTerminal = homeShown.includes("Terminal");
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = isHomeDivided ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${trackBetween(homeWidth, gridMinimum(homeShown.length), MIN_HOME_CHAT)}` }
@@ -665,11 +692,12 @@ export function App() {
   };
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
+    if (event.key === "Escape" && fullTile && !event.defaultPrevented) { event.preventDefault(); setHomeFull(""); }
   }}>
     <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
       {phoneHome && snapshot ? <>
         <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
-        <HomeCeo snapshot={snapshot} onBack={selected ? () => choose("Home") : undefined} />
+        <HomeCeo snapshot={snapshot} isFlat onBack={selected ? () => choose("Home") : undefined} />
       </> : <>
         {/* The brand opens Home in this page, and on a phone, whose bar
             has no room for a third view beside the cog, it is the way to Home. */}
@@ -703,6 +731,8 @@ export function App() {
             Overlord, 2026-10-28: "dont need live status pill in top right
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
+        {phoneHome && snapshot && <PanelMore name="Add" icon="plus" controls={[...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))]
+          .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) }))} />}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
         {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
       </div>
@@ -712,7 +742,7 @@ export function App() {
     {snapshot && <ComebackBanner comeback={snapshot.comeback} />}
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
-    {isHomeShown && <HomePanelRow open={homeShown} compact={compact} onToggle={togglePanel} />}
+    {isHomeShown && !compact && <HomePanelRow open={homeShown} browsers={homeBrowsers} addable={homeAddable} onToggle={togglePanel} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
@@ -765,11 +795,16 @@ export function App() {
         {panelWide && !child && <div ref={setSide} className="panel-side" />}
         </div>
       </aside>
-      {isHomeDivided && <PaneDivider workspace={workspace} pane={homeGrid} size={homeWidth} onSize={setHomeWidth} onResizing={setResizing} onDone={(width) => store(HOME_WIDTH_KEY, String(width))} fit={fitBetween(gridMinimum(homeShown.length), MIN_HOME_CHAT)} label="Resize the panels" />}
-      {snapshot && homeShown.length > 0 && <HomePanels grid={homeGrid} onResizing={setResizing} panels={homeShown.map((name) => ({ name, body: name === "Tasks"
-        ? <TasksPanel snapshot={snapshot} now={now} presentations={presentations} hasMeters={false} selected={task?.id} onSelect={selectTask} />
-        : name === "Terminal" ? <div ref={setTerminalSlot} className="deck-slot" />
-        : <Suspense fallback={<p className="loading" role="status">Loading Diagnostics…</p>}><DiagnosticsPanel snapshot={snapshot} now={now} onOpen={pick} /></Suspense> }))} />}
+      {isHomeDivided && !fullTile && <PaneDivider workspace={workspace} pane={homeGrid} size={homeWidth} onSize={setHomeWidth} onResizing={setResizing} onDone={(width) => store(HOME_WIDTH_KEY, String(width))} fit={fitBetween(gridMinimum(homeShown.length), MIN_HOME_CHAT)} label="Resize the panels" />}
+      {snapshot && homeShown.length > 0 && <HomePanels grid={homeGrid} full={fullTile} onResizing={setResizing} panels={homeShown.flatMap((tile): HomePanel[] => {
+        if (isHomePanel(tile)) return [{ tile, label: tile, kind: tile.toLowerCase(), head: tileHead(tile), body: tile === "Tasks"
+          ? <TasksPanel snapshot={snapshot} now={now} presentations={presentations} hasMeters={false} selected={task?.id} onSelect={selectTask} />
+          : tile === "Terminal" ? <div ref={setTerminalSlot} className="deck-slot" />
+          : <Suspense fallback={<p className="loading" role="status">Loading Diagnostics…</p>}><DiagnosticsPanel snapshot={snapshot} now={now} onOpen={pick} /></Suspense> }];
+        const goblin = snapshot.tasks.find((each) => each.id === tileTask(tile));
+        return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
+          onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onBoard={(source) => openScreen(goblin, source)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }] : [];
+      })} />}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,7 +56,8 @@ func shopPage(fields *[]string) func(string, json.RawMessage) any {
 // A goblin's steps in its browser reach its view as it takes them: the page
 // it opened by its host alone, the button it pressed, once for a double
 // click, and each field it typed in, once for all the keys it typed there,
-// never what it typed nor the rest of the address (#3208).
+// never what it typed nor the rest of the address, and a new step once Tab
+// moves it to another field (#3208).
 func TestABrowsersStepsNameThePageItOpenedWhatItPressedAndTheFieldItTypedIn(t *testing.T) {
 	// Arrange
 	fields := []string{"Full name"}
@@ -96,23 +98,87 @@ func TestABrowsersStepsNameThePageItOpenedWhatItPressedAndTheFieldItTypedIn(t *t
 	fields = append(fields, "Street address")
 	send("Runtime.callFunctionOn", `{"functionDeclaration":"function() { this.focus(); }"}`)
 	key("keyDown", "1")
-	key("rawKeyDown", "")
+	key("keyUp", "")
 	told = append(named("Opened shop.example.test", "Pressed Checkout", "Typed in Full name", "Typed in Street address"), told...)
+	fields = append(fields, "City")
+	send("Input.dispatchKeyEvent", `{"type":"rawKeyDown","key":"Tab"}`)
+	send("Input.dispatchKeyEvent", `{"type":"keyUp","key":"Tab"}`)
+	key("keyDown", "L")
+	told = append(named("Opened shop.example.test", "Pressed Checkout", "Typed in Full name", "Typed in Street address", "Typed in City"), told...)
 
 	// Assert
 	last := told[0]
-	if !last.IsStepping || slices.IndexFunc(last.Steps, func(step browserStep) bool { return step.Number < 1 || step.Number > 4 }) >= 0 {
-		t.Fatalf("told %s, want four steps numbered from 1, the newest underway", last.raw)
+	if !last.IsStepping || slices.IndexFunc(last.Steps, func(step browserStep) bool { return step.Number < 1 || step.Number > 5 }) >= 0 {
+		t.Fatalf("told %s, want five steps numbered from 1, the newest underway", last.raw)
 	}
 	for _, said := range told {
-		for _, typed := range []string{"one-time-code", "checkout", "Rivera", `"S"`} {
+		for _, typed := range []string{"one-time-code", "checkout", "Rivera", `"S"`, `"L"`} {
 			if strings.Contains(said.raw, typed) {
 				t.Fatalf("told %s, which carries %s, want no more than the host and never what was typed", said.raw, typed)
 			}
 		}
 	}
-	if detached := len(browser.named("Target.detachFromTarget")); detached != 3 {
-		t.Fatalf("the board's look detached %d times, want once for each of its 3 looks", detached)
+	if detached := len(browser.named("Target.detachFromTarget")); detached != 4 {
+		t.Fatalf("the board's look detached %d times, want once for each of its 4 looks", detached)
+	}
+}
+
+// The board names a step from the page as the goblin's command finds it,
+// before the command goes on to the browser, since a press on a link can
+// leave the page it pressed on for one with another control at that place.
+func TestABrowsersStepIsNamedFromThePageItsCommandActsOn(t *testing.T) {
+	// Arrange
+	fields := []string{"Full name"}
+	shop := shopPage(&fields)
+	var hasLeft atomic.Bool
+	browser := newFakeBrowser(targetInfo{ID: "shop", Type: "page", Title: "Shop", URL: "https://shop.example.test/"})
+	browser.answer = func(method string, params json.RawMessage) any {
+		if hasLeft.Load() && method == "Accessibility.getPartialAXTree" {
+			return map[string]any{"nodes": []map[string]any{
+				{"nodeId": "banner", "backendDOMNodeId": 7, "ignored": false, "role": map[string]string{"value": "button"}, "name": map[string]string{"value": "Accept cookies"}},
+			}}
+		}
+		return shop(method, params)
+	}
+	chrome := &fakeGoblinChrome{browser: browser}
+	board := newScreenBoard(t, screenService(t), chrome, false)
+	hear := goblinCommands(t, board.service, chrome)
+
+	// Act: the press goes on, and its link leaves the page.
+	hear(browserlogin.Command{Method: "Input.dispatchMouseEvent", Target: "shop", Params: json.RawMessage(`{"type":"mousePressed","x":120,"y":64,"button":"left","clickCount":1}`)})
+	hasLeft.Store(true)
+	steps, _ := board.service.screens.stepsOf(board.browser)
+
+	// Assert
+	if words := stepWords(steps); !slices.Equal(words, []string{"Pressed Checkout"}) {
+		t.Fatalf("steps = %q as the press went on, want it named from the page it pressed on", words)
+	}
+}
+
+// A goblin's keys into one field are one step until a key that types
+// nothing, such as Tab, may move it to another, as any command but its keys
+// does, while a key's release changes nothing.
+func TestTypingIntoOneFieldEndsAtAKeyThatTypesNothing(t *testing.T) {
+	for _, test := range []struct {
+		name, method, params string
+		wasTyping, isTyping  bool
+	}{
+		{"text", "Input.insertText", `{"text":"a"}`, false, true},
+		{"a key that types", "Input.dispatchKeyEvent", `{"type":"keyDown","text":"a"}`, false, true},
+		{"a key's release while typing", "Input.dispatchKeyEvent", `{"type":"keyUp"}`, true, true},
+		{"Tab's release", "Input.dispatchKeyEvent", `{"type":"keyUp","key":"Tab"}`, false, false},
+		{"Tab", "Input.dispatchKeyEvent", `{"type":"rawKeyDown","key":"Tab"}`, true, false},
+		{"a press", "Input.dispatchMouseEvent", `{"type":"mousePressed","clickCount":1}`, true, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			isTyping := typingAfter(browserlogin.Command{Method: test.method, Target: "page", Params: json.RawMessage(test.params)}, test.wasTyping)
+
+			// Assert
+			if isTyping != test.isTyping {
+				t.Fatalf("typing = %t, want %t", isTyping, test.isTyping)
+			}
+		})
 	}
 }
 

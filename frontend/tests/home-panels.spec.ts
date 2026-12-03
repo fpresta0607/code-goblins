@@ -23,7 +23,7 @@ const BROWSING_REPLY = { id: "reply-1", seq: 1, at, kind: "reply", blocks: [
   { kind: "call", call_id: "browser-1", tool: "Bash", subject: "chrome-devtools-axi screenshot --output shot.png", state: "done", result: "saved shot.png" },
 ] };
 const BROWSING_ROWS = { conversation: "fixture-conversation", more: false, messages: [{ id: "prompt-0", seq: 0, at, kind: "prompt", source: "overlord", text: "Check the sign-in page" }, BROWSING_REPLY] };
-const SCREEN_STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false };
+const SCREEN_STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false, steps: [], is_stepping: false };
 
 // One child of a goblin's tree, as Orchestration's fleet tree reads it.
 const child = (fields: Record<string, unknown>) => ({
@@ -69,8 +69,9 @@ test.describe("on a desktop", () => {
     await open(page, board());
     await expect(home(page)).toBeVisible();
 
-    // Assert: the row under the top bar, its buttons not among the views.
-    await expect(row(page).getByRole("button")).toHaveText(["Tasks", "Terminal", "Diagnostics"]);
+    // Assert: the row under the top bar, its buttons not among the views, + last.
+    await expect(row(page).getByRole("button")).toHaveText(["Tasks", "Terminal", "Diagnostics", ""]);
+    await expect(row(page).getByRole("button").last()).toHaveAccessibleName("Add");
     await expect(views(page).getByRole("button", { name: "Tasks" })).toHaveCount(0);
     expect((await rect(row(page))).y).toBeGreaterThanOrEqual((await rect(page.locator(".topbar"))).y + (await rect(page.locator(".topbar"))).height - 1);
     for (const name of ["Tasks", "Terminal", "Diagnostics"]) await expect(toggle(page, name)).toHaveAttribute("aria-pressed", "false");
@@ -442,26 +443,31 @@ test.describe("on a desktop in Classic", () => {
 
 test.describe("on a 390 px phone", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); });
+  // The phone keeps the chat as Home's main view, and + in its top row opens
+  // the panels over it (#3208).
+  const openOver = async (page: Page, name: string) => {
+    await page.locator(".topbar").getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("menu", { name: "Add", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+  };
 
-  test("the row shows the panels as icons with their names, and one panel at a time covers the screen under it", async ({ page }) => {
+  test("+ in the top row opens one panel at a time over the chat under the row, and its back arrow returns to the chat", async ({ page }) => {
     // Arrange
     await open(page, board());
     await expect(home(page)).toBeVisible();
-    for (const name of ["Tasks", "Terminal", "Diagnostics"]) await expect(toggle(page, name)).toHaveText("");
+    await expect(row(page)).toHaveCount(0);
 
     // Act
-    await toggle(page, "Tasks").click();
+    await openOver(page, "Tasks");
 
     // Assert
-    const [tasks, under, space] = await Promise.all([rect(panel(page, "Tasks")), rect(row(page)), rect(page.locator(".workspace"))]);
+    const [tasks, top, space] = await Promise.all([rect(panel(page, "Tasks")), rect(page.locator(".topbar")), rect(page.locator(".workspace"))]);
     expect(tasks.x).toBeCloseTo(space.x, 0);
     expect(tasks.width).toBeCloseTo(space.width, 0);
-    expect(tasks.y).toBeGreaterThanOrEqual(under.y + under.height - 1);
-    await expect(row(page)).toBeVisible();
+    expect(tasks.y).toBeGreaterThanOrEqual(top.y + top.height - 1);
     await expect(box(page, "CEO")).toBeHidden();
 
     // Act
-    await toggle(page, "Diagnostics").click();
+    await openOver(page, "Diagnostics");
 
     // Assert
     await expect(panel(page, "Diagnostics")).toBeVisible();
@@ -469,7 +475,7 @@ test.describe("on a 390 px phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 
     // Act
-    await toggle(page, "Diagnostics").click();
+    await panel(page, "Diagnostics").getByRole("button", { name: "Back to the chat", exact: true }).click();
 
     // Assert
     await expect(panel(page, "Diagnostics")).toHaveCount(0);
@@ -479,7 +485,7 @@ test.describe("on a 390 px phone", () => {
   test("a goblin picked in Diagnostics opens its conversation on Home with no keyboard, and the CEO in the row brings the CEO's back", async ({ page }) => {
     // Arrange
     await open(page, board());
-    await toggle(page, "Diagnostics").click();
+    await openOver(page, "Diagnostics");
 
     // Act
     await panel(page, "Diagnostics").getByRole("list", { name: "Needs a look" }).getByRole("button").first().click();

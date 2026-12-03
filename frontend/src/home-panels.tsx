@@ -1,6 +1,11 @@
 import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { PaneDivider } from "./PaneDivider";
-import type { HomePanelName } from "./home-panel-row";
+import type { HomeTile } from "./home-panel-row";
+
+// A tile in Home's grid: what it shows, its name, unless its body names
+// itself, the kind its look follows, the bar it wears as its head, unless its
+// body draws its own, and its body.
+export interface HomePanel { tile: HomeTile; label: string; kind: string; head?: ReactNode; body: ReactNode }
 
 const MIN_WIDTH = 280;
 const MIN_HEIGHT = 160;
@@ -24,8 +29,10 @@ export const gridMinimum = (count: number) => count > 2 ? 2 * MIN_WIDTH + EDGE :
 // the first takes the whole side, a second stacks under it, and a third
 // opens a second column. Each edge between them drags, as the board's divider
 // does, and keeps its size in this browser. Every panel stays where it is in
-// one grid as others open and close, so none is drawn again.
-export function HomePanels({ grid, panels, onResizing }: { grid: RefObject<HTMLElement | null>; panels: { name: HomePanelName; body: ReactNode }[]; onResizing: (resizing: boolean) => void }) {
+// one grid as others open and close, so none is drawn again. The one in full
+// screen spans the whole grid over the others, which stay as they are under
+// it (#3208).
+export function HomePanels({ grid, panels, full, onResizing }: { grid: RefObject<HTMLElement | null>; panels: HomePanel[]; full: string; onResizing: (resizing: boolean) => void }) {
   const lower = useRef<HTMLElement>(null);
   const side = useRef<HTMLElement>(null);
   const [column, setColumn] = useState(() => kept(COLUMN_KEY));
@@ -37,8 +44,9 @@ export function HomePanels({ grid, panels, onResizing }: { grid: RefObject<HTMLE
     gridTemplateRows: isStacked ? `minmax(${MIN_HEIGHT}px, 1fr) ${EDGE}px ${trackBetween(height, MIN_HEIGHT, MIN_HEIGHT)}` : "minmax(0, 1fr)",
   };
   const places: CSSProperties[] = [{ gridColumn: 1, gridRow: 1 }, { gridColumn: 1, gridRow: 3 }, { gridColumn: 3, gridRow: "1 / 4" }];
-  return <section ref={grid} className="home-panels" style={layout}>
-    {panels.map(({ name, body }, index) => <section key={name} ref={index === 1 ? lower : index === 2 ? side : undefined} className={"home-panel " + name.toLowerCase()} aria-label={name} style={places[index]}>{body}</section>)}
+  const filling: CSSProperties = { gridColumn: "1 / -1", gridRow: "1 / -1", zIndex: 1 };
+  return <section ref={grid} className={"home-panels" + (full ? " has-full" : "")} style={layout}>
+    {panels.map(({ tile, label, kind, head, body }, index) => <section key={tile} ref={index === 1 ? lower : index === 2 ? side : undefined} className={"home-panel " + kind + (tile === full ? " full" : "")} aria-label={label || undefined} style={tile === full ? filling : places[index]}>{head}{body}</section>)}
     {isStacked && <div className="home-edge" style={{ gridColumn: 1, gridRow: 2 }}>
       <PaneDivider workspace={grid} pane={lower} size={height} onSize={setHeight} onResizing={onResizing} onDone={(size) => keep(LOWER_KEY, size)} orientation="horizontal" fit={fitBetween(MIN_HEIGHT, MIN_HEIGHT)} label="Resize the stacked panels" />
     </div>}

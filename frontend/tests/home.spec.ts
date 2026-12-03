@@ -369,7 +369,7 @@ test("Escape on Home keeps the CEO's conversation, since Home has no panel to cl
   await expect(box(page, "CEO")).toBeVisible();
 });
 
-test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its state and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
+test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO's 2D picture with its state, + and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -379,8 +379,10 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   // Assert: the one row.
   const row = page.locator(".topbar");
   await expect(row.locator(".home-ceo")).toHaveText("CEO Working");
-  await expect(row.locator(".home-ceo .ceo-state")).toHaveClass(/\bstate-working\b/);
-  expect((await row.locator(".home-ceo .ceo-state").boundingBox())!.width).toBe(36);
+  await expect(row.locator(".home-ceo .goblin-avatar.persona-ceo")).toBeVisible();
+  await expect(row.locator(".ceo-state")).toHaveCount(0);
+  expect((await row.locator(".home-ceo .goblin-avatar").boundingBox())!.width).toBe(36);
+  await expect(row.getByRole("button", { name: "Add", exact: true })).toBeVisible();
   expect((await row.boundingBox())!.height).toBe(56);
   await expect(row.getByRole("button", { name: "Views", exact: true })).toBeVisible();
   await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");

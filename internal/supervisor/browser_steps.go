@@ -15,8 +15,9 @@ const (
 	// browserSteps is how many of a goblin's last steps in its browser its
 	// views are told of.
 	browserSteps = 50
-	// stepNaming bounds the board's look at what a step pressed or typed in.
-	stepNaming = 3 * time.Second
+	// stepNaming bounds the board's look at what a step pressed or typed in,
+	// which holds the goblin's command until it ends.
+	stepNaming = time.Second
 	// maxStepName is the most characters of a name a step carries.
 	maxStepName = 60
 	// stepObjects is the object group the board's look at a page holds its
@@ -42,8 +43,8 @@ type stepFinder func(ctx context.Context, client screenClient, session string) s
 // page, with what names it and the verb its name follows once named; empty
 // for a command that is no step. A press counts once, not again for each
 // click of a double click, and the keys typed into one field are one step,
-// so a key starts one only when isTyping says the goblin's command before
-// it typed nothing.
+// so a key starts one only when isTyping says the goblin was not already
+// typing into a field.
 func commandStep(command browserlogin.Command, isTyping bool) (words, verb string, find stepFinder) {
 	var params struct {
 		Type       string  `json:"type"`
@@ -81,10 +82,29 @@ func commandStep(command browserlogin.Command, isTyping bool) (words, verb strin
 	return "", "", nil
 }
 
-// isKeys says command is one of a goblin's keys or typed text, which keeps
-// a field's typing one step.
-func isKeys(command browserlogin.Command) bool {
-	return command.Method == "Input.dispatchKeyEvent" || command.Method == "Input.insertText"
+// typingAfter says whether a goblin still types into one field after
+// command, from wasTyping, whether it did before: text and a key that types
+// keep it typing, a key's release changes nothing, and a key that types
+// nothing, such as Tab, ends it, since it may move to another field, as any
+// other command does.
+func typingAfter(command browserlogin.Command, wasTyping bool) bool {
+	switch command.Method {
+	case "Input.insertText":
+		return true
+	case "Input.dispatchKeyEvent":
+		var key struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(command.Params, &key) != nil {
+			return false
+		}
+		if key.Type == "keyUp" {
+			return wasTyping
+		}
+		return key.Text != ""
+	}
+	return false
 }
 
 // pressedAt names what is at x, y on a page: the control under that place,
