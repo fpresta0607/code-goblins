@@ -761,7 +761,8 @@ func TestAnUnreadableServiceIsUnknownAndTheOthersAreStillRead(t *testing.T) {
 // time in four hours of life and read 112 percent of one core, and nothing
 // the fleet reads said so. The shared check reads its share of one core over
 // the minute since the last check, so a server that spins is seen at the next
-// check and wakes the CEO once for the spin, and once more for a later one.
+// check and wakes the CEO once for the spin, and not again for a later spin
+// of the same server after a few quiet minutes (#3277).
 // Each share is measured between the server's reads, so a check whose read
 // lands late, behind a slow CI poll or probe, neither reads a quiet server as
 // spinning nor the next one as quieter than it is.
@@ -783,7 +784,7 @@ func TestASpinningScrawlServerIsSeenAndWakesTheCEOOnceASpin(t *testing.T) {
 		{"a quiet minute", 600 * time.Millisecond, 0, "running", 1, 0},
 		{"75 s at 40 percent, read 15 s late", 30 * time.Second, 15 * time.Second, "running", 40, 0},
 		{"45 s at 40 percent, read on time after a late read", 18 * time.Second, 0, "running", 40, 0},
-		{"a later spin", 54 * time.Second, 0, "spinning", 90, 1},
+		{"a later spin of the same server", 54 * time.Second, 0, "spinning", 90, 0},
 	} {
 		machine.scrawl.CPU += c.used
 		machine.scrawl.ReadAt = now.Add(time.Minute + c.late)
@@ -802,6 +803,63 @@ func TestASpinningScrawlServerIsSeenAndWakesTheCEOOnceASpin(t *testing.T) {
 		if c.wantWakes == 1 && (woke[0].Key != SharedScrawl || !strings.Contains(woke[0].Detail, "Scrawl server is spinning") || !strings.Contains(woke[0].Detail, "the CEO's to decide")) {
 			t.Fatalf("%s: wake = %+v, want the Scrawl server spinning, the CEO's to decide", c.name, woke[0])
 		}
+	}
+}
+
+// A Scrawl server that flips between quiet and spinning on one pid wakes the
+// CEO once, and a later spin wakes the CEO again only when there is something
+// new to act on: another server, or one that read quiet for longer than the
+// re-arm span (#3277).
+func TestAScrawlServerThatFlipsWakesTheCEOAgainOnlyForSomethingNew(t *testing.T) {
+	spin, quiet := 54*time.Second, 600*time.Millisecond
+	cases := []struct {
+		name      string
+		readings  []time.Duration
+		restart   bool
+		quietFor  time.Duration
+		wantWakes int
+	}{
+		{"quiet for one check, then spinning on the same pid", []time.Duration{spin, quiet, spin}, false, 0, 1},
+		{"flipping for an hour on the same pid", []time.Duration{spin, quiet, spin, quiet, spin, quiet, spin}, false, 0, 1},
+		{"spinning again after the server restarted", []time.Duration{spin, quiet}, true, 0, 2},
+		{"spinning again after a quiet span longer than the re-arm span", []time.Duration{spin, quiet}, false, scrawlRearmSpan + time.Minute, 2},
+		{"spinning again after a quiet span shorter than the re-arm span", []time.Duration{spin, quiet}, false, scrawlRearmSpan - 2*time.Minute, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s, h, machine := sharedService(t)
+			now := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+			machine.scrawl = ScrawlServer{PID: 20764, Start: now.Add(-time.Hour), CPU: 0, ReadAt: now.Add(time.Minute)}
+			if _, record := checkShared(t, s, h, &now); sharedByName(t, record, SharedScrawl).State != "running" {
+				t.Fatalf("first reading = %+v, want a quiet server", record.Services)
+			}
+			wakes := 0
+			read := func(used time.Duration) {
+				machine.scrawl.CPU += used
+				machine.scrawl.ReadAt = now.Add(time.Minute)
+				woke, _ := checkShared(t, s, h, &now)
+				wakes += len(woke)
+			}
+
+			// Act
+			for _, used := range tc.readings {
+				read(used)
+			}
+			for quietFor := time.Duration(0); quietFor < tc.quietFor; quietFor += time.Minute {
+				read(quiet)
+			}
+			if tc.restart {
+				machine.scrawl = ScrawlServer{PID: 31108, Start: now, CPU: 0}
+				read(0)
+			}
+			read(spin)
+
+			// Assert
+			if wakes != tc.wantWakes {
+				t.Errorf("wakes = %d, want %d", wakes, tc.wantWakes)
+			}
+		})
 	}
 }
 

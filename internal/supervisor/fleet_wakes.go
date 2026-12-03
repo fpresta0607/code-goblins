@@ -149,10 +149,10 @@ type fleetWakes struct {
 	// for, by its pid and start, until a reading finds none past it.
 	HandleHolder string `json:"handle_holder,omitempty"`
 	// Scrawl is the Scrawl server as the latest reading found it, which the
-	// next reading measures its processor use against, and ScrawlSpinning
-	// says the CEO was woken for the spin it reads.
-	Scrawl         ScrawlServer `json:"scrawl,omitzero"`
-	ScrawlSpinning bool         `json:"scrawl_spinning,omitempty"`
+	// next reading measures its processor use against, and ScrawlSpin the
+	// spin the CEO was last woken for.
+	Scrawl     ScrawlServer   `json:"scrawl,omitzero"`
+	ScrawlSpin scrawlSpinWake `json:"scrawl_spin,omitzero"`
 	// DefenderSince is the time Microsoft Defender's records are read from:
 	// when the watch began, then an hour back of each reading.
 	DefenderSince time.Time `json:"defender_since,omitzero"`
