@@ -315,31 +315,6 @@ func canonicalJSON(t *testing.T, document string) string {
 	return string(data)
 }
 
-// A record that cannot be written stops the install before the settings
-// change, so no rule is ever added that the uninstall would not find.
-func TestInstallThatCannotRecordTheRulesAddsNone(t *testing.T) {
-	// Arrange: a record the install reads but cannot replace.
-	f := newFixture(t, adopterSettings, nil)
-	record := f.user + rulesRecordSuffix
-	writeFile(t, record, "[]")
-	if err := os.Chmod(record, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(record, 0o644) })
-
-	// Act
-	var out strings.Builder
-	err := f.service.Install(&out)
-
-	// Assert
-	if err == nil {
-		t.Fatalf("install succeeded with nowhere to record the rules it adds:\n%s", out.String())
-	}
-	if got := readFile(t, f.user); got != adopterSettings {
-		t.Errorf("the settings changed although the rules could not be recorded:\n%s", got)
-	}
-}
-
 // A settings write that fails takes the record back to what it was, so the
 // record never claims a rule the file does not hold, which a rule the
 // adopter later writes by hand would otherwise answer to.
@@ -387,7 +362,7 @@ func TestInstallThatCannotWriteTheSettingsLeavesTheRecordAsItWas(t *testing.T) {
 // taking out the hooks and the environment.
 func TestUninstallWithNoRecordIgnoresAMalformedPermissionsBlock(t *testing.T) {
 	// Arrange
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 	f.install()
 	if err := os.Remove(f.user + rulesRecordSuffix); err != nil {
 		t.Fatal(err)

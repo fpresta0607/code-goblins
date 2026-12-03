@@ -59,6 +59,8 @@ config/
 /frontend/test-results/
 /frontend/test-results-*.txt
 /frontend/playwright.scratch.config.ts
+# The build cache a type check of the frontend leaves (#3194).
+/frontend/*.tsbuildinfo
 
 # The skill junctions an older install.cmd -Dev made in the clone (pointing
 # at .agents/skills); the skills now install once into ~/.agents/skills.

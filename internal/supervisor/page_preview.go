@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -43,31 +44,44 @@ func (h *HTTP) reviewPreview(w http.ResponseWriter, r *http.Request, id string) 
 		apiError(w, 404, "Unknown page")
 		return
 	}
-	export, err := pageExportURL(reviews[i].Lavish)
-	if err != nil {
+	err := pageExport(r.Context(), reviews[i].Lavish, func(export io.Reader) error {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", pagePreviewPolicy)
+		_, _ = io.Copy(w, export)
+		return nil
+	})
+	if errors.Is(err, errNotAPageLink) {
 		apiError(w, 404, "Unknown page")
-		return
+	} else if err != nil {
+		apiError(w, 502, "The page cannot be shown")
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), pagePreviewTimeout)
+}
+
+// errNotAPageLink is a link that names no review page's session.
+var errNotAPageLink = errors.New("not a review page's link")
+
+// pageExport hands read the review server's export of the Scrawl page at
+// link, at most maxPagePreview of it, and returns read's error.
+func pageExport(ctx context.Context, link string, read func(io.Reader) error) error {
+	export, err := pageExportURL(link)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, pagePreviewTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, export, nil)
 	if err != nil {
-		apiError(w, 500, "The page cannot be shown")
-		return
+		return err
 	}
 	response, err := pagePreviewClient.Do(request)
 	if err != nil {
-		apiError(w, 502, "The page cannot be shown")
-		return
+		return err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		apiError(w, 502, "The page cannot be shown")
-		return
+		return fmt.Errorf("the review server answered %s", response.Status)
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", pagePreviewPolicy)
-	_, _ = io.Copy(w, io.LimitReader(response.Body, maxPagePreview))
+	return read(io.LimitReader(response.Body, maxPagePreview))
 }
 
 // pageExportURL is where the review server that serves the Scrawl page at
@@ -75,11 +89,11 @@ func (h *HTTP) reviewPreview(w http.ResponseWriter, r *http.Request, id string) 
 func pageExportURL(link string) (string, error) {
 	page, err := url.Parse(link)
 	if err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Host == "" || page.User != nil {
-		return "", errors.New("not a review page's link")
+		return "", errNotAPageLink
 	}
 	key, ok := strings.CutPrefix(page.Path, "/session/")
 	if !ok || !pageSessionKey.MatchString(key) {
-		return "", errors.New("not a review page's link")
+		return "", errNotAPageLink
 	}
 	return (&url.URL{Scheme: page.Scheme, Host: page.Host, Path: "/api/" + key + "/export"}).String(), nil
 }

@@ -963,6 +963,9 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
 .terminal-overlay { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 8px; z-index: 2; }
 /* What his click or his dictation met, over the terminal's lower lines. */
 .terminal-float { position: absolute; left: 12px; bottom: 70px; z-index: 2; max-width: calc(100% - 24px); }
+/* A note that tells him what to do keeps each numbered step on a line of its
+   own (#3322), here, over the message box and under an answer box. */
+.terminal-float .notice-words, .written-answer > .notice .notice-words { white-space: pre-line; }
 .terminal-empty { display: grid; place-items: center; align-content: center; gap: 16px; flex: 1; padding: 32px; color: var(--muted); text-align: center; }
 .terminal-empty > .icon { width: 36px; height: 36px; }
 /* A native terminal owns its scrollback and is sized to the panel, so the
@@ -1025,6 +1028,17 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
 /* On a touch screen the strip holds Paste, Add a picture and Copy text before
    the microphone. */
 .terminal-touch-tools { display: flex; align-items: center; gap: 4px; margin-right: 8px; color: var(--bone); }
+/* On a touch screen the keys a phone's keyboard lacks, Escape first, take a
+   strip of their own between the terminal's screen and the voice strip, so
+   they cover no line of the screen and stay above the keyboard with it
+   (#3323). What a click or dictation met floats above them. */
+.terminal-key-row { flex: none; display: flex; gap: 4px; padding: 6px 14px 0; border-top: 1px solid #14262c; background: #071015; }
+.terminal-key-row button { flex: 1; min-width: 0; height: 40px; min-height: 40px; padding: 0 2px; border-color: #1d3a32; background: #0c1a20; color: var(--bone); font: 600 .875rem/1 var(--font-mono); }
+.terminal-key-row + .voice-dock { border-top: 0; }
+.terminal-key-row ~ .terminal-float { bottom: 116px; }
+.native-terminal:not(.host-terminal) > .terminal-key-row { grid-column: 1 / -1; }
+.host-terminal.has-composer .terminal-key-row { display: none; }
+.terminal-deck.behind .host-terminal.has-composer .terminal-key-row { display: flex; }
 /* A terminal's text to select on a touch screen, over the whole terminal. */
 .terminal-text { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #071015; }
 .terminal-text header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #14262c; color: var(--muted); }

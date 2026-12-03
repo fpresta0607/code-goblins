@@ -187,6 +187,11 @@ func resumeTask(ctx context.Context, h home.Home, runtime commandRuntime, comman
 	if meta.Backend != "native" {
 		return fmt.Errorf("resume: task %s runs in backend %q; only a task in a native terminal can resume; retire it with goblins cleanup %s --force-archive", meta.ID, meta.Backend, meta.ID)
 	}
+	// A worktree removed while its task was paused has no branch to read, so
+	// the resume says it is gone and how to bring it back (#3237).
+	if _, err := os.Stat(meta.Worktree); meta.Worktree != "" && errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf(`resume: task %s: its worktree %s is gone; drop git's record of it with git -C "%s" worktree prune, recreate it on the task's branch with git -C "%s" worktree add "%s" <branch>, or, where that branch is gone too, from the archive tag a removal keeps of unlanded work with git -C "%s" worktree add -b <branch> "%s" archive/<branch>, then resume it again`, meta.ID, meta.Worktree, meta.Project, meta.Project, meta.Worktree, meta.Project, meta.Worktree)
+	}
 	choice, choiceErr := state.ReadEngineChoice(h.State, meta.ID)
 	if choiceErr != nil && !errors.Is(choiceErr, os.ErrNotExist) {
 		return choiceErr

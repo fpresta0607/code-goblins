@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/home"
 )
 
 // HookProgram is the program a release ships beside goblins.exe for a goblin's
@@ -65,7 +66,7 @@ func CarryHookProgram(programs, binary string, out io.Writer) error {
 // and goblins.exe otherwise, so a hook program an update could not replace, or
 // one an install from source left, never runs another build's hooks.
 func HookCommand(bin string) string {
-	program, hook := filepath.Join(bin, "goblins.exe"), filepath.Join(bin, HookProgram)
+	program, hook := filepath.Join(bin, home.Program), filepath.Join(bin, HookProgram)
 	if _, err := os.Stat(hook); err != nil || !sameBuild(program, hook) {
 		return program
 	}
