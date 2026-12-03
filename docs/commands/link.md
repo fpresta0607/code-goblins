@@ -4,7 +4,7 @@
 
 Pairs another machine of the owner's with this board, so it works for this board.
 `link` prints a one-use link that pairs one machine within ten minutes, for `goblins join` on that machine.
-It needs remote access on and ready and Code Goblins running on this PC, since the other machine reaches the board through its private route.
+Both it and `link add` need remote access on and ready and Code Goblins running on this PC, since the other machine reaches the board through its private route.
 The owner's Tailscale login and the link let a machine in, once.
 The name the machine gives must be one of the owner's own machines online on his tailnet, untagged: that names the machine, but does not prove which one connected.
 `link add <address>` adds a machine with no visit there, by the address he signs in to it with over SSH, such as `you@desk`, and pairs it with a link it makes and never prints, by running `goblins join` there.
