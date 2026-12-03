@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { boardPage } from "./board-page";
 import { BRAND_MARKS } from "./brandMarks";
 import { useClickFeedback } from "./click-feedback";
+import { LoadingLine } from "./loading-line";
 import { message, reportToCeo, request } from "./api";
 import { parseActionsSpend, type ActionsSpend } from "./types";
 import "./actions-spend.css";
@@ -122,7 +123,7 @@ export const ActionsSpendHeader = memo(function ActionsSpendHeader({ usage, mont
       <svg className="icon brand-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={BRAND_MARKS.github.path} /></svg>
       <span className={total ? "actions-spend-billed" : undefined}>{billed}</span>{isOld && <span className="actions-spend-old">Old</span>}
     </button>
-    {isOpen && createPortal(<Suspense fallback={<p role="status" className="actions-spend-loading">Opening Actions spend...</p>}>
+    {isOpen && createPortal(<Suspense fallback={<LoadingLine text="Opening Actions spend" className="actions-spend-loading" />}>
       <ActionsSpendPanel usage={shown} month={shownMonth} months={[month, lastMonth]} onMonth={(chosen) => setIsLastMonth(chosen === lastMonth)} onClose={() => { setIsOpen(false); setIsLastMonth(false); }} onRepair={(action) => { void recover(action); }} isRepairing={isRepairing} repairError={repairError} />
     </Suspense>, document.body)}
   </>;

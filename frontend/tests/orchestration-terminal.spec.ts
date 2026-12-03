@@ -75,7 +75,7 @@ test("showing a terminal and returning to Chat keep one connection and stop its 
   // Assert
   await expect(page.locator(".xterm")).toHaveCount(0);
   expect(relay.views).toBe(connections);
-  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "terminal-spin").length);
+  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "loading-spin").length);
   expect(spinners).toBe(0);
   await field(page).fill("Continue after switching back");
   await field(page).press("Enter");

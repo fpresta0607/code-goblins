@@ -1360,7 +1360,7 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .card-start.icon-button.raised[aria-disabled="true"]:hover { transform: none; box-shadow: var(--glass-shadow); }
 .task-card-shell.has-start .task-card { padding-right: 46px; }
 .card-start-spinner { width: 14px; height: 14px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: loading-spin .8s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .card-start-spinner { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .card-start-spinner { animation: loading-spin 2.4s linear infinite !important; } }
 /* Tasks and In progress are in priority order, top first: each card's
    number is its place and stays in sight on hover, on focus and in a drag, and
    a dragged card lifts while the others slide aside. A finger drags by the

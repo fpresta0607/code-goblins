@@ -2020,7 +2020,7 @@ Under the conversation is the session's message box, in place of its terminal's 
 The message box types through the native terminal's input link (`frontend/src/terminal-link.ts`), keeping its parser and connection active without opening its visual surface.
 Chat parses and acknowledges the replay without claiming the native terminal's size; its input link becomes ready after replay and the initial screen reading, or a bounded fallback if that reading does not arrive.
 The first explicit terminal request opens xterm and sizes it to the panel, staging the surface until its repaint completes or the bounded readiness fallback expires.
-Returning to Chat detaches the terminal's visual DOM and hides its connecting indicator, removing that surface's `.xterm` element from the page and stopping its `terminal-spin` animation.
+Returning to Chat detaches the terminal's visual DOM and hides its connecting indicator, removing that surface's `.xterm` element from the page and stopping its `loading-spin` animation.
 Later switches retain the parser, connection and reading position, and an unchanged grid sends no further resize.
 Presentation readiness can finish while hidden, so reopening at the same size does not depend on another repaint; a replay already accepted in Chat can also be shown after its connection closes, with the closed notice and no live resize request.
 `frontend/tests/orchestration-terminal.spec.ts` covers this lifecycle, and `frontend/tests/messages-view.spec.ts` and `frontend/tests/terminal-steps-in.spec.ts` count first-visible sizing and stable subsequent switches at the relay.

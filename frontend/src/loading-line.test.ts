@@ -16,13 +16,39 @@ const GLIMMER = "page-preview.tsx";
 // A pressed button's busy mark says the press is being carried out, not that
 // something is loading.
 const BUSY_BUTTON = "card-start-spinner";
-const LOADING_WORDS = /^(Loading|Connecting|Reading)\b/;
+// A sign-in card waits on him, not on a load, with the key card's ring.
+const SIGN_IN = "browser-signin-card.tsx";
+const LOADING_WORDS = /^(Loading|Connecting|Reading|Opening|Starting)\b/;
 
 interface Finding { file: string; line: number; what: string }
 
+// Whether a string is what a JSX child expression shows: the expression
+// itself, a branch of a condition or the right side of && and ||, never an
+// operand compared against, nor an attribute such as LoadingLine's own text.
+function isShownText(node: ts.Node): boolean {
+  let child: ts.Node = node;
+  for (let at = node.parent; at; child = at, at = at.parent) {
+    if (ts.isJsxExpression(at)) return ts.isJsxElement(at.parent) || ts.isJsxFragment(at.parent);
+    if (ts.isParenthesizedExpression(at)) continue;
+    if (ts.isConditionalExpression(at) && child !== at.condition) continue;
+    if (ts.isBinaryExpression(at) && child === at.right && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(at.operatorToken.kind)) continue;
+    return false;
+  }
+  return false;
+}
+
+// Whether a node sits in a button, whose busy label says a press is being
+// carried out rather than that something loads.
+function isInButton(node: ts.Node): boolean {
+  for (let at = node.parent; at; at = at.parent) {
+    if (ts.isJsxElement(at)) return at.openingElement.tagName.getText() === "button";
+  }
+  return false;
+}
+
 function findingsIn(file: string, code: string): Finding[] {
   const name = path.basename(file);
-  if (name === COMPONENT) return [];
+  if (name === COMPONENT || name === SIGN_IN) return [];
   const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: Finding[] = [];
   const at = (node: ts.Node, what: string) => found.push({ file: name, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, what });
@@ -37,7 +63,12 @@ function findingsIn(file: string, code: string): Finding[] {
   };
   const visit = (node: ts.Node) => {
     if (ts.isJsxAttribute(node) && node.name.getText(source) === "className" && node.initializer) visitClasses(node.initializer);
-    if (ts.isJsxText(node) && name !== GLIMMER && LOADING_WORDS.test(node.getText(source).trim())) at(node, "loading line by hand: " + node.getText(source).trim().slice(0, 60));
+    const text = ts.isJsxText(node) ? node.getText(source).trim()
+      : (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && isShownText(node) ? node.text.trim() : "";
+    // A one-word state such as a queued message's Starting is a label, not a
+    // loading line.
+    const isLine = text.split(/\s+/).length > 1;
+    if (isLine && name !== GLIMMER && LOADING_WORDS.test(text) && !isInButton(node)) at(node, "loading line by hand: " + text.slice(0, 60));
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -57,6 +88,7 @@ test("every loading state on the board is the shared loading line", () => {
 });
 
 test("the check finds a plain loading paragraph, a spinner of its own and a loading line by hand, and leaves the shared line and busy buttons alone", () => {
+  // Arrange
   const cases: [string, number][] = [
     ['export const A = () => <p className="loading" role="status">Loading History…</p>;', 2],
     ['export const B = () => <p className={"loading " + extra} role="status">x</p>;', 1],
@@ -65,7 +97,20 @@ test("the check finds a plain loading paragraph, a spinner of its own and a load
     ['export const E = () => <LoadingLine text="Loading Orchestration" isCentered />;', 0],
     ['export const F = () => <button aria-busy="true"><span className="card-start-spinner" aria-hidden="true" />Quitting…</button>;', 0],
     ['export const G = () => <p className="loading-line padded">No activity yet.</p>;', 0],
+    ['export const H = () => <p>{isGone ? "This paste is no longer available." : "Reading the paste…"}</p>;', 1],
+    ['export const I = () => <p role="status">Opening Actions spend...</p>;', 1],
+    ['export const J = () => <LoadingLine text={"Connecting to " + name + "\'s browser"} />;', 0],
+    ['export const K = () => <p>{status === "Connecting to it" && <Notice>x</Notice>}</p>;', 0],
+    ['export const L = () => <button disabled={busy}>{busy ? "Starting the CEO…" : "Start the CEO"}</button>;', 0],
+    ['export const M = () => <span>{isAsked ? "Starting" : "Kept for resume"}</span>;', 0],
   ];
-  for (const [code, want] of cases) assert.equal(findingsIn("case.tsx", code).length, want, code);
-  assert.equal(findingsIn(COMPONENT, '<p className="loading-line"><span className="loading-spinner" />{text}</p>').length, 0, "the shared line itself");
+  const shared = '<p className="loading-line"><span className="loading-spinner" />{text}</p>';
+
+  // Act
+  const found = cases.map(([code]) => findingsIn("case.tsx", code).length);
+  const inComponent = findingsIn(COMPONENT, shared).length;
+
+  // Assert
+  assert.deepEqual(found, cases.map(([, want]) => want));
+  assert.equal(inComponent, 0, "the shared line itself");
 });
