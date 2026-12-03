@@ -2038,10 +2038,16 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	ceo := readCEOState(s.Store.Home.State)
 	out.CEOTerminal, out.CEORuns, out.CEOStarting, out.CEOClosed, out.CEOHarness, out.CEOSession = ceo.terminal, ceo.registered || ceo.starting, ceo.starting, ceo.closed, ceo.harness, ceo.session
 	s.starts.Lock()
-	isCEOComingBack := s.isCEOComingBack
+	out.CEOOpening = !out.CEORuns && s.isCEOComingBack
 	s.starts.Unlock()
-	launcher, launcherErr := lock.ReadNamed(s.Store.Home.State, CEOLaunchLock)
-	out.CEOOpening = !out.CEORuns && (isCEOComingBack || launcherErr == nil && launcher.VerifiedAlive())
+	if !out.CEORuns && !out.CEOOpening {
+		// A start holds the CEO's launch lock only while it runs, so a stat,
+		// which opens no file, spares nearly every snapshot reading the lock.
+		if _, err := os.Stat(filepath.Join(s.Store.Home.State, CEOLaunchLock)); err == nil {
+			launcher, err := lock.ReadNamed(s.Store.Home.State, CEOLaunchLock)
+			out.CEOOpening = err == nil && launcher.VerifiedAlive()
+		}
+	}
 	if engine, err := s.ceoEngine(); err == nil {
 		out.CEOEngine = &engine
 	} else if !errors.Is(err, os.ErrNotExist) {
