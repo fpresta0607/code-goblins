@@ -18,13 +18,16 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lifecycle"
+	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/proc"
+	"github.com/fpresta0607/code-goblins/internal/reap"
 	"github.com/fpresta0607/code-goblins/internal/standin"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/verify"
@@ -323,6 +326,75 @@ func writeConsumerHeadroom(t *testing.T, store string, memory verify.Headroom) {
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A CEO job's runner carries the CEO terminal's mark and runs outside its
+// host's tree. The orphan sweep's own reading of the machine holds the real
+// runner in execution custody while its job runs, and no longer once the job
+// has ended, while the CEO's host is down.
+func TestTheSightingsHoldARunningCEOJobsRunnerInCustody(t *testing.T) {
+	for _, isJobRunning := range []bool{true, false} {
+		t.Run(fmt.Sprintf("job-running=%t", isJobRunning), func(t *testing.T) {
+			// Arrange: terminal ceo has a proof and no host, and a stand-in
+			// that carries its mark is the runner of the CEO's job.
+			t.Setenv("GOBLINS_VERIFY_DIR", t.TempDir())
+			root := t.TempDir()
+			h := home.Home{Root: root, State: filepath.Join(root, "state")}
+			if err := os.MkdirAll(filepath.Join(h.State, "hosts"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			proof := host.ProofSum("ceo-proof") + " " + time.Now().UTC().Format(time.RFC3339Nano) + "\n"
+			if err := os.WriteFile(filepath.Join(h.State, "hosts", "ceo.proofs"), []byte(proof), 0600); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			standin.RemoveAtCleanup(t, bin)
+			program := filepath.Join(bin, "runner.exe")
+			standin.Put(t, program)
+			runner := execx.Command(program)
+			runner.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
+				name, _, _ := strings.Cut(entry, "=")
+				return slices.Contains([]string{host.IDVariable, host.ProofVariable, "NO_MISTAKES_GATE"}, strings.ToUpper(name))
+			})
+			runner.Env = append(runner.Env, standin.Env("", standin.Rule{Any: true, Hold: true})...)
+			runner.Env = append(runner.Env, host.IDVariable+"=ceo", host.ProofVariable+"=ceo-proof")
+			if err := runner.Start(); err != nil {
+				t.Fatal(err)
+			}
+			pid := runner.Process.Pid
+			standin.Hold(t, pid)
+			started, exists := proc.StartTime(pid)
+			if !exists {
+				t.Fatalf("the runner pid %d has no start", pid)
+			}
+			job, _, err := ceojob.Start(h.State, ceojob.Job{Args: []string{"pr", "train", "code-goblins"}, LimitSeconds: 6 * 60 * 60}, time.Now(), func(ceojob.Job) (lock.Info, error) {
+				return lock.Info{PID: pid, OwnerPID: pid, Start: started}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !isJobRunning {
+				if _, err := ceojob.Finish(h.State, job.ID, 0, "train T landed.", time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			sighted, notes, err := Sightings(h)(t.Context())
+
+			// Assert
+			if err != nil {
+				t.Fatalf("Sightings: %v (notes %v)", err, notes)
+			}
+			index := slices.IndexFunc(sighted, func(sighting reap.Sighting) bool { return sighting.PID == pid && sighting.Started.Equal(started) })
+			if index < 0 {
+				t.Fatalf("the runner pid %d was not sighted", pid)
+			}
+			if sighting := sighted[index]; sighting.Terminal != "ceo" || sighting.Owner != "" || sighting.HasExecutionCustody != isJobRunning {
+				t.Fatalf("the runner was sighted as %+v; want terminal ceo's, owned by no running host, in custody %t", sighting, isJobRunning)
+			}
+		})
 	}
 }
 

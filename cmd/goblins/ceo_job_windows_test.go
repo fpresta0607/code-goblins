@@ -33,7 +33,7 @@ func runCEOJobTestRunner(args []string) int {
 	return runWithRuntime(args, os.Stdout, os.Stderr, runtime)
 }
 
-// The CEO's long command, started by goblins' own launcher, returns within
+// The CEO's long command, started by goblins' own runtime, returns within
 // two seconds, while its runner, a hidden process of its own, runs the
 // command, records how it ended, tells the CEO with one wake and keeps the
 // command's output in the job's log.
@@ -47,8 +47,9 @@ func TestTheCEOsLongCommandStartsItsRunnerAndHearsHowItEnded(t *testing.T) {
 		name, value, _ := strings.Cut(entry, "=")
 		t.Setenv(name, value)
 	}
-	runtime := testCommandRuntimeForHome(h)
-	runtime.launchJob, runtime.jobSelf = launchCEOJob, []string{os.Args[0], ceoJobTestRunner}
+	runtime := defaultCommandRuntime()
+	runtime.resolveHome = func() (home.Home, error) { return h, nil }
+	runtime.jobSelf = []string{os.Args[0], ceoJobTestRunner}
 	var stdout, stderr bytes.Buffer
 
 	// Act

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -304,6 +305,24 @@ func TestAJobsRunnerEndsItsCommandAtItsLimitWithEverythingItStarted(t *testing.T
 	}
 	if wakes := jobWakesOf(t, h); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "past its limit of 1s") {
 		t.Fatalf("a job past its limit woke the CEO with %+v", wakes)
+	}
+}
+
+// goblins' own runtime starts a job's runner as this program, whose job run
+// then runs the job's command as this program too.
+func TestGoblinsOwnRuntimeStartsAJobsRunnerAsThisProgram(t *testing.T) {
+	// Arrange
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	runtime := defaultCommandRuntime()
+
+	// Assert
+	if !slices.Equal(runtime.jobSelf, []string{executable}) || runtime.launchJob == nil {
+		t.Fatalf("goblins' own runtime starts a job's runner as %q, with a launcher %t; want %q and a launcher", runtime.jobSelf, runtime.launchJob != nil, executable)
 	}
 }
 
