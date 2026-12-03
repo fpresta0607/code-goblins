@@ -431,6 +431,9 @@ func (s *Store) withdrawRun(id, reason string) error {
 	case r.RemoteFix != "":
 		s.mu.Unlock()
 		return fmt.Errorf("run item %s is the command the Overlord ran from Remote access; it is not the CEO's to withdraw", r.ID)
+	case r.ForMachine != "":
+		s.mu.Unlock()
+		return fmt.Errorf("run item %s is the run the Overlord started from Devices for %s; it is not the CEO's to withdraw", r.ID, r.ForMachine)
 	case r.Billing != nil:
 		s.mu.Unlock()
 		return fmt.Errorf("run item %s is the GitHub billing consent the Overlord asked for; it is not the CEO's to withdraw", r.ID)
