@@ -1,5 +1,7 @@
 package goblinname
 
+import "github.com/fpresta0607/code-goblins/internal/cutover/oldrole"
+
 // firstNames are the names a goblin can be given: short, friendly human
 // first names, each one word of letters, more than RecentWindow beyond the
 // live and queued goblins a fleet holds.
@@ -101,6 +103,9 @@ var subjects = []subject{
 	{word: "Tour", names: []string{"tour", "onboarding", "walkthrough", "quick start", "quickstart", "first run"}, roles: []string{"Guide"}},
 	{word: "Website", names: []string{"website", "landing page", "homepage"}},
 	{word: "AFK", names: []string{"afk"}},
+	// The role's old name, which words written before 2026-11-09 still say,
+	// names the CEO. The new name is an ordinary word, as the fleet's own.
+	{word: "CEO", names: []string{oldrole.Name}},
 	{word: "Ticket", names: []string{"ticket"}},
 	{word: "Repo", names: []string{"repo", "repository", "checkout"}},
 	{word: "Worktree", names: []string{"worktree"}},
