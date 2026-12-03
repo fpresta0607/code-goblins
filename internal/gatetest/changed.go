@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,12 +23,29 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
-// changedScope is what the changed level runs: go vet over what the required
-// level vets, the tests edited names, by name, package by package, one
-// at a time for a package the policy runs alone, and each test run of the
-// required level it leaves to CI, which runs every test before the merge.
+// editedTestRuns is how many times the changed level runs each test the
+// change added or edited, so a test that passes only sometimes shows here and
+// not first in CI.
+const editedTestRuns = 3
+
+// changedScope is what the changed level runs: go vet of the packages the
+// change itself touches, the tests edited names, by name, editedTestRuns
+// times each, package by package, one at a time for a package the policy runs
+// alone, and each vet and test run of the required level it leaves to CI,
+// which vets and tests every package before the merge.
 func changedScope(required Level, choices []Choice, everything bool, edited map[string][]string, alone map[string]bool) (vet []string, named []Step, left []Deferred) {
-	vet, tests, _ := scope(required, choices, everything, nil)
+	_, tests, _ := scope(required, choices, everything, nil)
+	var vetLeft []Deferred
+	for _, choice := range choices {
+		if choice.Imports != "" {
+			vetLeft = append(vetLeft, Deferred{Check: "go vet of " + choice.ImportPath, Why: "imports " + choice.Imports})
+			continue
+		}
+		vet = append(vet, choice.ImportPath)
+	}
+	if everything {
+		vetLeft = append(vetLeft, Deferred{Check: "go vet of every package", Why: "go.mod or go.sum changed"})
+	}
 	for _, importPath := range slices.Sorted(maps.Keys(edited)) {
 		names := edited[importPath]
 		quoted := make([]string, len(names))
@@ -35,10 +53,12 @@ func changedScope(required Level, choices []Choice, everything bool, edited map[
 			quoted[index] = regexp.QuoteMeta(name)
 		}
 		command := slices.Clone(StepTestArgs)
+		command[slices.Index(command, "-count=1")] = "-count=" + strconv.Itoa(editedTestRuns)
 		if alone[importPath] {
 			command[5] = "1"
 		}
-		named = append(named, Step{What: "tests of " + importPath, Why: "added or edited: " + strings.Join(names, ", "), Detail: names, Command: append(command, "-run", "^("+strings.Join(quoted, "|")+")$", importPath)})
+		why := fmt.Sprintf("added or edited, each run %d times: %s", editedTestRuns, strings.Join(names, ", "))
+		named = append(named, Step{What: "tests of " + importPath, Why: why, Detail: names, Command: append(command, "-run", "^("+strings.Join(quoted, "|")+")$", importPath)})
 	}
 	for _, importPath := range tests {
 		check := "tests of " + importPath
@@ -50,7 +70,7 @@ func changedScope(required Level, choices []Choice, everything bool, edited map[
 		}
 		left = append(left, Deferred{Check: check, Why: "CI runs them before the merge"})
 	}
-	return vet, named, left
+	return vet, named, append(left, vetLeft...)
 }
 
 // editedTests are the tests the change added or edited, by the import path of

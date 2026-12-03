@@ -6,7 +6,7 @@ The binary still owns review, fixes, tests, lint, documentation, push, PR creati
 
 ## Task classes
 
-| Spawn class | Review repair cycles | Gate agents under v6 and v7 | Gate agents under v5 |
+| Spawn class | Review repair cycles | Gate agents under v6, v7 and v8 | Gate agents under v5 |
 | --- | --- | --- | --- |
 | `ordinary` (default) | 2 | The task's own harness | Codex gpt-6.1-sol xhigh, then Claude |
 | `high-risk` | 3 | The task's own harness | Codex gpt-6.1-sol xhigh, then Claude |
@@ -14,7 +14,7 @@ The binary still owns review, fixes, tests, lint, documentation, push, PR creati
 
 Use `goblins spawn <id> ... --class high-risk` for a high-risk task.
 A task freezes the version its home's `config/pipeline.json` holds when it is spawned.
-The checked-in file is v7, which an install writes only into a home that has none, so a home that holds an earlier version keeps it until its operator writes v7 there, as [A gate that only checks](#a-gate-that-only-checks) describes.
+The checked-in file is v8, which an install writes only into a home that has none, so a home that holds an earlier version keeps it until its operator writes v8 there, as [A gate that only checks](#a-gate-that-only-checks) describes.
 No-mistakes tasks receive a policy snapshot at `state/tasktmp/<id>/pipeline.json`, with its class and SHA-256 recorded in task metadata.
 Editing the source policy does not change a running task's snapshot, and `goblins switch` retains it.
 Direct-PR and local-only tasks retain their existing delivery paths.
@@ -43,7 +43,7 @@ The driver does not rewrite repository configuration, and non-CEO no-mistakes us
 
 ## A gate on its task's own harness
 
-Policy v6 names no harness, and neither does v7.
+Policy v6 names no harness, and neither do v7 and v8.
 Every gate role of a task, which is review, review fix, test, document and lint, runs on the harness that task's goblin runs on.
 A Claude Code goblin's gate runs Claude Code, a Codex goblin's gate runs Codex, and a pi goblin's gate runs pi.
 Each role runs on the lane the task's spawn chose for it from its route lane's roles (docs/contract/dispatch.md, Model routing): review on the review lane, review fixes on the fix lane, and the Test step, with document and lint, on the verify lane, since the primary agent runs them.
@@ -79,14 +79,15 @@ The operator names a fallback in the home's `config/pipeline.json`, with its har
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "fallback": {"harness": "codex", "model": "gpt-6.1-sol", "effort": "xhigh"},
   "auto_fix": {"review": 0, "test": 0, "lint": 0, "rebase": 1, "ci": 0},
   "classes": {
     "ordinary": {"review_cycles": 2},
     "high-risk": {"review_cycles": 3},
     "mechanical": {"review_cycles": 2}
-  }
+  },
+  "test": "changed"
 }
 ```
 
@@ -107,7 +108,7 @@ That main carries pull requests 4 to 10, the fix that gives a gate daemon a temp
 It also carries pull requests 46, 49, 52, 56, 60, 61 and 72, and the change that holds a repair round's rereview to what the fix changed, keeping the previous round's verdict on each file the fix left alone that no open finding names (pull request 79).
 It also carries pull request 345, which sets the variables an `axi run --agent-env` names for every agent and step command of that run and of the runs started from it.
 It also carries pull request 496, which lets an authored admission name a current agent selection for its successor while it proves the predecessor's original one.
-The checked-in `config/pipeline.json` is v7, which needs the same build.
+The checked-in `config/pipeline.json` is v8, which needs the same build.
 no-mistakes proves Codex, Claude Code and pi selections only, so a goblin on any other harness has no gate from v6: `goblins spawn` refuses such a task in `no-mistakes` mode there, and `goblins pipeline run` and an owner correction refuse one switched to it, the owner correction before it stops the parked run.
 
 ### A gate that only checks
@@ -162,6 +163,16 @@ A new run for independent work begins a fresh budget; a published CI correction 
 After two or three repair cycles, actionable review findings remain unresolved.
 A clean last review can still pass.
 The driver never turns budget exhaustion into approval, skips a step, or uses `--yes`.
+
+### A Test step that checks only the change
+
+Policy v8 is v7 whose Test step, for a project whose hosted CI is its test evidence, runs only the changed-files check in a light turn, named by the policy's `"test": "changed"`.
+That check vets the packages the change itself touches, runs each test the change added or edited 3 times by name, and runs the policy's guards, as [Verification levels](#verification-levels) describes for the `changed` level.
+CI vets and tests every package before the merge, so the local Test step no longer runs package-wide tests for such a project.
+A task frozen at v8 whose project has no such record runs its local level in a full turn, as under v7.
+A task frozen at v7 or earlier runs its local level in a full turn even when its project has the record, since the record's light bound is the changed check's.
+Taking `test` out of the home's policy puts that one step back alone: v8 without it is v7 again for the Test step.
+v8 renders the same machine fields as v7, so a home already at v7 reaches v8 with no `config-apply` change, and one at v6 reaches it as it would reach v7.
 
 ## Explicit machine configuration
 
@@ -526,7 +537,7 @@ goblins gate lint                    # required vet scope, without running tests
 
 | Level | `go vet` | `go test` |
 | --- | --- | --- |
-| `changed` | the packages the change requires | the tests the change added or edited, each by name in its package, plus required policy guards |
+| `changed` | the packages that own a changed file or that a contract names for one | the tests the change added or edited, each by name in its package and run 3 times, plus required policy guards |
 | `fast` | the packages the change reaches | the changed packages and the packages a contract selects, unless the policy lists them as slow, plus required policy guards |
 | `affected` | the packages the change reaches | the same packages |
 | `full` | every package | every package |
@@ -556,8 +567,9 @@ Running the required level here as well ran the slowest packages twice, once on 
 A level asked for runs instead, such as `affected` to reproduce what CI found; a run at a level narrower than the change requires exits 0 when its checks pass, and its last line and its report name the level the change requires, which CI's run checks.
 
 `changed` is the level of a project whose hosted CI is its test evidence.
-It vets what the change requires, and runs only the test functions the change added or edited, read from the Go source at the merge base and at HEAD, each package's with `-run '^(TestA|TestB)$'`.
-A test whose function did not change, a test helper and `TestMain` are not run here, and its plan names each package whose tests it left with `left to CI:`, since CI runs every test before the merge.
+It vets the packages that own a changed file and the packages a contract names for one, and runs only the test functions the change added or edited, read from the Go source at the merge base and at HEAD, each package's with `-count=3 -run '^(TestA|TestB)$'`, so a test that passes only sometimes fails here rather than first in CI.
+A test whose function did not change, a test helper and `TestMain` are not run here, and neither is the vet of a package that only imports a changed one, or of every package after `go.mod` or `go.sum` changed.
+Its plan names each of those with `left to CI:`, since CI vets and tests every package before the merge.
 Nothing is skipped: what this level leaves, CI runs on the pull request and in the merge train, and the CI step stays the judge, with no approval by hand.
 
 Before a push, `goblins gate prepush` runs more than the fast level and picks the tests of a slow package itself, so nobody runs tests by a name they guessed ([Before a push](#before-a-push)).
@@ -648,7 +660,8 @@ A project's machine-local `project.json` can declare its gate Test light and its
 
 `light_test` is the most memory the Test step is expected to use and the bound it is ended at, both over zero.
 `test_evidence` is empty or `hosted-ci`, and `hosted-ci` needs `light_test`, since a Test step that leaves the tests to CI is one that runs light.
-A gate's Test step of such a project, which its wrapper's `--gate-run` names, takes a light turn, as [Light runs beside the line](#light-runs-beside-the-line) says, and its command is given `GOBLINS_TEST_EVIDENCE=hosted-ci`, under which `goblins gate test` with no `--level` runs `changed`.
+A gate's Test step of such a project, which its wrapper's `--gate-run` names, for a task whose frozen policy is v8 with `"test": "changed"`, takes a light turn, as [Light runs beside the line](#light-runs-beside-the-line) says, and its command is given `GOBLINS_TEST_EVIDENCE=hosted-ci`, under which `goblins gate test` with no `--level` runs `changed`.
+For a task frozen at an earlier policy, the step runs the local level in a full turn and is told no test evidence, and a task whose frozen policy cannot be read is refused, since the policy decides the step's level and turn.
 A project without the record, or with neither field, keeps its local-first testing, unchanged.
 A record changes only after a build that reads it is installed, and the record of this repository is the machine-local one, not `.no-mistakes.yaml`.
 

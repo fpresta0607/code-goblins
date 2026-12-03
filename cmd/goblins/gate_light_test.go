@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/standin"
+	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/verify"
 )
 
@@ -127,26 +130,58 @@ func TestGateTurnLightNeedsItsMemoryAndBoundAndIsCarriedDetached(t *testing.T) {
 	}
 }
 
-// A gate's Test step of a project whose record declares its Test light takes
-// its turn beside a heavy run that holds the line, and its command is told
-// the project's test evidence. A project without that record waits as before.
+// freezeTaskPolicy records the gate fixture's task cg-example with a frozen
+// pipeline policy: version 8, whose Test step runs the changed-files check,
+// or version 7 before it, which runs the project's local level.
+func freezeTaskPolicy(t *testing.T, project string, version int) {
+	t.Helper()
+	policy := ownerPolicy(t, 7)
+	if version == 8 {
+		policy.Version, policy.Test = 8, pipeline.ChangedFilesTest
+	}
+	selection, err := policy.Select("ordinary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	taskTmp := t.TempDir()
+	if err := selection.Save(filepath.Join(taskTmp, "pipeline.json")); err != nil {
+		t.Fatal(err)
+	}
+	meta := state.TaskMeta{ID: "cg-example", Project: project, Worktree: filepath.Join(project, ".worktrees", "gb-cg-example"), TaskTmp: taskTmp, PipelineClass: selection.Class, PipelineHash: selection.Hash}
+	if err := state.WriteTaskMeta(filepath.Join(os.Getenv("GOBLINS_HOME"), "state"), meta); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A gate's Test step of a project whose record declares its Test light and
+// its hosted CI its test evidence takes its turn beside a heavy run that
+// holds the line, and its command is told the project's test evidence, only
+// for a task whose frozen policy runs the changed-files check. Under an older
+// policy, for a run of no fleet task, which has no frozen policy, and for a
+// project without that record, the step waits as before.
 func TestGateTestStepOfAProjectWhoseRecordDeclaresALightTestRunsBesideTheLine(t *testing.T) {
 	for _, row := range []struct {
 		name      string
 		hasRecord bool
 		record    string
+		version   int
 		exit      int
 		evidence  string
 	}{
-		{"hosted CI and light", true, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`, 0, "hosted-ci"},
-		{"record without either", true, "", exitNoTurn, ""},
-		{"no record", false, "", exitNoTurn, ""},
+		{"hosted CI and light under version 8", true, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`, 8, 0, "hosted-ci"},
+		{"hosted CI and light under version 7", true, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`, 7, exitNoTurn, ""},
+		{"hosted CI and light for no fleet task", true, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`, 0, exitNoTurn, ""},
+		{"record without either", true, "", 8, exitNoTurn, ""},
+		{"no record", false, "", 8, exitNoTurn, ""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			// Arrange
 			project, gateRoot, worktree := gateTaskFixture(t, "cg-example")
 			comparison := writeGateSource(t, gateRoot, project, worktree, "feature")
 			t.Setenv("NM_HOME", gateRoot)
+			if row.version > 0 {
+				freezeTaskPolicy(t, project, row.version)
+			}
 			if row.hasRecord {
 				manifest := filepath.Join(os.Getenv("GOBLINS_HOME"), "data", "projects", filepath.Base(project), "project.json")
 				if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
@@ -222,11 +257,11 @@ func TestGateTestRunsTheChangedLevelForAProjectWhoseHostedCIIsItsTestEvidence(t 
 		{"hosted CI", "hosted-ci", []string{
 			"goblins gate test: the project's hosted CI is its test evidence",
 			"goblins gate test: level changed, the default, since CI runs every package; the change requires affected: the default for a change",
-			"- tests of example.com/m/b (added or edited: TestB2)",
+			"- tests of example.com/m/b (added or edited, each run 3 times: TestB2)",
 			"left to CI:",
 			"- the other tests of example.com/m/b (CI runs them before the merge)",
 			"would run: go vet example.com/m/b",
-			"would run: go test -json -count=1 -p 2 -timeout 45m -run ^(TestB2)$ example.com/m/b",
+			"would run: go test -json -count=3 -p 2 -timeout 45m -run ^(TestB2)$ example.com/m/b",
 		}, "would run: go test -json -count=1 -p 2 -timeout 45m example.com/m/b"},
 		{"no evidence", "", []string{
 			"goblins gate test: level fast, the default, since CI runs every package; the change requires affected: the default for a change",
@@ -285,6 +320,7 @@ func TestGateTestStepOfALightProjectRunsWithinTheRecordsMemoryAndTheShorterBound
 		t.Fatal(err)
 	}
 	writeProjectRecord(t, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`)
+	freezeTaskPolicy(t, project, 8)
 	slots := turnLine(t)
 	holdHeavyTurn(t, slots)
 	programs := t.TempDir()
@@ -324,19 +360,59 @@ func TestGateTestStepOfALightProjectRunsWithinTheRecordsMemoryAndTheShorterBound
 }
 
 // A project whose record also requires a test environment still gives its
-// gate's Test step the record's test evidence beside the environment.
+// gate's Test step the record's test evidence beside the environment, under
+// a policy that runs the changed-files check, and the environment alone under
+// an older one.
 func TestGateTestStepOfALightProjectWithATestEnvironmentIsToldItsTestEvidence(t *testing.T) {
+	for _, version := range []int{8, 7} {
+		t.Run(fmt.Sprintf("version %d", version), func(t *testing.T) {
+			// Arrange
+			_, comparison := gateEnvironmentFixture(t)
+			written, err := state.ReadTaskMeta(filepath.Join(os.Getenv("GOBLINS_HOME"), "state"), "cg-example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRecord(t, `"test_environment":{"python_version":"3.12.10"},"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`)
+			freezeTaskPolicy(t, written.Project, version)
+			turnLine(t)
+			var stdout, stderr lockedBuffer
+
+			// Act
+			exit := gateTurn(turnRuntime(), &stdout, &stderr, append([]string{"--gate-run", "run", "--test-comparison-sha", comparison, "--"}, shellCommand("echo %GOBLINS_TEST_EVIDENCE%^|%UV_NO_SYNC%", `echo "$GOBLINS_TEST_EVIDENCE|$UV_NO_SYNC"`)...)...)
+
+			// Assert
+			told := strings.TrimSpace(stdout.String())
+			if exit != 0 || !strings.HasSuffix(told, "|1") || strings.HasPrefix(told, "hosted-ci|") != (version == 8) {
+				t.Fatalf("exit=%d stdout=%q stderr=%q; want the bound environment, beside the record's evidence only under version 8", exit, stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+// A project whose hosted CI is its test evidence cannot run its gate's Test
+// step for a task whose frozen policy cannot be read, since the policy
+// decides the step's level and turn.
+func TestGateTestStepOfAHostedCIProjectRefusesATaskWithoutAReadablePolicy(t *testing.T) {
 	// Arrange
-	_, comparison := gateEnvironmentFixture(t)
-	writeProjectRecord(t, `"test_environment":{"python_version":"3.12.10"},"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`)
+	project, gateRoot, worktree := gateTaskFixture(t, "cg-example")
+	comparison := writeGateSource(t, gateRoot, project, worktree, "feature")
+	t.Setenv("NM_HOME", gateRoot)
+	if err := os.MkdirAll(filepath.Join(os.Getenv("GOBLINS_HOME"), "data", "projects", filepath.Base(project)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectRecord(t, `"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`)
+	meta := state.TaskMeta{ID: "cg-example", Project: project, Worktree: filepath.Join(project, ".worktrees", "gb-cg-example"), TaskTmp: t.TempDir()}
+	if err := state.WriteTaskMeta(filepath.Join(os.Getenv("GOBLINS_HOME"), "state"), meta); err != nil {
+		t.Fatal(err)
+	}
 	turnLine(t)
 	var stdout, stderr lockedBuffer
 
 	// Act
-	exit := gateTurn(turnRuntime(), &stdout, &stderr, append([]string{"--gate-run", "run", "--test-comparison-sha", comparison, "--"}, shellCommand("echo %GOBLINS_TEST_EVIDENCE%^|%UV_NO_SYNC%", `echo "$GOBLINS_TEST_EVIDENCE|$UV_NO_SYNC"`)...)...)
+	exit := gateTurn(turnRuntime(), &stdout, &stderr, append([]string{"--gate-run", "run", "--test-comparison-sha", comparison, "--"}, shellCommand("echo ran", "echo ran")...)...)
 
 	// Assert
-	if exit != 0 || strings.TrimSpace(stdout.String()) != "hosted-ci|1" {
-		t.Fatalf("exit=%d stdout=%q stderr=%q; want the record's evidence beside the bound environment", exit, stdout.String(), stderr.String())
+	if exit == 0 || strings.Contains(stdout.String(), "ran") || !strings.Contains(stderr.String(), "cannot read task cg-example's frozen pipeline policy") {
+		t.Fatalf("exit=%d stdout=%q stderr=%q; want a refusal naming the unreadable policy", exit, stdout.String(), stderr.String())
 	}
 }

@@ -555,20 +555,19 @@ func gateTestEnvironment(ctx context.Context, dir, runID, comparison string, run
 	if err != nil {
 		return gateTestBinding{}, fmt.Errorf("required test environment: %w", err)
 	}
-	// The project's test evidence goes to its Test command, as goblins gate test
-	// reads it to choose its level.
-	var evidence []string
-	if manifest.TestEvidence != "" {
-		evidence = []string{testEvidenceVariable + "=" + manifest.TestEvidence}
-	}
-	if manifest.TestEnvironment == nil {
-		return gateTestBinding{environment: evidence, lightTest: manifest.LightTest}, nil
+	if manifest.TestEnvironment == nil && manifest.TestEvidence == "" {
+		return gateTestBinding{lightTest: manifest.LightTest}, nil
 	}
 	source, err := reader.CommandSource(ctx, dir, runID, comparison)
 	if err != nil {
 		return gateTestBinding{}, fmt.Errorf("required test environment: cannot verify the gate's source project: %w", err)
 	}
 	id, err := gateTask(source.Worktree, runtime)
+	// A run that is no fleet task's has no frozen policy, so its Test step
+	// runs the local level in a full turn, as before version 8.
+	if errors.Is(err, errNoFleetTask) && manifest.TestEnvironment == nil {
+		return gateTestBinding{source: source}, nil
+	}
 	if err != nil {
 		return gateTestBinding{}, fmt.Errorf("required test environment: cannot verify the gate's source task: %w", err)
 	}
@@ -576,8 +575,29 @@ func gateTestEnvironment(ctx context.Context, dir, runID, comparison string, run
 	if err != nil {
 		return gateTestBinding{}, err
 	}
+	binding := gateTestBinding{source: source, lightTest: manifest.LightTest}
+	// The project's test evidence goes to its Test command, as goblins gate
+	// test reads it to choose its level, only for a task whose frozen policy
+	// runs the changed-files check. Under any other the step runs the local
+	// level in a full turn, since the record's light bound is the changed
+	// check's.
+	if manifest.TestEvidence != "" {
+		selection, err := pipeline.LoadSelection(filepath.Join(meta.TaskTmp, "pipeline.json"))
+		if err != nil {
+			return gateTestBinding{}, fmt.Errorf("required test environment: cannot read task %s's frozen pipeline policy: %w", id, err)
+		}
+		if selection.Policy.IsChangedFilesTest() {
+			binding.environment = []string{testEvidenceVariable + "=" + manifest.TestEvidence}
+		} else {
+			binding.lightTest = nil
+		}
+	}
+	if manifest.TestEnvironment == nil {
+		return binding, nil
+	}
 	environment, err := pipeline.ProjectTestEnvironment(ctx, execx.OSRunner{}, h.Data, meta.Project, meta.Worktree)
-	return gateTestBinding{environment: append(environment, evidence...), source: source, lightTest: manifest.LightTest}, err
+	binding.environment = append(environment, binding.environment...)
+	return binding, err
 }
 
 // gateTurnTask is the fleet task whose run this is. A gate's Test step names
