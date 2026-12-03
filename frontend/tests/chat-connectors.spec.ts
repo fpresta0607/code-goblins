@@ -195,6 +195,40 @@ test("the CEO's pane lists past eight servers under a search that takes the keyb
   await expect(list.getByRole("switch")).toHaveCount(9);
 });
 
+test("the CEO's pane draws one focus ring, the board's, around its search, each row and each button, never the message box's mint ring beside it (#3342)", async ({ page }) => {
+  // Arrange
+  const relay = await open(page);
+  await serveConnectors(page);
+  await openSession(page, relay, "CEO");
+  relay.say(IDLE);
+  await plug(page, "CEO").click();
+  const list = pane(page, "CEO");
+  const search = list.getByRole("searchbox", { name: "Search connectors", exact: true });
+  const ring = (locator: Locator) => locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return style.outlineStyle === "none" ? "none" : style.outlineStyle + " " + style.outlineWidth;
+  });
+  const BOARD_RING = "solid 3px";
+  await expect(search).toBeFocused();
+
+  // Assert: the search's box draws the ring, and its words none inside it.
+  expect([await ring(list.locator(".connectors-search")), await ring(search)]).toEqual([BOARD_RING, "none"]);
+
+  // Act
+  await search.press("ArrowDown");
+
+  // Assert: the row draws the ring, and its switch none inside it.
+  const first = list.getByRole("switch").first();
+  await expect(first).toBeFocused();
+  expect([await ring(list.locator(".connector-row").first()), await ring(first)]).toEqual([BOARD_RING, "none"]);
+
+  // Act
+  await list.getByRole("button", { name: "Manage connectors", exact: true }).focus();
+
+  // Assert: a button of the pane draws the board's ring on itself.
+  expect(await ring(list.getByRole("button", { name: "Manage connectors", exact: true }))).toBe(BOARD_RING);
+});
+
 test("the goblin's pane opens from /mcp, gives a server as goblins auth grant does, and its Reconnect waits for an idle terminal", async ({ page }) => {
   // Arrange
   const relay = await open(page);

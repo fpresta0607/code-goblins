@@ -1669,6 +1669,7 @@ A session's chat opens the same rows as one list of that session's MCP servers, 
 The plug in its message box opens it, and so does `/mcp` typed alone in the box, which is never sent to the terminal.
 The plug shows how many servers the session has on once the session's record has said which loaded, from the board's own snapshot: `servers_on` on each task and `ceo_servers_on` for the CEO.
 Each row is the Connectors tab's own, the whole row one switch, under sections that say where each server comes from, with a search above them once they are more than eight, and the list draws no scroll bar.
+It draws one focus ring, the board's, as the Connectors tab does: around the search's box and around a row, and on each of its other buttons, never the message box's mint ring as well (the Overlord, 2026-12-03: "dont show the focus green ring in connetors it looks messy", #3342).
 A goblin's switch gives it a server or takes it back, as `goblins auth grant` and `goblins auth revoke` do, which its harness takes up at its next terminal, and the list says so.
 The CEO's switch types Claude Code's own `/mcp disable` or `/mcp enable` into the CEO's terminal while it runs and is idle, so the change lands at once, in Claude Code's own settings for the CEO's home: never in a checked-in file, and no server is ever removed.
 The row then waits for the session's record to say the server moved, and a server whose config name the board cannot tell, as one a plugin brings, has no switch.
