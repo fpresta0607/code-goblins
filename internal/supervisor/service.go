@@ -242,6 +242,14 @@ type Options struct {
 	// (pc_restart.go).
 	RestartWindows func() error
 	EndHeavyRuns   func() ([]string, error)
+	// StopGateDaemon asks the gate daemon to stop through no-mistakes, so it
+	// stops its own runs and keeps each run parked at a decision parked,
+	// and reports whether a daemon that ran stopped. A quit and Restart PC
+	// ask it before they end the heavy line's runs, since a gate's Test step
+	// runs in that line: ended under a running daemon, it reads as a failed
+	// test, and a daemon left running into Windows' shutdown starts programs
+	// Windows no longer lets start (#3206). Nil asks nothing.
+	StopGateDaemon func(ctx context.Context) (bool, error)
 	// Fleet is the fleet this supervisor owns, which the board's Quit and
 	// goblins quit end. Without it neither quits (quit.go).
 	Fleet *Fleet
@@ -438,6 +446,9 @@ type Service struct {
 	// isCEOComingBack says the comeback is bringing the CEO back now; starts
 	// guards it too.
 	isCEOComingBack bool
+	// isGateComingBack says the comeback is starting the gate daemon now;
+	// starts guards it.
+	isGateComingBack bool
 	// messageStarts is the start the latest message to each session that was
 	// not running made of it, keyed by task, the CEO's by none; starts guards
 	// it (message_starts.go).
