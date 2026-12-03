@@ -35,17 +35,19 @@ export function zoomAt(view: View, scale: number, pointer: Point): View {
   return { scale: next, x: pointer.x - (pointer.x - view.x) * next / view.scale, y: pointer.y - (pointer.y - view.y) * next / view.scale };
 }
 
-// Paused holds every paused goblin: its terminal is stopped and it does no
-// work until a resume, whatever it waits for (the Overlord, 2026-10-16:
-// "paused does it means youre on the bench to be resumed"). A goblin that
-// waits while its terminal runs is live, on standby, and stays in In
-// progress. A queued task the supervisor is starting leaves Tasks at once,
-// while one whose Start waits its turn stays there, so the card the Overlord
-// clicked does not move until the supervisor starts it.
+// In progress holds only work running now. A paused goblin, its terminal
+// stopped until a resume, waits in Tasks with what it waits for, whatever
+// that is (the Overlord, 2026-12-02: "in progress shouldn't have a paused
+// section it should either go back to tasks", #3119). A goblin that waits
+// while its terminal runs is live, on standby, and stays in In progress. A
+// queued task the supervisor is starting leaves Tasks at once, while one
+// whose Start waits its turn stays there, and a paused goblin stays there
+// while it resumes, so the card the Overlord clicked does not move until its
+// goblin runs.
 
-export function taskColumn(task: Task): "Tasks" | "In progress" | "Paused" | "Completed" {
+export function taskColumn(task: Task): "Tasks" | "In progress" | "Completed" {
   if (task.archived || task.phase === "stopped" || task.phase === "stopping") return "Completed";
-  if (["paused", "pausing", "resuming"].includes(task.phase)) return "Paused";
+  if (["paused", "pausing", "resuming"].includes(task.phase)) return "Tasks";
   if (task.phase === "queued") return task.starting && !task.asked ? "In progress" : "Tasks";
   return task.phase === "done" && task.verified ? "Completed" : "In progress";
 }
@@ -74,7 +76,7 @@ export function completedCards(tasks: Task[]): Task[] {
 // Every queued task, in the order the supervisor ranks them: the Tasks column
 // and the CEO's Task tab list the same queue.
 export function queuedTasks(snapshot: Snapshot): Task[] {
-  return snapshot.tasks.filter((task) => taskColumn(task) === "Tasks");
+  return snapshot.tasks.filter((task) => task.phase === "queued" && taskColumn(task) === "Tasks");
 }
 
 export function personaFor(task?: Task, node?: Session): Persona {
@@ -262,6 +264,12 @@ const isMergedUnverified = (task: Task): boolean =>
 export const isAwaitingComeback = (task: Task): boolean =>
   task.comeback?.state === "waiting" && !["pausing", "resuming", "stopping", "stopped"].includes(task.phase);
 
+// isAtWork says a goblin is at work: its card is in In progress and its
+// terminal runs, so never while it is paused, whatever for. The CEO's bar
+// counts these goblins and Home shows them beside the CEO.
+export const isAtWork = (task: Task): boolean =>
+  !!task.generation && taskColumn(task) === "In progress" && !["paused", "pausing", "resuming"].includes(task.phase) && !isAwaitingComeback(task);
+
 // statusPhase is the phase a task's status is drawn in: the action's for one
 // that did not finish, started for one whose start is under way, merged for
 // one whose pull request merged while it lands, its pull request's test's
@@ -392,7 +400,7 @@ export function workflowNodes(snapshot: Snapshot): WorkflowNode[] {
   // named, were back under the CEO reading Turn finished. A sub-agent's or
   // worker's record has no terminal of its own and the family tree draws its
   // goblin's live children, an earlier generation's session is over, and a
-  // paused goblin waits on the board's Paused bench.
+  // paused goblin waits in the board's Tasks.
   const live = liveCeoSession(snapshot);
   const goblins = snapshot.tasks.filter((task) => isInProgress(task) && !isHelperHeld(snapshot, task.id));
   const sessions = snapshot.sessions.filter((session) => session.id === live?.id || goblins.some((task) => ownsTaskSession(session, task)));

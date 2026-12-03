@@ -8,7 +8,7 @@ import { expect, holdStream, openTaskList, type Page, test } from "./site";
 // the train's card, and stays in In progress while its session is live. The
 // Overlord, 2026-10-16: "paused does it means youre on the bench to be
 // resumed". A goblin paused until its pull request merges reads its pause in
-// the Paused section like any paused goblin, never in yellow, while its
+// Tasks' Waiting group like any paused goblin, never in yellow, while its
 // pull request's chip still says where that pull request stands. The
 // supervisor is played by one held snapshot.
 const REPO = "https://github.com/northwind/northwind-api";
@@ -53,7 +53,7 @@ async function open(page: Page) {
 
 const board = (page: Page) => page.locator(".task-board");
 const progress = (page: Page) => board(page).getByRole("region", { name: "In progress", exact: true });
-const pausedSection = (page: Page) => board(page).getByRole("region", { name: "Paused", exact: true });
+const pausedSection = (page: Page) => board(page).getByRole("region", { name: "Waiting", exact: true });
 const card = (page: Page, name: string) => board(page).locator(".task-card-shell").filter({ has: page.locator(".card-title").filter({ hasText: name }) });
 // A goblin's status is said at the top of its panel's Task view.
 const details = (page: Page) => page.locator(".goblin-panel .panel-header-details");
@@ -74,7 +74,7 @@ for (const width of [1440, 390]) {
   test.describe(`at ${width}px`, () => {
     test.use({ viewport: { width, height: 1400 } });
 
-    test("a goblin paused until its pull request merges reads its pause in Paused, and leaves the train's Testing to its panel", async ({ page }) => {
+    test("a goblin paused until its pull request merges reads its pause, waiting in Tasks, and leaves the train's Testing to its panel", async ({ page }) => {
       // Arrange
       await open(page);
       const sid = card(page, "Sid - Memory Keeper");
@@ -105,7 +105,7 @@ for (const width of [1440, 390]) {
       await expect(mae.locator(".hosted-checks")).toHaveCount(0);
     });
 
-    test("a pause for memory stays in the Paused section with why, never in yellow", async ({ page }) => {
+    test("a pause for memory waits in Tasks with why, never in yellow", async ({ page }) => {
       await open(page);
       const otis = pausedSection(page).locator(".task-card-shell").filter({ hasText: "Otis - Ledger Clerk" });
 

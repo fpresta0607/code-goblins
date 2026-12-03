@@ -19,10 +19,26 @@ export const ORIGIN = "http://127.0.0.1:1";
 // origin too, for a test of the board as another machine sees it. Its browser
 // has had the board's quick tour, so no tour covers the board on a first
 // open, unless hadTour is false, and draws conversations in the chatStyle it
-// chose, where the test saved none of its own, unless chatStyle is null.
-export async function servePages(context: BrowserContext, origin = ORIGIN, hadTour = true, chatStyle: string | null = "modern"): Promise<void> {
+// chose, where the test saved none of its own, unless chatStyle is null. The
+// board opens on Home (#3053), and the specs written before Home test the
+// Board and what it opens, so each load of the board opens the Board tab
+// first, as he does from the top bar, unless opensOnBoard is false.
+export async function servePages(context: BrowserContext, origin = ORIGIN, hadTour = true, chatStyle: string | null = "modern", opensOnBoard = true): Promise<void> {
   const site = process.env.BOARD_TEST_SITE!;
   if (hadTour) await context.addInitScript(() => localStorage.setItem("ceo-tour", "seen"));
+  if (opensOnBoard) await context.addInitScript(() => {
+    if (!location.protocol.startsWith("http") || location.pathname !== "/") return;
+    // The top bar and its views are drawn before the first snapshot
+    // arrives, so the Board is open before the board shows anything of the
+    // fleet. A phone's bar has no Home tab, so there no view reads pressed.
+    const views = new MutationObserver(() => {
+      const board = [...document.querySelectorAll<HTMLButtonElement>(".view-switch button")].find((button) => button.textContent === "Board");
+      if (!board) return;
+      views.disconnect();
+      if (board.getAttribute("aria-pressed") !== "true") board.click();
+    });
+    views.observe(document, { childList: true, subtree: true });
+  });
   if (chatStyle) await context.addInitScript((style) => { if (location.protocol.startsWith("http") && localStorage.getItem("ceo-chat-style") === null) localStorage.setItem("ceo-chat-style", style); }, chatStyle);
   // Chromium fetches an audio worklet's module past these routes, so the
   // capture worklet dictation records through, which the board serves from
@@ -106,6 +122,21 @@ export async function openChat(page: Page) {
   await expect(taskList(page)).toBeHidden();
 }
 
+// openSettings opens Settings from the top bar's cog (#3041) on its tab:
+// General with the tour and the chat style, Connectors, CEO with the CEO's
+// workspace, Dev Drive and harness with Restart, or Devices with Remote
+// access. It returns the dialog. A panel that fills a phone puts the top bar
+// away, so there it steps back to the board first.
+export async function openSettings(page: Page, tab: "General" | "Connectors" | "CEO" | "Devices" = "General"): Promise<Locator> {
+  const cog = page.getByRole("button", { name: "Settings", exact: true });
+  if (!await cog.isVisible()) await page.locator(".context-pane").getByRole("button", { name: /^Back to / }).first().click();
+  await cog.click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await settings.getByRole("tab", { name: tab, exact: true }).click();
+  return settings;
+}
+
 // openItem opens the Command Center on the waiting item whose row in its
 // list reads text, as the Overlord does: nothing opens by itself.
 export async function openItem(page: Page, text: string): Promise<void> {
@@ -170,16 +201,17 @@ export async function roomForATest({ free, limit, pause, ci }: Room = MACHINE): 
 }
 
 // Every test waits for room before it starts. A test's own context has its
-// pages served, with hadTour and chatStyle passed to servePages; a test that
-// opens another context serves that one itself. A test's browser chose
-// Modern unless it says otherwise.
+// pages served, with hadTour, chatStyle and opensOnBoard passed to servePages;
+// a test that opens another context serves that one itself. A test's browser
+// chose Modern unless it says otherwise.
 // The board's button to the CEO, named for what it opens in the saved chat
 // style.
 export const CEO_DOOR = /^Open the CEO's (chat|terminal)$/;
 
-export const test = base.extend<{ room: Room; paced: void; hadTour: boolean; chatStyle: string | null; isSteppedIn: boolean }>({
+export const test = base.extend<{ room: Room; paced: void; hadTour: boolean; chatStyle: string | null; opensOnBoard: boolean; isSteppedIn: boolean }>({
   room: [MACHINE, { option: true }],
   hadTour: [true, { option: true }],
+  opensOnBoard: [true, { option: true }],
   chatStyle: ["modern", { option: true }],
   // The stepped-in project's runs draw each fixture's terminal in a Messages
   // view's place (tests/fixtures/stepped-in.tsx).
@@ -188,8 +220,8 @@ export const test = base.extend<{ room: Room; paced: void; hadTour: boolean; cha
     await roomForATest(room);
     await use();
   }, { auto: true, timeout: MACHINE.limit + 10_000 }],
-  context: async ({ context, hadTour, chatStyle, isSteppedIn }, use) => {
-    await servePages(context, ORIGIN, hadTour, chatStyle);
+  context: async ({ context, hadTour, chatStyle, opensOnBoard, isSteppedIn }, use) => {
+    await servePages(context, ORIGIN, hadTour, chatStyle, opensOnBoard);
     // A page with no storage, as about:blank, is left as it is.
     if (isSteppedIn) await context.addInitScript(() => { if (location.protocol.startsWith("http")) sessionStorage.setItem("fixture-stepped-in", "true"); });
     await use(context);

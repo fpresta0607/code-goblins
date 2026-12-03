@@ -668,11 +668,12 @@ func (r Reader) RunBranch(ctx context.Context, project, run string) (string, err
 // also needs Accept and the CEO's Reason, which the native exception keeps.
 type Response struct{ Action, Findings, Instructions, Accept, Reason string }
 type finding struct {
-	ID          string `json:"id"`
-	Action      string `json:"action"`
-	Severity    string `json:"severity"`
-	Category    string `json:"category"`
-	Description string `json:"description"`
+	ID           string `json:"id"`
+	Action       string `json:"action"`
+	Severity     string `json:"severity"`
+	Category     string `json:"category"`
+	Description  string `json:"description"`
+	FailingInput string `json:"failing_input"`
 }
 
 func ResponseArgs(s Selection, gate Gate, response Response) ([]string, error) {

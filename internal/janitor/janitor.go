@@ -4,8 +4,11 @@
 // tag first), keeps bin to the current build alone, removes
 // the fleet's temporary folders a day after anything last touched them, keeps
 // a retired task's folders to their text record and deliverables, keeps the
-// newest two backups of each kind, trims the shared caches back under their
-// cap with each tool's own prune, and reports what it must not touch: a
+// newest two backups of each kind, keeps the harnesses' conversations held in
+// the fleet's working folders to conversation_days once no live or paused task
+// holds them, removes the copies earlier moves of the gate's home left on the
+// Dev Drive, trims the shared caches back under their cap with each tool's own
+// prune, and reports what it must not touch: a
 // worktree holding uncommitted work, a worktree no task records, a retired
 // task's folder holding a git repository, a data folder over 200 MB, and a
 // new folder or file in the projects root that is no checkout. It stops the
@@ -49,6 +52,14 @@ type Config struct {
 	// TempDir is the machine's temporary folder, where the fleet's tests and
 	// tools leave folders behind.
 	TempDir string
+	// GateTemp is the gate's temporary folder, the tmp of its home as the
+	// gate names it, which every gate run's agents and checks have as their
+	// TMP and which nothing of the gate's sweeps. The fleet's leaks there go
+	// by TempDir's rule. A home moved by hand reaches it through a junction,
+	// so a process may name a folder in it by the folder the junction leads
+	// to as well, and one that cannot be followed through its links is left
+	// whole. Empty, or a folder not made yet, sweeps none.
+	GateTemp string
 	// LegacyGoTmp is the folder an older build gave this home's tasks' Go
 	// temporary directories in, one per task.
 	LegacyGoTmp string
@@ -97,8 +108,17 @@ type Config struct {
 	GateHomes []string
 	// GateRoot is the gate's home the gate runs from, whose database and
 	// worktrees folder the sweep reads for finished runs' checkouts kept past
-	// the gate's retention. Empty reads none.
+	// the gate's retention, and beside which it removes what earlier moves of
+	// that home left on the Dev Drive. Empty reads none.
 	GateRoot string
+	// GateWorktrees are the gate homes' worktrees folders, where the gate's
+	// agents hold their conversations, one checkout for each run.
+	GateWorktrees []string
+	// Harnesses are the harnesses' data folders, whose conversations held in
+	// the fleet's working folders the sweep keeps to the settings'
+	// conversation_days, and which it measures. None sweeps and measures
+	// none.
+	Harnesses []HarnessHome
 }
 
 // Item is one thing a sweep removed, kept or reports.
@@ -175,6 +195,8 @@ func Sweep(ctx context.Context, cfg Config) Record {
 		cfg.retireMovedCaches(&record)
 		cfg.removeStaleBrowserSessions(&record)
 	}
+	harnesses := cfg.sweepConversations(&record)
+	cfg.removeGateMoveLeftovers(&record)
 	cfg.trimCaches(ctx, ok, &record)
 	cfg.stopServices(ctx, &record)
 	cfg.sweepProcesses(ctx, &record)
@@ -184,6 +206,7 @@ func Sweep(ctx context.Context, cfg Config) Record {
 		metas = append(metas, task.Meta)
 	}
 	record.Buckets = Measure(cfg.Home, metas, cfg.VerificationStore)
+	record.Buckets.Harnesses = harnesses
 	if len(cfg.GateHomes) > 0 {
 		record.Gate = MeasureGate(cfg.GateHomes)
 		if cfg.GateRoot != "" {

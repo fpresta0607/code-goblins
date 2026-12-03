@@ -426,6 +426,19 @@ func renderStorage(out *writer, report Report) {
 		out.row("the gate's home", "not measured yet; the janitor's hourly sweep measures it")
 	} else {
 		out.row("the gate's home at "+strings.Join(sweep.Gate.Folders, " and ")+", as the janitor measured it at "+stamp(sweep.Time), Bytes(sweep.Gate.Bytes))
+		for _, part := range sortedKeys(sweep.Gate.Parts) {
+			out.row("the gate's home: "+text(part), Bytes(sweep.Gate.Parts[part]))
+		}
+	}
+	// Each harness keeps its data outside the home too, conversations among
+	// it, and the janitor keeps the fleet's conversations to
+	// conversation_days.
+	if sweep != nil {
+		for _, harness := range sortedKeys(sweep.Buckets.Harnesses) {
+			data := sweep.Buckets.Harnesses[harness]
+			out.row(text(harness)+"'s data at "+text(data.Folder)+", as the janitor measured it at "+stamp(sweep.Time), Bytes(data.Bytes))
+			out.row(text(harness)+"'s conversations held in the fleet's working folders", Bytes(data.Conversations))
+		}
 	}
 	out.row("Docker's share", Bytes(report.Headroom.DockerTotal()))
 	out.line("")
@@ -450,6 +463,14 @@ func renderStorage(out *writer, report Report) {
 		out.line("Some of the gate's home could not be read, so it holds at least the size shown.")
 		out.line("")
 	}
+	if sweep != nil {
+		for _, harness := range sortedKeys(sweep.Buckets.Harnesses) {
+			if sweep.Buckets.Harnesses[harness].IsIncomplete {
+				out.line("Some of " + text(harness) + "'s data could not be read, so it, and the fleet's conversations among it, hold at least the size shown.")
+				out.line("")
+			}
+		}
+	}
 	if filing := report.Filing; filing == nil {
 		out.line("The home's data has not been filed yet; the supervisor files a laid-out home's data every ten minutes.")
 	} else {
@@ -466,6 +487,13 @@ func renderStorage(out *writer, report Report) {
 	record := report.Janitor
 	out.line(fmt.Sprintf("The janitor last swept at %s: removed %d item(s), freeing %s; kept %d it must not touch; %d stray item(s) reported.",
 		record.Time.Format(time.RFC3339), len(record.Removed), Bytes(record.Freed()), len(record.Kept), len(record.Strays)))
+	freed := map[string]int64{}
+	for _, item := range record.Removed {
+		freed[item.Kind] += item.Bytes
+	}
+	for _, kind := range sortedKeys(freed) {
+		out.line("- freed from " + text(kind) + ": " + Bytes(freed[kind]))
+	}
 	for _, stray := range record.Strays {
 		out.line("- stray: " + text(stray.Path) + " (" + text(stray.Detail) + ")")
 	}
@@ -486,7 +514,7 @@ func renderStorage(out *writer, report Report) {
 	}
 }
 
-func sortedKeys(group map[string]int64) []string {
+func sortedKeys[V any](group map[string]V) []string {
 	keys := make([]string, 0, len(group))
 	for key := range group {
 		keys = append(keys, key)

@@ -87,7 +87,7 @@ func resumeLane(h home.Home, runtime commandRuntime, meta state.TaskMeta, briefP
 	if err != nil {
 		return recorded, "", fmt.Errorf("%s, and its brief cannot be routed: %w", cannot, err)
 	}
-	assessment := routing.Classify(string(brief))
+	assessment, _ := classifyBrief(h, inputs.Decide, meta.ID, string(brief))
 	if meta.Parent != "" && assessment.IsVerification {
 		parent, err := state.ReadTaskMeta(h.State, meta.Parent)
 		if err != nil || parent.Model == "" || parent.Model == "default" {

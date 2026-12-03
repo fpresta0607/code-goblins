@@ -188,12 +188,14 @@ func TestAnArchivedBriefIsNotAnUndispatchedTask(t *testing.T) {
 // scheduler nor the board's Start starts it on this PC.
 func TestATaskPlacedOnAnotherMachineIsNotQueuedHere(t *testing.T) {
 	for name, c := range map[string]struct {
-		backlog string
-		isTaken bool
+		backlog    string
+		isTaken    bool
+		isFinished bool
 	}{
 		"a brief placed on another machine":       {},
 		"a backlog row placed on another machine": {backlog: "## Queued\n- **task** - Runs elsewhere (repo: project)\n"},
 		"a brief this home took from its board":   {isTaken: true},
+		"a task that finished on another machine": {isFinished: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -206,9 +208,12 @@ func TestATaskPlacedOnAnotherMachineIsNotQueuedHere(t *testing.T) {
 				t.Fatalf("before it is placed the task is not queued: %v", err)
 			}
 			link := fleetlink.Dir(h.State)
-			if c.isTaken {
+			switch {
+			case c.isTaken:
 				writeFileAt(t, filepath.Join(link, "took", "task.json"), `{"placed_at":"2026-12-01T18:00:00Z"}`)
-			} else {
+			case c.isFinished:
+				writeFileAt(t, filepath.Join(link, "finished", "task.json"), `{"id":"task","machine":"desk","state":"finished"}`)
+			default:
 				writeFileAt(t, filepath.Join(link, "machines", "desk.json"), `{"name":"desk","host":"desk.example.ts.net"}`)
 				if err := (&fleetlink.Board{Dir: link}).Place(fleetlink.Placement{ID: "task", Machine: "desk", Project: "project"}); err != nil {
 					t.Fatal(err)

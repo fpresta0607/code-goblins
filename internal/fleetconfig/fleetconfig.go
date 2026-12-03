@@ -53,8 +53,9 @@ type Settings struct {
 	// scratch folder past which its live goblin is told, once, to clear what
 	// it can rebuild.
 	GoblinDiskGB float64 `json:"goblin_disk_gb"`
-	// TempPatterns name the folders in the machine's temporary folder the
-	// fleet's tests and tools leave behind, as filepath.Match patterns.
+	// TempPatterns name the folders the fleet's tests and tools leave behind
+	// in the machine's temporary folder, scratch\.tmp and the gate's tmp, as
+	// filepath.Match patterns.
 	TempPatterns []string `json:"temp_patterns"`
 	// CheckForUpdates lets the board look for a newer release of Code
 	// Goblins when it starts and every few hours; false turns the look off.
@@ -78,6 +79,10 @@ type Settings struct {
 	// StaleWorkDays is the days a paused task or a held backlog row may go
 	// without activity before the work review calls it stale.
 	StaleWorkDays int `json:"stale_work_days"`
+	// ConversationDays is the days nothing may be written in a harness's
+	// conversations held in a working folder of the fleet's before the
+	// janitor removes them, once no live or paused task holds that folder.
+	ConversationDays int `json:"conversation_days"`
 	// ClaudeAccounts are the Claude accounts goblins run on, each signed in
 	// to a Claude Code folder of its own, each with its own week, which
 	// keeps the claude floor back (#3032). A home that names none runs every
@@ -171,9 +176,10 @@ func Defaults() Settings {
 		// The leaks the CEO removed by hand on 2026-10-02: Go test homes,
 		// Go's own build folders, goblins fixtures, Playwright and Chrome
 		// profiles, audit runs and PrecisionDocs test homes.
-		TempPatterns:    []string{"Test*", "go-build*", "ceo-*", "playwright*", "scoped_dir*", "fallow-audit*", "pd-*"},
-		CheckForUpdates: true,
-		StaleWorkDays:   7,
+		TempPatterns:     []string{"Test*", "go-build*", "ceo-*", "playwright*", "scoped_dir*", "fallow-audit*", "pd-*"},
+		CheckForUpdates:  true,
+		StaleWorkDays:    7,
+		ConversationDays: 7,
 	}
 }
 
@@ -278,6 +284,9 @@ func parse(data []byte) (Settings, error) {
 	}
 	if settings.StaleWorkDays < 1 {
 		return Settings{}, errors.New("stale_work_days must be at least 1")
+	}
+	if settings.ConversationDays < 1 {
+		return Settings{}, errors.New("conversation_days must be at least 1")
 	}
 	for _, pattern := range settings.TempPatterns {
 		if _, err := filepath.Match(pattern, ""); err != nil || pattern == "" || pattern == "*" || filepath.Base(pattern) != pattern {

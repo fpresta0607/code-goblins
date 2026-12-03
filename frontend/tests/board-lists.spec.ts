@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "./site";
 
 // The board the Overlord looked at on 2026-10-02: 19 queued tasks, 11 goblins
-// in progress and 20 completed, here with 12 paused under In progress. In
-// progress shows every goblin at once and never pages; Tasks, Paused and
+// in progress and 20 completed, here with 12 paused waiting in Tasks. In
+// progress shows every goblin at once and never pages; Tasks, Waiting and
 // Completed page, and a page of Tasks is a real portion of the list. A card can
 // be dragged to any place in its list: the board scrolls under a card held at
 // its edge, and a card held over a page arrow turns the page.
@@ -42,7 +42,7 @@ async function open(page: Page, posted: Posted[] = [], tasks = [...QUEUED, ...WO
 }
 
 const column = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
-// The working goblins' list, above the Paused group In progress also holds.
+// The working goblins' list.
 const working = (page: Page) => column(page, "In progress").locator(".task-cards.ranked").first();
 const ranked = (list: Locator) => list.locator("[data-sort-id]").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-sort-id")));
 // The cards a pager says its page shows, such as 6 and 10 for 6–10 of 19.
@@ -79,14 +79,14 @@ for (const [layout, width] of [["side by side", 2400], ["stacked", 1000]] as con
       await expect(progress.locator(":scope > .pager")).toHaveCount(0);
     });
 
-    test("a page of Tasks holds at least five cards, and Tasks, Paused and Completed keep their pagers", async ({ page }) => {
+    test("a page of Tasks holds at least five cards, and Tasks, Waiting and Completed keep their pagers", async ({ page }) => {
       await open(page);
-      const tasks = column(page, "Tasks");
+      const tasks = column(page, "Up next");
       const shown = await paged(tasks.locator(".pager"));
       expect(shown.first).toBe(1);
       expect(shown.last).toBeGreaterThanOrEqual(5);
       expect(await ranked(tasks)).toEqual(ids(QUEUED).slice(0, shown.last));
-      await expect(column(page, "Paused").locator(".pager")).toContainText("of 12");
+      await expect(column(page, "Waiting").locator(".pager")).toContainText("of 12");
       await expect(column(page, "Completed").locator(".pager")).toContainText("of 20");
     });
 
@@ -110,7 +110,7 @@ for (const [layout, width] of [["side by side", 2400], ["stacked", 1000]] as con
     test("a queued card held over the next-page arrow turns the page, and a drop there saves its new place", async ({ page }) => {
       const posted: Posted[] = [];
       await open(page, posted);
-      const tasks = column(page, "Tasks"), pager = tasks.locator(".pager"), next = tasks.getByRole("button", { name: "Next cards", exact: true });
+      const tasks = column(page, "Up next"), pager = tasks.locator(".pager"), next = tasks.getByRole("button", { name: "Next cards", exact: true });
       const at = await grab(page, tasks.locator("[data-sort-id='queued-2']"));
       // The arrow is under the list, so the card is held at the board's bottom
       // edge until the board has scrolled the arrow well into view.

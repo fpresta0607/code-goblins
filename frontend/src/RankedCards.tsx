@@ -14,13 +14,13 @@ import { ClickFeedback, useClickFeedback } from "./click-feedback";
 // A board list whose order is its priority, top first: a number on each card
 // shows its place and stays in sight on hover, focus and drag. Dropping a card
 // saves the order with the supervisor, Tasks as backlog.md's Queued order and
-// In progress and Paused together as the CEO's attention order, and shows it
+// In progress and Waiting together as the CEO's attention order, and shows it
 // until the snapshot agrees; a refused order goes back and says why for a
 // moment. In progress shows every goblin's card at once and the board
-// scrolls; Tasks and Paused past ten cards show a page at a time: a drag
+// scrolls; Up next and Waiting past ten cards show a page at a time: a drag
 // places a card within its page, a card held over a page arrow turns the page
 // and goes with it, and a keyboard move past the page's edge carries the page
-// with the card. Paused shows no numbers and keeps the order its goblins
+// with the card. Waiting shows no numbers and keeps the order its goblins
 // resume in (resumeOrder), so arrange puts a drop back in that order, and a
 // drop that order undoes goes back and says so. saves is the whole order a
 // drop saves, given this list's, and shownRef holds the order the list shows

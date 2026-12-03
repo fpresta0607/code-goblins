@@ -3,6 +3,7 @@
 `goblins gate tests-kept`
 
 The check a no-mistakes repository gate runs from its run worktree: exits 1, listing each one, when the pipeline's own fix commits (subject `no-mistakes(<step>): ...`) deleted a test file, removed a test that HEAD no longer has anywhere, or added a skip, so the run parks with an ask-user finding instead of a test disappearing unseen; approve accepts it, fix restores it.
+A test HEAD still runs under its name is not removed, whether it is declared there or named by a whole string literal in code as a subtest or a table row names the test it runs, so a fix that folds a test into a table under the same name passes, while a name left only inside a longer string or quoted in a comment is still reported (#3169).
 Skips are judged by code tokens, so skip text inside a string or comment literal (a checker's own test fixture, say) is never a skip, while a real skip that shares its line with such a string still is.
 Skips are counted, not matched: per test file, the lines that skip or narrow tests each gate commit's own diff added minus those it removed are summed, following a rename, and a file whose sum is positive while HEAD still has skip lines gate commits added in it is reported with those lines, because the gate's own fixer is the adversary and a later gate commit can reword a skip an earlier one added or move its file.
 A goblin's own commits and merges (so main's changes) are its author's call and are never read.

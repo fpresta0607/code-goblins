@@ -7,8 +7,9 @@ import { WorkspaceDetails } from "./WorkspaceDetails";
 import { ownsTaskSession } from "./lineageTree";
 import type { ReviewControls } from "./review";
 import { QueuedTasks } from "./QueuedTasks";
+import { ScheduleList } from "./schedule-list";
 import type { CardStarter } from "./useStart";
-import { queuedTasks } from "./workflow";
+import { taskGroup } from "./task-placement";
 import { TaskControls } from "./task-controls";
 import { CloudHandoffDetails } from "./cloud-handoff-details";
 import { LifecycleDetails } from "./lifecycle-details";
@@ -36,7 +37,7 @@ export type PanelView = "terminal" | "task" | "screen";
 // takes the keyboard as it opens when a chat row opened it (shouldFocusScreen).
 // A queued task's panel has the same Start as its card, the board's one
 // Start (the Overlord, 2026-10-08: "why no run button when it says play in
-// panel"). The CEO's Task view also lists every queued task, as the Tasks column does,
+// panel"). The CEO's Task view also lists every queued task, as the Tasks column does, with the schedule list while no board shows it (#3119),
 // and says which conversation it could not resume when it came back; its
 // Restart is in its header. isBoardShown says the board's Tasks column is on
 // screen beside the panel, which then holds the machine meters, so the list
@@ -79,9 +80,10 @@ export function GoblinPanel({ task, node, child, snapshot, connected, reviews, v
     </div>}
     {!task?.archived && owner ? <TaskView task={task} snapshot={snapshot} connected={connected} reviews={reviews} log={{ open: isLogOpen, onOpenChange: setLogOpen }} now={now} onConnectors={onConnectors} /> : <div className="panel-content">
       {!task && !node && snapshot.ceo_conversation_left && <p className="ceo-conversation-left">{linkedText(snapshot.ceo_conversation_left)}</p>}
-      <WorkspaceDetails task={task} node={node} snapshot={snapshot} connected={connected} onConnectors={onConnectors} />
-      {!task && !node && (!isBoardShown || queuedTasks(snapshot).length > 0) && <section className="ceo-queue" aria-label="Queued tasks">
+      {(task || node) && <WorkspaceDetails task={task} node={node} snapshot={snapshot} onConnectors={onConnectors} />}
+      {!task && !node && (!isBoardShown || snapshot.tasks.some((queued) => taskGroup(queued, now) === "Up next")) && <section className="ceo-queue" aria-label="Queued tasks">
         <QueuedTasks snapshot={snapshot} now={now} presentations={presentations} hasMeters={!isBoardShown} onSelect={onOpenTask} />
+        {!isBoardShown && <ScheduleList snapshot={snapshot} now={now} onSelect={onOpenTask} />}
       </section>}
     </div>}
   </>;

@@ -290,9 +290,7 @@ An armed codex runs `goblins codex-guard`, which prints one line that says why, 
 A task the Overlord authorizes to spend credits, which `goblins auth grant <id> --codex-credits` records, is never armed.
 A terminal started from a guarded one, as a rig's scratch goblin or scratch CEO is, keeps the guard it was started under behind its own, which `GOBLINS_CODEX_GUARD` names.
 The guard holds against a goblin that starts `codex` by name; one that names the program's path or builds a PATH of its own passes it.
-The board shows each paused card's reason and what resumes it in place of Paused, Next on the card the free-slot order takes first (a production defect says it jumps the queue), and a stall line on a live card past 20 minutes without progress; a CI or deploy wait names the repository's median measured run.
-The board's Paused section holds only goblins whose terminals were stopped for memory, by a `memory` pause or his own Pause, and a goblin paused to wait on anything else stays in In progress with its wait as its status.
-A goblin paused until its own pull request merges, or until its CI run on that pull request finishes, reads its pull request's test until its train has landed it, Testing then Landed or what failed, with the same link as its [merge train](delivery.md#merge-trains)'s card, or its own CI's state with that run's link.
+Where each task sits on the board and what its card reads, a paused card's pause and what resumes it, Next on the card the free-slot order takes first and a stall line on a live card, is the board's to say: [Board and orchestration](../native-board.md#board-and-orchestration).
 The supervisor raises one `progress_stalled` check wake after 20 minutes without a new commit, push, change in its gate run, changed status report, new output on the goblin's screen, transcript write or processor use by its own processes, resets it on any of them, and suppresses it during intentional pauses.
 So a goblin inside one long tool call whose child uses the processor, or whose screen fills with output, is working, and one whose screen, transcript and processes all stay still is raised once, then again only after such progress has come and stopped again.
 A goblin waiting by design, on a sub-agent, background shell or monitor its harness records open or on a run of its own in the machine's heavy line, is raised only once that wait has shown nothing new for the busy budget (one hour), and the wake then names the wait.
@@ -386,6 +384,12 @@ Narrow or mechanical work uses `mechanical`, search and reading use `scout`, and
 A lane named for another class takes that class.
 High risk, architecture, migration, security, deep complexity and repeated attempts use `escalate_to`, even for a scout.
 Constraints, verification, credentials and delivery boilerplate are excluded from the classifier.
+The table's `decide` block names the small model [goblins decide](../commands/decide.md) asks which kind of task a brief asks for, and is off until it names a model and the environment variable of the user's own key.
+While it is on, a routed spawn, `goblins route` and a resume's reroute ask it first, and its answer replaces the rules' class and the risk that goes with it, while the rules still read complexity and verification.
+The brief's Delivery kind decides as it does for the rules: a kind of scout is scout without asking, and a brief of any other kind takes no scout answer.
+An answer below its floor, or none, leaves the rules' class, and the route line's `class_by` ([goblins spawn](../commands/spawn.md)) says which chose it.
+The first question it gives no answer to puts one notice in your queue, and the rules route until it answers again, however many spawns fall back meanwhile.
+The supervisor's hold of a queued start at an allowance floor and the delivery mode's risk still read the rules alone, since they run on every fleet reading.
 The shipped default and escalation use Codex `gpt-6-astra` at `xhigh`, with `gpt-6-luna` at `medium` for small work.
 Pass `--harness`, `--model` or `--effort` only for the Supreme Overlord's stated preference.
 Explicit choices are recorded as such.

@@ -296,6 +296,13 @@ type Service struct {
 	history              []Task
 	revision             uint64
 	subscribers          map[chan struct{}]struct{}
+	// historyBegun counts the rebuilds of Completed begun, and historyDone is
+	// the count of the last one that finished. gone holds, for each task this
+	// home started for the board it works for whose record RemoteReports
+	// found gone, historyBegun when it first found it gone, until it says
+	// the task finished.
+	historyBegun, historyDone uint64
+	gone                      map[string]uint64
 	// pullRequests is what GitHub last said about each finished task's pull
 	// request the history shows; only keepHistory touches it.
 	pullRequests map[string]pullRequestState
@@ -395,6 +402,9 @@ type Service struct {
 	runRequests sync.Mutex
 	// pushMu guards the app badge's push keys and apps (pushFile).
 	pushMu sync.Mutex
+	// remoteCards keeps one reading of the cards that tasks on other
+	// machines raised from overwriting a newer one (ingestRemoteCards).
+	remoteCards sync.Mutex
 	// ordering saves one list order at a time.
 	ordering sync.Mutex
 	// allowanceRenewed carries, without blocking its sender, that an allowance
@@ -971,7 +981,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 	reconcileErr := errors.Join(ingestErr, followErr, s.Store.wakeForAFillingInbox(), s.Store.ingestQuestions())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestAnswers())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestActivity())
-	reconcileErr = errors.Join(reconcileErr, s.Store.ingestReviews())
+	reconcileErr = errors.Join(reconcileErr, s.Store.ingestReviews(), s.ingestRemoteCards())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestGoblinRuns())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestHookFailures())
 	reconcileErr = errors.Join(reconcileErr, s.ingestCredentialRequests())
@@ -1158,11 +1168,18 @@ func deliveredPR(lines []string, generation string) string {
 	return pr
 }
 
-// refreshHistory rebuilds the Completed column: finished tasks, the pull
-// requests merged into fleet repositories, and what GitHub says of the
-// finished tasks' other pull requests.
+// refreshHistory rebuilds the Completed column: finished tasks, those that
+// finished on the machines that work for this board, the pull requests
+// merged into fleet repositories, and what GitHub says of the finished
+// tasks' other pull requests.
 func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
+	s.mu.Lock()
+	s.historyBegun++
+	rebuild := s.historyBegun
+	s.mu.Unlock()
 	history := finishedTasks(s.Store.Home, &s.historyReads, now)
+	elsewhere, elsewhereErr := s.finishedElsewhere(now)
+	history = append(history, elsewhere...)
 	for id, evaluation := range s.Store.Snapshot().Tasks {
 		reported := s.reportedDone(id)
 		if evaluation.Phase != "done" && evaluation.Phase != "merged" && reported == "" {
@@ -1183,15 +1200,16 @@ func (s *Service) refreshHistory(ctx context.Context, now time.Time) error {
 			history = append(history, Task{ID: id, Title: meta.Title, Project: filepath.Base(meta.Project), Evaluation: evaluation})
 		}
 	}
-	var err error
+	err := elsewhereErr
 	if s.Options.MergedPRs != nil {
-		var merged []MergedPR
-		merged, err = s.Options.MergedPRs(ctx, now.Add(-historyWindow))
+		merged, mergedErr := s.Options.MergedPRs(ctx, now.Add(-historyWindow))
 		history = withMergedPRs(history, merged)
+		err = errors.Join(err, mergedErr)
 	}
 	err = errors.Join(err, s.withPullRequestStates(ctx, history, now))
 	s.mu.Lock()
-	s.history = history
+	s.history, s.historyDone = history, rebuild
+	s.revision++
 	s.mu.Unlock()
 	return err
 }
@@ -2365,7 +2383,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 				task.Archived = true
 			}
 			// A pause that failed while its goblin ran took effect once its
-			// terminal ended: the goblin is paused, in the Paused section
+			// terminal ended: the goblin is paused, waiting in Tasks
 			// (the Overlord, 2026-10-08, of Shirley's card).
 			if pauseTookHold(s.Store.Home.State, task.Backend, record) {
 				task.Phase, task.Reason, task.At = "paused", record.Reason, record.Updated

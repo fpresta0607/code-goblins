@@ -14,6 +14,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/gatehome"
+	"github.com/fpresta0607/code-goblins/internal/harnessmap"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/janitor"
@@ -138,8 +139,12 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 		legacy = filepath.Dir(goTmp)
 	}
 	browserSessions := ""
+	var harnesses []janitor.HarnessHome
 	if profile, err := os.UserHomeDir(); err == nil {
 		browserSessions = filepath.Join(profile, ".chrome-devtools-axi", "sessions")
+		for _, root := range harnessmap.Find(os.Getenv, profile).Roots {
+			harnesses = append(harnesses, janitor.HarnessHome{Harness: root.Harness, Path: root.Path})
+		}
 	}
 	// A store whose folder cannot be named is measured as not named.
 	verificationStore, _ := verify.StoreDir()
@@ -147,18 +152,23 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 	// Drive, where a home moved there by hand keeps its repositories behind
 	// junctions the measure does not follow.
 	var gateHomes []string
-	gateRoot := ""
+	gateRoot, gateTemp := "", ""
 	if gate, err := gatehome.Root(); err == nil {
 		gateHomes = append(gateHomes, gate)
 		if _, err := os.Stat(gate); err == nil {
 			gateRoot = gate
 		}
+		gateTemp = filepath.Join(gate, "tmp")
 	}
 	if cfg.Home.DevDrive != "" {
 		target := gatehome.Target(cfg.Home.DevDrive)
 		if _, err := os.Stat(target); err == nil && !slices.ContainsFunc(gateHomes, func(gate string) bool { return fsx.EqualPath(gate, target) }) {
 			gateHomes = append(gateHomes, target)
 		}
+	}
+	var gateWorktrees []string
+	for _, gate := range gateHomes {
+		gateWorktrees = append(gateWorktrees, filepath.Join(gate, "worktrees"))
 	}
 	// Free disk that cannot be read is not taken as under the clean mark.
 	isTight := false
@@ -178,6 +188,7 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 		Settings:     settings,
 		Inventory:    inv,
 		TempDir:      os.TempDir(),
+		GateTemp:     gateTemp,
 		LegacyGoTmp:  legacy,
 		ProjectsRoot: projects,
 		SelfPID:      os.Getpid(),
@@ -202,6 +213,8 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 		VerificationStore: verificationStore,
 		GateHomes:         gateHomes,
 		GateRoot:          gateRoot,
+		GateWorktrees:     gateWorktrees,
+		Harnesses:         harnesses,
 	})
 	if err := janitor.WriteRecord(cfg.Home.State, record); err != nil {
 		return
