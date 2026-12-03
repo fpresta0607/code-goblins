@@ -49,10 +49,11 @@ func homeLink(h home.Home, self func(context.Context) (remoteaccess.Self, error)
 // that work for it, and this home with the board it works for: gate hands
 // their calls to service's side of the link, and worker beats to the board
 // this home works for, telling it how the tasks it started for it stand as
-// service reads them, until ctx ends.
+// service reads them and handing service the Overlord's replies to their
+// cards, until ctx ends.
 func serveLink(ctx context.Context, service *supervisor.Service, worker *fleetlink.Worker, gate *remoteaccess.Gate, say func(string)) {
 	gate.Link = service.Options.Link
-	worker.Report = service.RemoteReports
+	worker.Report, worker.Reply = service.RemoteReports, service.TakeReply
 	go worker.Run(ctx, say)
 }
 
