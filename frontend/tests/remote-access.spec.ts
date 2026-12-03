@@ -281,6 +281,102 @@ test("a board with no machine paired lists none", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Machines that work for this board" })).toHaveCount(0);
 });
 
+// #3314: on this PC, Devices adds a machine of his by the address he signs
+// in to it with over SSH, with no visit there: Add runs goblins link add in
+// a terminal of its own under the list, never as a Command Center card.
+const ADD = { id: "machine-add-1", identity: "m".repeat(64), title: "Add desk to this board", shell: "powershell", command: "goblins link add", cwd: "C:\\home", machine_add: "you@desk.example.ts.net", created_at: "2026-12-03T12:00:00Z" };
+const HOST_KEY_CHANGED = "desk stops here: its SSH host key changed since this board pinned it. If you changed that key yourself, add it again with --new-host-key";
+
+// openAdd opens Devices on this PC with the board's Add played by answer,
+// which by default starts a run of its own for each press, the first being
+// ADD, and keeps each body Add sends.
+async function openAdd(page: Page, answer: (count: number) => { status: number; json: unknown } = (count) => ({ status: 200, json: { run_id: "machine-add-" + count } })) {
+  const opened = await open(page, ON);
+  const adds: unknown[] = [];
+  await page.route("**/api/link/add", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-ceo-token"]).toBe("fixture");
+    adds.push(route.request().postDataJSON());
+    return route.fulfill(answer(adds.length));
+  });
+  await page.routeWebSocket("**/api/terminal/native?*", (socket) => {
+    socket.send(JSON.stringify({ type: "history", bytes: 0 }));
+    socket.send(Buffer.from("desk runs no Code Goblins, so this home's build goes there first.\r\n"));
+  });
+  const section = page.getByRole("region", { name: "Add a machine" });
+  return { ...opened, adds, section, address: section.getByRole("textbox", { name: "SSH address of the machine to add" }), press: section.getByRole("button", { name: "Add machine" }) };
+}
+
+test("on this PC, Add adds a machine by its SSH address in its own terminal under the list, and clears the field once it succeeds", async ({ page }) => {
+  // Arrange
+  const { adds, push, section, address, press } = await openAdd(page);
+  await expect(press).toBeDisabled();
+
+  // Act: he types its address and presses Add, and the supervisor starts its terminal.
+  await address.fill("you@desk");
+  await press.click();
+  await push({ revision: 2, runs: [{ ...ADD, state: "running", terminal: true }] });
+
+  // Assert: its terminal is in the section, and nothing waits on him.
+  await expect(section.getByRole("region", { name: "Terminal of Add desk to this board" })).toBeVisible();
+  await expect(press).toBeDisabled();
+  expect(adds).toEqual([{ address: "you@desk", new_host_key: false }]);
+  await expect(page.locator(".run-card")).toHaveCount(0);
+
+  // Act: the add ends.
+  await push({ revision: 3, runs: [{ ...ADD, state: "succeeded", terminal: false, exit_code: 0, output: "desk works for this board now. Settings lists it under Devices." }] });
+
+  // Assert
+  await expect(section.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
+  await expect(address).toHaveValue("");
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  await expect(section.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("an add that fails says why, keeps the address, and offers to take the machine's new host key, which the next Add sends", async ({ page }) => {
+  // Arrange: an add that ran and stopped at a changed host key.
+  const { adds, push, section, address, press } = await openAdd(page);
+  await address.fill("you@desk");
+  await press.click();
+  await push({ revision: 2, runs: [{ ...ADD, state: "running", terminal: true }] });
+  await push({ revision: 3, runs: [{ ...ADD, state: "failed", terminal: false, exit_code: 1, output: HOST_KEY_CHANGED }] });
+  await expect(section.getByRole("alert")).toHaveText("Failed: " + HOST_KEY_CHANGED);
+  await expect(address).toHaveValue("you@desk");
+
+  // Act: he takes its new host key and adds it again.
+  await section.getByRole("checkbox", { name: "I changed its host key myself, so take its new one" }).check();
+  await press.click();
+
+  // Assert
+  await expect.poll(() => adds).toEqual([{ address: "you@desk", new_host_key: false }, { address: "you@desk", new_host_key: true }]);
+  await expect(section.getByRole("alert")).toHaveCount(0);
+});
+
+test("an add the board refuses says why and starts nothing", async ({ page }) => {
+  // Arrange
+  const refusal = "stranger is not one of your own machines online on this PC's tailnet, untagged: sign it in to Tailscale with your account, then add it by its name there";
+  const { section, address, press } = await openAdd(page, () => ({ status: 400, json: { error: refusal } }));
+
+  // Act
+  await address.fill("you@stranger");
+  await press.click();
+
+  // Assert
+  await expect(section.getByRole("alert")).toHaveText(refusal);
+  await expect(press).toBeEnabled();
+  await expect(section.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
+  await expect(section.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("a phone on the private board is offered no Add, since only this PC's SSH reaches a machine", async ({ page }) => {
+  // Act
+  const { panel } = await open(page, ON, { origin: URL });
+
+  // Assert
+  await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Add a machine" })).toHaveCount(0);
+});
+
 test("settings that cannot be read leave the switch off with an amber mark that says so", async ({ page }) => {
   // Arrange and act
   const { panel } = await open(page, { enabled: false, ready: false, scrawl: false, attention: "settings", issue: "remote access settings cannot be read; run goblins remote off to revoke access" });

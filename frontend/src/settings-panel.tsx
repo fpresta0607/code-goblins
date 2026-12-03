@@ -4,6 +4,7 @@ import { CeoSettings } from "./ceo-settings";
 import { ChatStyleSetting } from "./chat-style-setting";
 import { ConnectorsPage } from "./connectors-page";
 import { Icon } from "./Icon";
+import { MachineAdd } from "./machine-add";
 import { RemoteAccessSetting } from "./remote-access-setting";
 import type { Snapshot } from "./types";
 import { WorkerMachines } from "./worker-machines";
@@ -67,6 +68,7 @@ export function SettingsPanel({ snapshot, connected, canTour, tab, onTab, onClos
         : <>
           <RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
           <WorkerMachines />
+          <MachineAdd instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
         </>}
       </div>)}
     </div>
