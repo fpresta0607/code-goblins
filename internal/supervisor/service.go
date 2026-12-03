@@ -1897,6 +1897,12 @@ type Snapshot struct {
 	// terminal up for a new one. The board then shows no first-run page and
 	// no registration problem: it says the CEO is closed and offers Reopen.
 	CEOClosed bool `json:"ceo_closed"`
+	// CEOOpening says a start of the CEO is under way while none runs yet:
+	// the comeback's after a restart, or one that holds the CEO's launch
+	// lock, as Reopen, the desktop window and goblins do. The board then
+	// says the CEO is coming back and offers no Reopen, which would only
+	// wait for that start (#3207).
+	CEOOpening bool `json:"ceo_opening"`
 	// CEOTerminal names the native terminal the board shows the CEO in (see
 	// ceoState), and is empty while the CEO runs in Herdr or not at all.
 	CEOTerminal string `json:"ceo_terminal"`
@@ -2031,6 +2037,11 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	ceo := readCEOState(s.Store.Home.State)
 	out.CEOTerminal, out.CEORuns, out.CEOStarting, out.CEOClosed, out.CEOHarness, out.CEOSession = ceo.terminal, ceo.registered || ceo.starting, ceo.starting, ceo.closed, ceo.harness, ceo.session
+	s.starts.Lock()
+	isCEOComingBack := s.isCEOComingBack
+	s.starts.Unlock()
+	launcher, launcherErr := lock.ReadNamed(s.Store.Home.State, CEOLaunchLock)
+	out.CEOOpening = !out.CEORuns && (isCEOComingBack || launcherErr == nil && launcher.VerifiedAlive())
 	if engine, err := s.ceoEngine(); err == nil {
 		out.CEOEngine = &engine
 	} else if !errors.Is(err, os.ErrNotExist) {

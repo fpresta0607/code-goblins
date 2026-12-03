@@ -1154,6 +1154,82 @@ func TestAnExitedCEOIsSaidClosedByTheReadThatFindsItGone(t *testing.T) {
 	}
 }
 
+// A closed CEO that a start already brings back, the comeback's after a
+// restart or one that holds the CEO's launch lock as Reopen, the desktop
+// window and goblins do, is said to be opening, so the board offers no
+// second start of it (#3207). A lock its holder left behind when it ended
+// is no start, and neither is a closed CEO nothing brings back.
+func TestAClosedCEOThatAStartBringsBackIsSaidToBeOpening(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		isComingBack bool
+		launcher     string
+		isOpening    bool
+	}{
+		{name: "nothing brings it back"},
+		{name: "the comeback brings it back", isComingBack: true, isOpening: true},
+		{name: "a live start holds its launch lock", launcher: "alive", isOpening: true},
+		{name: "an ended start left its launch lock", launcher: "ended"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			h, _ := nativeBoard(t, "direct")
+			stateDir := h.Service.Store.Home.State
+			h.Service.Options.CEO = &CEOConnection{State: stateDir}
+			hostname, err := os.Hostname()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ended := lock.Info{PID: 37680, OwnerPID: 37680, Start: time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC), Hostname: hostname}
+			exited, err := json.Marshal(primaryRegistration{Host: NativeCEOTerminal, Agent: "claude", Process: ended})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(stateDir, "primary.json"), exited, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			switch test.launcher {
+			case "alive":
+				if _, err := lock.AcquireExclusiveNamed(stateDir, CEOLaunchLock); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = lock.ReleaseExclusiveNamed(stateDir, CEOLaunchLock) })
+			case "ended":
+				left, err := json.Marshal(ended)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(stateDir, CEOLaunchLock), left, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.Service.isCEOComingBack = test.isComingBack
+
+			// Act
+			snapshot, err := h.Service.Snapshot()
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.CEORuns || !snapshot.CEOClosed || snapshot.CEOOpening != test.isOpening {
+				t.Errorf("runs %v, closed %v, opening %v, want closed and opening %v", snapshot.CEORuns, snapshot.CEOClosed, snapshot.CEOOpening, test.isOpening)
+			}
+			// The board reads the key, not the field.
+			sent, err := json.Marshal(snapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var board struct {
+				CEOOpening *bool `json:"ceo_opening"`
+			}
+			if err := json.Unmarshal(sent, &board); err != nil || board.CEOOpening == nil || *board.CEOOpening != test.isOpening {
+				t.Errorf("the board reads ceo_opening %v (error %v) from %s, want %v", board.CEOOpening, err, sent, test.isOpening)
+			}
+		})
+	}
+}
+
 // A CEO restarted in its terminal runs under a new host there. The snapshot
 // says when the host of the CEO's terminal started, so the board opens its
 // view of the CEO again when that changes, as it does for a goblin's new
