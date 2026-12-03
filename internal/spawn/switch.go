@@ -280,6 +280,16 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	if err != nil {
 		return SwitchResult{}, fmt.Errorf("switch: plan the task's MCP configuration: %w; task %s was left running as it was", err, req.ID)
 	}
+	// The connectors are planned the same way, for the harness and the
+	// account the task starts on now, and written after the stop.
+	connectors, err := s.planConnectors(ctx, target.Harness, target.Account, userEnv, meta.MCPServers)
+	if err != nil {
+		return SwitchResult{}, fmt.Errorf("switch: %w; task %s was left running as it was", err, req.ID)
+	}
+	connectorConfig := ""
+	if connectors.config != nil {
+		connectorConfig = filepath.Join(meta.TaskTmp, connectorsConfigName)
+	}
 	// The new launch is built while the old harness still runs, so a model or
 	// an effort the new one refuses leaves the goblin as it was.
 	settings, err := s.goblinSettings(target.Harness)
@@ -310,6 +320,7 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 		Effort:          target.Effort,
 		PiExtensionPath: piExtension,
 		MCPConfig:       mcp.Config(meta.TaskTmp),
+		ConnectorConfig: connectorConfig,
 		Settings:        settings,
 		CodexMCPServers: codexServers,
 		CodexHooks:      codexHooks,
@@ -425,6 +436,12 @@ func (s Service) Switch(ctx context.Context, req SwitchRequest) (result SwitchRe
 	}
 	if len(mcp.Held) > 0 {
 		left += "\n" + mcpHeldLine(req.ID, mcp.Held)
+	}
+	if _, err := writeConnectors(meta.TaskTmp, connectors); err != nil {
+		return SwitchResult{}, fmt.Errorf("switch: %w\nthe native terminal now has no harness: %s was stopped and nothing was started. Work in %s is untouched; start one with `goblins switch %s --harness <h>`", err, from, worktreePath, req.ID)
+	}
+	for _, line := range connectors.lines(req.ID) {
+		left += "\n" + line
 	}
 
 	launchMeta := meta

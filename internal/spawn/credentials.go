@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/harness"
+	"github.com/fpresta0607/code-goblins/internal/harnessmap"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/worktree"
 )
@@ -119,18 +121,29 @@ func (s Service) goblinHasVariable(userEnv []string, credentials auth.Result) fu
 
 // undefinedServersLine says which of the named MCP servers the project's
 // .mcp.json does not define, and which it does, or nothing when it defines
-// them all. A name shaped like a credential value is counted and never
+// them all. A plugin's server, plugin:<plugin>:<server>, is defined instead
+// when a plugin installed on this PC defines it as a browser sign-in
+// connector. A name shaped like a credential value is counted and never
 // repeated: a brief names a server, never a value.
 func undefinedServersLine(project string, named []string) (string, error) {
 	defined, err := worktree.MCPServerNames(project)
 	if err != nil {
 		return "", err
 	}
-	var names []string
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve the owner's Claude Code folder: %w", err)
+	}
+	owner, _ := harnessmap.Find(os.Getenv, userHome).Harness(string(harness.Claude))
+	var names, connectors []string
 	valueShaped := 0
 	for _, name := range named {
 		switch {
 		case slices.Contains(defined, name):
+		case harness.IsClaudePluginServer(name):
+			if _, err := harness.ClaudePluginConnector(owner.Path, name); err != nil {
+				connectors = append(connectors, name)
+			}
 		case auth.SecretShape(name) != "":
 			valueShaped++
 		default:
@@ -140,14 +153,20 @@ func undefinedServersLine(project string, named []string) (string, error) {
 	if valueShaped > 0 {
 		names = append(names, fmt.Sprintf("%d shaped like a credential value, which a brief never holds", valueShaped))
 	}
-	if len(names) == 0 {
-		return "", nil
+	var lines []string
+	if len(connectors) > 0 {
+		lines = append(lines, "no plugin installed on this PC defines a browser sign-in connector named "+strings.Join(connectors, ", "))
 	}
-	line := auth.ProjectName(project) + "'s .mcp.json defines no server named " + strings.Join(names, ", ")
-	if len(defined) == 0 {
-		return line + ". It defines none, so there is none to name", nil
+	if len(names) > 0 {
+		line := auth.ProjectName(project) + "'s .mcp.json defines no server named " + strings.Join(names, ", ")
+		if len(defined) == 0 {
+			line += ". It defines none, so there is none to name"
+		} else {
+			line += ". It defines " + strings.Join(defined, ", ")
+		}
+		lines = append(lines, line)
 	}
-	return line + ". It defines " + strings.Join(defined, ", "), nil
+	return strings.Join(lines, ". "), nil
 }
 
 // mcpHeldLine says in one line which MCP servers a task's terminal was not
