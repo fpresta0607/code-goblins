@@ -4,37 +4,45 @@ import { clockText } from "./cards";
 import { HomeCeo } from "./home-ceo";
 import { taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
+import type { AfkToggleState } from "./useAfkToggle";
 import { isAtWork, personaFor, statusText, WAITING_ON_YOU } from "./workflow";
 import "./home.css";
+
+// Demon time's embers, each placed and timed by its place in home.css.
+const EMBERS = [1, 2, 3, 4, 5, 6];
 
 // Home's row over the conversation (#3053): the CEO at the top centre, and
 // the goblins at work, the ones the CEO's bar counts, either side of it as
 // their pictures with their first names. One whose wait is in his Command
 // Center has its name in amber, as its card reads Waiting on you, and a click
-// on any opens its panel on the Board. Under each name is its card's status
-// dot and words (#3203): Working with how long it has worked, by its card's
-// own clock, counting by the minute, or Waiting in amber, with no time, since
-// that clock counts from the goblin's start and would read a wait begun a
-// minute ago as an hour's, or whatever else its card reads.
-export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: number; onOpen: (task: Task, source: HTMLElement) => void }) {
+// on any opens its panel on the Board. Its card's status is a light in the
+// corner of its picture, with no words under its name (#3335), amber while it
+// waits on him, and its description says it (#3203): Working with how long it
+// has worked, by its card's own clock, counting by the minute, or whatever
+// else its card reads. A wait on him has no time, since that clock counts
+// from the goblin's start and would read a wait begun a minute ago as an
+// hour's. While AFK mode is on the crew is in demon time: the CEO and each
+// goblin glow red off their own edges and embers rise over them.
+export function HomeCrew({ snapshot, now, afkToggle, onOpen }: { snapshot: Snapshot; now: number; afkToggle: AfkToggleState; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
   const half = Math.ceil(crew.length / 2);
   const goblin = (task: Task) => {
     const status = taskStatus(task, snapshot);
     const isWaiting = status.text === WAITING_ON_YOU;
     const clock = clockText(task.since, now, "running");
-    const state = isWaiting ? "Waiting" : status.text === statusText("working") && clock && clock !== "just started" ? status.text + " " + clock : status.text;
+    const state = status.text === statusText("working") && clock && clock !== "just started" ? status.text + " " + clock : status.text;
     return <li key={task.id}>
       <button className={"home-goblin" + (isWaiting ? " waiting" : "")} aria-label={"Open " + goblinName(task) + (isWaiting ? ", waiting on you" : "")} aria-description={isWaiting ? undefined : state} data-tip={goblinName(task)} onClick={(event) => onOpen(task, event.currentTarget)}>
-        <Avatar persona={personaFor(task)} small />
+        <span className={"home-goblin-picture phase-" + status.phase}><Avatar persona={personaFor(task)} small /><span className="status-dot" /></span>
         <span>{task.goblin_name || goblinName(task)}</span>
-        <span className={"home-goblin-state phase-" + status.phase}><span className="status-dot" />{state}</span>
       </button>
     </li>;
   };
-  return <section className="home-crew" aria-label="The CEO and the goblins at work">
+  const isDemonTime = snapshot.afk.state === "on";
+  return <section className={"home-crew" + (isDemonTime ? " demon-time" : "")} aria-label="The CEO and the goblins at work">
     <ul className="home-side">{crew.slice(0, half).map(goblin)}</ul>
-    <HomeCeo snapshot={snapshot} />
+    <HomeCeo snapshot={snapshot} afkToggle={afkToggle} />
     <ul className="home-side">{crew.slice(half).map(goblin)}</ul>
+    {isDemonTime && <span className="home-embers" aria-hidden="true">{EMBERS.map((ember) => <span key={ember} />)}</span>}
   </section>;
 }
