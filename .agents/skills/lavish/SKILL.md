@@ -22,7 +22,7 @@ If it is empty, infer what to show from the conversation.
 - **A Scrawl page** when options, trade-offs, a report, a plan, a comparison, a diagram or a fleet-wide table justify a surface he can annotate.
   Scrawl is his name for the page `lavish-axi` serves, so call it Scrawl to him.
 - **Neither, and say so** when lavish-axi is missing, below its floor, or the upstream package: say once that visual review is unavailable, deliver the content as text, and carry on.
-  Never hold other work for an install; when he wants the visual version, ask consent to install the Code Goblins build with the command `goblins doctor` prints.
+  Never wait on a surface that cannot open or hold other work for an install; when he wants the visual version, ask consent to install the Code Goblins build with the command `goblins doctor` prints, then confirm with `goblins doctor`.
 
 ## Write it brief
 
@@ -48,13 +48,13 @@ A review of architecture, a flow, or how parts connect carries a figure, drawn t
 - Draw a flow as `flowchart TD` of its real steps, with each branch the code takes.
 - Keep a figure to about ten nodes; split a bigger system into an overview and a figure per part.
 
-Follow `lavish-axi playbook diagram`, and render every Mermaid figure with the theme-aware snippet `lavish-axi design` prints, never with your own `mermaid.initialize`, `%%{init}%%` line or `classDef` colours.
+Follow `lavish-axi playbook diagram`, except that the brief-page rules above win over its explain-from-zero sections, and render every Mermaid figure with the theme-aware snippet `lavish-axi design` prints, never with your own `mermaid.initialize`, `%%{init}%%` line or `classDef` colours.
 
 ## Workflow
 
-1. Write the page as HTML under `.lavish/` in the working directory, after reading `lavish-axi playbook` for the playbooks that match and `lavish-axi design` for the board look and its pattern markup.
+1. Write the page as HTML under `.lavish/` in the working directory, after reading `lavish-axi playbook <id>` for each playbook `lavish-axi playbook` lists that matches, and `lavish-axi design` for the board look and its pattern markup.
    Keep other assets beside the HTML under relative paths; only the two board stylesheets take a root-absolute path.
-2. Check it with `goblins page check <file>`, never in your own browser: it draws the page hidden at a desktop and a phone width, saves a picture of each to read as a file, and lists the layout issues he would see, exiting 1 while there are any.
+2. Check it with `goblins page check <file>`, never in your own browser: it draws the page hidden at a desktop and a phone width, saves a picture of each to read as a file, and lists the layout issues he would see, exiting 1 while there are any; fix them and check again before publishing.
 3. Publish it with `goblins review --id <stable-id> --title "<what to look at>" --lavish <file>`, adding `--task <your id>` from a goblin's terminal: the page opens without a browser and its link goes in the Command Center.
 4. Keep working: the supervisor polls the page, and what he sends reaches the CEO as a `review` wake, saved whole under `state/reviews/feedback/`.
    Never run `lavish-axi poll` yourself.
@@ -92,7 +92,7 @@ When the page asks him to pick, declare the question as data where the choices g
 
 - Two to four options, each the answer itself as a short phrase, never a bare letter, with `recommended` equal to one; a list of such objects asks several questions, each with its own `id`.
 - His pick reaches the CEO as the exact option text, or his words for Other; relay it to the goblin unchanged.
-- Never build your own answer form, notes box, dropdown or send button, and never ask the same thing again with `goblins question`: the page is the one place he answers.
+- Never build your own answer form, notes box, dropdown or send button, and never ask the same thing again with `goblins question`: the page is the one place he answers, and anything else he wants to say goes in Scrawl's conversation box or a comment on the page.
 
 ## A goblin's page
 
