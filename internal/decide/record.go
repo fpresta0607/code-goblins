@@ -22,8 +22,9 @@ type Record struct {
 	At    time.Time `json:"at"`
 	Use   string    `json:"use"`
 	Input string    `json:"input_sha256"`
-	// Item names a scoring set's item, or the task a spawn or a resume's
-	// reroute asked about.
+	// Item names a scoring set's item, the task a spawn or a resume's reroute
+	// asked about, or the issue goblins decide triage read, as
+	// owner/repository#number.
 	Item string `json:"item,omitempty"`
 	// Asked is the model asked, which Answer.Model may name more exactly.
 	Asked string `json:"asked"`

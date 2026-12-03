@@ -43,8 +43,9 @@ import vscodeLogo from "/assets/vscode.svg";
 // while an update of the CEO's harness waits, so the row keeps its room.
 // Retry update takes that line too, the CEO's or a goblin's, while the
 // conversation's terminal says its harness's update failed (failedUpdate,
-// #2956). So does why the Chat view's conversation is stale or its stream
-// cannot be kept (chatState), and a dropped connection is a quiet dot on the
+// #2956). So does why the Chat view's conversation is stale, its stream
+// cannot be kept or its CEO is away, or for a moment that it picked its
+// session up again (chatState, #3188), and a dropped connection is a quiet dot on the
 // picture, which takes no room, so nothing moves while it reconnects
 // (2026-10-28): neither is ever a notice over the conversation (#2438).
 // While the Chat view shows a conversation both styles can draw, the picture,
@@ -154,6 +155,6 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
       <QuitButton snapshot={snapshot} />
       {updateCheck}
     </div> : updateCheck && <div className="panel-header-line">{updateCheck}</div>}
-    {chatState?.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
+    {(chatState?.trouble || chatState?.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
   </>;
 }

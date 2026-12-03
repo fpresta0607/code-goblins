@@ -46,10 +46,16 @@ func (f conversationFixture) worktree(id string) string {
 	return filepath.Join(f.home.Worktrees(), "app", id)
 }
 
+// extra is a task's extra worktree, in another project than its worktree, so
+// no name its worktree gives covers it.
+func (f conversationFixture) extra(id string) string {
+	return filepath.Join(f.home.Worktrees(), "web", id)
+}
+
 // task is a task the home records, live or paused alike: its record is what
 // keeps its conversation, whether or not its worktree is still there.
 func (f conversationFixture) task(id string) reap.Task {
-	return reap.Task{ID: id, Meta: state.TaskMeta{ID: id, Worktree: f.worktree(id), Scratch: filepath.Join(f.home.Scratch(), id)}}
+	return reap.Task{ID: id, Meta: state.TaskMeta{ID: id, Worktree: f.worktree(id), Extras: []string{f.extra(id)}, Scratch: filepath.Join(f.home.Scratch(), id)}}
 }
 
 // conversation writes a conversation held in cwd for session, in the harness's
@@ -117,6 +123,8 @@ func TestSweepKeepsHarnessConversationsToTheFleetsRetention(t *testing.T) {
 		{name: "a finished task's, recent", cwd: func(f conversationFixture) string { return f.worktree("done-task") }, shouldGo: false},
 		{name: "a live or paused task's, old", cwd: func(f conversationFixture) string { return f.worktree("held-task") }, isOld: true, isLiveTask: true, shouldGo: false},
 		{name: "a live or paused task's, in a folder inside its worktree", cwd: func(f conversationFixture) string { return filepath.Join(f.worktree("held-task"), "frontend") }, isOld: true, isLiveTask: true, shouldGo: false},
+		{name: "a live or paused task's scratch, old", cwd: func(f conversationFixture) string { return filepath.Join(f.home.Scratch(), "held-task") }, isOld: true, isLiveTask: true, shouldGo: false},
+		{name: "a live or paused task's extra worktree, old", cwd: func(f conversationFixture) string { return f.extra("held-task") }, isOld: true, isLiveTask: true, shouldGo: false},
 		{name: "a gate run's whose checkout is still there", cwd: func(f conversationFixture) string { return filepath.Join(f.gateWorktrees, "a1", "run-2") }, isOld: true, isFolderMade: true, shouldGo: false},
 		{name: "a worktree no task records that is still there", cwd: func(f conversationFixture) string { return f.worktree("stray") }, isOld: true, isFolderMade: true, shouldGo: false},
 		{name: "the Overlord's own checkout", cwd: func(f conversationFixture) string { return f.project }, isOld: true, shouldGo: false},
@@ -201,25 +209,27 @@ func TestSweepRemovesNoConversationWhenWhatKeepsOneCannotBeRead(t *testing.T) {
 			cfg.Inventory.Tasks = append(cfg.Inventory.Tasks, reap.Task{ID: "../held-task", Meta: state.TaskMeta{ID: "../held-task", Worktree: f.worktree("held-task")}})
 		},
 	}
-	for name, unreadable := range cases {
-		t.Run(name, func(t *testing.T) {
-			// Arrange
-			f := newConversationFixture(t)
-			place := f.conversation(t, "claude", f.worktree("done-task"), "0b7a1c2d-0000-4000-8000-000000000003", true)
-			cfg := f.config(t)
-			unreadable(t, f, &cfg)
+	for _, harness := range []string{"claude", "pi", "codex", "codex archived"} {
+		for name, unreadable := range cases {
+			t.Run(harness+"/"+name, func(t *testing.T) {
+				// Arrange
+				f := newConversationFixture(t)
+				place := f.conversation(t, harness, f.worktree("done-task"), "0b7a1c2d-0000-4000-8000-000000000003", true)
+				cfg := f.config(t)
+				unreadable(t, f, &cfg)
 
-			// Act
-			record := Sweep(context.Background(), cfg)
+				// Act
+				record := Sweep(context.Background(), cfg)
 
-			// Assert
-			if !exists(place) {
-				t.Errorf("a conversation was removed while what keeps one could not all be read; removed %+v", record.Removed)
-			}
-			if notes := strings.Join(record.Notes, "\n"); !strings.Contains(notes, "no harness conversation was removed") {
-				t.Errorf("notes = %q, want why none was removed", notes)
-			}
-		})
+				// Assert
+				if !exists(place) {
+					t.Errorf("a conversation was removed while what keeps one could not all be read; removed %+v", record.Removed)
+				}
+				if notes := strings.Join(record.Notes, "\n"); !strings.Contains(notes, "no harness conversation was removed") {
+					t.Errorf("notes = %q, want why none was removed", notes)
+				}
+			})
+		}
 	}
 }
 

@@ -547,7 +547,7 @@ func (l *piMessageLog) retain(entry piSessionEntry, offset int64) piRetained {
 					kept.blocks = append(kept.blocks, Block{Kind: BlockThinking, Text: piTruncate(block.Thinking, messageTextLimit)})
 				}
 			case "toolCall":
-				kept.blocks = append(kept.blocks, Block{Kind: BlockCall, CallID: block.ID, Tool: block.Name, Subject: piSubject(block.Arguments), State: "running"})
+				kept.blocks = append(kept.blocks, Block{Kind: BlockCall, CallID: block.ID, Tool: block.Name, Subject: piSubject(block.Arguments), State: "running", Started: kept.at})
 			}
 			l.picture(entry.ID, offset, index, block)
 		}

@@ -40,20 +40,19 @@ test("the CEO's bar is a plain card at rest and the CEO's lantern box while some
   await expect(command(page)).toHaveCSS("animation-name", "none");
   await needs.locator(".dialogue-actions").getByRole("button", { name: CEO_DOOR }).click();
   await expect(page.locator("output")).toHaveText("opened the CEO's terminal from its icon");
-  await needs.locator("button.dialogue-portrait").click();
-  await expect(page.locator("output")).toHaveText("opened the CEO's terminal from its portrait");
+  // The portrait is a picture: the icon is the board's one way to open the
+  // CEO (#3207).
+  await expect(needs.getByRole("button", { name: CEO_DOOR })).toHaveCount(1);
   // At rest: no lantern box and no Open Command Center; only its terminal, on
-  // the icon and the portrait, on the same card as the column under it.
+  // the icon, on the same card as the column under it.
   await expect(rest).toContainText("All quiet. 3 goblins at work.");
   await expect(page.locator("main > .ceo-pin .dialogue")).toHaveCount(0);
-  await expect(rest.getByRole("button")).toHaveCount(2);
+  await expect(rest.getByRole("button")).toHaveCount(1);
   await expect(rest.getByRole("button", { name: /Open Command Center/ })).toHaveCount(0);
   const look = (locator: Locator) => locator.evaluate((element) => { const style = getComputedStyle(element); return [style.backgroundColor, style.borderTopColor, style.borderRadius].join(" "); });
   expect(await look(rest)).toBe(await look(page.locator(".board-column")));
   await rest.locator("button.icon-button").click();
   await expect(page.locator("output")).toHaveText("opened the CEO's terminal from its icon");
-  await rest.locator("button.ceo-rest-portrait").click();
-  await expect(page.locator("output")).toHaveText("opened the CEO's terminal from its portrait");
 });
 
 test("the bar keeps its line and its buttons inside it on a phone, at rest and while something waits", async ({ page }) => {
@@ -135,11 +134,11 @@ async function tipOnTop(page: Page) {
   });
 }
 
-test("the bar's portrait tooltip shows over the board column under it", async ({ page }) => {
+test("the tooltip of the bar's button that opens the CEO shows over the board column under it", async ({ page }) => {
   await open(page);
-  const portrait = waiting(page).locator("button.dialogue-portrait");
-  await portrait.hover();
-  await expect(page.getByRole("tooltip")).toHaveText((await portrait.getAttribute("data-tip"))!);
+  const door = waiting(page).getByRole("button", { name: CEO_DOOR });
+  await door.hover();
+  await expect(page.getByRole("tooltip")).toHaveText((await door.getAttribute("data-tip"))!);
   expect(await tipOnTop(page)).toBe(true);
 });
 

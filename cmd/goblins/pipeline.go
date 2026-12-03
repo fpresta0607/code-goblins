@@ -26,6 +26,8 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
+	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
+	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 	"github.com/fpresta0607/code-goblins/internal/wake"
@@ -34,10 +36,10 @@ import (
 
 func runPipeline(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "goblins pipeline: config-drift, config-apply, migrate, run, respond, recover, handback, terminal-preflight, validate-authored or validate-terminal required")
+		fmt.Fprintln(stderr, "goblins pipeline: config-drift, config-apply, migrate, run, respond, status, recover, handback, terminal-preflight, validate-authored or validate-terminal required")
 		return 2
 	}
-	if args[0] != "config-drift" && args[0] != "config-apply" && args[0] != "migrate" && args[0] != "run" && args[0] != "respond" && args[0] != "recover" && args[0] != "handback" && args[0] != "terminal-preflight" && args[0] != "validate-authored" && args[0] != "validate-terminal" {
+	if args[0] != "config-drift" && args[0] != "config-apply" && args[0] != "migrate" && args[0] != "run" && args[0] != "respond" && args[0] != "status" && args[0] != "recover" && args[0] != "handback" && args[0] != "terminal-preflight" && args[0] != "validate-authored" && args[0] != "validate-terminal" {
 		fmt.Fprintln(stderr, "goblins pipeline: unknown command")
 		return 2
 	}
@@ -106,6 +108,9 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	id := args[1]
 	if err := state.ValidTaskID(id); err != nil {
 		return err
+	}
+	if args[0] == "status" {
+		return pipelineStatus(ctx, h, reader, commands, id, args[2:], time.Now(), out)
 	}
 	flags := flag.NewFlagSet("pipeline", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -490,6 +495,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	}
 	var nativeArgs []string
 	var scopeJournal *reviewScopeJournal
+	var checks pipeline.CheckSize
 	if args[0] == "respond" {
 		gate, err := reader.Gate(ctx, meta.Project, branch)
 		if err != nil {
@@ -597,6 +603,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			return err
 		}
 		var start pipeline.Start
+		var changes pipeline.BranchSize
 		if check.ReattachRun != "" {
 			// The native bounded wait expiring is not a failed run: the run
 			// keeps working, and this start reattaches to it. no-mistakes starts
@@ -606,7 +613,10 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			start = pipeline.Start{Args: []string{"axi", "run"}}
 			fmt.Fprintf(out, "pipeline: reattached to run %s on %s, which keeps its own intent, closing issues and review budget; no new run starts\n", check.ReattachRun, branch)
 		} else {
-			if err := checkBranchSize(ctx, h, commands, meta.ID, gated, branch, check.TrustedHead, sizeOverride, out); err != nil {
+			if changes, err = pipeline.BranchSizeOf(ctx, commands, gated, check.TrustedHead); err != nil {
+				return err
+			}
+			if err := checkBranchSize(h, meta.ID, branch, changes, sizeOverride, out); err != nil {
 				return err
 			}
 			cooldown, _, err := worktree.Service{Commands: commands}.Cooldown(ctx, gated, time.Now())
@@ -627,7 +637,12 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			if err := pipeline.GateHarness(meta.Harness); err != nil {
 				return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
 			}
-			launch, err := launchSelectionArgs(ctx, commands, root, meta, selection, check.TrustedHead, out)
+			var tiers routing.Table
+			checks, tiers, err = sizeGateChecks(ctx, h, reader, meta, selection.Class, branch, changes, "", out)
+			if err != nil {
+				return err
+			}
+			launch, err := launchSelectionArgs(ctx, commands, root, meta, selection, check.TrustedHead, checks, tiers, out)
 			if err != nil {
 				return err
 			}
@@ -656,6 +671,17 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	}
 	if len(result.Stderr) > 0 {
 		fmt.Fprint(out, string(result.Stderr))
+	}
+	if checks.Rule != "" && err == nil {
+		isStarted := result.ExitCode == 0 || isGateWaitElapsed(result)
+		if !isStarted && pipeline.IsDaemonReplyMissed(result) && !pipeline.IsDaemonHealthMissed(result) {
+			// A start whose reply the busy daemon lost after it created the
+			// run leaves that run live on the branch, started with these checks.
+			isStarted = stillRunningGateRun(ctx, reader, meta.Project, branch) != ""
+		}
+		if isStarted {
+			recordCheckSize(ctx, h, reader, meta, branch, checks, out)
+		}
 	}
 	if scopeJournal != nil {
 		if recordErr := scopeJournal.Record(h, meta.ID, result, err); recordErr != nil {
@@ -704,10 +730,10 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			// code, since the caller's next command is the reattachment.
 			live := stillRunningGateRun(ctx, reader, meta.Project, branch)
 			where := "the run"
-			statusCommand := "no-mistakes axi status"
+			statusCommand := "goblins pipeline status " + meta.ID
 			if live != "" {
 				where = "run " + live
-				statusCommand = "no-mistakes axi status --run " + live
+				statusCommand += " --run " + live
 			}
 			return fmt.Errorf("pipeline: the gate's bounded hold ended with no decision, which is not a gate failure and leaves %s working on %s. Repeat this command to reattach to that run on the same branch, head and intent, starting no new run and resetting no review budget, or read it with %s and answer its next gate with goblins pipeline respond %s", where, branch, statusCommand, meta.ID)
 		}
@@ -722,15 +748,66 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	return nil
 }
 
+// sizeGateChecks sizes a gate start's checks by what its branch changes,
+// under the project record's own risk paths, and loads the tiers its roles
+// move along. A task whose frozen class is high-risk is checked strongest
+// whatever its change. Since a run's agents are fixed when it starts, a light
+// change is checked in full once a run of the branch found a problem in it:
+// found, for a start that continues a run whose gate handed back a failure,
+// or else an earlier run's error-severity review finding. The size is said on
+// out, and recordCheckSize records it once native accepts the start.
+func sizeGateChecks(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, class, branch string, changes pipeline.BranchSize, found string, out io.Writer) (pipeline.CheckSize, routing.Table, error) {
+	manifest, _, err := projectcfg.LoadForCheckout(h.Data, meta.Project)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	routes, err := routing.Load(h.Data)
+	if err != nil {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	tiers, err := routes.LaneTable()
+	if err != nil {
+		return pipeline.CheckSize{}, routing.Table{}, err
+	}
+	checks := pipeline.CheckSize{Size: pipeline.Strongest, Rule: "high-risk", Why: "its task's class is high-risk"}
+	if class != "high-risk" {
+		checks = pipeline.SizeChecks(changes, manifest.RiskPaths)
+	}
+	if checks.Size == pipeline.Light && found == "" {
+		run, err := reader.ReviewErrorRun(ctx, meta.Project, branch)
+		if err != nil {
+			return pipeline.CheckSize{}, routing.Table{}, err
+		}
+		if run != "" {
+			found = fmt.Sprintf("its run %s found an error-severity problem in review", run)
+		}
+	}
+	if checks.Size == pipeline.Light && found != "" {
+		checks = pipeline.CheckSize{Size: pipeline.Full, Rule: "moved-up", Why: fmt.Sprintf("%s, so a change sized light by rule %s is checked in full", found, checks.Rule)}
+	}
+	fmt.Fprintf(out, "pipeline: branch %s's checks are %s, by rule %s: %s\n", branch, checks.Size, checks.Rule, checks.Why)
+	return checks, tiers, nil
+}
+
+// recordCheckSize records in the task's status log the size of the checks of
+// the run native accepted on branch, which is the branch's newest. That run
+// has started, so a record that cannot be written is said on out and leaves
+// the start's own outcome as native gave it.
+func recordCheckSize(ctx context.Context, h home.Home, reader pipeline.Reader, meta state.TaskMeta, branch string, checks pipeline.CheckSize, out io.Writer) {
+	run, err := reader.Interruption(ctx, meta.Project, branch)
+	if err == nil {
+		err = state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-check-size: branch=%s run=%s size=%s rule=%s why=%q", branch, run.ID, checks.Size, checks.Rule, checks.Why))
+	}
+	if err != nil {
+		fmt.Fprintf(out, "pipeline: the run native accepted on %s is checked %s, by rule %s, and that size could not be recorded in the task's status log: %v\n", branch, checks.Size, checks.Rule, err)
+	}
+}
+
 // checkBranchSize refuses a new gate run on a branch that changes more lines
 // than one review pass takes, naming its size and its largest files, unless
 // the CEO gave a reason to start it anyway, which goes to the task's status
 // log before the run starts (issue 2002).
-func checkBranchSize(ctx context.Context, h home.Home, commands execx.Runner, id, worktree, branch, base, sizeOverride string, out io.Writer) error {
-	size, err := pipeline.BranchSizeOf(ctx, commands, worktree, base)
-	if err != nil {
-		return err
-	}
+func checkBranchSize(h home.Home, id, branch string, size pipeline.BranchSize, sizeOverride string, out io.Writer) error {
 	if size.Lines <= pipeline.ReviewLineLimit {
 		return nil
 	}
@@ -803,20 +880,20 @@ func daemonReplyMissed(ctx context.Context, reader pipeline.Reader, meta state.T
 	}
 	run, err := reader.Interruption(ctx, meta.Project, branch)
 	if err != nil && !errors.Is(err, pipeline.ErrNoProgress) {
-		return fmt.Errorf("%s. The run on %s could not be read (%v), so check it with no-mistakes axi status before you act again", busy, branch, err)
+		return fmt.Errorf("%s. The run on %s could not be read (%v), so check it with goblins pipeline status %s before you act again", busy, branch, err, meta.ID)
 	}
 	isLive := err == nil && !run.IsTerminal()
 	switch {
 	case command == "respond" && isLive:
-		return fmt.Errorf("%s. Your answer may have reached run %s, so read it with no-mistakes axi status --run %s before you answer again", busy, run.ID, run.ID)
+		return fmt.Errorf("%s. Your answer may have reached run %s, so read it with goblins pipeline status %s --run %s before you answer again", busy, run.ID, meta.ID, run.ID)
 	case isLive:
 		return fmt.Errorf("%s. Run %s already holds %s, so repeating this command in a few minutes reattaches to it and starts no second run", busy, run.ID, branch)
 	case command == "run" && isHealthMissed:
 		return fmt.Errorf("%s. No run was created on %s, so repeating this command in a few minutes starts it", busy, branch)
 	case command == "run":
-		return fmt.Errorf("%s. No run is on %s yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read no-mistakes axi status until a run is on %s and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there", busy, branch, branch)
+		return fmt.Errorf("%s. No run is on %s yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read goblins pipeline status %s until a run is on %s and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there", busy, branch, meta.ID, branch)
 	}
-	return fmt.Errorf("%s. %s holds no live run now, so read it with no-mistakes axi status before you act again", busy, branch)
+	return fmt.Errorf("%s. %s holds no live run now, so read it with goblins pipeline status %s before you act again", busy, branch, meta.ID)
 }
 
 // stillRunningGateRun is the gate run still working on the branch, and empty

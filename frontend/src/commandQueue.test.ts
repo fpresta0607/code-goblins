@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
+import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, doneLine, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, standingWho, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
 import type { Action, Review } from "./types.ts";
 import { parseClosedItems, parseSnapshot, type BoardActivity } from "./types.ts";
 
@@ -200,17 +200,35 @@ test("a closed question says what was chosen, by whom and when", () => {
     question("by-you", "billing", "2026-09-24T00:10:00Z", "succeeded", { answer_id: "x", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", answered_at: at }),
     question("by-ceo", "billing", "2026-09-24T00:20:00Z", "succeeded", { answer_id: "", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }),
     question("older", "notes", "2026-09-24T00:30:00Z", "succeeded", { answer_id: "z", answer: "A", answer_kind: "option" }),
+    question("by-default", "billing", "2026-09-24T00:40:00Z", "succeeded", { answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }),
+    question("by-ruling", "billing", "2026-09-24T00:50:00Z", "succeeded", { answer_id: "", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab", answered_at: at }),
   ] });
-  const [byYou, byCeo, older] = snapshot.questions ?? [];
+  const [byYou, byCeo, older, byDefault, byRuling] = snapshot.questions ?? [];
   const cases: [typeof byYou, string, string, string][] = [
     [byYou, "B", "You chose B", "Answered by you"],
     [byCeo, "A", "The CEO chose A", "Answered by the CEO"],
     [older, "A", "You chose A", "Answered by you"],
+    [byDefault, "B", "Taken by default: B", "Taken by default"],
+    [byRuling, "A", "By ruling: A", "Taken by ruling ruling-0123456789ab"],
   ];
   for (const [candidate, chosen, label, who] of cases) {
     assert.equal(chosenOption(candidate), chosen, candidate.id);
     assert.equal(settledLabel({ kind: "question", key: "question:" + candidate.id, question: candidate }, []), label, candidate.id);
     assert.equal(answeredBy(candidate), who, candidate.id);
+  }
+});
+
+test("a change card says who chose the answer it stands on", () => {
+  const at = "2026-09-24T01:00:00Z";
+  const cases: [string, Record<string, unknown>, string, string][] = [
+    ["the CEO's answer", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }, "ceo", "The CEO chose this"],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }, "ceo", "Taken by default for the CEO"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab", answered_at: at }, "ceo", "Taken by ruling for the CEO"],
+    ["his own answer", { status: "succeeded", answer_id: "x", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "overlord", answered_at: at }, "you", "You chose this"],
+  ];
+  for (const [name, fields, mark, label] of cases) {
+    const [candidate] = parseSnapshot({ healthy: true, questions: [question("q", "billing", "2026-09-24T00:10:00Z", "pending", fields)] }).questions ?? [];
+    assert.deepEqual(standingWho(candidate, { submission: null, sending: false, error: "" }, []), { mark, label, at }, name);
   }
 });
 
@@ -236,6 +254,8 @@ test("History gives the CEO's reason, the CEO's answer his change replaced, or w
   const cases: [string, Record<string, unknown>, string][] = [
     ["the CEO's answer with a reason", { status: "succeeded", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, "Reason: Ship it Friday"],
     ["the CEO's answer without one", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, ""],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_by_default: true }, "The goblin's own recommendation, taken once the CEO left it unanswered"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_ruling: "ruling-0123456789ab" }, "Ruling ruling-0123456789ab, the earlier answer to the same case that the goblin named"],
     ["his change to the CEO's answer", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", replaced_answer: "A" }, "Changed from A"],
     ["his written answer that reads like one", { status: "succeeded", answer_id: "x", answer: "A. but slower", answer_kind: "other", answered_by: "overlord" }, ""],
     ["his change another machine refused", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", change_id: "change-1", change_refused: "desk did not take your change: select one of its choices" }, "desk did not take your change: select one of its choices"],
@@ -279,6 +299,8 @@ test("only an answer that reached its asker counts as answered", () => {
     ["an unconfirmed board answer", { status: "uncertain", answer_id: "x", answer: "A", answer_kind: "option" }, "uncertain", "Not confirmed: check the goblin's terminal", "warning"],
     ["a question cleared after a failure", { status: "cleared", answer_id: "x", answer: "A", answer_kind: "option" }, "cleared", "Closed without an answer", "close"],
     ["a superseded question without a message", { status: "superseded" }, "superseded", "Superseded. The asker was replaced.", "close"],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true }, "answered", "Taken by default: B", "check-double"],
+    ["the choice of the ruling the goblin named", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_ruling: "ruling-0123456789ab" }, "answered", "By ruling: B", "check-double"],
     ["a question the CEO answered and retired with --ack-blocking", { status: "succeeded", answered_by: "ceo", message: "Answered by the CEO." }, "answered", "The CEO answered it", "check-double"],
     ["a pending question", { status: "pending" }, "pending", "Waiting on you", "close"],
     ["an answer he gave in chat, recorded by the CEO", { status: "succeeded", answer: "Stop them", answer_kind: "option", answered_option: "Stop them", answered_by: "overlord", answered_in: "chat" }, "answered", "You answered in chat · recorded by the CEO", "check-double"],
@@ -312,26 +334,28 @@ test("an answer that never arrived reads in History as what to do about it, in t
 
 test("an answered review item is marked by whether its answer reached the asker", () => {
   const action = (status: string) => ({ id: "z", kind: "review_answer", status });
-  const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string][] = [
-    ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded"],
-    ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued"],
-    ["sent to the machine whose goblin raised it", { delivered: false, machine: "desk" }, [], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
-    ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded"],
-    ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
-    ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
+  const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string, string][] = [
+    ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded", "Complete"],
+    ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued", "Delivery no longer recorded"],
+    ["sent to the machine whose goblin raised it", { delivered: false, machine: "desk" }, [], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
+    ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded", "Complete"],
+    ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
+    ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
     ["sent behind the goblin's turn", { delivered: false }, [{ ...action("running"), awaiting: { task: "steward", generation: "g1", since: "2026-10-01T00:00:00Z" } }],
-      "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
+      "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued", "Not yet delivered to the goblin"],
     ["handed to a busy CEO after the goblin was replaced", { delivered: false }, [{ ...action("running"), awaiting: { host: "ceo-host", since: "2026-10-01T00:00:00Z" } }],
-      "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued"],
-    ["an unconfirmed delivery", { delivered: false }, [action("uncertain")], "Not confirmed: check the goblin's terminal before answering again", "warning", "uncertain"],
-    ["handed to the CEO after the goblin was replaced", { delivered: false }, [action("succeeded")], "Sent to the CEO: Go with B", "check", "succeeded"],
-    ["refused with no CEO to take it", { delivered: false }, [action("failed")], "Your answer did not reach the goblin", "warning", "failed"],
-    ["the CEO's own item, not yet delivered", { task: "", delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued"],
+      "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued", "Not yet delivered to the CEO"],
+    ["an unconfirmed delivery", { delivered: false }, [action("uncertain")], "Not confirmed: check the goblin's terminal before answering again", "warning", "uncertain", "Not confirmed: check the goblin's terminal before answering again"],
+    ["handed to the CEO after the goblin was replaced", { delivered: false }, [action("succeeded")], "Sent to the CEO: Go with B", "check", "succeeded", "Sent to the CEO"],
+    ["refused with no CEO to take it", { delivered: false }, [action("failed")], "Your answer did not reach the goblin", "warning", "failed", "Your answer did not reach the goblin"],
+    ["the CEO's own item, not yet delivered", { task: "", delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the CEO)", "check", "queued", "Not yet delivered to the CEO"],
   ];
-  for (const [name, fields, actions, label, icon, tone] of cases) {
+  for (const [name, fields, actions, label, icon, tone, line] of cases) {
     const snapshot = parseSnapshot({ healthy: true, actions, reviews: [review("r", "steward", "2026-09-24T00:10:00Z", "answered", { answer: "Go with B", answer_id: "z", ...fields })] });
     const item = itemFor(snapshot, "review:r")!;
     assert.equal(settledLabel(item, snapshot.actions), label, name);
+    // A finished card's green line never holds his answer (#3113).
+    assert.equal(doneLine(item, snapshot.actions), line, name);
     assert.deepEqual(settledIcon(item, snapshot.actions), { icon, tone }, name);
   }
 });
@@ -342,19 +366,23 @@ test("a review he answered on its own page reads as answered by him there, with 
       answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the CEO relays it to the goblin.", updated_at: "2026-09-30T23:29:38Z" }),
     review("ceo-plan", "", "2026-09-30T23:21:00Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the CEO has it." }),
     review("canvas-before-after", "canvas", "2026-10-17T18:09:52Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the goblin has it.", answer: "Looks right.\nShip it." }),
+    review("queued-theme-8", "theme", "2026-09-30T23:22:00Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; your answer is queued for the goblin's next tool call." }),
     review("waiting-notes-2", "notes", "2026-09-30T23:00:00Z", "withdrawn", { reason: "notes reported again: working: tests" }),
     review("r1", "steward", "2026-09-24T00:15:00Z", "answered", { answer: "Go with B", answer_id: "z", delivered: true }),
   ] });
   // What he wrote there is in History with who has it (the Overlord,
   // 2026-10-17: it "moves to History with what he sent").
-  const cases: [string, string, boolean][] = [
-    ["review:waiting-theme-7", "You answered on its page; the CEO relays it to the goblin.", true],
-    ["review:ceo-plan", "You answered on its page; the CEO has it.", true],
-    ["review:canvas-before-after", "You answered on its page; the goblin has it. You wrote: Looks right.\nShip it.", true],
+  // Its green line says Complete only once whoever asked has his answer.
+  const cases: [string, string, boolean, string][] = [
+    ["review:waiting-theme-7", "You answered on its page; the CEO relays it to the goblin.", true, "Not yet delivered to the goblin"],
+    ["review:queued-theme-8", "You answered on its page; your answer is queued for the goblin's next tool call.", true, "Not yet delivered to the goblin"],
+    ["review:ceo-plan", "You answered on its page; the CEO has it.", true, "Complete"],
+    ["review:canvas-before-after", "You answered on its page; the goblin has it. You wrote: Looks right.\nShip it.", true, "Complete"],
   ];
-  for (const [key, label, elsewhere] of cases) {
+  for (const [key, label, elsewhere, line] of cases) {
     const item = itemFor(snapshot, key)!;
     assert.equal(settledLabel(item, snapshot.actions), label, key);
+    assert.equal(doneLine(item, snapshot.actions), line, key);
     assert.deepEqual(settledIcon(item, snapshot.actions), { icon: "check-double", tone: "succeeded" }, key);
     assert.equal(answeredElsewhere(item), elsewhere, key);
   }
@@ -370,6 +398,7 @@ test("a question answered on the page that carried it says so", () => {
   assert.equal(questionOutcome(onPage), "answered");
   assert.equal(answeredLabel(onPage), "You answered on its page: Build as drawn");
   assert.equal(answeredLabel(cleared), "You answered on its page");
+  assert.equal(doneLine({ kind: "question", key: "question:" + onPage.id, question: onPage }, []), "Complete", "its green line leaves his answer to History");
 });
 
 test("a goblin's command waits with its goblin's items, after the CEO's own", () => {

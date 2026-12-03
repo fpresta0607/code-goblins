@@ -83,6 +83,12 @@ func (s Service) startsHere(command string) bool {
 	return startsIn(command, s.bin()) || startsIn(command, s.Root) || s.EarlierWindow != "" && startsIn(command, s.EarlierWindow)
 }
 
+// StartAtLoginPlace is where Start at login is kept: the desktop window's
+// entry among the programs Windows starts at login.
+func (s Service) StartAtLoginPlace() string {
+	return `HKCU\` + StartAtLoginKey + `\` + startAtLoginValue
+}
+
 // StartsHereAtLogin reports whether Windows' Start at login entry starts a
 // program in this home, which reads and changes nothing.
 func (s Service) StartsHereAtLogin() (bool, error) {

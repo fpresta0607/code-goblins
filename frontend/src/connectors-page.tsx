@@ -21,6 +21,7 @@ import type { ConnectorViewProps } from "./connector-view-props";
 import { ConnectorYoursView } from "./connector-yours-view";
 import { ForgetLoginDialog } from "./forget-login-dialog";
 import { Icon } from "./Icon";
+import { LoadingLine } from "./loading-line";
 import { Notice } from "./notice";
 import { RemoveConnectorDialog } from "./remove-connector-dialog";
 import { goblinName } from "./task-words";
@@ -91,7 +92,7 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
   // or left is not asked about.
   const forgotten = forgetting && view?.goblins.some((each) => each.task === forgetting.task && each.generation === forgetting.generation) ? forgetting : undefined;
   const oldest = view ? oldestCheck(view) : "";
-  const status = !view ? isUnreadable ? "" : "Reading the saved copy..."
+  const status = !view ? ""
     : isCapped ? "Still checking." : isAnyChecking(view) ? "Rechecking in the background..."
     : oldest ? "Checked " + ago(oldest, now) : "Nothing has been checked yet";
   const closeRemove = () => { setRemoving(undefined); setRemoveError(""); };
@@ -113,7 +114,8 @@ export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onR
       <h2>Connectors</h2>
       <label className="connectors-search"><Icon name="search" /><input type="search" value={search} placeholder="Search connectors" aria-label="Search connectors" onChange={(event) => setSearch(event.currentTarget.value)} /></label>
       <button type="button" className="connectors-add" onClick={() => go({ kind: "discover" })}>Add</button>
-      <p className="connectors-status" role="status">{status}{isCapped && <button type="button" onClick={readAgain}>Read again</button>}</p>
+      {!view && !isUnreadable ? <LoadingLine text="Reading the saved copy" className="connectors-status" />
+        : <p className="connectors-status" role="status">{status}{isCapped && <button type="button" onClick={readAgain}>Read again</button>}</p>}
     </header>
     <ClickFeedback text={feedback} />
     {isUnreadable && <Notice tone="warning">Connectors unavailable</Notice>}

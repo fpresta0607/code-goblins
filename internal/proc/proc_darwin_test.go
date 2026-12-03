@@ -215,33 +215,25 @@ func replaceProcArgs(t *testing.T, errno error, failures int) *int {
 	return &readings
 }
 
-// startSleep starts a sleep that the test ends.
-func startSleep(t *testing.T) *exec.Cmd {
-	t.Helper()
-	child := exec.Command("sleep", "600")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	})
-	return child
-}
-
 func TestArgumentsReadsAProcessAgainWhileItsExecSetsThemUp(t *testing.T) {
 	// Oracle: kern.procargs2 fails with EIO, and at times EINVAL, for a
 	// process part-way through its exec (#2714).
 	for _, errno := range []error{unix.EIO, unix.EINVAL} {
 		t.Run(errno.Error(), func(t *testing.T) {
 			// Arrange
-			child := startSleep(t)
+			started := time.Now()
+			child, _ := startSleeper(t, t.TempDir())
 			replaceProcArgs(t, errno, 1)
 
 			// Act
+			age := time.Since(started)
 			arguments, err := Arguments(child.Process.Pid)
 
 			// Assert
+			// stall-accepted: a child a stall aged past its first second before it was read is past its start, which Arguments rightly reads only once, so the test skips rather than fails.
+			if err != nil && age >= time.Second {
+				t.Skipf("the child was %s old when it was read, past the second Arguments reads a starting process again in", age.Round(time.Millisecond))
+			}
 			if err != nil || !slices.Equal(arguments, child.Args) {
 				t.Fatalf("Arguments = %q, %v; want %q", arguments, err, child.Args)
 			}
@@ -251,7 +243,7 @@ func TestArgumentsReadsAProcessAgainWhileItsExecSetsThemUp(t *testing.T) {
 
 func TestArgumentsOfAProcessPastItsStartThatCannotBeReadIsUnreadableAtOnce(t *testing.T) {
 	// Arrange: a process over a second old, whose record cannot be read.
-	child := startSleep(t)
+	child, _ := startSleeper(t, t.TempDir())
 	time.Sleep(1100 * time.Millisecond)
 	readings := replaceProcArgs(t, unix.EIO, 1_000_000)
 

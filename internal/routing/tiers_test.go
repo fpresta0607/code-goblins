@@ -140,3 +140,31 @@ func TestShippedTiersHandAFailedImplementationBackToTheLead(t *testing.T) {
 		})
 	}
 }
+
+// A light change's gate role runs one tier lighter on its harness and a risky
+// change's on its top tier, while the last tier and a model no tier ranks
+// stay where they are.
+func TestCheckSizeMovesAGateRoleAlongItsHarnessTiers(t *testing.T) {
+	// Arrange
+	table := tierTable(t, `{"claude":["fable","opus","sonnet","haiku"],"pi":["pi-strong"]}`)
+
+	for _, test := range []struct{ name, current, wantLight, wantStrongest string }{
+		{"the top tier", "fable", "opus", "fable"},
+		{"the second tier", "opus", "sonnet", "fable"},
+		{"the second tier's model under its alias", "opus-alias", "sonnet", "fable"},
+		{"the last tier", "haiku", "haiku", "fable"},
+		{"a model no tier ranks", "unranked", "unranked", "unranked"},
+		{"a harness with one tier", "pi-strong", "pi-strong", "pi-strong"},
+		{"a harness with no tiers", "astra", "astra", "astra"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			light, strongest := table.LightRole(table.Lanes[test.current]), table.StrongestRole(table.Lanes[test.current])
+
+			// Assert
+			if light.Name != test.wantLight || strongest.Name != test.wantStrongest {
+				t.Errorf("LightRole(%s) = %s, StrongestRole = %s; want %s and %s", test.current, light.Name, strongest.Name, test.wantLight, test.wantStrongest)
+			}
+		})
+	}
+}

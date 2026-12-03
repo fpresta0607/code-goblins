@@ -1387,3 +1387,37 @@ func TestASpawnRecordsTheGenerationItsTaskStartsUnder(t *testing.T) {
 		t.Fatalf("the spawned task's record says first_gen %q and spawn_gen %q, %v, want its first generation recorded as the one it runs on", record["first_gen"], record["spawn_gen"], err)
 	}
 }
+
+// A relaunched goblin is told to fit its checks to its change as its spawn
+// was, and a scout, known by its brief's kind line, of no check (#3259).
+func TestARelaunchFitsAGoblinsChecksToItsTask(t *testing.T) {
+	for _, kind := range []string{"ship", "scout"} {
+		t.Run(kind, func(t *testing.T) {
+			// Arrange
+			f := newSwitchFixture(t, harness.Control{StopCommand: "/exit"})
+			brief := strings.Replace(completedSpawnBrief, "kind: ship\nmode: no-mistakes\n", "kind: "+kind+"\nmode: local-only\n", 1)
+			writeFile(t, f.brief, brief)
+			selection := project.SelectDelivery(project.Manifest{}, brief, "local-only", "")
+			receipt, hash, err := selection.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(f.meta.TaskTmp, "delivery.json"), []byte(receipt), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.meta.DeliveryHash = hash
+			if err := state.WriteTaskMeta(f.stateDir, f.meta); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			_, err = f.service.Switch(t.Context(), SwitchRequest{ID: f.meta.ID, Model: "gpt-9"})
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkFitsTheTask(t, delivered(t, submittedLines(t, f.nativeFixture, 1)[0]), f.meta.ID, kind, selection.Mode)
+		})
+	}
+}
