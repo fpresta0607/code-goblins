@@ -141,7 +141,8 @@ func withLock(stateDir string, change func() error) error {
 // Start records job and starts its runner with launch, which returns the
 // runner process, unless a job of the same command still runs: that job is
 // returned, with false, and nothing starts. A job whose runner could not be
-// started is not kept.
+// started is not kept, nor one whose record could not name the runner it
+// started, which is ended.
 func Start(stateDir string, job Job, now time.Time, launch func(Job) (lock.Info, error)) (Job, bool, error) {
 	var started Job
 	isNew := false
