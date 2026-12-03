@@ -34,6 +34,8 @@ func TestSizeChecksSizesAChangeByTheFilesItTouches(t *testing.T) {
 		{"code at the small limit", changed(ChangedFile{Path: "internal/spawn/spawn.go", Lines: SmallChangeLines}), nil, Light, "small"},
 		{"code past the small limit", changed(ChangedFile{Path: "internal/spawn/spawn.go", Lines: SmallChangeLines - 10}, ChangedFile{Path: "internal/fleet/queued.go", Lines: 11}), nil, Full, "larger"},
 		{"documentation with a larger change of code takes the larger size", changed(ChangedFile{Path: "docs/spawn.md", Lines: 5}, ChangedFile{Path: "internal/spawn/spawn.go", Lines: 200}), nil, Full, "larger"},
+		{"a Go file named test_ is code", changed(ChangedFile{Path: "internal/server/test_fixtures.go", Lines: 400}), nil, Full, "larger"},
+		{"a Python file named test_ is a test", changed(ChangedFile{Path: "scripts/test_cli.py", Lines: 400}), nil, Light, "tests"},
 		{"a dependency list is code", changed(ChangedFile{Path: "requirements.txt", Lines: 300}), nil, Full, "larger"},
 		{"a build file is code", changed(ChangedFile{Path: "internal/spawn/spawn.go", Lines: 40}, ChangedFile{Path: "CMakeLists.txt", Lines: 200}), nil, Full, "larger"},
 		{"credentials, one line", changed(ChangedFile{Path: "internal/auth/vault.go", Lines: 1}), nil, Strongest, "credentials"},
@@ -89,18 +91,20 @@ func TestSizeChecksSizesARenameByItsOldPathToo(t *testing.T) {
 }
 
 // A risk path is read in the files a branch's size leaves out as well: a
-// binary file, a file the default branch marks generated and a lock file each
-// keep a change beside documentation on the strongest model.
+// binary file, a file the default branch marks generated, a lock file and the
+// old path of a file renamed out of a generated one each keep a change beside
+// documentation on the strongest model.
 func TestSizeChecksReadsRiskPathsInFilesTheSizeLeavesOut(t *testing.T) {
 	for _, test := range []struct {
-		name, file, text string
-		want             Size
-		wantRule         string
+		name, file, text, renamedFrom string
+		want                          Size
+		wantRule                      string
 	}{
-		{"documentation alone", "", "", Light, "docs"},
-		{"a binary file", "deploy/certs/prod.pfx", "\x00\x01\x02binary", Strongest, "production"},
-		{"a file marked generated", ".github/workflows/triage.lock.yml", lines(80), Strongest, "production"},
-		{"a lock file", "deploy/package-lock.json", lines(40), Strongest, "production"},
+		{"documentation alone", "", "", "", Light, "docs"},
+		{"a binary file", "deploy/certs/prod.pfx", "\x00\x01\x02binary", "", Strongest, "production"},
+		{"a file marked generated", ".github/workflows/triage.lock.yml", lines(80), "", Strongest, "production"},
+		{"a lock file", "deploy/package-lock.json", lines(40), "", Strongest, "production"},
+		{"a file renamed out of a generated one", "config/triage.yml", lines(80), ".github/workflows/triage.lock.yml", Strongest, "production"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -108,12 +112,19 @@ func TestSizeChecksReadsRiskPathsInFilesTheSizeLeavesOut(t *testing.T) {
 			git("init", "-q", "-b", "main")
 			write(".gitattributes", ".github/workflows/*.lock.yml linguist-generated=true\n")
 			write("README.md", lines(1))
+			if test.renamedFrom != "" {
+				write(test.renamedFrom, test.text)
+			}
 			git("add", "-A")
 			git("commit", "-q", "-m", "base")
 			main := git("rev-parse", "HEAD")
 			git("checkout", "-q", "-b", "feature")
 			write("README.md", lines(3))
-			if test.file != "" {
+			switch {
+			case test.renamedFrom != "":
+				write(test.file, test.text)
+				git("rm", "-q", test.renamedFrom)
+			case test.file != "":
 				write(test.file, test.text)
 			}
 			git("add", "-A")
@@ -137,7 +148,8 @@ func TestSizeChecksReadsRiskPathsInFilesTheSizeLeavesOut(t *testing.T) {
 // The latest run with an error-severity review finding is read from the
 // gate's own record of each review round: the newest such run of the asked
 // project's branch, past a newer review of warnings alone and a newer error
-// another step found, and never a run of another branch or project.
+// another step found, and never a run of another branch or project. A round
+// that names an error but cannot be read counts as one.
 func TestReviewErrorRunIsTheNewestRunOfTheBranchWhoseReviewFoundAnError(t *testing.T) {
 	// Arrange
 	root := t.TempDir()
@@ -152,8 +164,8 @@ CREATE TABLE runs(id TEXT, repo_id TEXT, branch TEXT, created_at INTEGER);
 CREATE TABLE step_results(id TEXT, run_id TEXT, step_name TEXT);
 CREATE TABLE step_rounds(id TEXT, step_result_id TEXT, findings_json TEXT);
 INSERT INTO repos VALUES ('repo', ?), ('other-repo', ?);
-INSERT INTO runs VALUES ('older-error', 'repo', 'feat/x', 100), ('newer-error', 'repo', 'feat/x', 200), ('warnings', 'repo', 'feat/x', 300), ('test-error', 'repo', 'feat/x', 400), ('other-branch', 'repo', 'feat/y', 500), ('other-repo', 'other-repo', 'feat/x', 600);
-INSERT INTO step_results VALUES ('s1', 'older-error', 'review'), ('s2', 'newer-error', 'review'), ('s3', 'warnings', 'review'), ('s4', 'test-error', 'test'), ('s5', 'other-branch', 'review'), ('s6', 'other-repo', 'review');
+INSERT INTO runs VALUES ('older-error', 'repo', 'feat/x', 100), ('newer-error', 'repo', 'feat/x', 200), ('warnings', 'repo', 'feat/x', 300), ('test-error', 'repo', 'feat/x', 400), ('other-branch', 'repo', 'feat/y', 500), ('other-repo', 'other-repo', 'feat/x', 600), ('unreadable', 'repo', 'feat/u', 700);
+INSERT INTO step_results VALUES ('s1', 'older-error', 'review'), ('s2', 'newer-error', 'review'), ('s3', 'warnings', 'review'), ('s4', 'test-error', 'test'), ('s5', 'other-branch', 'review'), ('s6', 'other-repo', 'review'), ('s7', 'unreadable', 'review');
 INSERT INTO step_rounds VALUES
  ('q1', 's1', '{"findings":[{"id":"a","severity":"error"}]}'),
  ('q2', 's2', '{"findings":[{"id":"b","severity":"warning"}]}'),
@@ -161,7 +173,8 @@ INSERT INTO step_rounds VALUES
  ('q4', 's3', '{"findings":[{"id":"d","severity":"warning","description":"error"}]}'),
  ('q5', 's4', '{"findings":[{"id":"e","severity":"error"}]}'),
  ('q6', 's5', '{"findings":[{"id":"f","severity":"error"}]}'),
- ('q7', 's6', '{"findings":[{"id":"g","severity":"error"}]}');
+ ('q7', 's6', '{"findings":[{"id":"g","severity":"error"}]}'),
+ ('q8', 's7', '{"findings":[{"id":"h","severity":"error"');
 `, project, filepath.Join(root, "other"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,10 +187,14 @@ INSERT INTO step_rounds VALUES
 	// Act
 	run, err := reader.ReviewErrorRun(context.Background(), project, "feat/x")
 	none, noneErr := reader.ReviewErrorRun(context.Background(), project, "feat/z")
+	unreadable, unreadableErr := reader.ReviewErrorRun(context.Background(), project, "feat/u")
 
 	// Assert
 	if err != nil || run != "newer-error" {
 		t.Errorf("ReviewErrorRun(feat/x) = %q, %v; want newer-error", run, err)
+	}
+	if unreadableErr != nil || unreadable != "unreadable" {
+		t.Errorf("ReviewErrorRun(feat/u) = %q, %v; want unreadable", unreadable, unreadableErr)
 	}
 	if noneErr != nil || none != "" {
 		t.Errorf("ReviewErrorRun(feat/z) = %q, %v; want none", none, noneErr)

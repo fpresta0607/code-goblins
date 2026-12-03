@@ -69,16 +69,19 @@ func BranchSizeOf(ctx context.Context, commands execx.Runner, worktree, base str
 	if err != nil {
 		return BranchSize{}, err
 	}
-	counted := make(map[string]bool, len(size.Files))
+	// A rename out of a generated path is no rename in the size's diff, which
+	// left that path out, so its counted file has no old path to read.
+	countedOldPath := make(map[string]string, len(size.Files))
 	for _, file := range size.Files {
-		counted[file.Path] = true
+		countedOldPath[file.Path] = file.OldPath
 	}
 	for _, change := range changes {
-		if !counted[change.path] {
+		oldPath, isCounted := countedOldPath[change.path]
+		if !isCounted {
 			size.Uncounted = append(size.Uncounted, change.path)
-			if change.oldPath != "" {
-				size.Uncounted = append(size.Uncounted, change.oldPath)
-			}
+		}
+		if change.oldPath != "" && change.oldPath != oldPath {
+			size.Uncounted = append(size.Uncounted, change.oldPath)
 		}
 	}
 	return size, nil

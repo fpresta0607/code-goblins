@@ -74,6 +74,7 @@ The optional `risk_paths` field adds the project's own paths whose change keeps 
 A rule name every project has, which is credentials, merging, money or production, gains the paths, and any other name is a rule of its own.
 Each rule name is one word with at least one path, and a path pattern that cannot be read is refused when the record loads.
 So is a pattern with `**`, which is not read: a name with no slash already matches at any depth, as `k8s/` matches every `k8s` folder.
+So is a pattern with a `\`, since a path is written with `/`, as git writes it.
 [Checks sized by risk](pipeline.md#checks-sized-by-risk) says how a run is sized and how the patterns match.
 
 ### Execution routing

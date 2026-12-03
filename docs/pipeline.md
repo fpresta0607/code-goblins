@@ -79,6 +79,7 @@ The record is the CEO's, so a branch cannot make its own change lighter.
 
 A run's agents are fixed when it starts, so a light run whose review finds an error-severity problem keeps its lighter agents to its end.
 The branch's next run starts full instead: once any earlier run of the branch found an error-severity problem in review, a change sized light is moved up to full by the rule `moved-up`.
+A review round that names an error but cannot be read counts as one.
 An owner's correction of a Test or Lint failure its run's gate handed back is moved up to full the same way.
 Moving a live run's agents up needs the gate itself, which no-mistakes issue 549 asks for.
 The Test step's commands are the project's own and do not change with the size, and this repository's `goblins gate test` already checks only what a change reaches.

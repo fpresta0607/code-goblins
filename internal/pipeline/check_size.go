@@ -169,7 +169,7 @@ func isDocumentation(file string) bool {
 func isTest(file string) bool {
 	name := strings.ToLower(path.Base(file))
 	stem := strings.TrimSuffix(name, path.Ext(name))
-	if strings.HasPrefix(stem, "test_") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") || strings.HasSuffix(stem, "_spec") {
+	if strings.HasPrefix(stem, "test_") && path.Ext(name) == ".py" || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") || strings.HasSuffix(stem, "_spec") {
 		return true
 	}
 	return slices.ContainsFunc(strings.Split(strings.ToLower(path.Dir(file)), "/"), func(folder string) bool {
@@ -178,7 +178,9 @@ func isTest(file string) bool {
 }
 
 // ReviewErrorRun is the latest run of branch in project whose review found an
-// error-severity problem in any of its rounds, or "" when none did.
+// error-severity problem in any of its rounds, or "" when none did. A round
+// that names an error but cannot be read counts as one, so a round written in
+// another form costs a light change depth and never blocks its start.
 func (r Reader) ReviewErrorRun(ctx context.Context, project, branch string) (string, error) {
 	var rounds []struct {
 		RunID    string `json:"run_id"`
@@ -192,10 +194,7 @@ func (r Reader) ReviewErrorRun(ctx context.Context, project, branch string) (str
 		var report struct {
 			Findings []finding `json:"findings"`
 		}
-		if err := json.Unmarshal([]byte(round.Findings), &report); err != nil {
-			return "", fmt.Errorf("pipeline: run %s's review findings cannot be read: %w", round.RunID, err)
-		}
-		if slices.ContainsFunc(report.Findings, func(f finding) bool { return f.Severity == "error" }) {
+		if json.Unmarshal([]byte(round.Findings), &report) != nil || slices.ContainsFunc(report.Findings, func(f finding) bool { return f.Severity == "error" }) {
 			return round.RunID, nil
 		}
 	}

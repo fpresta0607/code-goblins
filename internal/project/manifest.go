@@ -233,6 +233,9 @@ func (m Manifest) Validate() error {
 			if _, err := path.Match(pattern, ""); strings.TrimSpace(pattern) == "" || err != nil {
 				return fmt.Errorf("project manifest: risk_paths %s names %q, which is no path pattern", rule, pattern)
 			}
+			if strings.Contains(pattern, `\`) {
+				return fmt.Errorf("project manifest: risk_paths %s names %q, but a path is written with /, as git writes it, and a \\ matches no folder", rule, pattern)
+			}
 			if strings.Contains(pattern, "**") {
 				return fmt.Errorf("project manifest: risk_paths %s names %q, but ** is not read: a name with no slash already matches at any depth", rule, pattern)
 			}

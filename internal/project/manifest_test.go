@@ -251,6 +251,7 @@ func TestManifestReadsRiskPathsByRuleAndRefusesOnesNoRuleCanMatch(t *testing.T) 
 		"a blank path":       {text: `{"project":"p","risk_paths":{"production":[" "]}}`, isRefused: true},
 		"a malformed path":   {text: `{"project":"p","risk_paths":{"production":["deploy/[a-"]}}`, isRefused: true},
 		"a path with **":     {text: `{"project":"p","risk_paths":{"production":["**/k8s/"]}}`, isRefused: true},
+		"a path with a \\":   {text: `{"project":"p","risk_paths":{"production":["services\\api"]}}`, isRefused: true},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
