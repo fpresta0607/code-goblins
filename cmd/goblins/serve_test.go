@@ -223,3 +223,32 @@ func TestServeRunsScheduledAsksInTheMachineZoneUnlessTheHomeIsAnExample(t *testi
 		})
 	}
 }
+
+// A real board watches the machine with a look at a folder, the heavy line's
+// wait and the gate daemon's health call, and an example board watches
+// nothing.
+func TestServeWatchesTheMachineOnlyOnARealBoard(t *testing.T) {
+	// Arrange
+	t.Setenv("NM_HOME", t.TempDir())
+	folder := t.TempDir()
+
+	// Act
+	example, watch := serveWatch(true), serveWatch(false)
+
+	// Assert
+	if example != nil {
+		t.Fatalf("an example board watches %+v, want nothing", example)
+	}
+	if watch == nil || watch.LineWait == nil {
+		t.Fatalf("a real board's watch = %+v, want every reader", watch)
+	}
+	if err := watch.FileAccess(folder); err != nil {
+		t.Fatalf("a look at a folder = %v, want none", err)
+	}
+	if err := watch.FileAccess(filepath.Join(folder, "gone")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a look at a missing folder = %v, want it named missing", err)
+	}
+	if err := watch.GateHealth(t.Context()); err == nil || !strings.Contains(err.Error(), "cannot be reached") {
+		t.Fatalf("the health call to a gate home with no daemon = %v, want it unreached", err)
+	}
+}

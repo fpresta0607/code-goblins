@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -569,5 +570,38 @@ func TestAMeasuresValueReadsInItsUnit(t *testing.T) {
 				t.Fatalf("value = %q, want %q", got, testCase.want)
 			}
 		})
+	}
+}
+
+// A restart brings the CEO back while file access on the home's drive
+// stalls, but no goblin it ended, which waits until the stall clears, as a
+// start does.
+func TestARestartBringsNoGoblinBackWhileFileAccessOnTheHomesDriveStalls(t *testing.T) {
+	// Arrange
+	recorder := &comebackRecorder{}
+	service, h, _ := comebackBoard(t, recorder, [2]float64{16, 16})
+	closedCEO(t, h.State)
+	terminalStarted(t, h, NativeCEOTerminal, lastSignIn.Add(time.Minute))
+	workingGoblin(t, h, "alpha", lastSignIn.Add(time.Hour))
+	stall := newStalledHome(t, h)
+	watch := &MachineWatch{FileAccess: stall.look}
+	service.restoreResourceWatch(thisSignIn)
+	crossedAt := sampleEvery(t, service, stall, watch, thisSignIn, 3)
+
+	// Act
+	reading(t, service, 0)
+	reading(t, service, 1)
+	whileStalled := recorder.came()
+	stall.end()
+	awaitEveryLook(t, service)
+	sampleEvery(t, service, stall, watch, crossedAt.Add(resourceWatchEvery), 3)
+	reading(t, service, 2)
+
+	// Assert
+	if want := []string{"ceo"}; !slices.Equal(whileStalled, want) {
+		t.Fatalf("came back while file access stalled: %v, want %v", whileStalled, want)
+	}
+	if want := []string{"ceo", "alpha"}; !slices.Equal(recorder.came(), want) {
+		t.Fatalf("came back once the stall cleared: %v, want %v", recorder.came(), want)
 	}
 }
