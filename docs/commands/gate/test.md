@@ -9,7 +9,7 @@ CI still runs every package before a change reaches the default branch, in its m
 With neither `--level` nor `--focused` the step, the gate's included, runs `fast`; [Verification levels](../../pipeline.md#verification-levels) owns package selection, required guards and platform deferrals.
 Running the required level here as well ran the slowest packages twice, here in a median of 33 minutes and again in CI.
 `--level affected` runs affected checks here, such as to reproduce what CI found; `--level full` tests every package; `--plan` prints the plan and runs nothing.
-`--level changed` vets as the change requires and runs only the tests the change added or edited, each by name, and prints what it left to CI.
+`--level changed` vets the packages that own a changed file or that a contract names for one, runs only the tests the change added or edited, each by name and 3 times, and prints what it left to CI.
 With no `--level` it is the level of a project whose hosted CI is its test evidence, which `GOBLINS_TEST_EVIDENCE=hosted-ci` from `goblins gate turn` says; see [A project whose hosted CI is its test evidence](../../pipeline.md#a-project-whose-hosted-ci-is-its-test-evidence).
 `--focused`, the repository's `commands.test_focused`, reads `NO_MISTAKES_TEST_FOCUS` as an absolute path to a UTF-8 file, never as shell code.
 Its `test <package> --- FAIL: TestName/subtest (0.01s)` and `path <relative/path>` records select each failed top-level test and every check the repository-relative repair paths reach under the same trusted affected-level planner, including transitive dependents and required guards.

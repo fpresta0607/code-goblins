@@ -201,7 +201,8 @@ func approvedHeads(ctx context.Context) ([]string, error) {
 // and leaves a report only for the test step. With no --level or --focused,
 // test runs fast, or changed when its environment says the project's hosted
 // CI is its test evidence (testEvidenceVariable), as goblins gate turn tells a
-// gate's Test step of such a project; lint vets at the required level, or
+// gate's Test step of such a project for a task whose frozen policy runs the
+// changed-files check; lint vets at the required level, or
 // takes a goblins gate test run's matching vet pass in its place (testVetPass). CI
 // checks the level the
 // change requires: the changed packages, the packages that
@@ -612,8 +613,9 @@ func runGateCommand(command []string, dir string, env []string, stdout, stderr i
 }
 
 // testEvidenceVariable is the variable goblins gate turn gives a gate's Test step
-// of a project whose record names its test evidence, as hosted-ci, which has
-// goblins gate test run the changed level when it is given no other.
+// of a project whose record names its test evidence, as hosted-ci, for a task
+// whose frozen policy runs the changed-files check, which has goblins gate
+// test run the changed level when it is given no other.
 const testEvidenceVariable = "GOBLINS_TEST_EVIDENCE"
 
 // gateAgentLineLimit is the longest a run that a gate's agent started waits
@@ -1044,10 +1046,11 @@ const unknownShown = 10
 
 // printGatePlan prints the level a plan runs and why, each package the
 // change reaches with why, at the changed level the tests it runs by name,
-// each test run the level leaves to a broader one, or to CI at the changed
-// level, the changed files the policy puts outside the Go checks, under its reason
-// for each, and the changed files it does not account for. defaulted says the
-// level is the one a run without --level takes.
+// each test run the level leaves to a broader one, or each test and vet run
+// it leaves to CI at the changed level, the changed files the policy puts
+// outside the Go checks, under its reason for each, and the changed files it
+// does not account for. defaulted says the level is the one a run without
+// --level takes.
 func printGatePlan(w io.Writer, plan gatetest.Plan, defaulted bool) {
 	switch {
 	case plan.Level == plan.Required:
@@ -1058,12 +1061,12 @@ func printGatePlan(w io.Writer, plan gatetest.Plan, defaulted bool) {
 		fmt.Fprintf(w, "goblins gate test: level %s, asked for; the change requires %s: %s\n", plan.Level, plan.Required, plan.Why)
 	}
 	switch {
+	case plan.Everything:
+		fmt.Fprintf(w, "goblins gate test: go.mod or go.sum changed since %.8s, which reaches every package\n", plan.Base)
 	case len(plan.Vet) == 0 && len(plan.Guards) > 0:
 		fmt.Fprintf(w, "goblins gate test: no Go package changed since %.8s; required repository guards still run\n", plan.Base)
 	case len(plan.Vet) == 0:
 		fmt.Fprintf(w, "goblins gate test: no Go package changed since %.8s, so there is nothing to test here; CI runs every package\n", plan.Base)
-	case plan.Everything:
-		fmt.Fprintf(w, "goblins gate test: go.mod or go.sum changed since %.8s, which reaches every package\n", plan.Base)
 	case plan.Level == gatetest.Full:
 		fmt.Fprintf(w, "goblins gate test: every package is tested; the change since %.8s reaches %d package(s)\n", plan.Base, len(plan.Choices))
 	default:
