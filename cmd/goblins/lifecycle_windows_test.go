@@ -315,13 +315,13 @@ func TestEachRefusalOfAResumesRelaunchLeavesTheTaskPausedAsItWas(t *testing.T) {
 			if err := os.RemoveAll(f.meta.Worktree); err != nil {
 				t.Fatal(err)
 			}
-		}, want: "is gone; recreate it at that path from the task's branch, or from its archive/ tag where a removal kept unlanded work: git -C"},
+		}, want: "is gone; drop git's record of it with git -C"},
 		{name: "a worktree that is gone, with no validation run", goblin: claudeGoblin, arrange: func(t *testing.T, f *refused) {
 			f.paused.GateRun, f.paused.GateIntent, f.paused.GateHead = "", "", ""
 			if err := os.RemoveAll(f.meta.Worktree); err != nil {
 				t.Fatal(err)
 			}
-		}, want: "is gone; recreate it at that path from the task's branch, or from its archive/ tag where a removal kept unlanded work: git -C"},
+		}, want: "is gone; drop git's record of it with git -C"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
