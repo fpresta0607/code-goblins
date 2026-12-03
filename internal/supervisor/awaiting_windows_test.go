@@ -3,12 +3,16 @@ package supervisor
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/monitor"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
@@ -530,5 +534,147 @@ func TestAReviewAnswerAwaitedOnTheCEOIsDeliveredOnlyToItsOwnReporter(t *testing.
 				t.Errorf("once the CEO took it: delivered=%t, want %t", snapshot.Reviews[0].Delivered, test.delivered)
 			}
 		})
+	}
+}
+
+// takenAtAToolCall is what Claude Code 2.1.335 records of text queued in a
+// turn that hands it to its model at a tool call, sent now or not: the
+// text queued, taken out of the queue as absorbed into the turn, and handed
+// to the model as a queued_command attachment.
+func takenAtAToolCall(text, at string) []map[string]any {
+	return []map[string]any{
+		{"type": "queue-operation", "operation": "enqueue", "timestamp": at, "content": text},
+		{"type": "queue-operation", "operation": "remove", "timestamp": at, "content": text, "reason": "absorbed_mid_turn"},
+		{"type": "attachment", "timestamp": at, "attachment": map[string]any{"type": "queued_command", "prompt": text, "commandMode": "prompt", "timestamp": at}},
+	}
+}
+
+// takenAsTheNextTurn is what Claude Code 2.1.335 records of text queued
+// while it summarized the conversation and ran its start hooks: a queued line
+// with no text, taken out of the queue as the summary ends, then the text as
+// the prompt of the next turn, from the queue.
+func takenAsTheNextTurn(text, at string) []map[string]any {
+	return []map[string]any{
+		{"type": "queue-operation", "operation": "enqueue", "timestamp": at},
+		{"type": "queue-operation", "operation": "dequeue", "timestamp": at},
+		{"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted", "timestamp": at},
+		{"type": "user", "isCompactSummary": true, "isVisibleInTranscriptOnly": true, "timestamp": at, "message": map[string]any{"role": "user", "content": "This session is being continued from a previous conversation."}},
+		{"type": "user", "promptSource": "queued", "timestamp": at, "message": map[string]any{"role": "user", "content": text}},
+	}
+}
+
+// withCycleHeld starts the supervisor of h with its cycle held in its
+// reconcile from its start, as a slow cycle holds it, until the test ends.
+func withCycleHeld(t *testing.T, h home.Home) *Service {
+	t.Helper()
+	isCycleHeld := make(chan struct{})
+	var once sync.Once
+	supervisor, err := Start(context.Background(), h, Options{CEO: &CEOConnection{State: h.State}, Reconcile: func(ctx context.Context) error {
+		once.Do(func() { close(isCycleHeld) })
+		<-ctx.Done()
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(supervisor.Close)
+	select {
+	case <-isCycleHeld:
+	case <-time.After(time.Minute):
+		t.Fatal("the supervisor's cycle never reached its reconcile")
+	}
+	return supervisor
+}
+
+// The Overlord, 2 Dec 2026: "ceo is running hooks and my message in modern
+// terminal is stuck as queued… even when I hit send dnow and terminal shows
+// it as sent" (#3212). The CEO took each of his messages, in each of the
+// three ways a Claude Code turn takes one, while the supervisor was slow, and
+// the settle that reads the CEO's record waited on the supervisor's cycle.
+// With that cycle held, a taken message still reads as taken, and every board
+// is told, within two of the settle's looks and a margin for a loaded runner.
+func TestAHeldMessageReadsTakenWithinSecondsWhileTheSupervisorsCycleIsHeld(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		isSentNow bool
+		record    func(text, at string) []map[string]any
+	}{
+		{name: "handed to the CEO at its next tool call", record: takenAtAToolCall},
+		{name: "sent now while the CEO runs tool calls", isSentNow: true, record: takenAtAToolCall},
+		{name: "typed while the CEO's conversation was summarized and its start hook ran", record: takenAsTheNextTurn},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange: his message held in the CEO's turn, and a supervisor
+			// whose cycle is held from its start.
+			store, _, terminal, _, _ := heldQueue(t, false, "claude-busy", "stop and rebase")
+			supervisor := withCycleHeld(t, store.Home)
+			told, stopTelling := supervisor.subscribe()
+			defer stopTelling()
+			if test.isSentNow {
+				press := httptest.NewRequest("POST", "http://board.local/api/actions", strings.NewReader(`{"id":"now-m1","kind":"message_now","task_id":"","generation":"","target":"m1"}`))
+				press.Header.Set("Origin", "http://board.local")
+				press.Header.Set("X-CEO-Token", supervisor.Instance)
+				press.Header.Set("Content-Type", "application/json")
+				pressed := httptest.NewRecorder()
+				NewHTTP(supervisor, "board.local", nil).ServeHTTP(pressed, press)
+				if pressed.Code != 202 {
+					t.Fatalf("Send now = %d %s", pressed.Code, pressed.Body)
+				}
+				if lines := terminal.waitForLines(t, 3); len(lines) != 3 || lines[2] != "sent now" {
+					t.Fatalf("terminal input = %q; want Claude Code's send-now key pressed once", lines)
+				}
+			}
+
+			// Act
+			deadline := time.Now().Add(2*settleEvery + 3*time.Second)
+			writeRecord(t, filepath.Join(os.Getenv("USERPROFILE"), ".claude", "projects", "C--ceo-home", "session-1.jsonl"), test.record("stop and rebase", time.Now().UTC().Format(time.RFC3339Nano))...)
+			var shown Action
+			isShown := false
+			for !isShown && time.Now().Before(deadline) {
+				select {
+				case <-told:
+					snapshot, err := supervisor.SnapshotSince(supervisor.Revision())
+					if err != nil {
+						t.Fatal(err)
+					}
+					if at := slices.IndexFunc(snapshot.Actions, func(a Action) bool { return a.ID == "m1" }); at >= 0 {
+						shown, isShown = snapshot.Actions[at], snapshot.Actions[at].Status == "succeeded"
+					}
+				case <-time.After(time.Until(deadline)):
+				}
+			}
+			if !isShown {
+				shown = actionOf(supervisor.Store, "m1")
+			}
+
+			// Assert
+			if !isShown || shown.Awaiting != nil || shown.Message != "Taken by the CEO, as its own record of the conversation shows." {
+				t.Errorf("shown on a board = %t, m1 = %s %q, awaiting = %t; want every board shown it taken by the CEO within seconds of its record showing that, with the supervisor's cycle held", isShown, shown.Status, shown.Message, shown.Awaiting != nil)
+			}
+		})
+	}
+}
+
+// A turn he stops hands his message back to the CEO's prompt line, and the
+// board submits it as the next prompt before it judges whether the message
+// arrived, so with the supervisor's cycle held his words still go, rather
+// than sitting unsent on an idle prompt line until they read Not confirmed
+// (#3212).
+func TestHisMessageInATurnHeStoppedGoesAsTheNextPromptWhileTheSupervisorsCycleIsHeld(t *testing.T) {
+	// Arrange
+	store, _, terminal, _, _ := heldQueue(t, false, "claude-busy", "stop and rebase")
+	supervisor := withCycleHeld(t, store.Home)
+
+	// Act: the board may submit the words before a look sees them on the
+	// prompt line, so nothing is waited for on the screen.
+	typeIntoCEO(t, store.Home.State, "\x1b", "")
+	lines := terminal.waitForLines(t, 4)
+
+	// Assert
+	if !slices.Equal(lines[1:], []string{"queued stop and rebase", "interrupted", "accepted stop and rebase"}) {
+		t.Errorf("terminal input = %q; want his message submitted once its turn was stopped, with the supervisor's cycle held", lines)
+	}
+	if sent := actionOf(supervisor.Store, "m1"); sent.Status != "running" || sent.Awaiting == nil || sent.Message != "Its turn was stopped, so it was submitted as the next prompt." {
+		t.Errorf("after the turn was stopped = %s %q, awaiting = %t; want it submitted again, awaiting the CEO", sent.Status, sent.Message, sent.Awaiting != nil)
 	}
 }

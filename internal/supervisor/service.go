@@ -319,13 +319,15 @@ type Service struct {
 	awaitedPulls  map[string]string
 	rootStarts    map[rootStart]rootStartReading
 	isReadingRoot bool
-	// historyErr is what the last history refresh met, and ceoWakeErr,
+	// historyErr is what the last history refresh met, settleErr what the
+	// last look at the deliveries that await their reader met, and ceoWakeErr,
 	// fleetErr and pushErr what every typed CEO wake, every fleet wake
 	// reading and every app badge push met since the last recovery cycle; the
 	// loop reports them with its next recovery cycle. ciUnreadable is why each watched repository's CI
 	// cannot be read, as of the last fleet reading; publish joins it into
 	// whatever it publishes for as long as the failure lasts.
 	historyErr   error
+	settleErr    error
 	ceoWakeErr   error
 	fleetErr     error
 	pushErr      error
@@ -708,6 +710,12 @@ func (s *Service) run(ctx context.Context) {
 		}
 	}()
 	defer func() { s.cancel(); <-workerDone }()
+	settleDone := make(chan struct{})
+	go func() {
+		defer close(settleDone)
+		s.keepSettlingDeliveries(ctx, settleEvery)
+	}()
+	defer func() { s.cancel(); <-settleDone }()
 	pipeDone := make(chan struct{})
 	go func() {
 		defer close(pipeDone)
@@ -1006,7 +1014,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 		reconcileErr = errors.Join(reconcileErr, s.Store.followCEO(ceo.identity), s.retellRuns(ctx))
 	}
 	reconcileErr = errors.Join(reconcileErr, s.Store.supersedeQuestions())
-	reconcileErr = errors.Join(reconcileErr, s.submitHandedBack(ctx), s.takeBackLeftTyped(ctx), s.Store.settleDeliveries(time.Now().UTC(), s.lookAtTerminal))
+	reconcileErr = errors.Join(reconcileErr, s.takeBackLeftTyped(ctx))
 	reconcileErr = errors.Join(reconcileErr, s.Store.settleQueuedSends(time.Now().UTC(), s.lookAtQueuedSend))
 	reconcileErr = errors.Join(reconcileErr, s.applyEngineChoices(ctx, time.Now().UTC()))
 	reconcileErr = errors.Join(reconcileErr, s.holdForOverlord(time.Now().UTC()))
@@ -1025,7 +1033,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 			reconcileErr = errors.Join(reconcileErr, s.tellWaitCycles(snapshot), s.tellParkedRuns(snapshot))
 		}
 		s.mu.Lock()
-		reconcileErr = errors.Join(reconcileErr, s.historyErr, s.ceoWakeErr, s.fleetErr, s.pushErr)
+		reconcileErr = errors.Join(reconcileErr, s.historyErr, s.settleErr, s.ceoWakeErr, s.fleetErr, s.pushErr)
 		s.ceoWakeErr, s.fleetErr, s.pushErr = nil, nil, nil
 		s.mu.Unlock()
 		reconcileErr = errors.Join(reconcileErr, s.Store.pruneReviews(time.Now()))
