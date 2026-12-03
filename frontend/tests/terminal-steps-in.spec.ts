@@ -363,13 +363,20 @@ const BACK_TAB = "\x1b[Z";
 const shownMode = (page: Page) => box(page).getByRole("button", { name: /^Mode: / });
 const edge = (page: Page) => box(page).locator(".composer-input").evaluate((input) => getComputedStyle(input).borderTopColor);
 
-test("the session's permission mode shows by the box in its words and its own colour, which the box's edge wears, whoever changed it", async ({ page }) => {
+// isPill says whether a control is drawn as a pill: an edge or a fill of its
+// own while nothing points at it (#3209: "no pills").
+const isPill = (control: Element) => {
+  const look = getComputedStyle(control);
+  return look.borderTopWidth !== "0px" || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.backgroundImage !== "none";
+};
+
+test("the session's permission mode shows by the box as plain words in its own colour, which the box's edge wears, whoever changed it", async ({ page }) => {
   // Arrange
   const relay = await open(page);
   await openGoblin(page);
   await expect(field(page)).toBeVisible();
   const plain = await edge(page);
-  const looks: { name: string; ink: string; edge: string; hasIcon: boolean }[] = [];
+  const looks: { name: string; ink: string; edge: string; hasIcon: boolean; isPill: boolean }[] = [];
 
   // Act: each mode the terminal's footer names, in the order Shift+Tab steps
   // them there.
@@ -381,6 +388,7 @@ test("the session's permission mode shows by the box in its words and its own co
       ink: await shownMode(page).evaluate((control) => getComputedStyle(control).color),
       edge: await edge(page),
       hasIcon: await shownMode(page).locator("svg, .icon").count() > 0,
+      isPill: await shownMode(page).evaluate(isPill),
     });
   }
 
@@ -390,6 +398,31 @@ test("the session's permission mode shows by the box in its words and its own co
   expect(new Set(looks.map((look) => look.ink)).size, "each mode its own colour").toBe(6);
   expect(looks.map((look) => look.edge), "no mode leaves the plain edge").not.toContain(plain);
   expect(looks.filter((look) => look.hasIcon), "no icon").toEqual([]);
+  expect(looks.filter((look) => look.isPill).map((look) => look.name), "plain words, no pill").toEqual([]);
+});
+
+test("the mode's name is tinted under the pointer, ringed when the keyboard reaches it, and steps the mode from the keyboard too", async ({ page }) => {
+  // Arrange
+  const relay = await open(page);
+  await openGoblin(page);
+  relay.say({ ...closed, mode: "auto mode" });
+  await expect(shownMode(page)).toHaveText("Auto");
+
+  // Act and Assert: the pointer over it tints it.
+  await shownMode(page).hover();
+  await expect.poll(() => shownMode(page).evaluate(isPill), "tinted under the pointer").toBe(true);
+  await page.mouse.move(0, 0);
+  await expect.poll(() => shownMode(page).evaluate(isPill), "plain again once the pointer leaves").toBe(false);
+
+  // The keyboard reaches it from the box with Tab, and rings it.
+  await field(page).focus();
+  for (let presses = 0; presses < 12 && !await shownMode(page).evaluate((control) => control === document.activeElement); presses++) await page.keyboard.press("Tab");
+  await expect(shownMode(page)).toBeFocused();
+  const ring = await shownMode(page).evaluate((control) => ({ style: getComputedStyle(control).outlineStyle, width: parseFloat(getComputedStyle(control).outlineWidth) }));
+  expect(ring.style, "the box's focus ring").toBe("solid");
+  expect(ring.width, "the box's focus ring").toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => typed(relay)).toBe(BACK_TAB);
 });
 
 test("Shift+Tab in the box steps the mode once per press and keeps the keyboard there, Tab leaves the box, and a harness that names no mode keeps the plain edge", async ({ page }) => {
@@ -437,13 +470,16 @@ test("a step the terminal does not take says why, from the mode's name as from S
 test.describe("on a phone's touch screen", () => {
   test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
 
-  test("a tap on the mode's name by the box steps to the next mode and leaves the keyboard where it was", async ({ page }) => {
+  test("a tap on the mode's name by the box, a full 44 px target, steps to the next mode and leaves the keyboard where it was", async ({ page }) => {
     // Arrange
     const relay = await open(page);
     await openGoblin(page);
     relay.say({ ...closed, mode: "accept edits" });
     await expect(shownMode(page)).toHaveText("Accept edits");
     await expect(shownMode(page)).toBeInViewport({ ratio: 1 });
+    const target = await shownMode(page).boundingBox();
+    expect(target?.height, "a full-size target").toBeGreaterThanOrEqual(44);
+    expect(target?.width, "a full-size target").toBeGreaterThanOrEqual(44);
     await field(page).blur();
 
     // Act and Assert: a tap brings up no keyboard, and one while he writes
