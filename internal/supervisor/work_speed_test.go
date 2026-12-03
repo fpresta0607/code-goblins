@@ -354,15 +354,15 @@ func TestProgressWatchDoesNotTreatRepeatedReportsOrPausedWaitsAsWork(t *testing.
 	}
 }
 
-// worktreeGit answers each worktree with its own head, pushed as it is.
+// worktreeGit answers each worktree with its own head on feat/task, pushed
+// as it is.
 type worktreeGit struct{ heads map[string]string }
 
 func (git *worktreeGit) Run(_ context.Context, request execx.Request) (execx.Result, error) {
-	head := git.heads[request.Dir]
-	if request.Args[0] == "rev-parse" {
-		return execx.Result{Stdout: []byte(head)}, nil
+	if slices.Equal(request.Args, []string{"symbolic-ref", "-q", "HEAD"}) {
+		return execx.Result{Stdout: []byte("refs/heads/feat/task\n")}, nil
 	}
-	return execx.Result{Stdout: []byte("*\trefs/heads/feat/task\t" + head + "\n \trefs/remotes/origin/feat/task\t" + head + "\n")}, nil
+	return execx.Result{Stdout: []byte(git.heads[request.Dir])}, nil
 }
 
 func stallWakes(t *testing.T, service *Service, id string) int {

@@ -32,8 +32,9 @@ func StatusArgs() []string {
 // gitRead plans one of the git reads the board repeats, each with the files
 // git reads to answer it: HEAD for the branch checked out, HEAD and its
 // branch's ref for the commit, every ref for a ref listing or a name git
-// looks up among them, the reflog, the worktrees' records, and the worktree
-// itself for its status. Every one depends on the configuration files too.
+// looks up among them, the packed refs and the loose file of each ref git
+// tries for a branch, remote or tag ref named in full, the reflog, the
+// worktrees' records, and the worktree itself for its status. Every one depends on the configuration files too.
 // What compares commits named in full depends on nothing else, since a
 // commit never changes. Any other git command is no read the cache knows.
 func gitRead(req execx.Request) (read, bool) {
