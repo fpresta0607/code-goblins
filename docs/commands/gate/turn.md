@@ -16,8 +16,10 @@ A script the command runs is not read.
 A command that takes turns itself, as `goblins gate test` and `goblins gate prepush` do, runs inside the turn its wrapper holds, which `GOBLINS_VERIFY_TURN` names to it.
 A no-mistakes goblin's own run of `goblins gate test` or of a whole browser suite (`playwright test` or `npm run test:browser`), named directly or in a shell's command string, in a project whose `project.json` sets `verification.ci_runs_every_test`, says once as it starts that CI runs every test on each pull request and that the named tests of the change need no turn, and then runs as asked (#3066).
 A browser suite's words are read as Playwright 1.63.0's test command reads them (#3129).
-They are the words after `playwright test` or `run test:browser` in the same command, up to the first `&`, `|`, `;`, `(`, `)`, `<` or `>`.
+They are the words after `playwright test` in the same statement, which ends at the first `&`, `|`, `;`, `(`, `)`, `{`, `}`, `<`, `>` or line end outside quotes.
+A quoted part stays in its word, as `'slow tests'` does, and so does an argument of the command that holds a space but no suite.
 A word of only digits or `*` right before a `<` or `>` is a redirect's stream (`2>&1`, `2>$null`, `*>`) and not a word of the suite.
+After `npm run test:browser`, npm reads each option before `--` as its own, with the next word as the value of `-C`, `--prefix`, `-w`, `--workspace`, `--loglevel`, `--script-shell` and `--userconfig`, and passes every other word, and every word after `--`, to the suite.
 These narrow the run to named tests, which are told nothing:
 
 - any word that is neither an option nor an option's value, which Playwright takes as a test file filter (`tests/afk.spec.ts`, `tests/board`, `afk.spec.ts:42`, `afk`)
@@ -31,6 +33,9 @@ Nothing else narrows it:
 - every word after `--project` up to the next option, since it takes a list
 - the next word after `--debug`, `-u` and `--update-snapshots` when it is not an option
 - `--grep-invert`, which is not `--grep`
+
+A group of short flags, as `-xj 4`, reads as its flags one by one, up to one that takes a value, whose value is the rest of the group or, for its last flag, the next word.
+`--project=chromium firefox` names one project and the filter `firefox`, since Playwright reads a list only after a bare `--project`.
 
 A helper is told as its parent would be, since its work reaches CI on its parent's pull request.
 A detached run says it once, from the `goblins gate turn` that started it, and a gate's run, a direct-PR or local-only goblin's and a project with no record are told nothing.

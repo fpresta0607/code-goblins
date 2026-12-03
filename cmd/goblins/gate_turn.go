@@ -1007,6 +1007,95 @@ var browserSuites = []string{"playwright test", "run test:browser"}
 // is a redirect's stream (2>&1, 2>$null, *>) and not a word of the command.
 var redirectStream = regexp.MustCompile(`(^|\s)[0-9*]+([<>])`)
 
+// commandLine joins a command's arguments into the line a shell would read.
+// An argument that holds a space is kept whole in quotes, as a value such as
+// "slow tests" is, unless it holds a suite, as a shell's script does, whose
+// own words the line reads.
+func commandLine(command []string) string {
+	line := make([]string, 0, len(command))
+	for _, argument := range command {
+		lower := strings.ToLower(argument)
+		switch {
+		case !strings.ContainsFunc(argument, unicode.IsSpace) || strings.Contains(lower, "gate test") || slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.Contains(lower, suite) }):
+			line = append(line, argument)
+		case !strings.Contains(argument, `"`):
+			line = append(line, `"`+argument+`"`)
+		default:
+			line = append(line, "'"+argument+"'")
+		}
+	}
+	return strings.Join(line, " ")
+}
+
+// commandStatements reads a command line as a shell does, as far as a suite's
+// words need: its statements, which end at &, |, ;, (, ), {, }, <, > and line
+// ends outside quotes, and each statement's words, which end at spaces
+// outside quotes, with the quotes taken out.
+func commandStatements(line string) [][]string {
+	var statements [][]string
+	var words []string
+	var word strings.Builder
+	var quote rune
+	isWord := false
+	endWord := func() {
+		if isWord {
+			words = append(words, word.String())
+			word.Reset()
+			isWord = false
+		}
+	}
+	for _, r := range line {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			word.WriteRune(r)
+		case r == '"' || r == '\'':
+			quote = r
+			isWord = true
+		case strings.ContainsRune("&|;(){}<>\n\r", r):
+			endWord()
+			if len(words) > 0 {
+				statements = append(statements, words)
+				words = nil
+			}
+		case unicode.IsSpace(r):
+			endWord()
+		default:
+			word.WriteRune(r)
+			isWord = true
+		}
+	}
+	endWord()
+	if len(words) > 0 {
+		statements = append(statements, words)
+	}
+	return statements
+}
+
+// npmValueOptions are npm's options whose value is the next word when it is
+// not given after =, among those given to npm run. npm reads any other option
+// before -- as a flag of its own (#3129).
+var npmValueOptions = []string{"-C", "--prefix", "-w", "--workspace", "--loglevel", "--script-shell", "--userconfig"}
+
+// isNamedBrowserScriptRun reports whether the words after npm run
+// test:browser narrow the browser suite. npm reads each option before -- as
+// its own, with its value for one of npmValueOptions, and passes every other
+// word before -- and every word after it to the script, which Playwright reads.
+func isNamedBrowserScriptRun(words []string) bool {
+	for at := 0; at < len(words); at++ {
+		switch {
+		case words[at] == "--":
+			return isNamedBrowserRun(words[at+1:])
+		case slices.Contains(npmValueOptions, words[at]):
+			at++
+		case !strings.HasPrefix(words[at], "-"):
+			return true
+		}
+	}
+	return false
+}
+
 // browserSuiteValueOptions are the options of Playwright's test command whose
 // value is the next word when it is not given after =.
 var browserSuiteValueOptions = []string{"-c", "--config", "-j", "--workers", "--add-reporter", "--browser", "--global-timeout", "-G", "--grep-invert", "--last-failed-file", "--max-failures", "--output", "--repeat-each", "--reporter", "--retries", "--run-agents", "--shard", "--test-list-invert", "--timeout", "--trace", "--tsconfig", "--ui-host", "--ui-port", "--update-source-method"}
@@ -1021,9 +1110,9 @@ var browserSuitePartOptions = []string{"--only-changed", "--last-failed", "--tes
 
 // isNamedBrowserRun reports whether a browser suite's words narrow it to
 // named tests, as Playwright 1.63.0's test command reads them (#3129). A
-// suite's words are those after playwright test or run test:browser in the
-// same command, up to the first &, |, ;, (, ), < or >, without a redirect's
-// stream. These narrow the run to named tests:
+// suite's words are those after playwright test in the same statement, as
+// commandStatements reads it, without a redirect's stream, or those npm run
+// test:browser passes its script. These narrow the run to named tests:
 //
 //   - any word that is neither an option nor an option's value, which
 //     Playwright takes as a test file filter (tests/afk.spec.ts, tests/board,
@@ -1042,6 +1131,10 @@ var browserSuitePartOptions = []string{"--only-changed", "--last-failed", "--tes
 //   - the next word after --debug, -u and --update-snapshots when it is not an
 //     option
 //   - --grep-invert, which is not --grep
+//
+// A group of short flags, as -xj 4, reads as its flags one by one, up to one
+// that takes a value, whose value is the rest of the group or, for its last
+// flag, the next word.
 func isNamedBrowserRun(words []string) bool {
 	for at := 0; at < len(words); at++ {
 		word := words[at]
@@ -1061,6 +1154,18 @@ func isNamedBrowserRun(words []string) bool {
 			at++
 		case slices.Contains(browserSuiteMaybeValueOptions, word) && at+1 < len(words) && !strings.HasPrefix(words[at+1], "-"):
 			at++
+		case len(word) > 2 && word[1] != '-':
+			for letter := 1; letter < len(word); letter++ {
+				flag := "-" + word[letter:letter+1]
+				isValue := slices.Contains(browserSuiteValueOptions, flag)
+				if !isValue && !slices.Contains(browserSuiteMaybeValueOptions, flag) {
+					continue
+				}
+				if letter == len(word)-1 && at+1 < len(words) && (isValue || !strings.HasPrefix(words[at+1], "-")) {
+					at++
+				}
+				break
+			}
 		}
 	}
 	return false
@@ -1079,16 +1184,17 @@ func sayEveryTestInCI(request gateTurnRequest, stderr io.Writer, runtime command
 		return
 	}
 	isWholeSuite := false
-	for _, command := range strings.FieldsFunc(redirectStream.ReplaceAllString(strings.Join(request.command, " "), "$1$2"), func(r rune) bool { return strings.ContainsRune("&|;()<>", r) }) {
-		arguments := strings.FieldsFunc(command, func(r rune) bool { return unicode.IsSpace(r) || r == '"' || r == '\'' })
+	for _, arguments := range commandStatements(redirectStream.ReplaceAllString(commandLine(request.command), "$1$2")) {
 		said := ""
 		for at, argument := range arguments {
 			said += " " + strings.TrimSuffix(strings.ToLower(argument[strings.LastIndexAny(argument, `/\`)+1:]), ".exe")
 			switch {
 			case strings.HasSuffix(said, " goblins gate test"):
 				isWholeSuite = true
-			case slices.ContainsFunc(browserSuites, func(suite string) bool { return strings.HasSuffix(said, " "+suite) }):
+			case strings.HasSuffix(said, " playwright test"):
 				isWholeSuite = isWholeSuite || !isNamedBrowserRun(arguments[at+1:])
+			case strings.HasSuffix(said, " run test:browser"):
+				isWholeSuite = isWholeSuite || !isNamedBrowserScriptRun(arguments[at+1:])
 			}
 		}
 	}
