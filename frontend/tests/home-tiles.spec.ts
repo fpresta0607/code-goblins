@@ -411,7 +411,7 @@ test.describe("a window shared from this PC", () => {
     await expect(row(page).getByRole("button", { name: /^Your / })).toHaveCount(0);
   });
 
-  test("a cancelled picker adds no tile and says nothing, and a picker that fails says why beside the row", async ({ page }) => {
+  test("a cancelled or refused picker adds no tile and says beside the row that nothing was shared, in the browser's words", async ({ page }) => {
     // Arrange
     await sharePicker(page);
     await open(page, snapshot());
@@ -421,16 +421,16 @@ test.describe("a window shared from this PC", () => {
     await addTile(page, SHARE);
 
     // Assert
-    await expect.poll(() => page.evaluate(() => (window as unknown as Picker).picker.picked.length)).toBe(0);
-    await expect(row(page).getByRole("status")).toHaveCount(0);
+    await expect(row(page).getByRole("status")).toHaveText("Nothing was shared: The picker failed.");
     await expect(page.locator(".home-panel")).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as Picker).picker.picked.length)).toBe(0);
 
     // Act
     await page.evaluate(() => { (window as unknown as Picker).picker.fails = "NotReadableError"; });
     await addTile(page, SHARE);
 
     // Assert
-    await expect(row(page).getByRole("status")).toHaveText("Sharing did not start: The picker failed.");
+    await expect(row(page).getByRole("status")).toHaveText("Nothing was shared: The picker failed.");
     await expect(page.locator(".home-panel")).toHaveCount(0);
   });
 

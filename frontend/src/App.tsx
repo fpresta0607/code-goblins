@@ -12,7 +12,7 @@ import { HomeCrew } from "./home-crew";
 import { browserTile, HOME_PANEL_ICONS, HOME_PANELS, HomePanelRow, isHomePanel, tileTask, type AddableTile, type HomePanelName, type HomeTile } from "./home-panel-row";
 import { fitBetween, gridMinimum, HomePanels, trackBetween, type HomePanel } from "./home-panels";
 import { HomeBrowserTile } from "./home-browser-tile";
-import { canShare, HomeShareTile, useSharedWindows } from "./home-share-tile";
+import { HAS_SHARE_PICKER, HomeShareTile, useSharedWindows } from "./home-share-tile";
 import { TasksPanel } from "./TasksPanel";
 import { PanelMore } from "./panel-more";
 import { CommandCenterMenu } from "./command-center-menu";
@@ -758,7 +758,7 @@ export function App() {
     {snapshot && <ComebackBanner comeback={snapshot.comeback} />}
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
-    {isHomeShown && !compact && <HomePanelRow open={homeShown} others={homeOthers} addable={homeAddable} onToggle={togglePanel} onShare={canShare ? () => void shareWindow() : undefined} notice={<ClickFeedback text={sharing.failure} />} />}
+    {isHomeShown && !compact && <HomePanelRow open={homeShown} others={homeOthers} addable={homeAddable} onToggle={togglePanel} onShare={HAS_SHARE_PICKER ? () => void shareWindow() : undefined} notice={<ClickFeedback text={sharing.failure} />} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>

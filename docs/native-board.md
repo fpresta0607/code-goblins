@@ -215,9 +215,9 @@ A goblin's commands say only what it did, never what it will do, so the tile sho
 Full screen gives the page all of Home with its steps in a 280 px column at its side, until the same button or Escape brings the tile back, and Open on the Board opens the goblin's Screen view in its panel on the Board.
 A goblin whose browser is not open has a tile that says so under the same toolbar.
 Share a window or screen opens the browser's own share picker of windows, tabs and screens of this PC, and what he picks shows live in a tile, view only, since he clicks and types in the real one.
-Its 44 px bar names it Your window, Your tab or Your screen, numbered from the second of a kind, with a live dot and Sharing, Full screen as a goblin's browser has it, and Stop sharing.
+Its 44 px bar names it Your window, Your tab or Your screen, or Your share where the browser does not say which, numbered from the second of a kind, with a live dot and Sharing, Full screen as a goblin's browser has it, and Stop sharing.
 Its tile closed any way, by Stop sharing, the row, a fourth tile or a phone's back arrow, stops the share, a window he stops sharing from the browser leaves its tile, and a reload ends every share, since the browser asks each time.
-A cancelled picker adds nothing, and a picker that fails says why beside the row.
+A picker that shares nothing, whether he cancelled it or his system or a policy refused it, which the browser does not tell apart, adds no tile and says so beside the row in the browser's words.
 A browser that cannot share, a phone's or a page opened over plain http from another machine, offers no share, and a phone's + offers none.
 On a phone the chat is Home's main view and the row is not shown: + sits in the top row, and its menu opens Tasks, Terminal, Diagnostics or a goblin's browser, one at a time over the chat, whose bar's back arrow returns to the chat.
 A goblin picked in Diagnostics there puts the panel away, and the CEO in the top row brings the CEO's conversation back.

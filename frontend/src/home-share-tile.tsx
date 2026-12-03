@@ -9,12 +9,13 @@ export interface SharedWindow { stream: MediaStream; name: string }
 
 // Whether this browser can share one: a phone's cannot, nor a page opened
 // over plain http from another machine.
-export const canShare = typeof navigator.mediaDevices?.getDisplayMedia === "function";
+export const HAS_SHARE_PICKER = typeof navigator.mediaDevices?.getDisplayMedia === "function";
 
 // useSharedWindows holds the windows shared to Home's tiles, by their tile.
 // share asks the browser's own picker for one and gives the tile it shows
-// in, or nothing when he cancels the picker, or when sharing fails, which
-// failure then says. keepOnly stops sharing each window whose tile is not
+// in, or nothing when the picker shared none, which failure then says in the
+// browser's words: his own Cancel and a share his system or a policy denied
+// throw the same error. keepOnly stops sharing each window whose tile is not
 // among tiles, and a window he stops sharing from the browser leaves by
 // itself.
 export function useSharedWindows() {
@@ -25,14 +26,13 @@ export function useSharedWindows() {
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
     } catch (error) {
-      // NotAllowedError is his own Cancel in the picker.
-      if (!(error instanceof DOMException && error.name === "NotAllowedError")) showFailure("Sharing did not start: " + (error instanceof Error ? error.message : String(error)));
+      showFailure("Nothing was shared: " + (error instanceof Error ? error.message : String(error)));
       return null;
     }
     const tile = shareTile(stream.id);
     const [track] = stream.getVideoTracks();
     const surface = track.getSettings().displaySurface;
-    const kind = surface === "monitor" ? "Your screen" : surface === "browser" ? "Your tab" : "Your window";
+    const kind = surface === "monitor" ? "Your screen" : surface === "browser" ? "Your tab" : surface === "window" ? "Your window" : "Your share";
     const names = [...shares.values()].map((each) => each.name);
     let name = kind;
     for (let number = 2; names.includes(name); number++) name = `${kind} ${number}`;
