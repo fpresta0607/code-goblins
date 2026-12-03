@@ -215,10 +215,20 @@ func RulingFits(stateDir, id, question string) (bool, error) {
 // OwnWords is a goblin's question without the line naming the ruling it
 // relies on, which quotes that ruling's question.
 func OwnWords(question string) string {
-	if at := rulingMarker.FindStringIndex(question); at != nil {
-		return question[:at[0]]
+	at := rulingMarker.FindStringIndex(question)
+	if at == nil {
+		return question
 	}
-	return question
+	// The ruling's line ends where the goblin's next detail line starts, on a
+	// line of its own or, as the wake queue keeps it, after " - ".
+	rest := question[at[1]:]
+	end := len(rest)
+	for _, boundary := range []string{"\n", " - "} {
+		if i := strings.Index(rest, boundary); i >= 0 && i < end {
+			end = i
+		}
+	}
+	return question[:at[0]] + rest[end:]
 }
 
 // rankRulings is every live ruling whose question shares words with
@@ -231,7 +241,9 @@ func rankRulings(stateDir, question string) ([]Ruling, error) {
 	rulings = slices.DeleteFunc(rulings, func(ruling Ruling) bool { return !ruling.IsLive() })
 	index := &Index{postings: map[string][]posting{}}
 	for _, ruling := range rulings {
-		index.Items = append(index.Items, Item{ID: ruling.ID, Title: ruling.Question, Text: ruling.Choice + " " + ruling.Reason})
+		// Only the ruling's question tells its case: every ruling taken by
+		// default gives the same reason.
+		index.Items = append(index.Items, Item{ID: ruling.ID, Title: ruling.Question})
 	}
 	index.post()
 	scores := index.score(Terms(question), func(int) bool { return true })

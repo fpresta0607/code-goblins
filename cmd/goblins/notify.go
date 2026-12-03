@@ -841,9 +841,9 @@ func withRuling(stateDir, verb, detail, id string) (string, error) {
 	case !slices.Contains(choices, ruling.Choice):
 		return "", fmt.Errorf("%s chose %q, which is none of your options; give that choice as one of them, or ask the CEO without --ruling", id, ruling.Choice)
 	}
-	if fits, err := memory.RulingFits(stateDir, id, asked); err != nil {
+	if isFit, err := memory.RulingFits(stateDir, id, asked); err != nil {
 		return "", err
-	} else if !fits {
+	} else if !isFit {
 		return "", fmt.Errorf("%s answered %q, which shares no words with your question, so it is about another case; ask the CEO without --ruling", id, ruling.Question)
 	}
 	if kind := supervisor.QuestionKind(asked, options); kind != memory.RoutineKind {

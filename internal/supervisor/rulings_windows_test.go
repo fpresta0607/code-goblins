@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,6 +193,11 @@ func TestEveryAnswerToAGoblinIsKeptAsARuling(t *testing.T) {
 		{"an answer taken by default", storeQuestion, func(t *testing.T, s *Service, _ *CEOConnection, record wake.Record) {
 			readUntilTaken(t, s, record, 10)
 		}, "SQLite", "Taken by default: the goblin's own recommendation, once the CEO left it unanswered.", wake.AnsweredByDefault, memory.RoutineKind},
+		{"a question whose first line holds a dash", "blocked: Which store - one or two?\n- both work options: Postgres | SQLite (Recommended)", func(t *testing.T, _ *Service, connection *CEOConnection, record wake.Record) {
+			if _, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprint(record.Seq), "postgres", ""); err != nil {
+				t.Fatal(err)
+			}
+		}, "Postgres", "", wake.AnsweredByCEO, memory.RoutineKind},
 		{"a question no ruling settles", "blocked: Which store for the production database? options: Postgres | SQLite (Recommended)", func(t *testing.T, _ *Service, connection *CEOConnection, record wake.Record) {
 			if _, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprint(record.Seq), "postgres", ""); err != nil {
 				t.Fatal(err)
@@ -226,5 +232,114 @@ func TestEveryAnswerToAGoblinIsKeptAsARuling(t *testing.T) {
 				t.Errorf("a lookup found %+v, want the ruling only when a ruling may settle its kind", found)
 			}
 		})
+	}
+}
+
+// A ruling kept from an answer taken by default is the goblin's own
+// recommendation, so it settles nothing while default answers are off.
+func TestARulingTakenByDefaultSettlesNothingWhileDefaultsAreOff(t *testing.T) {
+	// Arrange
+	ruling := storeRuling()
+	ruling.By = wake.AnsweredByDefault
+	ruling.ID = memory.RulingID(ruling.QuestionID)
+	s, h, record, goblin, _ := askingGoblin(t, namingQuestion("Which store?", ruling), noRun)
+	keepRuling(t, h, ruling)
+	writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), `{"default_answer_minutes": 0}`)
+
+	// Act
+	readAfter(t, s, record, 1, 60)
+
+	// Assert
+	assertUntouched(t, s, h, record, goblin)
+	if told := rulingWakes(t, h); len(told) != 0 {
+		t.Errorf("the CEO was told %+v, want nothing", told)
+	}
+}
+
+// A question that names a ruling is answered by it once it is on the board:
+// a minute's check that comes before it waits for it without an error, as
+// the CEO's answer does, and never gives the question up.
+func TestARulingNamedBeforeItsQuestionReachesTheBoardWaitsForIt(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	primaryFixture(t, store)
+	meta := makeNative(t, h.State, "task-1")
+	meta.Harness = "claude"
+	// A live goblin's generation names when it started, which is how the
+	// supervisor finds who asked a question the board does not hold yet.
+	meta.SpawnGen = fmt.Sprintf("s%d", time.Now().Add(-time.Hour).UnixNano())
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+	repository := exec.Command("git", "init", "-q", "-b", "feat/store")
+	repository.Dir = meta.Worktree
+	if out, err := repository.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	ruling := storeRuling()
+	ruling.ID = memory.RulingID(ruling.QuestionID)
+	keepRuling(t, h, ruling)
+	record, err := wake.Append(h.State, "notify", meta.ID, namingQuestion("Which store?", ruling))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goblin := goblinTerminal(t, h.State, meta.ID)
+	connection := &CEOConnection{State: h.State}
+	servePipe(t, store, connection)
+	s := &Service{Store: store, Options: Options{CEO: connection, Gate: noRun}}
+
+	// Act
+	readAfter(t, s, record, 1)
+	early := goblin.lines(t)
+	surfaced(t, store, meta, record, connection)
+	readUntilTaken(t, s, record, 2)
+
+	// Assert
+	if len(early) != 0 {
+		t.Errorf("before the board had it the goblin was typed %q, want nothing", early)
+	}
+	if typed := goblin.waitForLines(t, 1); len(typed) != 1 || !strings.Contains(typed[0], "By ruling "+ruling.ID) {
+		t.Errorf("the goblin was typed %q, want the ruling's answer once", typed)
+	}
+}
+
+// An answer by ruling whose delivery fails is never tried again: the CEO is
+// told once, in the ruling's words, and the question waits for the CEO.
+func TestAnAnswerByRulingThatFailsIsNeverTriedAgain(t *testing.T) {
+	// Arrange
+	ruling := storeRuling()
+	ruling.ID = memory.RulingID(ruling.QuestionID)
+	s, h, record, goblin, _ := askingGoblin(t, namingQuestion("Which store?", ruling), noRun)
+	keepRuling(t, h, ruling)
+	goblin.drawsDraft(t, "claude", "half a thought")
+	failedWakes := func() []wake.Record {
+		var told []wake.Record
+		for _, queued := range fleetWakeRecords(t, h, "check") {
+			if strings.HasPrefix(queued.Detail, "ruling_failed: ") {
+				told = append(told, queued)
+			}
+		}
+		return told
+	}
+
+	// Act
+	minute := 1
+	for deadline := time.Now().Add(3 * time.Minute); len(failedWakes()) == 0; minute++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("no failed ruling was told by minute %d", minute)
+		}
+		_ = s.checkFleet(t.Context(), record.Time.Add(time.Duration(minute)*time.Minute))
+	}
+	readAfter(t, s, record, minute, minute+1)
+
+	// Assert
+	if told := failedWakes(); len(told) != 1 || !strings.Contains(told[0].Detail, "named ruling "+ruling.ID) {
+		t.Errorf("the CEO was told %+v, want one wake naming ruling %s", told, ruling.ID)
+	}
+	if typed := goblin.lines(t); len(typed) != 0 {
+		t.Errorf("the goblin was typed %q, want nothing", typed)
+	}
+	if got := questionRecord(t, h, record); got.Answered != "" {
+		t.Errorf("notify = %+v, want it left to the CEO", got)
 	}
 }

@@ -585,7 +585,11 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 	case isChange && !q.isTakenForCEO():
 		return "", false, fmt.Errorf("the Overlord changed the answer to %s on the board; nothing was sent", id)
 	case isChange && q.Status == "running":
-		return "", false, fmt.Errorf("the answer to %s taken by default is still on its way to the goblin; change it once the board shows it landed. Nothing was sent", id)
+		how := "by default"
+		if q.AnsweredRuling != "" {
+			how = "by ruling " + q.AnsweredRuling
+		}
+		return "", false, fmt.Errorf("the answer to %s taken %s is still on its way to the goblin; change it once the board shows it landed. Nothing was sent", id, how)
 	}
 	if chosen, err = pickAnswer(asked, choices, option); err != nil {
 		return "", false, err
@@ -1216,7 +1220,6 @@ func (s *Store) recordRuling(q Question, by string, at time.Time) {
 		project = filepath.Base(meta.Project)
 	}
 	asked, _, _ := strings.Cut(q.Text, "\n")
-	asked, _, _ = strings.Cut(asked, " - ")
 	ruling := memory.Ruling{Kind: QuestionKind(q.Text, q.Options), Question: strings.TrimSpace(asked), Options: q.Options, Choice: choice, Reason: reason, By: by, QuestionID: q.ID, Task: q.Task, Project: project, AnsweredAt: at}
 	if err := memory.RecordRuling(s.Home.State, ruling); err != nil {
 		s.issue("The answer to " + q.ID + " stands, but it could not be kept as a ruling: " + err.Error())

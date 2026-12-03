@@ -10,7 +10,8 @@ A changed answer replaces the ruling's choice, and an answer the supervisor took
 `goblins rulings "<question>"` is what a goblin runs before it asks: it prints the live rulings whose questions share words with its own, the best match first and at most five, each with its id, the question it answered and when, the choice and the reason.
 When one settles the case, the goblin asks with `goblins notify <id> --blocked "<question> options: ..." --ruling <ruling-id>`, the ruling's choice among its options, and the supervisor answers with that choice within a minute, as [goblins notify](notify.md) says.
 A ruling whose question shares no words with the goblin's own is about another case, and settles nothing.
-A ruling is the CEO's own answer, so it applies even while `default_answer_minutes` is 0, which turns off only the answers taken by default.
+A ruling the CEO or the Overlord gave applies even while `default_answer_minutes` is 0, but one kept from an answer taken by default is the goblin's own recommendation, so it applies only while default answers are on.
+Only a ruling's question tells its case: a question that shares words with its choice or reason alone does not fit it.
 
 A question about a defect, a change beyond the brief, spending money or credits, or production always waits for the CEO, and so does one whose task's gate run failed or is parked on a defect.
 No ruling settles one.

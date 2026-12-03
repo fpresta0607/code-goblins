@@ -186,3 +186,60 @@ func TestNamedRulingReadsTheLineRulingLineWrites(t *testing.T) {
 		})
 	}
 }
+
+// A goblin's own words are its question without the line naming its ruling,
+// whether its detail lines stand on lines of their own or follow " - " as
+// the wake queue keeps them.
+func TestOwnWordsDropsOnlyTheRulingsLine(t *testing.T) {
+	line := "- By ruling ruling-0123456789ab: Vitest, as answered on 30 Nov 2026 to: Which test runner?"
+	cases := []struct {
+		name     string
+		question string
+		want     string
+	}{
+		{"detail on lines of its own", "Which one?\n" + line + "\n- the vitest config", "Which one?\n- the vitest config"},
+		{"detail as the wake queue keeps it", "Which one? " + line + " - the vitest config", "Which one? - the vitest config"},
+		{"no detail after it", "Which one? " + line, "Which one?"},
+		{"no ruling named", "Which one?", "Which one?"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			got := OwnWords(tc.question)
+
+			// Assert
+			if got != tc.want {
+				t.Errorf("OwnWords = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Only a ruling's question tells its case: every ruling taken by default
+// gives the same reason, so a question that shares words with a ruling's
+// choice or reason alone does not fit it.
+func TestRulingFitsOnlyAQuestionThatSharesWordsWithItsQuestion(t *testing.T) {
+	// Arrange
+	lint := Ruling{Kind: RoutineKind, Question: "Which lint preset?", Choice: "Strict", Reason: "Taken by default: the goblin's own recommendation, once the CEO left it unanswered.", By: "default", QuestionID: "notify-task-6-2", Task: "task-6", AnsweredAt: rulingTime}
+	stateDir := keepRulings(t, lint)
+	cases := []struct {
+		name     string
+		question string
+		want     bool
+	}{
+		{"the same case", "Which lint preset for the docs?", true},
+		{"only its reason's words", "Keep the default port the CEO left?", false},
+		{"only its choice's words", "Strict mode for the parser?", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			got, err := RulingFits(stateDir, RulingID(lint.QuestionID), tc.question)
+
+			// Assert
+			if err != nil || got != tc.want {
+				t.Errorf("RulingFits = %v, %v, want %v", got, err, tc.want)
+			}
+		})
+	}
+}

@@ -125,7 +125,7 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 			return s.Store.recordCEOAnswer(ceoAnswer{QuestionID: id, Option: answeredOption(q, chosen), Answer: answer, Awaiting: awaiting, At: now, ByDefault: by == wake.AnsweredByDefault, Ruling: ruling})
 		})
 		if err != nil {
-			problems = errors.Join(problems, fmt.Errorf("answer to notify %d: %w", record.Seq, err), s.tellAnswerFailed(w, record, err, now))
+			problems = errors.Join(problems, fmt.Errorf("answer to notify %d: %w", record.Seq, err), s.tellAnswerFailed(w, record, by, err, now))
 			continue
 		}
 		record.Answered, record.AnsweredBy = choice, by
@@ -139,8 +139,9 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 // the ruling the question names, at once, while that ruling is live, its
 // question shares words with the goblin's own and its choice is one of the
 // question's, or else the goblin's own recommendation once the question
-// waited for the CEO as long as wait. A ruling is the CEO's own answer, so it
-// applies whatever the wait, which governs only answers taken by default.
+// waited for the CEO as long as wait. A ruling the CEO or the Overlord gave
+// applies whatever the wait, and one kept from an answer taken by default
+// only while wait is not 0.
 // by is empty for a question left to the CEO.
 func (s *Service) takenAnswer(record wake.Record, asked string, options []string, wait time.Duration, now time.Time) (by, choice, explain, ruling string, err error) {
 	choices, recommended := questionChoices(options)
@@ -150,12 +151,15 @@ func (s *Service) takenAnswer(record wake.Record, asked string, options []string
 		case errors.Is(err, fs.ErrNotExist):
 		case err != nil:
 			return "", "", "", "", err
+		// A ruling kept from an answer taken by default is the goblin's own
+		// recommendation, which settles nothing while default answers are off.
+		case named.By == wake.AnsweredByDefault && wait == 0:
 		case named.IsLive() && slices.Contains(choices, named.Choice):
-			fits, err := memory.RulingFits(s.Store.Home.State, id, memory.OwnWords(asked))
+			isFit, err := memory.RulingFits(s.Store.Home.State, id, memory.OwnWords(asked))
 			if err != nil {
 				return "", "", "", "", err
 			}
-			if !fits {
+			if !isFit {
 				break
 			}
 			explain = fmt.Sprintf("By ruling %s, the answer given on %s to the same case: %s Carry on with it. The CEO may still change it.", id, memory.FormatDate(named.AnsweredAt), named.Question)
@@ -205,12 +209,17 @@ func QuestionKind(asked string, options []string) string {
 }
 
 // tellAnswerFailed wakes the CEO once about the answer taken for record in
-// the CEO's place, by default or by a ruling, that failed with failure,
-// which leaves the question to the CEO.
-func (s *Service) tellAnswerFailed(w *fleetWakes, record wake.Record, failure error, now time.Time) error {
+// the CEO's place, by as by default or by a ruling, that failed with
+// failure, which leaves the question to the CEO.
+func (s *Service) tellAnswerFailed(w *fleetWakes, record wake.Record, by string, failure error, now time.Time) error {
 	id := fmt.Sprintf("notify-%s-%d", record.Key, record.Seq)
-	detail := fmt.Sprintf("default_answer_failed: %s's question %s waited for you, but answering it in your place failed: %v. It waits for you now: answer it with goblins answer %s --option \"<choice>\".",
-		goblinname.Called(record.Goblin, record.Key), id, failure, id)
+	kind, how := "default_answer_failed", "waited for you, but taking its own recommendation failed"
+	if by == wake.AnsweredByRuling {
+		asked, _, _ := wake.Question(record)
+		kind, how = "ruling_failed", "named ruling "+memory.NamedRuling(asked)+", but answering it with that ruling's choice failed"
+	}
+	detail := fmt.Sprintf("%s: %s's question %s %s: %v. It waits for you now: answer it with goblins answer %s --option \"<choice>\".",
+		kind, goblinname.Called(record.Goblin, record.Key), id, how, failure, id)
 	key := defaultAnswerFailedKey + strconv.Itoa(record.Seq)
 	if err := wake.AppendFirstAndPublish(s.Store.Home.State, key, "check", "default-answer:"+record.Key, detail); err != nil {
 		return fmt.Errorf("tell the CEO the answer to notify %d failed: %w", record.Seq, err)
@@ -228,6 +237,11 @@ func (s *Service) isAnswerable(record wake.Record) (bool, error) {
 	q, err := readQuestion(s.Store.Home.State, fmt.Sprintf("notify-%s-%d", record.Key, record.Seq))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		// A question on its way to the board is answered once it is there,
+		// as the CEO's answer is.
+		if time.Since(record.Time) < questionArrival {
+			return false, nil
+		}
 		if q, err = askerOf(s.Store.Home.State, record); err != nil {
 			return false, nil
 		}
