@@ -761,7 +761,8 @@ func TestAnUnreadableServiceIsUnknownAndTheOthersAreStillRead(t *testing.T) {
 // time in four hours of life and read 112 percent of one core, and nothing
 // the fleet reads said so. The shared check reads its share of one core over
 // the minute since the last check, so a server that spins is seen at the next
-// check and wakes the CEO once for the spin, and once more for a later one.
+// check and wakes the CEO once for the spin, and not again for a later spin
+// of the same server after a few quiet minutes (#3277).
 // Each share is measured between the server's reads, so a check whose read
 // lands late, behind a slow CI poll or probe, neither reads a quiet server as
 // spinning nor the next one as quieter than it is.
@@ -783,7 +784,7 @@ func TestASpinningScrawlServerIsSeenAndWakesTheCEOOnceASpin(t *testing.T) {
 		{"a quiet minute", 600 * time.Millisecond, 0, "running", 1, 0},
 		{"75 s at 40 percent, read 15 s late", 30 * time.Second, 15 * time.Second, "running", 40, 0},
 		{"45 s at 40 percent, read on time after a late read", 18 * time.Second, 0, "running", 40, 0},
-		{"a later spin", 54 * time.Second, 0, "spinning", 90, 1},
+		{"a later spin of the same server", 54 * time.Second, 0, "spinning", 90, 0},
 	} {
 		machine.scrawl.CPU += c.used
 		machine.scrawl.ReadAt = now.Add(time.Minute + c.late)
@@ -802,6 +803,84 @@ func TestASpinningScrawlServerIsSeenAndWakesTheCEOOnceASpin(t *testing.T) {
 		if c.wantWakes == 1 && (woke[0].Key != SharedScrawl || !strings.Contains(woke[0].Detail, "Scrawl server is spinning") || !strings.Contains(woke[0].Detail, "the CEO's to decide")) {
 			t.Fatalf("%s: wake = %+v, want the Scrawl server spinning, the CEO's to decide", c.name, woke[0])
 		}
+	}
+}
+
+// A Scrawl server that flips between quiet and spinning on one pid wakes the
+// CEO once, and a later spin wakes the CEO again only when there is something
+// new to act on: another server, or one that read quiet or stopped, reading
+// after reading, for longer than the re-arm span. A stretch nobody could read
+// proves no quiet (#3277).
+func TestAScrawlServerThatFlipsWakesTheCEOAgainOnlyForSomethingNew(t *testing.T) {
+	const (
+		spin       = "spin"
+		quiet      = "quiet"
+		stopped    = "stopped"
+		unreadable = "unreadable"
+		restart    = "restart"
+	)
+	steps := func(runs ...any) []string {
+		var all []string
+		for i := 0; i < len(runs); i += 2 {
+			for range runs[i+1].(int) {
+				all = append(all, runs[i].(string))
+			}
+		}
+		return all
+	}
+	cases := []struct {
+		name      string
+		steps     []string
+		wantWakes int
+	}{
+		{"quiet for one check, then spinning on the same pid", steps(spin, 1, quiet, 1, spin, 1), 1},
+		{"flipping four times on the same pid", steps(spin, 1, quiet, 1, spin, 1, quiet, 1, spin, 1, quiet, 1, spin, 1, quiet, 1, spin, 1), 1},
+		{"spinning again after the server restarted", steps(spin, 1, quiet, 1, restart, 1, spin, 1), 2},
+		{"spinning again after quiet longer than the re-arm span", steps(spin, 1, quiet, 32, spin, 1), 2},
+		{"spinning again after quiet shorter than the re-arm span", steps(spin, 1, quiet, 28, spin, 1), 1},
+		{"spinning again after stopped longer than the re-arm span", steps(spin, 1, stopped, 32, quiet, 1, spin, 1), 2},
+		{"spinning again after one quiet check and a long unreadable stretch", steps(spin, 1, quiet, 1, unreadable, 35, quiet, 1, spin, 1), 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s, h, machine := sharedService(t)
+			now := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+			machine.scrawl = ScrawlServer{PID: 20764, Start: now.Add(-time.Hour), ReadAt: now.Add(time.Minute)}
+			if _, record := checkShared(t, s, h, &now); sharedByName(t, record, SharedScrawl).State != "running" {
+				t.Fatalf("first reading = %+v, want a quiet server", record.Services)
+			}
+			var woke []wake.Record
+
+			// Act
+			for _, step := range tc.steps {
+				machine.isScrawlRunning, machine.scrawlErr = true, nil
+				switch step {
+				case spin:
+					machine.scrawl.CPU += 54 * time.Second
+				case quiet:
+					machine.scrawl.CPU += 600 * time.Millisecond
+				case stopped:
+					machine.isScrawlRunning = false
+				case unreadable:
+					machine.scrawlErr = errors.New("access denied")
+				case restart:
+					machine.scrawl = ScrawlServer{PID: 31108, Start: now}
+				}
+				machine.scrawl.ReadAt = now.Add(time.Minute)
+				read, _ := checkShared(t, s, h, &now)
+				woke = append(woke, read...)
+			}
+
+			// Assert
+			if len(woke) != tc.wantWakes {
+				t.Fatalf("wakes = %+v, want %d", woke, tc.wantWakes)
+			}
+			last := woke[len(woke)-1]
+			if last.Key != SharedScrawl || !strings.Contains(last.Detail, "Scrawl server is spinning") || !strings.Contains(last.Detail, "quiet for 30 minutes") {
+				t.Errorf("last wake = %+v, want the Scrawl spin, saying when it wakes again", last)
+			}
+		})
 	}
 }
 

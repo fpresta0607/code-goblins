@@ -13,11 +13,34 @@ import (
 // pullRequestFields selects what Riders, a train and the supervisor read of a
 // pull request in GitHub's GraphQL API: the fields PullRequest holds, and the
 // check rollup of its head as gh's own query asks for it.
-const pullRequestFields = `number url title headRefName headRefOid baseRefName isDraft isCrossRepository mergeable reviewDecision author{login} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{...on LabeledEvent{label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} workflowRun{id databaseId runAttempt event file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}}}}}}}`
+const pullRequestFields = pullRequestFieldsBeforeSuite + pullRequestFieldsAfterSuite
+
+const pullRequestFieldsBeforeSuite = `number url title headRefName headRefOid baseRefName isDraft isCrossRepository mergeable reviewDecision author{login} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{...on LabeledEvent{label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage endCursor} nodes{` + rollupEntryBeforeSuite
+
+const pullRequestFieldsAfterSuite = rollupEntryAfterSuite + `}}}}}}`
+
+// rollupEntryBeforeSuite and rollupEntryAfterSuite select one entry of a
+// head's check rollup, split where a query adds to what it asks of the check
+// run's suite.
+const rollupEntryBeforeSuite = `__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} `
+
+const rollupEntryAfterSuite = `workflowRun{id databaseId runAttempt event file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}`
 
 const listPullRequestsQuery = `query($owner:String!,$name:String!,$base:String,$head:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,baseRefName:$base,headRefName:$head,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{` + pullRequestFields + `}}}}`
 
-const viewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus ` + pullRequestFields + `}}}`
+// ViewPullRequestQuery reads one pull request with its state and merge
+// readiness, for the callers that judge a head's check rollup themselves.
+// Only it asks which branch each check suite ran for and which pull requests,
+// in any state, have the pull request's head branch as theirs: GitHub charges
+// a nested connection once for every parent it may return, so in the list's
+// 100 pull requests the same connection would cost about 100 more points a
+// read, while here it costs about one.
+const ViewPullRequestQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state mergeStateStatus headRef{associatedPullRequests(first:2,states:[OPEN,CLOSED,MERGED]){nodes{number}}} ` + pullRequestFieldsBeforeSuite + `branch{name} ` + pullRequestFieldsAfterSuite + `}}}`
+
+// RollupPageQuery reads the page of the pull request's head check rollup that
+// follows $after, with what ViewPullRequestQuery asks of each entry, and the
+// head it belongs to.
+const RollupPageQuery = `query($owner:String!,$name:String!,$number:Int!,$after:String!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{` + rollupEntryBeforeSuite + `branch{name} ` + rollupEntryAfterSuite + `}}}}}}}}}`
 
 // GraphPullRequest is a pull request as GitHub's GraphQL API gives the
 // fields pullRequestFields selects.
@@ -34,7 +57,17 @@ type GraphPullRequest struct {
 	Mergeable         string `json:"mergeable"`
 	MergeStateStatus  string `json:"mergeStateStatus"`
 	ReviewDecision    string `json:"reviewDecision"`
-	Author            struct {
+	// HeadRef is the pull request's head branch, nil when it is deleted, with
+	// the first two pull requests in any state whose head it is. Only
+	// ViewPullRequestQuery reads it.
+	HeadRef *struct {
+		AssociatedPullRequests struct {
+			Nodes []struct {
+				Number int `json:"number"`
+			} `json:"nodes"`
+		} `json:"associatedPullRequests"`
+	} `json:"headRef"`
+	Author struct {
 		Login string `json:"login"`
 	} `json:"author"`
 	Labels struct {
@@ -52,7 +85,8 @@ type GraphPullRequest struct {
 					Contexts struct {
 						Nodes    []GraphCheck `json:"nodes"`
 						PageInfo *struct {
-							HasNextPage *bool `json:"hasNextPage"`
+							HasNextPage *bool  `json:"hasNextPage"`
+							EndCursor   string `json:"endCursor"`
 						} `json:"pageInfo"`
 					} `json:"contexts"`
 				} `json:"statusCheckRollup"`
@@ -90,6 +124,11 @@ type GraphCheck struct {
 		Repository struct {
 			NameWithOwner string `json:"nameWithOwner"`
 		} `json:"repository"`
+		// Branch is the branch the suite ran for, nil when GitHub does not
+		// name one. Only ViewPullRequestQuery reads it.
+		Branch *struct {
+			Name string `json:"name"`
+		} `json:"branch"`
 		WorkflowRun *struct {
 			NodeID     string `json:"id"`
 			DatabaseID int64  `json:"databaseId"`
@@ -152,6 +191,36 @@ func (p GraphPullRequest) Rollup() []GraphCheck {
 		}
 	}
 	return rollup
+}
+
+// NextRollupPage is the cursor after the head check rollup's last read page,
+// when GitHub says another page follows it and names where it starts.
+func (p GraphPullRequest) NextRollupPage() (string, bool) {
+	for _, node := range p.Commits.Nodes {
+		if rollup := node.Commit.StatusCheckRollup; rollup != nil {
+			if page := rollup.Contexts.PageInfo; page != nil && page.HasNextPage != nil && *page.HasNextPage && page.EndCursor != "" {
+				return page.EndCursor, true
+			}
+		}
+	}
+	return "", false
+}
+
+// AddRollupPage adds the entries of page, the rollup page RollupPageQuery
+// read of the same head, to the pull request's, with page's page info.
+func (p *GraphPullRequest) AddRollupPage(page GraphPullRequest) {
+	for index := range p.Commits.Nodes {
+		rollup := p.Commits.Nodes[index].Commit.StatusCheckRollup
+		if rollup == nil {
+			continue
+		}
+		for _, node := range page.Commits.Nodes {
+			if next := node.Commit.StatusCheckRollup; next != nil {
+				rollup.Contexts.Nodes = append(rollup.Contexts.Nodes, next.Contexts.Nodes...)
+				rollup.Contexts.PageInfo = next.Contexts.PageInfo
+			}
+		}
+	}
 }
 
 func (p GraphPullRequest) completeChecks() bool {
@@ -235,7 +304,7 @@ func viewPullRequest(ctx context.Context, github *githubapi.Client, url string) 
 			PullRequest *GraphPullRequest `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	if err := github.GraphQL(ctx, viewPullRequestQuery, map[string]any{"owner": parts[0], "name": parts[1], "number": number}, &data); err != nil {
+	if err := github.GraphQL(ctx, ViewPullRequestQuery, map[string]any{"owner": parts[0], "name": parts[1], "number": number}, &data); err != nil {
 		return GraphPullRequest{}, err
 	}
 	if data.Repository == nil || data.Repository.PullRequest == nil {

@@ -10,6 +10,10 @@
    own, and the card stays outlined while its panel shows. */
 .train-card:hover { transform: var(--lift); border-color: var(--glass-border-hover); background: var(--glass-bg-hover), var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
 .train-card.selected { border-color: var(--accent-green); box-shadow: var(--selected-glow); }
+/* A CEO job's card wears a train card's glass but opens nothing, so it
+   neither lifts nor points. */
+.train-card.ceo-job-card { cursor: auto; }
+.train-card.ceo-job-card:hover { transform: none; border-color: var(--glass-border); background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
 .train-cards { display: grid; align-content: start; gap: 10px; margin-bottom: 10px; }
 .train-history { grid-column: 1 / -1; min-width: 0; }
 .train-note { margin: 0; color: var(--muted); font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }

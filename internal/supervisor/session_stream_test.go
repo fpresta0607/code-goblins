@@ -237,7 +237,7 @@ func TestAReplyReadAgainAfterARestatementIsDrawnWhole(t *testing.T) {
 			reply := func(state, result string) fleettree.Message {
 				return fleettree.Message{ID: "msg_1", Seq: 1, Kind: fleettree.MessageReply, At: at, Model: "claude-opus-5-5", Blocks: []fleettree.Block{
 					{Kind: fleettree.BlockText, Text: "Reading b.go."},
-					{Kind: fleettree.BlockCall, CallID: "toolu_1", Tool: "Read", Subject: "b.go", State: state, Result: result},
+					{Kind: fleettree.BlockCall, CallID: "toolu_1", Tool: "Read", Subject: "b.go", State: state, Started: at, Result: result},
 				}}
 			}
 			write(held, fleettree.StreamEvents(id, []fleettree.Message{prompt, reply(fleettree.CallRunning, "")}))

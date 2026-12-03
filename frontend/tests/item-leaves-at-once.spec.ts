@@ -552,7 +552,7 @@ for (const [where, link, shown] of [["local host", "http://127.0.0.1:4387/sessio
 
     // Assert
     expect(gone).toBeLessThan(1000);
-    await expect.poll(() => doneCards(page)).toContainEqual(expect.stringContaining("You answered on its page: Build it as shown"));
+    await expect.poll(() => doneCards(page)).toContainEqual(expect.stringContaining("Complete"));
     await expectGone(page, ASKED);
   });
 }

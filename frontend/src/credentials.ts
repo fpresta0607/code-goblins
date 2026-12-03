@@ -29,7 +29,8 @@ export function credentialFinish(request: CredentialRequest): { heading: string;
   if (request.state === "saved") return { heading: request.saved.length || !request.received.length ? "Stored" : "Sent", label: credentialSettled(request) };
   if (request.state === "done") return { heading: "Done", label: request.task ? "Its goblin goes on now." : "" };
   if (request.state === "dismissed") return { heading: "Closed", label: (request.task ? "Its goblin goes on without it. " : "") + closedLine(request) };
-  if (request.state === "answered") return { heading: "Sent", label: credentialSettled(request) };
+  // His note stays in History, one press away, never on the green line (#3113).
+  if (request.state === "answered") return { heading: "Sent", label: "Complete" };
   return null;
 }
 
