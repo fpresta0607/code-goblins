@@ -37,13 +37,7 @@ var (
 // has one browser and 4 GB to give them. A board that is not installed runs
 // nothing: npm can exit 0 where it found no program to run.
 func boardChecks(root string, changed []string) (steps []Step, left []Deferred) {
-	var files []string
-	for _, file := range changed {
-		if rest, under := strings.CutPrefix(filepath.ToSlash(file), boardDir+"/"); under {
-			files = append(files, rest)
-		}
-	}
-	if len(files) == 0 {
+	if len(boardFiles(changed)) == 0 {
 		return nil, nil
 	}
 	if _, err := os.Stat(filepath.Join(root, boardDir, "node_modules")); err != nil {
@@ -59,25 +53,8 @@ func boardChecks(root string, changed []string) (steps []Step, left []Deferred) 
 		{What: "the board's unit tests", Why: why, Dir: boardDir, Command: []string{"npm", "test"}},
 	}
 
-	entries, _ := os.ReadDir(filepath.Join(root, boardDir, "tests"))
-	// Each rule's specs come before the next rule's, so the specs surest to
-	// cover the change run first.
-	picked := make([][]string, 4)
-	others := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".spec.ts") {
-			continue
-		}
-		source, _ := fsx.ReadFile(filepath.Join(root, boardDir, "tests", name))
-		rule, reason := covers(name, string(source), files)
-		if rule < 0 {
-			others++
-			continue
-		}
-		picked[rule] = append(picked[rule], "tests/"+name+" ("+reason+")")
-	}
-	if specs := slices.Concat(picked...); len(specs) > 0 {
+	specs, others := BrowserSpecs(root, changed)
+	if len(specs) > 0 {
 		step := Step{
 			What:    fmt.Sprintf("%d browser %s", len(specs), plural(len(specs), "spec", "specs")),
 			Why:     "the change touched or names them",
@@ -102,6 +79,46 @@ func boardChecks(root string, changed []string) (steps []Step, left []Deferred) 
 		Check: "the board's build, the test that goblins embeds it and the licence check",
 		Why:   "CI's frontend job runs them",
 	})
+}
+
+// boardFiles are the files of changed under the board, as paths from the
+// board's folder.
+func boardFiles(changed []string) []string {
+	var files []string
+	for _, file := range changed {
+		if rest, under := strings.CutPrefix(filepath.ToSlash(file), boardDir+"/"); under {
+			files = append(files, rest)
+		}
+	}
+	return files
+}
+
+// BrowserSpecs are the board's browser specs under root that cover a change
+// to changed, paths from root, by the rules boardChecks names, and how many
+// specs cover none of it. Each is its path from the board's folder, such as
+// tests/afk.spec.ts, then why in brackets, and each rule's specs come before
+// the next rule's, so the specs surest to cover the change come first.
+func BrowserSpecs(root string, changed []string) (specs []string, others int) {
+	files := boardFiles(changed)
+	if len(files) == 0 {
+		return nil, 0
+	}
+	entries, _ := os.ReadDir(filepath.Join(root, boardDir, "tests"))
+	picked := make([][]string, 4)
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".spec.ts") {
+			continue
+		}
+		source, _ := fsx.ReadFile(filepath.Join(root, boardDir, "tests", name))
+		rule, reason := covers(name, string(source), files)
+		if rule < 0 {
+			others++
+			continue
+		}
+		picked[rule] = append(picked[rule], "tests/"+name+" ("+reason+")")
+	}
+	return slices.Concat(picked...), others
 }
 
 // covers says which rule has the browser spec name, whose text is source,

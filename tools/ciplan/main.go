@@ -11,10 +11,11 @@
 // jobs.
 //
 // It writes the workflow's outputs to standard output, go as the JSON list
-// of the Go jobs, frontend and browser as true or false, and everything as
-// true when the run starts every job, which lets a run that passed record
-// its tree for a push to reuse (tools/pushreuse), and what it
-// decided and why to standard error. Run it from the repository, on the
+// of the Go jobs, frontend and browser as true or false, everything as true
+// when the run starts every job, which lets a run that passed record its
+// tree for a push to reuse (tools/pushreuse), and browser_specs as the
+// browser specs the run names, and what it decided and why to standard
+// error. Run it from the repository, on the
 // merge of a pull request into its base:
 //
 //	go run ./tools/ciplan -base HEAD^1 >> $GITHUB_OUTPUT
@@ -28,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,7 +64,40 @@ func run(base, table string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return write(gatetest.ChooseJobs(plan, jobTable, planner), plan, jobTable, stdout, stderr)
+	jobs := gatetest.ChooseJobs(plan, jobTable, planner)
+	var specs []string
+	if jobs.Browser && !jobs.Everything {
+		specs = browserSpecs(dir, plan.Changed)
+	}
+	return write(jobs, specs, plan, jobTable, stdout, stderr)
+}
+
+// criticalPath are the browser specs a pull request's own run names beside
+// the specs that cover its change: the board opening on Home, and
+// Orchestration and the Command Center arriving the first time each opens.
+var criticalPath = []string{"tests/home.spec.ts (the critical path)", "tests/first-paint.spec.ts (the critical path)"}
+
+// maxNamedSpecs is the most specs a pull request's own run names: about one
+// browser job's share of the whole suite, which the run deals out to all its
+// browser jobs instead when more specs cover the change.
+const maxNamedSpecs = 40
+
+// browserSpecs are the browser specs a pull request's own run names, each
+// with why: the specs under dir that cover its change, by the rule the
+// gate's push check picks them by, then the critical path. They are none
+// when more than maxNamedSpecs cover the change, so the run runs them all.
+func browserSpecs(dir string, changed []string) []string {
+	specs, _ := gatetest.BrowserSpecs(dir, changed)
+	for _, spec := range criticalPath {
+		file, _, _ := strings.Cut(spec, " ")
+		if !slices.ContainsFunc(specs, func(picked string) bool { return strings.HasPrefix(picked, file+" ") }) {
+			specs = append(specs, spec)
+		}
+	}
+	if len(specs) > maxNamedSpecs {
+		return nil
+	}
+	return specs
 }
 
 // parseTable reads the workflow's table of jobs. A table with no Go job, or
@@ -81,8 +116,9 @@ func parseTable(table string) (gatetest.JobTable, error) {
 	return jobTable, nil
 }
 
-// write prints the outputs and the reasons.
-func write(jobs gatetest.Jobs, plan gatetest.Plan, table gatetest.JobTable, stdout, stderr io.Writer) error {
+// write prints the outputs and the reasons, with specs as the browser specs
+// the run names, or none when a browser job runs every spec.
+func write(jobs gatetest.Jobs, specs []string, plan gatetest.Plan, table gatetest.JobTable, stdout, stderr io.Writer) error {
 	shards, err := json.Marshal(append([]gatetest.Shard{}, jobs.Go...))
 	if err != nil {
 		return err
@@ -107,7 +143,16 @@ func write(jobs gatetest.Jobs, plan gatetest.Plan, table gatetest.JobTable, stdo
 		fmt.Fprintf(stderr, "ci plan: go (%s): %s\n", shard.Shard, verdict(running[shard.Shard]))
 	}
 	fmt.Fprintf(stderr, "ci plan: frontend: %s\nci plan: browser: %s\n", verdict(jobs.Frontend), verdict(jobs.Browser))
-	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything)
+	files := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		fmt.Fprintf(stderr, "  browser spec %s\n", spec)
+		file, _, _ := strings.Cut(spec, " ")
+		files = append(files, file)
+	}
+	if jobs.Browser && len(specs) == 0 {
+		fmt.Fprintln(stderr, "  every browser spec runs")
+	}
+	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\nbrowser_specs=%s\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything, strings.Join(files, " "))
 	return err
 }
 
