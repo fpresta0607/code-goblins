@@ -321,6 +321,9 @@ type commandRuntime struct {
 	// linkCaller reaches the board goblins join pairs with; nil calls it
 	// directly.
 	linkCaller *http.Client
+	// ssh runs this PC's own OpenSSH client for goblins link add; nil runs
+	// the machine's.
+	ssh execx.Runner
 	// githubAPI reads and writes GitHub's API for every command and the
 	// board: one client, so a process asks gh for a token at most once.
 	githubAPI *githubapi.Client

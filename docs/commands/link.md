@@ -1,12 +1,18 @@
 # goblins link
 
-`goblins link | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>`
+`goblins link | goblins link add <address> [--new-host-key] | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>`
 
 Pairs another machine of the owner's with this board, so it works for this board.
 `link` prints a one-use link that pairs one machine within ten minutes, for `goblins join` on that machine.
 It needs remote access on and ready and Code Goblins running on this PC, since the other machine reaches the board through its private route.
 The owner's Tailscale login and the link let a machine in, once.
 The name the machine gives must be one of the owner's own machines online on his tailnet, untagged: that names the machine, but does not prove which one connected.
+`link add <address>` adds a machine with no visit there, by the address he signs in to it with over SSH, such as `you@desk`, and pairs it with a link it makes and never prints, by running `goblins join` there.
+The address must name one of his own machines online on his tailnet, untagged, so every call stays on the tailnet.
+It uses this PC's own OpenSSH client with his own key or agent and never asks for a password, so the machine must let his key in.
+The first call pins the machine's SSH host key in this home, and once the machine shows another key every call stops before anything runs there, until `--new-host-key` takes the new key he accepted.
+On a Windows machine that runs another build of Code Goblins, or none, it copies this home's build there and runs that build's install, which starts Code Goblins there at sign-in, then takes the copy away.
+A Linux machine is added only once it runs this home's build, until Code Goblins for Linux has its installer.
 `link remove <machine>` cuts a paired machine off: the board refuses its next call.
 The board's Settings lists each paired machine under Devices, connected, with its goblins and free memory, or out of reach.
 `link runs-on <project>` says where the project's new tasks run, and with a third word sets it: `this-pc`, the default, `automatic`, or the name of a paired machine.

@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -36,7 +38,7 @@ func TestPairingIsRefusedInAGoblinsOrAGateAgentsTerminal(t *testing.T) {
 			h := testHome(t)
 			deps := testCommandRuntimeForHome(h)
 
-			for _, args := range [][]string{{"link"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}} {
+			for _, args := range [][]string{{"link"}, {"link", "add", "you@desk"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}} {
 				var stdout, stderr bytes.Buffer
 
 				// Act
@@ -63,6 +65,7 @@ func TestPairingNeedsTheTailnet(t *testing.T) {
 		want string
 	}{
 		"a link while remote access is off":  {[]string{"link"}, "Turn remote access on first"},
+		"adding while remote access is off":  {[]string{"link", "add", "you@desk"}, "Turn remote access on first"},
 		"a join without Tailscale":           {[]string{"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}, "Tailscale is not ready"},
 		"cutting off a machine never paired": {[]string{"link", "remove", "desk"}, `no machine named "desk"`},
 	} {
@@ -217,5 +220,94 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 	}
 	if goruntime.GOOS == "windows" && listed.Machines[0].FreeMemory == 0 {
 		t.Errorf("the board lists the desk with no free memory, want what Windows reads on it")
+	}
+}
+
+// deskOverSSH stands in for his own OpenSSH client reaching his Windows
+// desk, which runs build: it answers as the desk's shell would, and runs
+// the desk's own goblins join, in the desk's home, with the link it gets.
+type deskOverSSH struct {
+	build    string
+	deps     commandRuntime
+	requests []execx.Request
+}
+
+func (d *deskOverSSH) Run(_ context.Context, r execx.Request) (execx.Result, error) {
+	d.requests = append(d.requests, r)
+	command := r.Args[len(r.Args)-1]
+	switch {
+	case command == "cmd /c ver":
+		return execx.Result{Stdout: []byte("\r\nMicrosoft Windows [Version 10.0.26100.4652]\r\n")}, nil
+	case command == "cmd /c goblins version":
+		return execx.Result{Stdout: []byte(d.build + "\r\n")}, nil
+	case strings.HasPrefix(command, "cmd /c goblins join "):
+		var stdout, stderr bytes.Buffer
+		exit := runWithRuntime([]string{"join", strings.TrimPrefix(command, "cmd /c goblins join ")}, &stdout, &stderr, d.deps)
+		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
+	}
+	return execx.Result{ExitCode: 9009, Stderr: []byte("'" + command + "' is not recognized as an internal or external command\r\n")}, nil
+}
+
+// The owner's word on 2026-12-03 (#3314): goblins link add pairs one of his
+// machines by the address he reaches it with over SSH, with no visit there
+// and no link to carry: the board makes the link, the desk's own goblins
+// join takes it over his SSH, and the board lists the desk. The host key it
+// pins stays in the board's own home.
+func TestGoblinsLinkAddPairsAMachineByItsAddressWithNoLinkToCarry(t *testing.T) {
+	// Arrange
+	asTheCEO(t)
+	const (
+		boardHost = "home.tail.example.ts.net"
+		deskHost  = "desk.tail.example.ts.net"
+		origin    = "https://" + boardHost + ":4311"
+	)
+	board, desk := testHome(t), testHome(t)
+	address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
+	}))
+	t.Cleanup(address.Close)
+	writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
+	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
+		t.Fatal(err)
+	}
+	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
+	boardRemote := boardRemoteAccess(board, address.URL)
+	boardRemote.Commands = boardTailscale
+	tailnet := httptest.NewTLSServer(&fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self})
+	t.Cleanup(tailnet.Close)
+	transport := tailnet.Client().Transport.(*http.Transport).Clone()
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
+	}
+	transport.TLSClientConfig.ServerName = "example.com"
+	deskDeps := testCommandRuntimeForHome(desk)
+	deskDeps.tailscale, deskDeps.linkCaller = linkTailscale{host: deskHost, peer: boardHost}, &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	ssh := &deskOverSSH{build: "goblins " + version, deps: deskDeps}
+	deps := testCommandRuntimeForHome(board)
+	deps.tailscale, deps.ssh = boardTailscale, ssh
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runWithRuntime([]string{"link", "add", "you@desk"}, &stdout, &stderr, deps)
+
+	// Assert
+	if exit != 0 || !strings.Contains(stdout.String(), "desk works for this board now") {
+		t.Fatalf("goblins link add: exit %d, stdout %q, stderr %q; want the desk added", exit, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String()+stderr.String(), "join#") {
+		t.Errorf("goblins link add said %q %q, want the link kept from him", stdout.String(), stderr.String())
+	}
+	machines, err := (&fleetlink.Board{Dir: linkDir(board)}).Machines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(machines) != 1 || machines[0].Name != "desk" {
+		t.Errorf("the board lists %+v, want the desk", machines)
+	}
+	pinned := `UserKnownHostsFile="` + filepath.ToSlash(filepath.Join(linkDir(board), "known_hosts")) + `"`
+	for _, r := range ssh.requests {
+		if !slices.Contains(r.Args, pinned) || !slices.Contains(r.Args, "you@"+deskHost) {
+			t.Errorf("ssh %q, want his desk reached at its tailnet name with its host key pinned in the board's home", r.Args)
+		}
 	}
 }

@@ -85,8 +85,14 @@ terminal until you approve it or press Stop.
 ## Another machine works for this board
 
 Another PC of yours, or a server, can work for this board, so its goblins run there and show here.
-Install Code Goblins on it and sign its Tailscale in to your account, untagged.
-Turn remote access on on this PC, then run `goblins link` here.
+Sign its Tailscale in to your account, untagged, and turn remote access on on this PC.
+Then add it from here by the address you sign in to it with over SSH: `goblins link add you@desk`.
+The board reaches it with your own SSH key and never asks for a password, so that machine must let your key in.
+On a Windows PC that runs another build of Code Goblins, or none, the board puts its own build there first, whose install starts Code Goblins there at sign-in.
+It then pairs the machine with a link it makes and never shows, so you carry nothing there.
+It pins the machine's SSH host key the first time, and stops if that key changes, until you accept the new one with `goblins link add you@desk --new-host-key`.
+A Linux machine must run this board's build already, until Code Goblins for Linux has its installer.
+Where SSH is off, install Code Goblins there and run `goblins link` here.
 It prints a link that pairs one machine, once, within ten minutes.
 Run `goblins join <link>` on the other machine.
 
