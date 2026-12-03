@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./site";
+import { expect, test, type Locator, type Page, type WebSocketRoute } from "./site";
 import { box, open, snapshot } from "./session-board";
 
 // A real terminal on another of his machines as a tile on Home (#3208): +
@@ -11,99 +11,112 @@ test.use({ opensOnBoard: false });
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 const SHARE = "Share a window or screen";
+const PROMPT = "owner@laptop:~$ ";
+const REFUSED = "The terminal on laptop ended. ssh: connect to host laptop.example.ts.net port 22: Connection refused";
 const row = (page: Page) => page.getByRole("group", { name: "Panels", exact: true });
 const add = (page: Page) => page.getByRole("button", { name: "Add", exact: true });
 const menu = (page: Page) => page.getByRole("menu", { name: "Add", exact: true });
 const rect = async (locator: Locator) => (await locator.boundingBox())!;
+const machine = (page: Page, name = "laptop") => page.getByRole("region", { name: "Terminal on " + name, exact: true });
+const screenText = (page: Page) => machine(page).locator(".xterm-rows");
 
 async function addTile(page: Page, item: string): Promise<void> {
   await add(page).click();
   await menu(page).getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-// His other machines online on his tailnet, as the board lists them, and
-// each terminal it was asked to open or end there, played here as the
-// supervisor answers them: an open fails with each of failures in turn. The
-// board reads the list as Home shows, so the page loads again to read it.
-interface MachineCalls { opened: string[]; ended: string[] }
+// What the supervisor was asked of his other machines, played here: listed
+// is his machines online on his tailnet, an open fails with each of failures
+// in turn, each view of a machine's terminal is kept in views, which a test
+// ends, and what he typed there in typed, and reports where each thing the
+// board told the CEO happened.
+interface Machines { listed: string[]; failures: string[]; opened: string[]; ended: string[]; views: WebSocketRoute[]; typed: string; reports: string[] }
 
-async function hisMachines(page: Page, failures: string[] = []): Promise<MachineCalls> {
-  const calls: MachineCalls = { opened: [], ended: [] };
-  await page.route("**/api/machine-terminals", (route) => route.fulfill({ json: { machines: ["desktop", "laptop"] } }));
+// hisMachines plays the supervisor for his other machines, then loads the
+// page again, since the board reads the list as Home shows.
+async function hisMachines(page: Page, failures: string[] = []): Promise<Machines> {
+  const machines: Machines = { listed: ["desktop", "laptop"], failures, opened: [], ended: [], views: [], typed: "", reports: [] };
+  await page.route("**/api/machine-terminals", (route) => route.fulfill({ json: { machines: machines.listed } }));
   await page.route("**/api/machine-terminals/*", (route) => {
-    const { machine } = route.request().postDataJSON() as { machine: string };
+    const { machine: name } = route.request().postDataJSON() as { machine: string };
     if (new URL(route.request().url()).pathname.endsWith("/close")) {
-      calls.ended.push(machine);
+      machines.ended.push(name);
       return route.fulfill({ json: {} });
     }
-    calls.opened.push(machine);
-    const failure = failures.shift();
+    machines.opened.push(name);
+    const failure = machines.failures.shift();
     return failure ? route.fulfill({ status: 500, json: { error: failure } }) : route.fulfill({ json: {} });
+  });
+  await page.route("**/api/ceo/report", (route) => {
+    machines.reports.push((route.request().postDataJSON() as { where: string }).where);
+    return route.fulfill({ status: 202, json: { reported: true } });
+  });
+  await page.routeWebSocket((url) => url.searchParams.get("machine") === "laptop", (socket) => {
+    machines.views.push(socket);
+    socket.send(JSON.stringify({ type: "history", bytes: 0 }));
+    socket.send(Buffer.from(PROMPT));
+    socket.onMessage((data) => { if (typeof data !== "string") machines.typed += data.toString("utf8"); });
   });
   await page.reload();
   await expect(box(page, "CEO")).toBeVisible();
-  return calls;
+  return machines;
 }
-
-const machine = (page: Page, name = "laptop") => page.getByRole("region", { name: "Terminal on " + name, exact: true });
-const isMachineView = (address: string, name = "laptop") => new URL(address).searchParams.get("machine") === name;
 
 test.describe("on a desktop", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
 
   test("+ lists a terminal on each of his machines online, and one opens a real terminal there beside the chat, under a bar with its name and Over your tailnet, where what he types goes", async ({ page }) => {
     // Arrange
-    const relay = await open(page, snapshot());
-    const calls = await hisMachines(page);
+    await open(page, snapshot());
+    const machines = await hisMachines(page);
 
     // Act
     await add(page).click();
 
     // Assert
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Terminal on desktop", "Terminal on laptop", SHARE]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Zeke's browser", "Ivy's browser", "Terminal on desktop", "Terminal on laptop", SHARE]);
 
     // Act
     await menu(page).getByRole("menuitem", { name: "Terminal on laptop", exact: true }).click();
 
     // Assert
-    await expect(machine(page)).toBeVisible();
+    await expect(screenText(page)).toContainText(PROMPT.trim());
     expect((await rect(machine(page))).x).toBeGreaterThan((await rect(box(page, "CEO"))).x);
     const bar = machine(page).locator(".screen-bar");
     await expect(bar).toContainText("laptop");
     await expect(bar).toContainText("Over your tailnet");
+    await expect(bar.locator(".screen-dot.live")).toHaveCount(1);
     await expect(row(page).getByRole("button", { name: "Terminal on laptop", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(machine(page).locator(".xterm-rows")).toContainText("> ready");
-    expect(calls.opened).toEqual(["laptop"]);
-    await expect.poll(() => relay.addresses.some((address) => isMachineView(address))).toBe(true);
+    expect(machines.opened).toEqual(["laptop"]);
 
     // Act
     await machine(page).locator(".xterm-screen").click();
     await page.keyboard.type("uptime");
 
     // Assert
-    await expect.poll(() => relay.inputs.filter((input) => isMachineView(input.address)).map((input) => input.text).join("")).toBe("uptime");
+    await expect.poll(() => machines.typed).toBe("uptime");
   });
 
   test("a terminal on his laptop is kept across a reload, a press in the row hides it and leaves it running, and End ends it there and closes its tile", async ({ page }) => {
     // Arrange
     await open(page, snapshot());
-    const calls = await hisMachines(page);
+    const machines = await hisMachines(page);
     await addTile(page, "Terminal on laptop");
-    await expect(machine(page).locator(".xterm-rows")).toContainText("> ready");
+    await expect(screenText(page)).toContainText(PROMPT.trim());
 
     // Act
     await page.reload();
 
     // Assert
-    await expect(machine(page).locator(".xterm-rows")).toContainText("> ready");
-    expect(calls.opened).toEqual(["laptop", "laptop"]);
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    expect(machines.opened).toEqual(["laptop", "laptop"]);
 
     // Act
     await row(page).getByRole("button", { name: "Terminal on laptop", exact: true }).click();
 
     // Assert
     await expect(machine(page)).toHaveCount(0);
-    expect(calls.ended).toEqual([]);
+    expect(machines.ended).toEqual([]);
 
     // Act
     await addTile(page, "Terminal on laptop");
@@ -111,29 +124,75 @@ test.describe("on a desktop", () => {
 
     // Assert
     await expect(machine(page)).toHaveCount(0);
-    expect(calls.ended).toEqual(["laptop"]);
+    expect(machines.ended).toEqual(["laptop"]);
     await add(page).click();
     await expect(menu(page).getByRole("menuitem", { name: "Terminal on laptop", exact: true })).toBeVisible();
+  });
+
+  test("a terminal that ended keeps its last screen and says why in ssh's words, tells the CEO nothing, and Open again opens a new one", async ({ page }) => {
+    // Arrange
+    await open(page, snapshot());
+    const machines = await hisMachines(page);
+    await addTile(page, "Terminal on laptop");
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+
+    // Act
+    machines.views[0].close({ code: 1000, reason: REFUSED });
+
+    // Assert
+    await expect(machine(page)).toContainText(REFUSED);
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    const bar = machine(page).locator(".screen-bar");
+    await expect(bar.locator(".screen-dot.live")).toHaveCount(0);
+    expect(machines.reports).not.toContain("the terminal on laptop");
+
+    // Act
+    await bar.getByRole("button", { name: "Open again", exact: true }).click();
+
+    // Assert
+    await expect.poll(() => machines.views.length).toBe(2);
+    await expect(machine(page)).not.toContainText(REFUSED);
+    await expect(bar.getByRole("button", { name: "Open again", exact: true })).toHaveCount(0);
+    expect(machines.opened).toEqual(["laptop", "laptop"]);
   });
 
   test("a terminal that could not open says why in its tile, and Try again opens it", async ({ page }) => {
     // Arrange
     await open(page, snapshot());
-    const calls = await hisMachines(page, ["This PC has no ssh command to open a terminal on another machine with. Add Windows' OpenSSH Client, then try again."]);
+    const machines = await hisMachines(page, ["Your tailnet could not be read: Tailscale is stopped"]);
 
     // Act
     await addTile(page, "Terminal on laptop");
 
     // Assert
-    await expect(machine(page).getByRole("status")).toContainText("This PC has no ssh command");
-    await expect(machine(page).locator(".xterm-rows")).toHaveCount(0);
+    await expect(machine(page).getByRole("status")).toContainText("Your tailnet could not be read: Tailscale is stopped");
+    await expect(screenText(page)).toHaveCount(0);
 
     // Act
     await machine(page).getByRole("button", { name: "Try again", exact: true }).click();
 
     // Assert
-    await expect(machine(page).locator(".xterm-rows")).toContainText("> ready");
-    expect(calls.opened).toEqual(["laptop", "laptop"]);
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    expect(machines.opened).toEqual(["laptop", "laptop"]);
+  });
+
+  test("a terminal tile of a machine his tailnet no longer lists online is not shown, nor opened", async ({ page }) => {
+    // Arrange
+    await open(page, snapshot());
+    const machines = await hisMachines(page);
+    await addTile(page, "Terminal on laptop");
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    machines.listed = ["desktop"];
+
+    // Act
+    await page.reload();
+    await expect(box(page, "CEO")).toBeVisible();
+    await add(page).click();
+
+    // Assert
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Zeke's browser", "Ivy's browser", "Terminal on desktop", SHARE]);
+    await expect(machine(page)).toHaveCount(0);
+    expect(machines.opened).toEqual(["laptop"]);
   });
 });
 
@@ -141,7 +200,7 @@ test("on a 390 px phone + opens a terminal on his laptop over the chat, and the 
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, snapshot());
-  const calls = await hisMachines(page);
+  const machines = await hisMachines(page);
   const top = page.locator(".topbar");
 
   // Act
@@ -149,7 +208,7 @@ test("on a 390 px phone + opens a terminal on his laptop over the chat, and the 
   await menu(page).getByRole("menuitem", { name: "Terminal on laptop", exact: true }).click();
 
   // Assert
-  await expect(machine(page).locator(".xterm-rows")).toContainText("> ready");
+  await expect(screenText(page)).toContainText(PROMPT.trim());
   const shown = await rect(machine(page));
   expect(shown.x).toBeGreaterThanOrEqual(0);
   expect(shown.x + shown.width).toBeLessThanOrEqual(390);
@@ -160,5 +219,5 @@ test("on a 390 px phone + opens a terminal on his laptop over the chat, and the 
   // Assert
   await expect(machine(page)).toHaveCount(0);
   await expect(box(page, "CEO")).toBeVisible();
-  expect(calls.ended).toEqual([]);
+  expect(machines.ended).toEqual([]);
 });

@@ -27,23 +27,29 @@ function machineTerminal(action: "open" | "close", machine: string, instance: st
 // reloads, and its bar has the machine's name, a dot and Over your tailnet,
 // Full screen, and End, which ends the shell there and closes the tile. On a
 // phone's width it covers the chat, with a back arrow to the chat in place of
-// Full screen. A terminal that could not open says why, with Try again.
-export function HomeMachineTile({ machine, instance, connected, isFull, onFull, onClose, back }: {
-  machine: string; instance: string; connected: boolean; isFull: boolean; onFull: () => void; onClose: () => void; back?: ReactNode;
+// Full screen. A terminal that ended, as by his exit or a machine that
+// refused ssh, keeps its last screen and says why in ssh's words, with Open
+// again in its bar, and one that could not open says why, with Try again.
+export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull, onClose, back }: {
+  machine: string; instance: string; isConnected: boolean; isFull: boolean; onFull: () => void; onClose: () => void; back?: ReactNode;
 }) {
-  const [opening, setOpening] = useState<{ isOpen: boolean; failure: string }>({ isOpen: false, failure: "" });
+  const [terminal, setTerminal] = useState<{ phase: "opening" | "open" | "ended" | "failed"; failure: string }>({ phase: "opening", failure: "" });
   const [attempt, setAttempt] = useState(0);
   const [isEnding, setEnding] = useState(false);
   const [feedback, showFeedback] = useClickFeedback();
   useEffect(() => {
     const controller = new AbortController();
     machineTerminal("open", machine, instance, controller.signal)
-      .then(() => setOpening({ isOpen: true, failure: "" }))
+      .then(() => setTerminal({ phase: "open", failure: "" }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setOpening({ isOpen: false, failure: message(error) });
+        if (!controller.signal.aborted) setTerminal({ phase: "failed", failure: message(error) });
       });
     return () => controller.abort();
   }, [machine, instance, attempt]);
+  const openAgain = () => {
+    setTerminal({ phase: "opening", failure: "" });
+    setAttempt((prior) => prior + 1);
+  };
   const end = async () => {
     setEnding(true);
     try {
@@ -58,18 +64,20 @@ export function HomeMachineTile({ machine, instance, connected, isFull, onFull, 
     <div className="screen-bar">
       {back}
       <p className="screen-owner"><Icon name="terminal" /><strong>{machine}</strong></p>
-      <p className="machine-state"><span className={"screen-dot" + (opening.isOpen && connected ? " live" : "")} aria-hidden="true" />Over your tailnet</p>
+      <p className="machine-state"><span className={"screen-dot" + (terminal.phase === "open" && isConnected ? " live" : "")} aria-hidden="true" />Over your tailnet</p>
       <ClickFeedback text={feedback} />
+      {terminal.phase === "ended" && <button type="button" onClick={openAgain}>Open again</button>}
       {!back && <button type="button" className="tile-tool" aria-label="Full screen" aria-pressed={isFull} data-tip="Full screen" onClick={onFull}><Icon name={isFull ? "restore" : "maximize"} /></button>}
       <button type="button" className="tile-tool" aria-label={"End the terminal on " + machine} data-tip="End" disabled={isEnding} onClick={() => void end()}><Icon name="close" /></button>
     </div>
     <div className="machine-stage">
-      {opening.isOpen
+      {terminal.phase === "open" || terminal.phase === "ended"
         ? <Suspense fallback={<LoadingLine text="Connecting to the terminal" isCentered />}>
-          <HostTerminal query={"machine=" + encodeURIComponent(machine)} harness="" label={"Shell on " + machine} reportAs={"the terminal on " + machine} instance={instance} visible={connected} shown focus={1} hasMicrophone={false} />
+          <HostTerminal query={"machine=" + encodeURIComponent(machine)} harness="" label={"Shell on " + machine} reportAs={"the terminal on " + machine} instance={instance} visible={isConnected} shown focus={1} hasMicrophone={false}
+            onEnded={() => setTerminal({ phase: "ended", failure: "" })} />
         </Suspense>
-        : opening.failure
-          ? <div className="screen-closed" role="status"><p>{opening.failure}</p><button type="button" onClick={() => { setOpening({ isOpen: false, failure: "" }); setAttempt((prior) => prior + 1); }}>Try again</button></div>
+        : terminal.phase === "failed"
+          ? <div className="screen-closed" role="status"><p>{terminal.failure}</p><button type="button" onClick={openAgain}>Try again</button></div>
           : <LoadingLine text={"Opening a terminal on " + machine} isCentered />}
     </div>
   </section>;

@@ -31,8 +31,10 @@ const MAX_RETRIES = 5;
 // Messages view's box types through this terminal's own view. hasComposer says
 // the session's message box is the active input surface: its queue note, its
 // microphone and its copy control replace this terminal's own, so no second
-// layer says the same thing.
-export function HostTerminal({ query, harness, label, reportAs, instance, visible, shown, focus, hasMicrophone = true, hasComposer = false, link, onHistory }: { query: string; harness: string; label: string; reportAs: string; instance: string; visible: boolean; shown: boolean; focus: number; hasMicrophone?: boolean; hasComposer?: boolean; link?: string; onHistory?: () => void }) {
+// layer says the same thing. onEnded, when set, is told once its terminal
+// ended, which it then offers to open again: it is a terminal its owner ends
+// at will, so its end is not reported to the CEO.
+export function HostTerminal({ query, harness, label, reportAs, instance, visible, shown, focus, hasMicrophone = true, hasComposer = false, link, onHistory, onEnded }: { query: string; harness: string; label: string; reportAs: string; instance: string; visible: boolean; shown: boolean; focus: number; hasMicrophone?: boolean; hasComposer?: boolean; link?: string; onHistory?: () => void; onEnded?: () => void }) {
   const surface = useRef<HTMLDivElement>(null);
   const current = useRef<TerminalView | null>(null);
   // staged holds a connection until its replay is ready. TerminalView owns
@@ -103,6 +105,8 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
   useEffect(() => { onHistoryValue.current = onHistory; }, [onHistory]);
   const reportAsValue = useRef(reportAs);
   useEffect(() => { reportAsValue.current = reportAs; }, [reportAs]);
+  const onEndedValue = useRef(onEnded);
+  useEffect(() => { onEndedValue.current = onEnded; }, [onEnded]);
   // A switch to this terminal hands it the keyboard, at once or once it is whole.
   useEffect(() => {
     if (!focus || !shownValue.current) return;
@@ -163,11 +167,13 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
           retry = setTimeout(() => setAttempt((prior) => prior + 1), 400 * retries.current);
           return;
         }
-        if (why && !isDetachedHold(why)) reportToCeo(reportAsValue.current, closedReason(code, why));
+        const isTerminalEnded = ended(code);
+        if (why && !isDetachedHold(why) && !(isTerminalEnded && onEndedValue.current)) reportToCeo(reportAsValue.current, closedReason(code, why));
         setReconnecting(false);
         setClosedWhy(closedReason(code, why));
-        setEnded(ended(code));
+        setEnded(isTerminalEnded);
         setPhase("closed");
+        if (isTerminalEnded) onEndedValue.current?.();
       },
       copied: () => {
         setCopied(true);

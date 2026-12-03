@@ -235,6 +235,12 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 		_ = view.Close(websocket.StatusTryAgainLater, "Too many terminal views are open.")
 		return
 	}
+	// A terminal on another of his machines opens only on his own boards,
+	// refused before anything about it is read.
+	if r.URL.Query().Get("machine") != "" && h.isOffHisBoards(r) {
+		_ = view.Close(websocket.StatusPolicyViolation, ONLY_HIS_BOARDS)
+		return
+	}
 	binding, err := h.Service.nativeBinding(r.URL.Query())
 	if err != nil {
 		_ = view.Close(closeCode(err), err.Error())
@@ -242,10 +248,6 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	if binding.localOnly != "" && offMachine(r, h.Host) != "" {
 		_ = view.Close(websocket.StatusPolicyViolation, binding.localOnly)
-		return
-	}
-	if binding.ownerOnly != "" && h.isOffHisBoards(r) {
-		_ = view.Close(websocket.StatusPolicyViolation, binding.ownerOnly)
 		return
 	}
 	// A goblin's session shows on the board as soon as its start or resume
@@ -392,7 +394,11 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 			case err != nil:
 				relay.closing = &websocket.CloseError{Code: websocket.StatusGoingAway, Reason: "The terminal's host stopped answering."}
 			case event.Exited:
-				relay.closing = &websocket.CloseError{Code: websocket.StatusNormalClosure, Reason: fmt.Sprintf("The terminal ended with exit code %d.", event.Code)}
+				why := fmt.Sprintf("The terminal ended with exit code %d.", event.Code)
+				if binding.ended != nil {
+					why = binding.ended()
+				}
+				relay.closing = &websocket.CloseError{Code: websocket.StatusNormalClosure, Reason: why}
 			case event.Cols > 0:
 				relay.size(event.Cols, event.Rows)
 			case event.Unread != nil:
@@ -790,19 +796,19 @@ func typedAlone(screens harness.Screens, screen []string, typed string) bool {
 // close, and custody, the reason typing is held while a gate owns the task.
 // localOnly, when set, is why a view opens only on the board's own page on
 // this PC: a terminal where values are typed, or one that mends remote
-// access, which only this PC does. ownerOnly, when set, is why a view opens
-// only on this PC's own page or his private board: a shell on another of his
-// machines. isLaunching, when set, says the terminal's host may not run
+// access, which only this PC does. isLaunching, when set, says the terminal's host may not run
 // yet because its goblin starts or resumes now. harness, when set, returns the
 // harness the terminal runs at the moment, whose screens the relay reads: for
-// the CEO, the one it registered as. A run item's terminal has none.
+// the CEO, the one it registered as. A run item's terminal has none. ended,
+// when set, says why the terminal ended once its program exits, in place of
+// its exit code: for a terminal on another machine, what ssh last logged.
 type nativeBinding struct {
 	id, name, dir, key string
 	harness            func() string
 	localOnly          string
-	ownerOnly          string
 	check              func(ctx context.Context) (custody, err error)
 	isLaunching        func() bool
+	ended              func() string
 }
 
 func (s *Service) nativeBinding(query url.Values) (nativeBinding, error) {

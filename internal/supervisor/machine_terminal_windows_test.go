@@ -73,7 +73,7 @@ func TestHisBoardOpensATerminalOnHisOtherMachine(t *testing.T) {
 	first, firstErr := host.ReadRecord(dir, "machine-laptop")
 	view := openNativeView(t, server, "machine=laptop&token=instance")
 	view.ackAll()
-	view.waitFor(t, "ssh stand-in to -t laptop.example.ts.net")
+	view.waitFor(t, "ssh stand-in to laptop.example.ts.net")
 	view.send(t, websocket.MessageBinary, "hello laptop\r")
 	view.waitFor(t, "you typed hello laptop")
 	again, _ := ask("/api/machine-terminals/open")
@@ -92,8 +92,51 @@ func TestHisBoardOpensATerminalOnHisOtherMachine(t *testing.T) {
 	if ended != http.StatusOK || !errors.Is(goneErr, os.ErrNotExist) {
 		t.Errorf("End = %d %s with the record left as %v, want 200 and the terminal gone", ended, endedBody, goneErr)
 	}
-	if closed.Code == websocket.StatusPolicyViolation {
-		t.Errorf("the view closed refused (%s), want it closed as its terminal ended", closed.Reason)
+	if closed.Code != websocket.StatusNormalClosure || !strings.HasPrefix(closed.Reason, "The terminal on laptop ended.") {
+		t.Errorf("the view closed with %d %q, want it closed as its terminal ended", closed.Code, closed.Reason)
+	}
+}
+
+// A machine that refuses ssh leaves a terminal that ended at once, and its
+// view closes saying why in ssh's own words, so the tile can offer to open
+// it again rather than a blank terminal.
+func TestATerminalOnAMachineThatRefusesSSHSaysWhy(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	sshOnPath(t)
+	t.Setenv(SSH_REFUSED_VARIABLE, "1")
+	s := &Service{Store: store, Instance: "instance", done: make(chan struct{}), Options: Options{
+		RemoteAccess: &remoteaccess.Manager{State: h.State, Target: "http://127.0.0.1:4310", Commands: &remoteCommands{}},
+		Machines:     OSMachineLauncher{HostCommand: runHostCommand(t)},
+	}}
+	server := runBoard(t, s)
+	request, err := http.NewRequest("POST", server.URL+"/api/machine-terminals/open", strings.NewReader(`{"machine":"laptop"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Origin", server.URL)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-CEO-Token", "instance")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	eventually(t, "the refused terminal ending", func() bool { return !s.isMachineTerminalOpen("laptop") })
+
+	// Act
+	conn, _, err := dialNative(server, "machine=laptop&token=instance", server.URL)
+	if err != nil {
+		t.Fatalf("the view did not open: %v", err)
+	}
+	defer conn.CloseNow()
+	_, _, readErr := conn.Read(t.Context())
+
+	// Assert
+	var closed websocket.CloseError
+	want := "The terminal on laptop ended. ssh: connect to host laptop.example.ts.net port 22: Connection refused"
+	if !errors.As(readErr, &closed) || closed.Code != websocket.StatusNormalClosure || closed.Reason != want {
+		t.Errorf("the view ended with %v, want it closed as ended with %q", readErr, want)
 	}
 }
 
@@ -119,7 +162,7 @@ func TestOnlyHisBoardsViewATerminalOnAnotherMachine(t *testing.T) {
 
 	// Assert
 	var closed websocket.CloseError
-	if !errors.As(readErr, &closed) || closed.Code != websocket.StatusPolicyViolation || closed.Reason != onlyHisBoards {
-		t.Errorf("the view ended with %v, want it refused with %q", readErr, onlyHisBoards)
+	if !errors.As(readErr, &closed) || closed.Code != websocket.StatusPolicyViolation || closed.Reason != ONLY_HIS_BOARDS {
+		t.Errorf("the view ended with %v, want it refused with %q", readErr, ONLY_HIS_BOARDS)
 	}
 }

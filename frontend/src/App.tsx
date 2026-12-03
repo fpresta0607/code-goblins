@@ -617,12 +617,13 @@ export function App() {
   // in the grid beside the chat, and on a phone the last one opened, over
   // the chat. A press in the row opens a tile after the others or closes it,
   // and on a phone the + menu opens one in place of the one shown. A goblin's
-  // browser shows while its goblin is on the board, a window shared from this
+  // browser shows while its goblin is on the board, a terminal on another
+  // machine while his tailnet lists it online, a window shared from this
   // PC while it is shared, and one in full screen covers the chat as a
   // phone's tile does. Any change to the tiles leaves full screen, so a tile
   // opened shows, the tiles kept are those shown, and a shared window whose
   // tile closed stops being shared.
-  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || tileMachine(tile) || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
+  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || machines.includes(tileMachine(tile)) || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
   const homeShown = compact ? homeKept.slice(-1) : homeKept;
   const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
   const showTiles = (next: HomeTile[]) => {
@@ -836,7 +837,7 @@ export function App() {
         if (shared) return [{ tile, label: "", kind: "share", body: <HomeShareTile share={shared} isFull={tile === fullTile}
           onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }];
         const machine = tileMachine(tile);
-        if (machine) return [{ tile, label: "", kind: "machine", body: <HomeMachineTile machine={machine} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
+        if (machine) return [{ tile, label: "", kind: "machine", body: <HomeMachineTile machine={machine} instance={snapshot.instance} isConnected={connected} isFull={tile === fullTile}
           onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }];
         const goblin = snapshot.tasks.find((each) => each.id === tileTask(tile));
         return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}

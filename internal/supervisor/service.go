@@ -275,9 +275,9 @@ type Service struct {
 	Started   time.Time
 	mu        sync.Mutex
 	lastError string
-	// machineTerminalsMu keeps one open or close of a terminal on his other
-	// machines at a time, so two never start a host for one machine.
-	machineTerminalsMu sync.Mutex
+	// machineTerminalLocks holds a lock for each of his other machines a
+	// terminal opens or ends on (machineLock).
+	machineTerminalLocks sync.Map
 	// sessionStreams holds each session's conversation stream as this
 	// supervisor has read it, so a board view renders what the fleet agrees
 	// on rather than reading the harness again for itself.

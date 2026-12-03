@@ -2,6 +2,8 @@ package supervisor
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,15 +11,33 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
-// sshStandIn is the ssh this test binary plays when started under that name:
-// it says where it was asked to connect, answers each line typed with what
-// was typed, and ends at exit or at the end of its input.
+// SSH_REFUSED_VARIABLE makes the stand-in ssh find its machine refusing the
+// connection.
+const SSH_REFUSED_VARIABLE = "GOBLINS_TEST_SSH_REFUSED"
+
+// sshStandIn is the ssh this test binary plays when started under that name,
+// as ssh -E log -t address: it says where it was asked to connect, answers
+// each line typed with what was typed, and ends at exit or at the end of its
+// input. Told the machine refuses, it logs that as ssh does and ends.
 func sshStandIn(args []string) int {
-	fmt.Println("ssh stand-in to " + strings.Join(args, " "))
+	if len(args) != 4 || args[0] != "-E" || args[2] != "-t" {
+		fmt.Fprintln(os.Stderr, "usage: ssh -E log -t address")
+		return 255
+	}
+	log, address := args[1], args[3]
+	if os.Getenv(SSH_REFUSED_VARIABLE) != "" {
+		if err := os.WriteFile(log, []byte("ssh: connect to host "+address+" port 22: Connection refused\r\n"), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+		return 255
+	}
+	fmt.Println("ssh stand-in to " + address)
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
@@ -38,6 +58,13 @@ type machineLauncher struct {
 func (l *machineLauncher) Open(dir, id, address string) (host.Record, error) {
 	l.opened = append(l.opened, id+" to "+address)
 	return host.Record{}, nil
+}
+
+// brokenTailnet is a Tailscale that cannot be read, as one stopped.
+type brokenTailnet struct{}
+
+func (brokenTailnet) Run(context.Context, execx.Request) (execx.Result, error) {
+	return execx.Result{}, errors.New("Tailscale is stopped")
 }
 
 // machineBoard is a board on this PC whose owner's tailnet lists his laptop
@@ -123,7 +150,7 @@ func TestOnlyHisBoardsOpenATerminalOnHisOtherMachine(t *testing.T) {
 		}, http.StatusOK, "", []string{"machine-laptop to laptop.example.ts.net"}},
 		{"a page through another proxy", func(t *testing.T, s *Service) (int, string) {
 			return askThisPCsBoard(NewHTTP(s, "127.0.0.1:4310", nil), "POST", "/api/machine-terminals/open", `{"machine":"laptop"}`, func(r *http.Request) { r.Header.Set("X-Forwarded-For", "203.0.113.9") })
-		}, http.StatusForbidden, onlyHisBoards, nil},
+		}, http.StatusForbidden, ONLY_HIS_BOARDS, nil},
 		{"a machine his tailnet does not list online", func(t *testing.T, s *Service) (int, string) {
 			return askThisPCsBoard(NewHTTP(s, "127.0.0.1:4310", nil), "POST", "/api/machine-terminals/open", `{"machine":"desktop"}`, nil)
 		}, http.StatusNotFound, "No machine of yours named desktop is online on your tailnet.", nil},
@@ -161,7 +188,7 @@ func TestEndingATerminalOnAnotherMachine(t *testing.T) {
 		message string
 	}{
 		{"one that is not open", nil, `{"machine":"laptop"}`, http.StatusOK, ""},
-		{"from a page through another proxy", func(r *http.Request) { r.Header.Set("X-Forwarded-For", "203.0.113.9") }, `{"machine":"laptop"}`, http.StatusForbidden, onlyHisBoards},
+		{"from a page through another proxy", func(r *http.Request) { r.Header.Set("X-Forwarded-For", "203.0.113.9") }, `{"machine":"laptop"}`, http.StatusForbidden, ONLY_HIS_BOARDS},
 		{"by a name that is not a machine's", nil, `{"machine":"../laptop"}`, http.StatusNotFound, "No terminal is open on a machine named ../laptop."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,6 +201,61 @@ func TestEndingATerminalOnAnotherMachine(t *testing.T) {
 			// Assert
 			if code != tc.code || tc.message != "" && !strings.Contains(body, tc.message) {
 				t.Errorf("POST /api/machine-terminals/close = %d %s, want %d with %q", code, body, tc.code, tc.message)
+			}
+		})
+	}
+}
+
+// A tailnet that cannot be read is named as the reason a terminal does not
+// open, never as a machine that is not online, and lists no machines.
+func TestATerminalElsewhereSaysWhyHisTailnetCouldNotBeRead(t *testing.T) {
+	// Arrange
+	launcher := &machineLauncher{}
+	s := machineBoard(t, launcher)
+	s.Options.RemoteAccess.Commands = brokenTailnet{}
+	board := NewHTTP(s, "127.0.0.1:4310", nil)
+
+	// Act
+	listed, list := askThisPCsBoard(board, "GET", "/api/machine-terminals", "", nil)
+	opened, open := askThisPCsBoard(board, "POST", "/api/machine-terminals/open", `{"machine":"laptop"}`, nil)
+
+	// Assert
+	if listed != http.StatusOK || list != `{"machines":[]}` {
+		t.Errorf("GET /api/machine-terminals = %d %s, want 200 and no machines", listed, list)
+	}
+	if opened != http.StatusServiceUnavailable || !strings.Contains(open, "Your tailnet could not be read") || len(launcher.opened) != 0 {
+		t.Errorf("POST /api/machine-terminals/open = %d %s and opened %q, want 503 saying the tailnet could not be read", opened, open, launcher.opened)
+	}
+}
+
+// A machine's name is one his tailnet gives, of at most 56 characters, so
+// its terminal's id is one a host may have.
+func TestAMachineNameFitsItsTerminalsID(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		isValid bool
+	}{
+		{"l", true},
+		{"laptop", true},
+		{strings.Repeat("a", 56), true},
+		{strings.Repeat("a", 57), false},
+		{"-laptop", false},
+		{"laptop-", false},
+		{"Laptop", false},
+		{"lap.top", false},
+		{"../laptop", false},
+		{"", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			isValid := machineName.MatchString(tc.name)
+
+			// Assert
+			if isValid != tc.isValid {
+				t.Fatalf("machineName matches %q = %v, want %v", tc.name, isValid, tc.isValid)
+			}
+			if err := state.ValidTaskID(machineTerminalID(tc.name)); isValid && err != nil {
+				t.Errorf("the terminal of a machine named %q has an id a host may not have: %v", tc.name, err)
 			}
 		})
 	}

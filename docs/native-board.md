@@ -225,7 +225,10 @@ Only this PC's own page and his private board list them, or open, view or end on
 The board holds no key: that machine's ssh, or Tailscale SSH, admits him, or asks him in the terminal itself.
 Its 44 px bar has the machine's name, a dot lit while the terminal is connected, Over your tailnet, Full screen as a goblin's browser has it, and End, which ends the shell there and closes the tile.
 Its tile hidden any other way, by the row, a fourth tile, a phone's back arrow or a reload, leaves its terminal running, and opening it again shows the same one.
-A terminal that could not open, such as on a PC with no ssh command, says why in its tile with Try again.
+A tile of a machine his tailnet no longer lists online is not shown, nor opened, until the machine is listed again.
+A terminal that ended, by his exit or a machine that refused ssh, keeps its last screen and says why in ssh's own words, which ssh logs to a file of its own beside the terminal's record, with Open again in its bar.
+It tells the CEO nothing, since he ends it at will.
+A terminal that could not open, such as on a PC with no ssh command or while his tailnet cannot be read, says why in its tile with Try again.
 On a phone the chat is Home's main view and the row is not shown: + sits in the top row, and its menu opens Tasks, Terminal, Diagnostics, a goblin's browser or a terminal on another machine, one at a time over the chat, whose bar's back arrow returns to the chat.
 A goblin picked in Diagnostics there puts the panel away, and the CEO in the top row brings the CEO's conversation back.
 On a phone Home is one 56 px row, a menu of the other views, the CEO with its state, the cog, + and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for Board and Orchestration beside the cog alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.

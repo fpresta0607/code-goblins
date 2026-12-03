@@ -266,7 +266,11 @@ knowing those headers can be forged on the PC
 browser, on a step card or its Screen view, is taken from it too, since the
 owner takes sign-in steps from his phone (CEO decision 1028736), and a take
 from there is recorded for the CEO; typing a card's values and opening a
-browser sign-in window stay on the PC. The local process trust
+browser sign-in window stay on the PC. A terminal on another of his machines
+on Home (#3208), the board's ssh to it, is opened, shown and ended from the
+private board too, and listed, opened or shown to no other page reached
+through a proxy; a process on the PC that forges the headers gains no more
+than running ssh itself, which it already can. The local process trust
 boundary is unchanged: this does not authenticate against a process already
 running on the PC. Do not point a different reverse proxy or Funnel at the
 board.
