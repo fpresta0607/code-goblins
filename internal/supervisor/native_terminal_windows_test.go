@@ -1614,46 +1614,62 @@ func TestTheRelayPressesNoTypedMessagesEnterWhoseWordsNeverShow(t *testing.T) {
 // the words gone from the prompt line, or once the wait for that ends, which
 // shares the bound of the wait for them to show: a harness that leaves them
 // there, as one whose Enter chose a dialog's option behind them does, holds
-// the board's deliveries to its terminal no longer (#2848's review).
+// the board's deliveries to its terminal no longer (#2848's review). A read
+// taken as the harness redraws, torn or showing them twice, as a loaded
+// runner's reads are, does not show them gone (#2978).
 func TestTheRelayAnswersATypedMessagesEnterWhoseWordsStayOnThePromptLineOnceItsBoundEnds(t *testing.T) {
-	// Arrange: the bound is cut to 1 s, and the harness keeps each line it
-	// takes on its prompt line.
-	previous := nativeShown
-	nativeShown = time.Second
-	t.Cleanup(func() { nativeShown = previous })
-	h, server := nativeBoard(t, "direct")
-	h.Service.Options.CEO = &CEOConnection{State: h.Service.Store.Home.State}
-	meta, err := state.ReadTaskMeta(h.Service.Store.Home.State, "task-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	meta.Harness = "claude"
-	if err := state.WriteTaskMeta(h.Service.Store.Home.State, meta); err != nil {
-		t.Fatal(err)
-	}
-	terminal := hostTask(t, h)
-	v := openNativeView(t, server, viewQuery)
-	v.waitFor(t, "program ready")
-	v.send(t, websocket.MessageBinary, "harness\rkeep\r")
-	v.send(t, websocket.MessageText, `{"type":"submit","submission":"words"}`)
-	v.send(t, websocket.MessageBinary, "please run /ship")
-	asked := time.Now()
+	for _, test := range []struct {
+		name string
+		tear func([]string) ([]string, bool)
+	}{
+		{name: "each screen read whole"},
+		{name: "its prompt line read as a rule", tear: ruleOverRowAbove},
+		{name: "its prompt line read twice", tear: promptLineTwice},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange: the bound is cut to 1 s, and the harness keeps each
+			// line it takes on its prompt line.
+			previous := nativeShown
+			nativeShown = time.Second
+			t.Cleanup(func() { nativeShown = previous })
+			h, server := nativeBoard(t, "direct")
+			h.Service.Options.CEO = &CEOConnection{State: h.Service.Store.Home.State}
+			meta, err := state.ReadTaskMeta(h.Service.Store.Home.State, "task-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta.Harness = "claude"
+			if err := state.WriteTaskMeta(h.Service.Store.Home.State, meta); err != nil {
+				t.Fatal(err)
+			}
+			terminal := hostTask(t, h)
+			if test.tear != nil {
+				h.Service.Options.ReadScreen = tornOnce(host.ReadScreen, test.tear, func() bool { return len(terminal.lines(t)) > 0 })
+			}
+			v := openNativeView(t, server, viewQuery)
+			v.waitFor(t, "program ready")
+			v.send(t, websocket.MessageBinary, "harness\rkeep\r")
+			v.send(t, websocket.MessageText, `{"type":"submit","submission":"words"}`)
+			v.send(t, websocket.MessageBinary, "please run /ship")
+			asked := time.Now()
 
-	// Act
-	v.send(t, websocket.MessageText, `{"type":"enter","submission":"words","text":"please run /ship"}`)
+			// Act
+			v.send(t, websocket.MessageText, `{"type":"enter","submission":"words","text":"please run /ship"}`)
 
-	// Assert
-	v.waitFor(t, `{"type":"entered","submission":"words","pressed":true,"typed":true}`)
-	if waited := time.Since(asked); waited < nativeShown {
-		t.Fatalf("the relay answered %s after it was asked, want it to wait %s for the words to leave the prompt line", waited, nativeShown)
-	}
-	if got, want := terminal.waitForLines(t, 1), []string{"please run /ship"}; !slices.Equal(got, want) {
-		t.Fatalf("the program took %q, want %q", got, want)
-	}
-	for deadline := time.Now().Add(30 * time.Second); h.Service.Options.CEO.isEnterAwaited("task-1"); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the board still holds its deliveries once the relay answered the Enter")
-		}
+			// Assert
+			v.waitFor(t, `{"type":"entered","submission":"words","pressed":true,"typed":true}`)
+			if waited := time.Since(asked); waited < nativeShown {
+				t.Fatalf("the relay answered %s after it was asked, want it to wait %s for the words to leave the prompt line", waited, nativeShown)
+			}
+			if got, want := terminal.waitForLines(t, 1), []string{"please run /ship"}; !slices.Equal(got, want) {
+				t.Fatalf("the program took %q, want %q", got, want)
+			}
+			for deadline := time.Now().Add(30 * time.Second); h.Service.Options.CEO.isEnterAwaited("task-1"); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the board still holds its deliveries once the relay answered the Enter")
+				}
+			}
+		})
 	}
 }
 
