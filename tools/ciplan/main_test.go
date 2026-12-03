@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,20 +24,23 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
-		jobs gatetest.Jobs
-		want string
+		jobs  gatetest.Jobs
+		specs []string
+		why   string
+		want  string
 	}{
-		"every job":                  {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go}, `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\n"},
-		"the board alone":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true}, "go=[]\nfrontend=true\nbrowser=true\neverything=false\n"},
-		"one go job":                 {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:]}, `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\n"},
-		"nothing, as for a document": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages"}, "go=[]\nfrontend=false\nbrowser=false\neverything=false\n"},
+		"every job":                             {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\nbrowser_specs=\n"},
+		"the board alone":                       {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true}, nil, "no spec covers frontend/package.json", "go=[]\nfrontend=true\nbrowser=true\neverything=false\nbrowser_specs=\n"},
+		"the board alone, with its specs named": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Browser: true}, []string{"tests/afk.spec.ts (changed)", "tests/home.spec.ts (the critical path)"}, "", "go=[]\nfrontend=false\nbrowser=true\neverything=false\nbrowser_specs=tests/afk.spec.ts tests/home.spec.ts\n"},
+		"one go job":                            {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:]}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\n"},
+		"nothing, as for a document":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages"}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
 			var outputs, reasons bytes.Buffer
 
 			// Act
-			err := write(test.jobs, gatetest.Plan{Base: "1111111111111111"}, jobTable, &outputs, &reasons)
+			err := write(test.jobs, test.specs, test.why, gatetest.Plan{Base: "1111111111111111"}, jobTable, &outputs, &reasons)
 
 			// Assert
 			if err != nil || outputs.String() != test.want {
@@ -44,10 +51,102 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 					t.Errorf("the plan does not say whether %s runs:\n%s", job, &reasons)
 				}
 			}
-			if !strings.Contains(reasons.String(), test.jobs.Why) {
-				t.Errorf("the plan does not say why (%s):\n%s", test.jobs.Why, &reasons)
+			if !strings.Contains(reasons.String(), test.jobs.Why) || !strings.Contains(reasons.String(), test.why) {
+				t.Errorf("the plan does not say why (%s, %s):\n%s", test.jobs.Why, test.why, &reasons)
 			}
 		})
+	}
+}
+
+// A pull request's own run names the browser specs that cover its change,
+// then the critical path, each once. It names none, so every spec runs, when
+// the rules that pick the specs cannot answer for the change: the browser
+// jobs read a file it changed outside the board, no spec covers a file it
+// changed in the board, or more specs cover it than one browser job's share.
+func TestThePlanNamesTheSpecsThatCoverTheChangeAndTheCriticalPath(t *testing.T) {
+	critical := []string{"tests/home.spec.ts", "tests/first-paint.spec.ts"}
+	var oneShare []string
+	for index := range maxNamedSpecs - len(critical) {
+		oneShare = append(oneShare, fmt.Sprintf("tests/shared-%d.spec.ts", index))
+	}
+	slices.Sort(oneShare)
+	for name, test := range map[string]struct {
+		specs   int
+		changed []string
+		want    []string
+	}{
+		"a changed spec":                             {changed: []string{"frontend/tests/afk.spec.ts"}, want: append([]string{"tests/afk.spec.ts"}, critical...)},
+		"a changed critical spec":                    {changed: []string{"frontend/tests/home.spec.ts"}, want: critical},
+		"a fixture a spec imports from its folder":   {changed: []string{"frontend/tests/fixtures/tree.ts"}, want: append([]string{"tests/afk.spec.ts"}, critical...)},
+		"a source a spec imports":                    {changed: []string{"frontend/src/types.ts"}, want: append([]string{"tests/afk.spec.ts"}, critical...)},
+		"a unit test, which no browser spec runs":    {changed: []string{"frontend/src/feedback.test.ts"}, want: critical},
+		"a file of the board no spec covers":         {changed: []string{"frontend/tests/afk.spec.ts", "frontend/package.json"}},
+		"a source in a folder no rule reads":         {changed: []string{"frontend/src/logos/github.svg"}},
+		"a file outside the board the browser reads": {changed: []string{"frontend/tests/afk.spec.ts", "cmd/goblins-window/links.go"}},
+		"more than one job's share":                  {specs: maxNamedSpecs, changed: []string{"frontend/tests/shared.ts"}},
+		"exactly one job's share":                    {specs: maxNamedSpecs - len(critical), changed: []string{"frontend/tests/shared.ts"}, want: append(oneShare, critical...)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			jobTable, err := parseTable(table)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jobTable.Browser.Paths = append(jobTable.Browser.Paths, "cmd/goblins-window/links.go")
+			dir := t.TempDir()
+			tests := filepath.Join(dir, "frontend", "tests")
+			if err := os.MkdirAll(tests, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			sources := map[string]string{
+				"afk.spec.ts":         "import { tree } from \"./fixtures/tree\";\nimport type { Run } from \"../src/types\";\n",
+				"home.spec.ts":        "test()\n",
+				"first-paint.spec.ts": "test()\n",
+			}
+			for index := range test.specs {
+				sources[fmt.Sprintf("shared-%d.spec.ts", index)] = `import { open } from "./shared";` + "\n"
+			}
+			for spec, source := range sources {
+				if err := os.WriteFile(filepath.Join(tests, spec), []byte(source), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			specs, why, err := browserSpecs(dir, gatetest.Plan{Root: dir, Changed: test.changed}, jobTable)
+
+			// Assert
+			var files []string
+			for _, spec := range specs {
+				file, _, _ := strings.Cut(spec, " ")
+				files = append(files, file)
+			}
+			if err != nil || !slices.Equal(files, test.want) {
+				t.Errorf("the plan names %q (%v), want %q", files, err, test.want)
+			}
+			if (specs == nil) != (why != "") {
+				t.Errorf("the plan names %q and says %q, want a reason exactly when it names none", files, why)
+			}
+		})
+	}
+}
+
+// A plan that cannot read the browser specs fails, so the run stops on it,
+// and does not name the critical path alone as if no spec covered the change.
+func TestThePlanFailsWhereItCannotReadTheBrowserSpecs(t *testing.T) {
+	// Arrange
+	jobTable, err := parseTable(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+
+	// Act
+	specs, _, err := browserSpecs(dir, gatetest.Plan{Root: dir, Changed: []string{"frontend/src/RunCard.tsx"}}, jobTable)
+
+	// Assert
+	if err == nil {
+		t.Errorf("the plan names %q without a folder of specs, want an error", specs)
 	}
 }
 
