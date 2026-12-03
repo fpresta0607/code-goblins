@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-const gibibyte = 1 << 30
-
 // overlordsAdapters are the Overlord's two graphics adapters, as Windows
 // names them, numbers them and sizes their own memory: his Intel adapter
 // borrows the system's memory beside its 128 MB, and his NVIDIA adapter has
@@ -38,17 +36,17 @@ func TestReadGPUTakesEachAdaptersMemoryAndTheProgramHoldingMostOfIt(t *testing.T
 			name:     "two adapters, two programs on one and none on the other",
 			adapters: overlordsAdapters(),
 			used: []gpuMemoryUse{
-				{instance: "luid_0x00000000_0x0001517d_phys_0", bytes: 2.5 * gibibyte},
+				{instance: "luid_0x00000000_0x0001517d_phys_0", bytes: 2.5 * gigabyte},
 				{instance: "luid_0x00000000_0x00014d79_phys_0", bytes: 0},
 			},
 			held: []gpuMemoryUse{
-				{instance: "pid_7692_luid_0x00000000_0x0001517D_phys_0", bytes: 0.5 * gibibyte},
-				{instance: "pid_29156_luid_0x00000000_0x0001517D_phys_0", bytes: 1.75 * gibibyte},
+				{instance: "pid_7692_luid_0x00000000_0x0001517D_phys_0", bytes: 0.5 * gigabyte},
+				{instance: "pid_29156_luid_0x00000000_0x0001517D_phys_0", bytes: 1.75 * gigabyte},
 				{instance: "pid_29156_luid_0x00000000_0x00014D79_phys_0", bytes: 0},
 			},
 			want: []GPUAdapter{
 				{Name: "Intel(R) Graphics", Memory: 128 << 20},
-				{Name: "NVIDIA GeForce RTX 5060 Laptop GPU", Memory: 8_279_556_096, MemoryUsed: 2.5 * gibibyte, Busiest: "chrome.exe", BusiestMemory: 1.75 * gibibyte},
+				{Name: "NVIDIA GeForce RTX 5060 Laptop GPU", Memory: 8_279_556_096, MemoryUsed: 2.5 * gigabyte, Busiest: "chrome.exe", BusiestMemory: 1.75 * gigabyte},
 			},
 		},
 		{
@@ -64,17 +62,17 @@ func TestReadGPUTakesEachAdaptersMemoryAndTheProgramHoldingMostOfIt(t *testing.T
 			name:     "two adapters, an adapter Windows does not name, a name that is no adapter and a program that ended",
 			adapters: overlordsAdapters(),
 			used: []gpuMemoryUse{
-				{instance: "luid_0x00000000_0x00015148_phys_0", bytes: gibibyte},
-				{instance: "_Total", bytes: 9 * gibibyte},
-				{instance: "luid_0x00000000_0x0001517d_phys_0", bytes: gibibyte},
+				{instance: "luid_0x00000000_0x00015148_phys_0", bytes: gigabyte},
+				{instance: "_Total", bytes: 9 * gigabyte},
+				{instance: "luid_0x00000000_0x0001517d_phys_0", bytes: gigabyte},
 			},
 			held: []gpuMemoryUse{
-				{instance: "pid_4_luid_0x00000000_0x00015148_phys_0", bytes: gibibyte},
-				{instance: "pid_555_luid_0x00000000_0x0001517D_phys_0", bytes: 0.5 * gibibyte},
+				{instance: "pid_4_luid_0x00000000_0x00015148_phys_0", bytes: gigabyte},
+				{instance: "pid_555_luid_0x00000000_0x0001517D_phys_0", bytes: 0.5 * gigabyte},
 			},
 			want: []GPUAdapter{
 				{Name: "Intel(R) Graphics", Memory: 128 << 20},
-				{Name: "NVIDIA GeForce RTX 5060 Laptop GPU", Memory: 8_279_556_096, MemoryUsed: gibibyte},
+				{Name: "NVIDIA GeForce RTX 5060 Laptop GPU", Memory: 8_279_556_096, MemoryUsed: gigabyte},
 			},
 		},
 		{
@@ -122,7 +120,7 @@ func TestReadGPUOnAMachineWithNoAdapterIsNoReading(t *testing.T) {
 		name string
 		used []gpuMemoryUse
 	}{
-		{"its software renderer in use", []gpuMemoryUse{{instance: "luid_0x00000000_0x00015148_phys_0", bytes: gibibyte}}},
+		{"its software renderer in use", []gpuMemoryUse{{instance: "luid_0x00000000_0x00015148_phys_0", bytes: gigabyte}}},
 		{"nothing in use", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {

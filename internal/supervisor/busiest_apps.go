@@ -18,10 +18,10 @@ const (
 // busiestApps names the apps that used the most processor between two
 // readings of the process list, window apart, most first, with the cores
 // each used: an app is a first process and everything it started, as the
-// commit holders count one, so a goblin's compilers count as the fleet. A process in after only, or one
-// that took an ended process's ID, is new and its whole use counts. It names
-// at most busiestAppCount, and none that used under busiestAppShare of one
-// core.
+// commit holders count one, so a goblin's compilers count as the fleet. A
+// process in after only, or one that took an ended process's ID, is new and
+// its whole use counts. It names at most busiestAppCount, and none that used
+// under busiestAppShare of one core.
 func busiestApps(before, after []processCommit, window time.Duration) []BusyApp {
 	if window <= 0 {
 		return nil

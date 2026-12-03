@@ -13,6 +13,7 @@ import (
 var (
 	pdh                         = windows.NewLazySystemDLL("pdh.dll")
 	pdhOpenQuery                = pdh.NewProc("PdhOpenQueryW")
+	pdhCloseQuery               = pdh.NewProc("PdhCloseQuery")
 	pdhAddEnglishCounter        = pdh.NewProc("PdhAddEnglishCounterW")
 	pdhCollectQueryData         = pdh.NewProc("PdhCollectQueryData")
 	pdhGetFormattedCounterArray = pdh.NewProc("PdhGetFormattedCounterArrayW")
@@ -78,6 +79,9 @@ func (m *gpuMeter) read() (GPU, error) {
 				return GPU{}, err
 			}
 			if status, _, _ := pdhAddEnglishCounter.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(counter.handle))); status != 0 {
+				// The next reading opens a query of its own, so this one
+				// closes rather than staying open unused.
+				_, _, _ = pdhCloseQuery.Call(query)
 				return GPU{}, fmt.Errorf("%w (status %#x)", ErrNoGPU, status)
 			}
 		}

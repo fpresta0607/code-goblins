@@ -172,9 +172,10 @@ const tenths = (value: number) => Math.round(value * 10) / 10;
 const countedCores = (processors: Processors) => processors.efficiency_cores > 0 ? "performance cores" : "cores";
 
 // How many of cores sit free at a free share, to one decimal, rounded down so
-// cores just under a mark never read as the mark itself; the tiny nudge keeps
-// a share such as 0.57 of 10 from reading 5.6 by a rounding error.
-const freeCoreCount = (share: number, cores: number) => Math.floor(Math.min(1, Math.max(0, share)) * cores * 10 + 1e-9) / 10;
+// cores just under a mark never read as the mark itself; taking twelve
+// figures first drops only the rounding error of the product, so a share such
+// as 0.57 of 10 reads 5.7, not 5.6.
+const freeCoreCount = (share: number, cores: number) => Math.floor(Number((Math.min(1, Math.max(0, share)) * cores * 10).toPrecision(12))) / 10;
 
 // A count of cores to one decimal, as a person says it: "1 core", "2.5 cores".
 export function coreCount(cores: number): string {
@@ -221,7 +222,7 @@ export function gpuShown(gpu: Gpu): GpuAdapter | null {
 
 // An adapter's own memory free, rounded down as free memory is, out of all of it.
 export function gpuFreeMemory(adapter: GpuAdapter): string {
-  return `${freeGigabytes(adapter.memory - adapter.memory_used)} of ${gigabytes(adapter.memory)} GB`;
+  return `${freeGigabytes(adapter.memory - adapter.memory_used)} of ${gigabytes(adapter.memory).toFixed(1)} GB`;
 }
 
 // How far the GPU bar fills: the share of the adapter's own memory free.
@@ -234,7 +235,8 @@ export function gpuFill(adapter: GpuAdapter): number {
 export function gpuMarks(gpu: Gpu): string {
   return gpu.adapters.map((adapter) => {
     if (adapter.memory <= 0) return `${adapter.name} has no memory of its own.`;
-    return `${adapter.name}: ${gpuFreeMemory(adapter)} free${adapter.busiest ? `, most held by ${adapter.busiest} (${gigabytes(adapter.busiest_memory)} GB)` : ""}.`;
+    const held = gigabytes(adapter.busiest_memory);
+    return `${adapter.name}: ${gpuFreeMemory(adapter)} free${adapter.busiest ? `, most held by ${adapter.busiest} (${held > 0 ? `${held.toFixed(1)} GB` : "under 0.1 GB"})` : ""}.`;
   }).join(" ");
 }
 

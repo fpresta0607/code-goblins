@@ -1991,8 +1991,9 @@ type Snapshot struct {
 	// Processors is how free the machine's performance cores are for the
 	// meter beside disk, absent on a board that cannot read them.
 	Processors *Processors `json:"processors,omitempty"`
-	// GPU is the machine's graphics adapters and how busy each is for the
-	// meter beside the processors, absent on a board that cannot read them.
+	// GPU is the machine's graphics adapters and how much of each one's own
+	// memory is in use, for the meter beside the processors, absent on a
+	// board that cannot read them.
 	GPU *GPU `json:"gpu,omitempty"`
 	// CIUsual is how long each repository's CI runs and deploys usually
 	// take, which a card paused on one names.

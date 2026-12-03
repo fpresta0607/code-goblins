@@ -447,6 +447,7 @@ const processors = (free: number, changes: Partial<Processors> = {}): Processors
 test("the CPU meter reads the free cores it counts, rounded down, and a core count reads as a person counts", () => {
   assert.equal(freeCores(processors(0.55)), "3.3 of 6 performance cores");
   assert.equal(freeCores(processors(0.2499)), "1.4 of 6 performance cores", "cores just under the mark never read as the mark");
+  assert.equal(freeCores(processors(0.24999999999)), "1.4 of 6 performance cores", "nor do cores a hair under it");
   assert.equal(freeCores(processors(0.57, { performance_cores: 10, efficiency_cores: 0 })), "5.7 of 10 cores");
   assert.equal(freeCores(processors(1)), "6 of 6 performance cores");
   assert.equal(freeCores(processors(-0.1)), "0 of 6 performance cores");
@@ -475,16 +476,16 @@ test("the CPU bar's tip names in cores the cores by kind, who uses them most and
 // His graphics adapters on 2026-12-03: the Intel one borrows the system's
 // memory beside its own 128 MB, and the NVIDIA one has 7.7 GB of its own, of
 // which an app of his holds 0.75 GB.
-const gibibyte = 2 ** 30;
 const intel = { name: "Intel(R) Graphics", memory: 128 * 2 ** 20, memory_used: 0, busiest: "", busiest_memory: 0 };
-const nvidia = { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8_282_701_824, memory_used: gibibyte, busiest: "siqshift-desktop", busiest_memory: 0.75 * gibibyte };
+const nvidia = { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8_282_701_824, memory_used: GB, busiest: "siqshift-desktop", busiest_memory: 0.75 * GB };
 const adapters: Gpu = { adapters: [intel, nvidia] };
 
 test("the GPU meter shows the adapter with the most memory of its own, its free memory rounded down", () => {
   assert.equal(gpuShown(adapters), nvidia);
   assert.equal(gpuFreeMemory(nvidia), "6.7 of 7.7 GB");
   assert.equal(gpuFreeMemory({ ...nvidia, memory_used: nvidia.memory }), "0.0 of 7.7 GB");
-  assert.equal(gpuFill(nvidia), (nvidia.memory - gibibyte) / nvidia.memory * 100);
+  assert.equal(gpuFill(nvidia), (nvidia.memory - GB) / nvidia.memory * 100);
+  assert.equal(gpuFreeMemory({ ...nvidia, memory: 8 * GB, memory_used: 2 * GB }), "6.0 of 8.0 GB", "free and all of it read alike");
   assert.equal(gpuShown({ adapters: [intel] }), intel, "an adapter with only a little memory of its own still shows it");
   assert.equal(gpuShown({ adapters: [{ ...intel, memory: 0 }] }), null, "an adapter with no memory of its own has nothing to show in gigabytes");
 });
@@ -492,6 +493,7 @@ test("the GPU meter shows the adapter with the most memory of its own, its free 
 test("the GPU bar's tip names each adapter's own memory free and who holds most of it", () => {
   assert.equal(gpuMarks(adapters), "Intel(R) Graphics: 0.1 of 0.1 GB free. NVIDIA GeForce RTX 5060 Laptop GPU: 6.7 of 7.7 GB free, most held by siqshift-desktop (0.8 GB).");
   assert.equal(gpuMarks({ adapters: [{ ...intel, memory: 0 }, nvidia] }), "Intel(R) Graphics has no memory of its own. NVIDIA GeForce RTX 5060 Laptop GPU: 6.7 of 7.7 GB free, most held by siqshift-desktop (0.8 GB).");
+  assert.equal(gpuMarks({ adapters: [{ ...intel, busiest: "msedgewebview2", busiest_memory: 48 * 2 ** 20 }] }), "Intel(R) Graphics: 0.1 of 0.1 GB free, most held by msedgewebview2 (under 0.1 GB).", "a holder of a few megabytes reads as such, never as none");
 });
 
 test("a snapshot carries the processors and the graphics adapters, and neither when the board cannot read them", () => {
