@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
+	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lifecycle"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/reap"
@@ -47,6 +49,30 @@ func withControllers(processes []Process, controllers []lifecycle.Identity) []Pr
 		processes[index].Process = process
 	}
 	return processes
+}
+
+// Controllers reads the processes in execution custody in home h, each by its
+// pid and start: every queued or admitted verification controller, and the
+// runner of every CEO job that runs, which carries the CEO terminal's mark
+// and is no part of that terminal's tree, so it would read as left by the
+// terminal while the CEO's host is down.
+func Controllers(h home.Home) func(context.Context) ([]lifecycle.Identity, error) {
+	return func(ctx context.Context) ([]lifecycle.Identity, error) {
+		controllers, err := lifecycle.VerificationControllers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		jobs, err := ceojob.List(h.State)
+		if err != nil {
+			return nil, err
+		}
+		for _, job := range jobs {
+			if job.State == ceojob.Running && job.Runner.PID != 0 {
+				controllers = append(controllers, lifecycle.Identity{PID: job.Runner.PID, Started: job.Runner.Start})
+			}
+		}
+		return controllers, nil
+	}
 }
 
 // Owner is a terminal of this home: a task's, the CEO's or a run item's.
@@ -320,7 +346,7 @@ func planProcesses(processes []Process, owners []Owner, watched []Watched, now t
 			case owner.IsChanging:
 				keep(process, owner.ID, fmt.Sprintf("a command is changing terminal %s and decides what of it ends", owner.ID))
 			case process.HasExecutionCustody:
-				keep(process, owner.ID, "a verification controller holds admission or execution custody")
+				keep(process, owner.ID, "a verification controller holds admission or execution custody, or a CEO job runs it")
 			case reach[process.PID]:
 				keep(process, owner.ID, fmt.Sprintf("terminal %s runs and its host reaches it", owner.ID))
 			case desktop[process.PID]:
@@ -407,7 +433,7 @@ func planProcesses(processes []Process, owners []Owner, watched []Watched, now t
 	for _, process := range processes {
 		if process.HasExecutionCustody {
 			if !isOwned[process.PID] {
-				keep(process, "", "a verification controller holds admission or execution custody")
+				keep(process, "", "a verification controller holds admission or execution custody, or a CEO job runs it")
 			}
 			continue
 		}

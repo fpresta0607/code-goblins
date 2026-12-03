@@ -46,7 +46,7 @@ The driver does not rewrite repository configuration, and non-CEO no-mistakes us
 Policy v6 names no harness, and neither do v7 and v8.
 Every gate role of a task, which is review, review fix, test, document and lint, runs on the harness that task's goblin runs on.
 A Claude Code goblin's gate runs Claude Code, a Codex goblin's gate runs Codex, and a pi goblin's gate runs pi.
-Each role runs on the lane the task's spawn chose for it from its route lane's roles (docs/contract/dispatch.md, Model routing): review on the review lane, review fixes on the fix lane, and the Test step, with document and lint, on the verify lane, since the primary agent runs them.
+Each role runs on the lane the task's spawn chose for it from its route lane's roles (docs/contract/dispatch-routing.md, Model routing): review on the review lane, review fixes on the fix lane, and the Test step, with document and lint, on the verify lane, since the primary agent runs them.
 A role its spawn chose no lane for runs with the model and effort the task's record holds, as every role did before roles, and so does every role of a task spawned before roles or switched to another engine since.
 A task whose record names no model or no effort, or a role lane that names no effort, takes the machine config's `agent_config.<harness>` value, which is the operator's default for that harness.
 A gate with neither is refused, and the refusal names both ways to name them: `goblins switch <id> --model <model> --effort <effort>`, or `agent_config.<harness>`.
@@ -163,7 +163,7 @@ It also appends a `working:` line naming the run, step and findings to the task'
 A Test step whose every open finding is `test-command-no-turn` is not handed back: its test command was given no turn, as by a missing required environment, which is the CEO's to repair, so the driver says nothing of it and the supervisor shows the task blocked on its decision.
 For a Test or Lint failure it moves the task's branch to the run's head when the branch still holds the head the run was submitted from, and keeps that head at `refs/heads/archive/handback-<run>-<head>` in the gate's repository, so the correction carries every commit the run validated.
 A branch the goblin has moved since is left as it is, and the driver says to make the correction on the run's head.
-A Test failure is a failed verification, so it also moves the task's implement worker up one tier of its harness, once for that run, and every read of that run says where it went and that the goblin implements the correction itself ([Model routing](contract/dispatch.md#model-routing)).
+A Test failure is a failed verification, so it also moves the task's implement worker up one tier of its harness, once for that run, and every read of that run says where it went and that the goblin implements the correction itself ([Model routing](contract/dispatch-routing.md#model-routing)).
 `respond --action fix` on such a step is refused, since the gate repairs none of it.
 The one fix left is a Test rerun of nothing but `test-command-no-turn`, which asks no repair agent, so a test command refused its turn still runs again once its environment is repaired.
 
@@ -376,11 +376,11 @@ A native command a live daemon turned away at its health reply never reached it,
 Any other missed reply is not repeated, because its request may have landed: the command says the daemon is busy, not stopped, and names the run the branch already holds, which repeating `goblins pipeline run` reattaches to, so a lost or late reply to a start never becomes a second run.
 When every try missed the health reply, nothing reached the daemon: a start with no run on its branch says no run was created, and an answer says it never reached the gate.
 After any other miss with no live run on the branch, a start says the lost request may still wait in the daemon and create a run later, and that it must not be repeated now: on 2026-11-11 a busy daemon served three such starts minutes later, and each new run replaced the one before.
-It says to read `no-mistakes axi status` until a run is on the branch and then reattach, and to start again only once the daemon answers its health reply and still no run is there.
+It says to read `goblins pipeline status <task>` until a run is on the branch and then reattach, and to start again only once the daemon answers its health reply and still no run is there.
 A scope response turned away on every try says so too, with its journal, never that no retry was made.
 Neither ever starts or restarts the shared daemon, whatever native's own hint says, and a daemon whose process reads stopped or unreadable is a question for the CEO.
-A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named.
-Use native read-only `axi status` and `axi logs` to inspect progress; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
+A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named, and says to read that run with `goblins pipeline status <task> --run <run>`.
+Read a run's progress with `goblins pipeline status <task> [--run <run>]`, which reads the gate's database with no pipeline lock and no daemon, and its logs with native read-only `axi logs`; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
 
 For eligible published CI failures with automatic CI repair disabled, `handback` explicitly returns the work to its contributor through the native handback protocol.
 It prints the native receipt and next action while retaining the same task, run, pull request, unresolved findings, commits and spent repair allowance.
@@ -797,7 +797,7 @@ A gate shows a step's output only once the step has ended, so `goblins gate turn
 When runs that asked after the oldest goblin's own turn stand ahead of it, a line after the waiting runs says how long that turn has waited and how many of them stand ahead of it, as `oldest goblin turn: run 4 has waited 1h10m0s, and 3 runs that asked after it stand ahead of it`.
 A goblin's own turn that has waited an hour wakes the CEO once, naming it ([the board's wakes](native-board.md)).
 At capacity two it also shows what each run is expected to use and what each holder uses now.
-When memory and commit, less the about 1 GB a new goblin's session takes, are short of the floor for the line's next run, its last line says the supervisor starts and resumes no goblin by itself, keeping the test slots open, as the scheduler's own line says ([The fleet never idles](contract/dispatch.md#the-fleet-never-idles)).
+When memory and commit, less the about 1 GB a new goblin's session takes, are short of the floor for the line's next run, its last line says the supervisor starts and resumes no goblin by itself, keeping the test slots open, as the scheduler's own line says ([The fleet never idles](contract/dispatch-idle.md#the-fleet-never-idles)).
 `goblins gate turns` shows each light run apart from the slots' holders, as `light, beside the slots:`, with its bound and the memory it uses of what it is expected to use.
 `goblins gate turns --json` gives the same, less why a run stands behind another, as one JSON object, for the board to read, whose keys stay as they are and are always there, an empty line being empty lists: `capacity`, `is_weighed`, `holding`, `light` and `waiting`, each run with `who`, `pid`, `since`, `budget_seconds`, `now`, `estimate_bytes`, `used_bytes`, `is_low_priority` and `is_test_step`, `memory` with `available_bytes`, `commit_available_bytes`, `floor_bytes` and `is_short`, and `hold`, which says why no goblin starts or resumes by itself and is empty when one may.
 Under a run that holds a turn, `goblins gate turns` prints what the run says it is doing, which the run renews every five seconds while its tests run: how many packages are done, which tests are running and for how long, and the last line of its output.

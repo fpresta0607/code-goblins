@@ -13,12 +13,15 @@ import (
 )
 
 // pullRequestRun is a pull request's run as a job's condition reads it. Its
-// plan, where it succeeds, starts every job it answers for.
+// plan, where it succeeds, starts every job it answers for, and the
+// browser-named job in the browser job's place when it names specs.
 type pullRequestRun struct {
 	// isDraftSeen says the run's event saw a draft.
 	isDraftSeen bool
 	// draft is the draft job's result, and read its draft output.
 	draft, read string
+	// specs is the browser specs the plan names, none for every spec.
+	specs string
 	// others is the result of every other job that starts.
 	others      string
 	isCancelled bool
@@ -80,6 +83,7 @@ func jobStarts(t *testing.T, jobs workflowJobs, job string, run pullRequestRun) 
 		values["needs.plan.outputs.frontend"] = "true"
 		values["needs.plan.outputs.browser"] = "true"
 		values["needs.plan.outputs.go"] = `[{"shard":"rest"}]`
+		values["needs.plan.outputs.browser_specs"] = run.specs
 	}
 	succeeded := !run.isCancelled
 	for above := slices.Clone(jobs[job].Needs); len(above) > 0; {

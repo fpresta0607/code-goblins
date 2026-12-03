@@ -194,20 +194,41 @@ test("a long message keeps its last lines in view while dictation adds to it", a
 // Overlord, 2026-10-28: "The usage circle goes in place of the arrow in the box".
 // Since 2026-11-03 a phone's row also holds Speech history and Clear message
 // beside its + ("trash button only needed on mobile and you can put it next
-// to plus icon"; #1987), so on a 360 px phone the model's name gives way with
-// an ellipsis, its mark and effort whole; from a 390 px phone up it is whole.
+// to plus icon"; #1987), and since #3200 the plug with its count, so a
+// phone's row leaves the model's name to the model pane, its mark and effort
+// whole, and a 360 px phone's leaves the count to the plug's name; the side
+// panel's keeps the name whole and draws its pies without their percentages.
 const USAGE = { input_tokens: 1_400_000, output_tokens: 289_000, cache_read_tokens: 208_000_000, cost_usd: 3.209, context_tokens: 593_000, context_window: 1_000_000 };
 const WEEK = { provider: "claude", status: "available", percent_remaining: 12, read_at: "2026-10-28T09:00:00Z", resets_at: "2026-11-02T09:00:00Z", source: "oauth", floor_percent: 5 };
+// Each control drawn in a box's row: its name, whether it lies inside the
+// box's border under the words, its middle and whether its words are cut.
+const rowControls = (chat: Locator) => chat.locator(".composer-input").evaluate((input) => {
+  const border = input.getBoundingClientRect();
+  const text = input.querySelector("textarea")!.getBoundingClientRect();
+  return [...input.querySelectorAll(".composer-row button, .composer-row .usage-bar")].filter((control) => control.getClientRects().length).map((control) => {
+    const bounds = control.getBoundingClientRect();
+    return {
+      name: control.getAttribute("aria-label"),
+      isInside: bounds.width > 0 && bounds.left >= border.left - 0.5 && bounds.right <= border.right + 0.5 && bounds.top >= text.bottom - 0.5 && bounds.bottom <= border.bottom + 0.5,
+      middle: Math.round(bounds.top + bounds.height / 2), isCut: control.scrollWidth > control.clientWidth + 0.5,
+    };
+  });
+});
+// The model button's mark, name and effort: whether each is drawn, and cut.
+const modelWords = (model: Locator) => model.evaluate((button) => [".mark", ".engine-control-model", ".effort-level"].map((part) => {
+  const element = button.querySelector(part)!;
+  return { isDrawn: element.getClientRects().length > 0, isCut: element.scrollWidth > element.clientWidth + 0.5 };
+}));
 for (const [label, width, height, isTouch] of [["the desktop side panel", 1440, 960, false], ["a phone", 390, 844, true], ["a small phone", 360, 640, true]] as const) {
   test.describe(`on ${label}`, () => {
     test.use({ viewport: { width, height }, hasTouch: isTouch, isMobile: isTouch });
 
-    test(`the box's controls and usage pies lie in one row inside its border, the model's name ${width === 360 ? "giving way" : "whole"}`, async ({ page }) => {
+    test(`the box's controls and usage pies lie in one row inside its border, the model's name ${isTouch ? "left to the model pane" : "whole"}`, async ({ page }) => {
       // Arrange: a Claude Code session in auto mode, its effort and usage
       // known, its week read just now, since the board holds a reading fresh
-      // for an hour.
+      // for an hour, and its plug counting twelve servers on, two digits wide.
       await page.clock.install({ time: new Date(WEEK.read_at) });
-      const relay = await open(page, snapshot({ subscriptions: [WEEK] }), "rebase onto main", { ...PAGE, usage: USAGE });
+      const relay = await open(page, snapshot({ subscriptions: [WEEK] }, { servers_on: 12 }), "rebase onto main", { ...PAGE, usage: USAGE });
       await openGoblin(page);
       relay.say({ type: "screen", asking: false, open: false, working: false, submission: "", mode: "auto mode" });
       const model = box(page).getByRole("button", { name: "Change model" });
@@ -215,34 +236,22 @@ for (const [label, width, height, isTouch] of [["the desktop side panel", 1440, 
       await expect(model.locator(".effort-level")).toHaveText("xhigh");
 
       // Act
-      const row = await box(page).locator(".composer-input").evaluate((input) => {
-        const border = input.getBoundingClientRect();
-        const text = input.querySelector("textarea")!.getBoundingClientRect();
-        return [...input.querySelectorAll(".composer-row button, .composer-row .usage-bar")].filter((control) => control.getClientRects().length).map((control) => {
-          const bounds = control.getBoundingClientRect();
-          return {
-            name: control.getAttribute("aria-label"),
-            isInside: bounds.width > 0 && bounds.left >= border.left - 0.5 && bounds.right <= border.right + 0.5 && bounds.top >= text.bottom - 0.5 && bounds.bottom <= border.bottom + 0.5,
-            middle: Math.round(bounds.top + bounds.height / 2), isCut: control.scrollWidth > control.clientWidth + 0.5,
-          };
-        });
-      });
+      const row = await rowControls(box(page));
 
       // Assert
-      expect(row.map((control) => control.name)).toEqual(["Add files", "Speech history", ...isTouch ? ["Clear message"] : [], "Change model", isTouch ? "Dictate" : "Hold to dictate", "Usage"]);
+      expect(row.map((control) => control.name)).toEqual(["Add files", "Connectors, 12 on", "Speech history", ...isTouch ? ["Clear message"] : [], "Change model", isTouch ? "Dictate" : "Hold to dictate", "Usage"]);
       expect(row.filter((control) => !control.isInside).map((control) => control.name), "every control inside the box's border, under the words").toEqual([]);
       expect(new Set(row.map((control) => control.middle)).size, "one row").toBe(1);
       expect(row.filter((control) => control.isCut).map((control) => control.name), "no control's words cut").toEqual([]);
       await expect(box(page).locator(".composer-tools")).toHaveCount(0);
-      const words = await model.evaluate((button) => [".mark", ".engine-control-model", ".effort-level"].map((part) => {
-        const element = button.querySelector(part)!;
-        return { isCut: element.scrollWidth > element.clientWidth + 0.5, end: getComputedStyle(element).textOverflow };
-      }));
-      expect(words.map((part) => part.isCut), "the mark, the name and the effort, each whole or not").toEqual([false, width === 360, false]);
-      expect(words[1].end, "a name that gives way ends in an ellipsis").toBe("ellipsis");
-      // A phone's row has room for the two pies alone, the side panel's for
-      // their percentages too.
-      await expect(box(page).locator(".usage-percent:visible")).toHaveCount(isTouch ? 0 : 2);
+      expect(await modelWords(model), "the mark, the name and the effort, each drawn whole or not drawn").toEqual([
+        { isDrawn: true, isCut: false }, { isDrawn: !isTouch, isCut: false }, { isDrawn: true, isCut: false },
+      ]);
+      // Each of these rows has room for the two pies alone, the side panel's
+      // since the plug took their percentages' room, and only the narrowest
+      // phone's leaves the plug's count to its name.
+      await expect(box(page).locator(".usage-percent:visible")).toHaveCount(0);
+      await expect(box(page).locator(".composer-count")).toBeVisible({ visible: width > 360 });
     });
 
     // The Overlord, 2026-10-28: "place send button in line with message cfo
@@ -282,6 +291,40 @@ for (const [label, width, height, isTouch] of [["the desktop side panel", 1440, 
         expect(control.right, "it stays inside the box's border").toBeLessThanOrEqual(border.right + 0.5);
         if (isTouch) expect(isReachedAbove, "a finger just above it still presses it").toBe(true);
       }
+    });
+  });
+}
+
+// Home's box is the CEO's, wider on a phone than a goblin's panel's since
+// Home fills the screen, yet its row holds the same controls, so its model
+// button too draws the harness's mark and the effort rather than a cut name
+// (#3200): wider than 340 px, its row once cut "Opus 5.5" to "O…".
+const CEO = { id: "ceo-1", native_id: "n-ceo", harness: "claude", role: "ceo", task_id: "", generation: "ceo-g1", phase: "idle" };
+for (const [label, width, height] of [["a phone", 390, 844], ["a large phone", 430, 932]] as const) {
+  test.describe(`Home on ${label}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true, opensOnBoard: false });
+
+    test("Home's box lies in one row inside its border, its model button the harness's mark and the effort", async ({ page }) => {
+      // Arrange: the CEO on Claude Code, its effort and usage known, its week
+      // read just now, and its plug counting twelve servers on.
+      await page.clock.install({ time: new Date(WEEK.read_at) });
+      await open(page, snapshot({ ceo_session: CEO.id, ceo_engine: { harness: "claude", model: "claude-opus-5-5", effort: "xhigh" }, sessions: [CEO], subscriptions: [WEEK], ceo_servers_on: 12 }), "rebase onto main", { ...PAGE, usage: USAGE });
+      const chat = box(page, "CEO");
+      const model = chat.getByRole("button", { name: "Change model" });
+      await expect(model.locator(".engine-control-model")).toHaveText("Opus 5.5");
+      await expect(chat.getByRole("group", { name: "Usage", exact: true })).toBeVisible();
+
+      // Act
+      const row = await rowControls(chat);
+
+      // Assert
+      expect(row.map((control) => control.name)).toEqual(["Add files", "Connectors, 12 on", "Speech history", "Clear message", "Change model", "Dictate", "Usage"]);
+      expect(row.filter((control) => !control.isInside).map((control) => control.name), "every control inside the box's border, under the words").toEqual([]);
+      expect(new Set(row.map((control) => control.middle)).size, "one row").toBe(1);
+      expect(row.filter((control) => control.isCut).map((control) => control.name), "no control's words cut").toEqual([]);
+      expect(await modelWords(model), "the mark and the effort whole, the name not drawn").toEqual([
+        { isDrawn: true, isCut: false }, { isDrawn: false, isCut: false }, { isDrawn: true, isCut: false },
+      ]);
     });
   });
 }

@@ -25,7 +25,7 @@ const render = (harness: string) => {
     <div style={{ display: "flex", height: 700, width: 1000 }} onKeyDown={(event) => {
       if (event.key === "Escape") document.body.dataset.escaped = "true";
     }}>
-      <SteppedIn><TerminalDeck snapshot={snapshot} task={isCeo ? undefined : task} ceo={isCeo} shown connected focus={1} /></SteppedIn>
+      <SteppedIn><TerminalDeck snapshot={snapshot} task={isCeo ? undefined : task} ceo={isCeo} shown connected focus={1} onConnectors={() => undefined} /></SteppedIn>
     </div>,
   );
 };

@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import type { BoardActivity, MergeTrain, Snapshot, Task, TreeNode } from "./types";
+import { CeoJobCard } from "./CeoJobCard";
 import { CeoPin } from "./CeoPin";
 import { Disclosure } from "./Disclosure";
 import { FitList } from "./FitList";
@@ -62,16 +63,21 @@ export function Board({ snapshot, layout, selected, selectedChild, selectedTrain
   const pausedShown = useRef<string[]>([]);
   const trainsIn = (name: string) => (snapshot.merge_trains ?? []).filter((train) => trainSection(train) === name);
   const history = trainsIn("Train history");
+  // The CEO's jobs show with the work in progress while they run, and with the
+  // completed work once they ended.
+  const jobsIn = (name: string) => (snapshot.ceo_jobs ?? []).filter((job) => name === (job.state === "running" ? "In progress" : "Completed"));
   return <section className={"task-board" + (layout === "stacked" ? " stacked" : "")} aria-label="Task board">
     <CeoPin snapshot={snapshot} now={freshNow} afkToggle={afkToggle} onOpen={onOpenCeo} onCommand={onOpenCommand} onStart={onStartCeo} />
     {COLUMNS.map((column) => {
       const listed = snapshot.tasks.filter((task) => taskColumn(task) === column.name);
       const tasks = column.name === "In progress" ? working : column.name === "Completed" ? completedCards(listed) : listed;
       const trains = trainsIn(column.name);
-      const empty = column.list === "queued" || trains.length > 0 ? null : <p className="column-empty">{column.empty}</p>;
+      const jobs = jobsIn(column.name);
+      const empty = column.list === "queued" || trains.length > 0 || jobs.length > 0 ? null : <p className="column-empty">{column.empty}</p>;
       return <section key={column.name} className="board-column" aria-label={column.name}>
         <h2>{column.name}<span className="column-count">{tasks.length}</span></h2>
         {trains.length > 0 && <div className="train-cards">{trains.map((train) => <MergeTrainCard key={train.id} train={train} tasks={snapshot.tasks} now={now} selected={train.id === selectedTrain} onSelect={onSelectTrain} />)}</div>}
+        {jobs.length > 0 && <div className="train-cards">{jobs.map((job) => <CeoJobCard key={job.id} job={job} now={now} />)}</div>}
         {column.list === "queued" ? <TasksPanel snapshot={snapshot} selected={selected} now={now} presentations={presentations} hasMeters renderCard={(task) => card(task)} workingOrder={() => workingShown.current.length ? workingShown.current : ids(working)} waitingShown={pausedShown} onSelect={onSelect} />
           : <RenderBoundary scope="list">{column.list ? <RankedCards list={column.list} tasks={tasks} instance={snapshot.instance} revision={snapshot.revision} empty={empty} renderCard={card} shownRef={workingShown} saves={(order) => [...order, ...(pausedShown.current.length ? pausedShown.current : ids(waiting(snapshot, now))), ...ids(timedPaused(snapshot, now))]} />
             : <FitList items={tasks} keyOf={(task) => task.id} empty={empty} renderItem={(task) => card(task)} />}</RenderBoundary>}

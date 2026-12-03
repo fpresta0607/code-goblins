@@ -33,9 +33,12 @@ A done report may carry up to three lessons the next goblin in its repository sh
 A fourth lesson, a lesson that spans lines, holds a control character or cites nothing, a cite no status line of the task matches, a `--cites` before any `--lesson` and a lesson on any report but a done are refused before anything is recorded.
 The lessons never join the done line: each is recorded under `state/lessons` as a candidate with the status lines it cites, and the report prints their ids.
 `goblins drain` lists each candidate on one line until the CEO accepts or rejects it with [`goblins memory lesson`](memory.md).
+A `--blocked` question a ruling settles adds `--ruling <ruling id>`, from what [`goblins rulings "<question>"`](rulings.md) showed: the ruling must not be retired, must not come from a question that always waits for the CEO, its question must share words with this one, and its choice must be one of the question's options, and the question itself must be none that always waits and no helper's, or the notify is refused before anything is recorded.
+The line it adds never counts against the card's limits on the question's own words.
+The question then carries a line after its first that names the ruling, its choice, its date and the question it answered, and the supervisor answers with that choice within a minute.
 A `--done` or `--failed` report that wakes the CEO, or reaches a helper's parent, also records what each role of the task's run spent since its previous such report, or its spawn, and prints the roles it recorded and what it could not read.
 A report made again, which wakes nobody, records nothing, and a measurement that fails is said without failing the report.
-[Model routing](../contract/dispatch.md#model-routing) says what a record holds, and `goblins doctor` prints each role's totals.
+[Model routing](../contract/dispatch-routing.md#model-routing) says what a record holds, and `goblins doctor` prints each role's totals.
 A question goes out as `goblins notify <id> --blocked "<one short question> options: <answer> (Recommended) \| <answer>"`: the question in one short sentence, every detail on a line of its own that starts with `- ` and comes before `options:`, and the choices after `options:` on its line, each the answer itself as a short phrase, such as `Fix it next` or `Keep 300 s`.
 Its `- ` lines give the recommendation and what each choice does in plain words, and run IDs, finding codes and other evidence go after a line that reads only `Details:`, which the Command Center folds under Technical details, as the [decisions procedure](../contract/decisions.md#user-decisions-on-the-board) shows.
 `goblins drain` shows it as a decision with those choices listed.
@@ -55,7 +58,7 @@ Its record, `state/prepared-waits/<id>.json`, binds the generation, project, wor
 The identical signal sent again records nothing and renews nothing.
 Another task's delivery and a pull request's merge are the only conditions it takes; a feature's installation is not one.
 A plain `--waiting-on` keeps its meaning as status for the board and never authorizes a pause or a stop, whatever its words say of the wait.
-What the supervisor checks before it pauses the goblin, and how it resumes it, is in [Pausing and automatic resume](../contract/dispatch.md#pausing-and-automatic-resume).
+What the supervisor checks before it pauses the goblin, and how it resumes it, is in [Pausing and automatic resume](../contract/dispatch-pausing.md#pausing-and-automatic-resume).
 A wait on the Overlord while a step card the goblin filed itself is open is that card, as a wait with `--run` is its run card: no second item opens, the notify names the card and tells the goblin to wait on it in the background with `goblins auth request --wait-on <card> --task <id>`, which ends when the card closes, and the board reads the goblin as waiting until it reports again, as for a run card.
 Done on the card, or its inputs arriving, also closes a wait the goblin opened while it was open.
 A wait on the Overlord that needs his answer on a Scrawl page names it with `--lavish <html-file>`: the notify opens the page without a browser and refuses, recording nothing, when it cannot; the page's link goes into the wait's line and onto its Command Center item, and the supervisor polls the page, so his feedback there reaches the CEO as a `review` wake with the whole reply saved under `state/reviews/feedback/`, and the item closes.

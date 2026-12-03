@@ -86,7 +86,7 @@ type Config struct {
 	// Owners lists the home's terminals whose processes the sweep judges,
 	// and what it could not read of them.
 	Owners func() ([]Owner, []string)
-	// Controllers reads queued and admitted verification identities.
+	// Controllers reads the identities in execution custody (Controllers).
 	Controllers func(context.Context) ([]lifecycle.Identity, error)
 	// EndProcess ends one process the sweep proved a terminal's own.
 	EndProcess func(ctx context.Context, item ProcessItem) error

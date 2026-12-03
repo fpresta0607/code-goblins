@@ -25,11 +25,12 @@ const (
 	RefreshMachine = "machine"
 	RefreshProject = "project"
 	RefreshGoblin  = "goblin"
+	RefreshCEO     = "ceo"
 )
 
 var (
-	// ErrUnknownLevel is a refresh of a level that is not one of the three.
-	ErrUnknownLevel = errors.New("Choose the machine, a project or a goblin to recheck.")
+	// ErrUnknownLevel is a refresh of a level that is not one of the four.
+	ErrUnknownLevel = errors.New("Choose the machine, a project, a goblin or the CEO to recheck.")
 	// ErrNotListed is a refresh of a project or goblin the snapshots do not list.
 	ErrNotListed = errors.New("That project or goblin is not listed. Reload the page.")
 )
@@ -45,18 +46,32 @@ type goblinFile struct {
 	Transcript string `json:"transcript"`
 }
 
+// ceoFile is the CEO's snapshot as its file keeps it: with its session's
+// servers by its record's own names, the offset its record was read to and the
+// record that offset belongs to.
+type ceoFile struct {
+	CEO
+	Session    []Item `json:"session"`
+	Offset     int64  `json:"offset"`
+	Transcript string `json:"transcript"`
+}
+
 // Snapshots holds what the Connectors page shows: the PC's check, each
-// project's check and each running goblin's read, in memory and in files under
-// one folder. Reading them starts nothing. Rechecks run one at a time in the
-// background, on a change and when asked.
+// project's check, each running goblin's read and the CEO's, in memory and in
+// files under one folder. Reading them starts nothing. Rechecks run one at a
+// time in the background, on a change and when asked.
 type Snapshots struct {
-	// CheckMachine, CheckProject and ReadGoblin make the checks, and Transcript
-	// finds a goblin's session record. They are fields so a test can replace
-	// them and prove a read of the view called none.
+	// CheckMachine, CheckProject, ReadGoblin and ReadCEO make the checks, and
+	// Transcript finds a goblin's session record. They are fields so a test can
+	// replace them and prove a read of the view called none.
 	CheckMachine func(ctx context.Context) Level
 	CheckProject func(ctx context.Context, name, path string) Level
 	ReadGoblin   func(meta state.TaskMeta, transcript string, from int64, prior Goblin) (Goblin, int64)
+	ReadCEO      func(where CEOSession, from int64, prior CEO, session []Item) (CEO, []Item, int64)
 	Transcript   func(meta state.TaskMeta) string
+	// CEOSession says where the CEO's own session is read. While it is nil no
+	// CEO is read.
+	CEOSession func() CEOSession
 	// Env is where the checks look, and what repairs are planned from.
 	Env Environment
 	// Now is the clock results are dated and judged old by.
@@ -71,10 +86,13 @@ type Snapshots struct {
 	// reading lets one goblin be read at a time.
 	reading sync.Mutex
 
-	mu        sync.Mutex
-	machine   Level
-	projects  map[string]Project
-	goblins   map[string]goblinFile
+	mu       sync.Mutex
+	machine  Level
+	projects map[string]Project
+	goblins  map[string]goblinFile
+	// ceo is nil while no CEO is read. It is replaced whole, never changed in
+	// place.
+	ceo       *ceoFile
 	tasks     func() []state.TaskMeta
 	queue     []job
 	isWorking bool
@@ -86,7 +104,7 @@ type Snapshots struct {
 func NewSnapshots(env Environment, dir string) *Snapshots {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Snapshots{
-		CheckMachine: env.CheckMachine, CheckProject: env.CheckProject, ReadGoblin: env.ReadGoblin,
+		CheckMachine: env.CheckMachine, CheckProject: env.CheckProject, ReadGoblin: env.ReadGoblin, ReadCEO: env.ReadCEO,
 		Env: env, Now: time.Now, dir: dir, ctx: ctx, cancel: cancel,
 		projects: map[string]Project{}, goblins: map[string]goblinFile{}, sums: map[string]fileSum{},
 	}
@@ -118,6 +136,11 @@ func (s *Snapshots) Read() View {
 		project.Items = nonNil(project.Items)
 		view.Projects = append(view.Projects, project)
 	}
+	if s.ceo != nil {
+		ceo := s.ceo.CEO
+		ceo.Items = nonNil(ceo.Items)
+		view.CEO = &ceo
+	}
 	slices.SortFunc(view.Goblins, func(a, b Goblin) int {
 		return strings.Compare(a.Project+"\x00"+a.Task, b.Project+"\x00"+b.Task)
 	})
@@ -137,12 +160,12 @@ func nonNil(items []Item) []Item {
 	return items
 }
 
-// Refresh queues a background recheck of the machine, of one project or of one
-// goblin, and marks it Checking at once. A request for one already waiting is
-// merged into it.
+// Refresh queues a background recheck of the machine, of one project, of one
+// goblin or of the CEO, and marks it Checking at once. A request for one
+// already waiting is merged into it.
 func (s *Snapshots) Refresh(level, scope string) error {
 	switch level {
-	case RefreshMachine:
+	case RefreshMachine, RefreshCEO:
 		scope = ""
 	case RefreshProject:
 		if !s.hasProject(scope) {
@@ -222,6 +245,12 @@ func (s *Snapshots) enqueue(next job) {
 		kept := s.goblins[next.scope]
 		kept.Checking = true
 		s.goblins[next.scope] = kept
+	case RefreshCEO:
+		if s.ceo != nil {
+			kept := *s.ceo
+			kept.Checking = true
+			s.ceo = &kept
+		}
 	}
 	if !s.isWorking {
 		s.isWorking = true
@@ -250,6 +279,8 @@ func (s *Snapshots) worker() {
 			s.checkProject(next.scope)
 		case RefreshGoblin:
 			s.rereadGoblin(next.scope)
+		case RefreshCEO:
+			s.readCEO(true)
 		}
 	}
 }
