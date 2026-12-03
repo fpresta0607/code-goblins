@@ -1046,10 +1046,11 @@ const unknownShown = 10
 
 // printGatePlan prints the level a plan runs and why, each package the
 // change reaches with why, at the changed level the tests it runs by name,
-// each test run the level leaves to a broader one, or to CI at the changed
-// level, the changed files the policy puts outside the Go checks, under its reason
-// for each, and the changed files it does not account for. defaulted says the
-// level is the one a run without --level takes.
+// each test run the level leaves to a broader one, or each test and vet run
+// it leaves to CI at the changed level, the changed files the policy puts
+// outside the Go checks, under its reason for each, and the changed files it
+// does not account for. defaulted says the level is the one a run without
+// --level takes.
 func printGatePlan(w io.Writer, plan gatetest.Plan, defaulted bool) {
 	switch {
 	case plan.Level == plan.Required:

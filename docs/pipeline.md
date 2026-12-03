@@ -221,8 +221,8 @@ The YAML parser dependency is needed to preserve unrelated configuration structu
 Run `config-apply` before migrating any live task snapshot, unless `config-drift` already reports no drift for the current policy.
 `migrate` requires the applied target-version global configuration and the task's pipeline lock.
 It writes only the task's own snapshot, metadata and status, never the shared config, so it runs while the daemon serves gate runs: a policy that only catches up with the machine never needs the daemon stopped.
-It accepts every forward transition, from any of v1 to v6 to any later version, and preserves the task class and `review_cycles` cap exactly.
-Between two policies of one version from v6, which can differ only in the fallback the operator names, it moves the task to the current one the same way.
+It accepts every forward transition, from any of v1 to v7 to any later version, and preserves the task class and `review_cycles` cap exactly.
+Between two policies of one version from v6, which can differ only in the fallback the operator names and, from v8, in `test`, it moves the task to the current one the same way.
 The same frozen policy is a no-op; downgrades and invalid snapshots are refused.
 Before replacing either owned field, it writes a task-local transaction journal containing the validated old and new snapshots and the expected audit event.
 An interrupted command resumes that journal under the same pipeline, cleanup and metadata locks before `run`, `respond`, `recover` or `migrate` trusts the snapshot hash.
@@ -527,7 +527,7 @@ Newly spawned tasks freeze the version the home's `config/pipeline.json` holds.
 
 ```powershell
 goblins gate test                     # fast, the default, or changed for a project whose hosted CI is its test evidence
-goblins gate test --level changed     # vet as the change requires, and only the tests the change added or edited
+goblins gate test --level changed     # vet the packages the change touches, and only the tests the change added or edited
 goblins gate test --level affected    # every package the change reaches, which CI's run also covers
 goblins gate test --level full        # every package
 goblins gate test --plan              # print the plan and run nothing
@@ -579,7 +579,7 @@ That read takes a second with the file cache warm, and waits on the disk when it
 A plan gets 15 minutes.
 One that outlasts them tested nothing, so `goblins gate test` and `goblins gate prepush` exit 125 with a last line that starts `nothing was tested, since the plan stalled`, as `goblins gate turn` does for a run that took no turn, and `goblins verify` records that command as `not_run`.
 Nothing about the change failed, and the next run starts from a warmer file cache.
-The plan prints why each package is in it (`changed`, `imports <package>`, or a contract's reason with the file that changed) and every test run the level left to a broader one, with why.
+The plan prints why each package is in it (`changed`, `imports <package>`, or a contract's reason with the file that changed) and every test or vet run the level left to a broader one or to CI, with why.
 It then lists the changed files that are outside the Go checks, under the policy's reason for each, and the changed files the policy does not account for, so what the step does not check is read from its output and not assumed.
 This excerpt shows the package-selection part of the plan:
 
@@ -628,7 +628,7 @@ A repository with no policy file has no slow packages.
 Every `goblins gate test` run that is not `--plan` leaves a report, and beside it a log of what its commands wrote, in `<user cache folder>\goblins\verify\reports\<project>\`, and its verdict line names the report.
 A run at a level narrower than the change requires ends with one more line naming the level the change requires, which CI's run checks.
 `GOBLINS_VERIFY_DIR` names a folder to use in place of `<user cache folder>\goblins\verify`, so they go under its `reports\<project>\`.
-The report holds the project, the task when a goblin ran it, the commit, where the branch left the default branch, how many files were uncommitted, the level run and the level required with why, the policy and the toolchain, each package with why it was selected, each test run left out with why, and each command with its start, duration, exit code and status: `passed`, `failed`, `over_budget` when a check passed but ran past its budget, `unfinished` when its source read ran out its time limit, or `not_run` when admission or an earlier command failed or was unfinished.
+The report holds the project, the task when a goblin ran it, the commit, where the branch left the default branch, how many files were uncommitted, the level run and the level required with why, the policy and the toolchain, each package with why it was selected, each test or vet run left out with why, and each command with its start, duration, exit code and status: `passed`, `failed`, `over_budget` when a check passed but ran past its budget, `unfinished` when its source read ran out its time limit, or `not_run` when admission or an earlier command failed or was unfinished.
 For the test command it also holds what became of each package: `passed`, `failed`, `build_failed` when it did not compile, `no_tests`, or `unfinished` when its tests were still running as the run ended, with its time, how many tests it ran, the tests that failed and the tests that started and never finished, which is how a test that hangs shows.
 
 The tests run as `go test -json`, and the step prints what `go test` prints without `-v`: a compile error as it arrives, each package's summary line as the package ends, and for a package that did not pass what it printed itself and what its failed and unfinished tests printed.
@@ -661,7 +661,7 @@ A project's machine-local `project.json` can declare its gate Test light and its
 `light_test` is the most memory the Test step is expected to use and the bound it is ended at, both over zero.
 `test_evidence` is empty or `hosted-ci`, and `hosted-ci` needs `light_test`, since a Test step that leaves the tests to CI is one that runs light.
 A gate's Test step of such a project, which its wrapper's `--gate-run` names, for a task whose frozen policy is v8 with `"test": "changed"`, takes a light turn, as [Light runs beside the line](#light-runs-beside-the-line) says, and its command is given `GOBLINS_TEST_EVIDENCE=hosted-ci`, under which `goblins gate test` with no `--level` runs `changed`.
-For a task frozen at an earlier policy, the step runs the local level in a full turn and is told no test evidence, and a task whose frozen policy cannot be read is refused, since the policy decides the step's level and turn.
+For a task frozen at any other policy, or a run of no fleet task, which has no frozen policy, the step runs the local level in a full turn and is told no test evidence, and a task whose frozen policy cannot be read is refused, since the policy decides the step's level and turn.
 A project without the record, or with neither field, keeps its local-first testing, unchanged.
 A record changes only after a build that reads it is installed, and the record of this repository is the machine-local one, not `.no-mistakes.yaml`.
 
