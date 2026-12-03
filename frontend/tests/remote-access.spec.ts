@@ -411,7 +411,7 @@ async function openLeave(page: Page, answer: (count: number) => { status: number
   return { ...opened, leaves, desk: rows.nth(0), server: rows.nth(1) };
 }
 
-test("on this PC, Leave on a machine's row asks first, then makes it leave in its own terminal under the row", async ({ page }) => {
+test("on this PC, Leave on a machine's row asks first, then makes it leave in its own terminal under the row", async ({ page }, testInfo) => {
   // Arrange
   const { leaves, push, desk, server } = await openLeave(page);
   await expect(server.getByRole("button", { name: "Leave", exact: true })).toHaveCount(0);
@@ -420,6 +420,7 @@ test("on this PC, Leave on a machine's row asks first, then makes it leave in it
   await desk.getByRole("button", { name: "Leave", exact: true }).click();
   const ask = desk.getByRole("group", { name: "Make desk leave this board" });
   await expect(ask).toContainText("does not start there again");
+  await page.getByRole("region", { name: "Machines that work for this board" }).screenshot({ path: testInfo.outputPath("machine-leave-ask.png") });
   await ask.getByRole("button", { name: "Keep desk" }).click();
 
   // Assert: nothing ran.
@@ -434,11 +435,12 @@ test("on this PC, Leave on a machine's row asks first, then makes it leave in it
   // Assert: its terminal is under its row, and nothing waits on him.
   await expect(desk.getByRole("region", { name: "Terminal of Make desk leave this board" })).toBeVisible();
   await expect(desk.getByRole("button", { name: "Leave", exact: true })).toBeDisabled();
+  await page.getByRole("region", { name: "Machines that work for this board" }).screenshot({ path: testInfo.outputPath("machine-leave-running.png") });
   expect(leaves).toEqual([{ machine: "desk" }]);
   await expect(page.locator(".run-card")).toHaveCount(0);
 });
 
-test("a leave that fails says why beside the machine's row, which offers Leave again", async ({ page }) => {
+test("a leave that fails says why beside the machine's row, which offers Leave again", async ({ page }, testInfo) => {
   // Arrange
   const { push, desk } = await openLeave(page);
   await desk.getByRole("button", { name: "Leave", exact: true }).click();
@@ -450,6 +452,7 @@ test("a leave that fails says why beside the machine's row, which offers Leave a
 
   // Assert
   await expect(desk.locator(".notice")).toHaveText(/^Failed: desk did not leave and stays paired/);
+  await page.getByRole("region", { name: "Machines that work for this board" }).screenshot({ path: testInfo.outputPath("machine-leave-failed.png") });
   await expect(desk.getByRole("alert")).toHaveCount(0);
   await expect(desk.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
   await expect(desk.getByRole("button", { name: "Leave", exact: true })).toBeEnabled();
