@@ -186,7 +186,7 @@ func (s *Service) quitFleet(ctx context.Context) {
 	stateDir := s.Store.Home.State
 	before, beforeErr := s.Options.Dispatch.Memory()
 	var said []string
-	told := "The Overlord quit Code Goblins. The supervisor now pauses every working goblin until Code Goblins opens again, each writing its handoff first, ends the runs in the machine's heavy line, waits for your turn to end, then ends every process the fleet started, your terminal among them. Start, resume and merge nothing meanwhile, and end your turn. When he opens Code Goblins again the comeback brings you back, and the scheduler resumes each goblin paused for the quit, one at a time as memory allows."
+	told := "The Overlord quit Code Goblins. The supervisor now pauses every working goblin until Code Goblins opens again, each writing its handoff first, stops the gate daemon, ends the runs in the machine's heavy line, waits for your turn to end, then ends every process the fleet started, your terminal among them. Start, resume and merge nothing meanwhile, and end your turn. When he opens Code Goblins again the comeback brings you back, and the scheduler resumes each goblin paused for the quit, one at a time as memory allows."
 	if err := raiseFleetWake(stateDir, "memory", "quit", told); err != nil {
 		said = append(said, "The CEO could not be told: "+err.Error()+".")
 	}
@@ -202,6 +202,7 @@ func (s *Service) quitFleet(ctx context.Context) {
 	if problem != "" {
 		said = append(said, "The quit went on all the same, since "+problem+": each ends without a new handoff, and the comeback brings it back when Code Goblins opens again.")
 	}
+	said = append(said, s.stopGateDaemon(ctx))
 	if s.Options.EndHeavyRuns != nil {
 		ended, err := s.Options.EndHeavyRuns()
 		switch {
@@ -248,6 +249,24 @@ func (s *Service) quitFleet(ctx context.Context) {
 	case <-ctx.Done():
 	}
 	s.cancel()
+}
+
+// stopGateDaemon asks the gate daemon to stop its own runs before a quit or a
+// restart ends the heavy line's, and says what came of it, empty when no
+// daemon ran. One that does not stop when asked a quit still ends with the
+// fleet, by the pid its home records.
+func (s *Service) stopGateDaemon(ctx context.Context) string {
+	if s.Options.StopGateDaemon == nil {
+		return ""
+	}
+	isStopped, err := s.Options.StopGateDaemon(ctx)
+	switch {
+	case err != nil:
+		return "The gate daemon did not stop when asked: " + err.Error() + "."
+	case isStopped:
+		return "The gate daemon stopped its own runs, so each gate run parked at a decision still waits there."
+	}
+	return ""
 }
 
 // endedSays names how many processes a quit ended, and of which programs,
