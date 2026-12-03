@@ -275,6 +275,7 @@ func TestAStreamGoblinsProofAsksForTheUsersCLAUDEFileWhereClaudeCodeReadsIt(t *t
 			folderMemory := filepath.Join(folder, "CLAUDE.md")
 			writeFile(t, folderMemory, "the user's CLAUDE.md")
 			f := newStreamFixture(t, testCase.streamMode)
+			f.userEnv = slices.DeleteFunc(f.userEnv, func(entry string) bool { return strings.HasPrefix(strings.ToUpper(entry), "CLAUDE_CONFIG_DIR=") })
 			read, unread := profileMemory, folderMemory
 			if testCase.isFolderNamed {
 				f.userEnv = append(f.userEnv, "CLAUDE_CONFIG_DIR="+folder)
