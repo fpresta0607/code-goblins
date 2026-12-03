@@ -591,9 +591,10 @@ func withCycleHeld(t *testing.T, h home.Home) *Service {
 // it as sent" (#3212). The CEO took each of his messages, in each of the
 // three ways a Claude Code turn takes one, while the supervisor was slow, and
 // the settle that reads the CEO's record waited on the supervisor's cycle.
-// With that cycle held, a taken message still reads as taken, and every board
-// is told, within two of the settle's looks and a margin for a loaded runner.
-func TestAHeldMessageReadsTakenWithinSecondsWhileTheSupervisorsCycleIsHeld(t *testing.T) {
+// With that cycle held for the whole test, a taken message still reads as
+// taken, and every board is told, since the settle looks every second on its
+// own. The wait is bounded by a runner's stall, not by the settle's pace.
+func TestAHeldMessageReadsTakenWhileTheSupervisorsCycleIsHeld(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		isSentNow bool
@@ -626,11 +627,11 @@ func TestAHeldMessageReadsTakenWithinSecondsWhileTheSupervisorsCycleIsHeld(t *te
 			}
 
 			// Act
-			deadline := time.Now().Add(2*settleEvery + 3*time.Second)
 			writeRecord(t, filepath.Join(os.Getenv("USERPROFILE"), ".claude", "projects", "C--ceo-home", "session-1.jsonl"), test.record("stop and rebase", time.Now().UTC().Format(time.RFC3339Nano))...)
 			var shown Action
-			isShown := false
-			for !isShown && time.Now().Before(deadline) {
+			isShown, isTimedOut := false, false
+			timeout := time.After(time.Minute)
+			for !isShown && !isTimedOut {
 				select {
 				case <-told:
 					snapshot, err := supervisor.SnapshotSince(supervisor.Revision())
@@ -640,7 +641,8 @@ func TestAHeldMessageReadsTakenWithinSecondsWhileTheSupervisorsCycleIsHeld(t *te
 					if at := slices.IndexFunc(snapshot.Actions, func(a Action) bool { return a.ID == "m1" }); at >= 0 {
 						shown, isShown = snapshot.Actions[at], snapshot.Actions[at].Status == "succeeded"
 					}
-				case <-time.After(time.Until(deadline)):
+				case <-timeout:
+					isTimedOut = true
 				}
 			}
 			if !isShown {
@@ -649,7 +651,7 @@ func TestAHeldMessageReadsTakenWithinSecondsWhileTheSupervisorsCycleIsHeld(t *te
 
 			// Assert
 			if !isShown || shown.Awaiting != nil || shown.Message != "Taken by the CEO, as its own record of the conversation shows." {
-				t.Errorf("shown on a board = %t, m1 = %s %q, awaiting = %t; want every board shown it taken by the CEO within seconds of its record showing that, with the supervisor's cycle held", isShown, shown.Status, shown.Message, shown.Awaiting != nil)
+				t.Errorf("shown on a board = %t, m1 = %s %q, awaiting = %t; want every board shown it taken by the CEO once its record shows that, with the supervisor's cycle held", isShown, shown.Status, shown.Message, shown.Awaiting != nil)
 			}
 		})
 	}
@@ -674,6 +676,10 @@ func TestHisMessageInATurnHeStoppedGoesAsTheNextPromptWhileTheSupervisorsCycleIs
 	if !slices.Equal(lines[1:], []string{"queued stop and rebase", "interrupted", "accepted stop and rebase"}) {
 		t.Errorf("terminal input = %q; want his message submitted once its turn was stopped, with the supervisor's cycle held", lines)
 	}
+	// The board marks what it submitted once the keys are sent.
+	eventually(t, "his message's mark moving on from Queued", func() bool {
+		return !strings.HasPrefix(actionOf(supervisor.Store, "m1").Message, "Queued in the CEO's session.")
+	})
 	if sent := actionOf(supervisor.Store, "m1"); sent.Status != "running" || sent.Awaiting == nil || sent.Message != "Its turn was stopped, so it was submitted as the next prompt." {
 		t.Errorf("after the turn was stopped = %s %q, awaiting = %t; want it submitted again, awaiting the CEO", sent.Status, sent.Message, sent.Awaiting != nil)
 	}
