@@ -584,6 +584,8 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 		return "", false, fmt.Errorf("question %s has not reached the board yet (%v); try again in a moment", id, err)
 	case isChange && !q.isTakenForCEO():
 		return "", false, fmt.Errorf("the Overlord changed the answer to %s on the board; nothing was sent", id)
+	case isChange && q.Status == "running":
+		return "", false, fmt.Errorf("the answer to %s taken by default is still on its way to the goblin; change it once the board shows it landed. Nothing was sent", id)
 	}
 	if chosen, err = pickAnswer(asked, choices, option); err != nil {
 		return "", false, err
@@ -1064,7 +1066,9 @@ func (s *Store) recordCEOAnswer(a ceoAnswer) error {
 	if a.In != "" && switched.On {
 		return errOverlordAway
 	}
-	a.Away = switched.On
+	// An answer taken by default is the supervisor's, never the CEO's while
+	// the Overlord is away.
+	a.Away = switched.On && !a.ByDefault
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.applyCEOAnswer(a); errors.Is(err, errAnswerWaits) {

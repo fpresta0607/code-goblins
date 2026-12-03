@@ -12,7 +12,7 @@ Both a retained answer and an answer submitted during a turn print `queued answe
 The accepted decision is already recorded, and duplicate submissions are refused.
 A missing host is an error unless the current native task generation is paused; a restarted task, unsupported backend or invalid choice is refused.
 
-A question the supervisor answered by default, or by the ruling it named, can still be changed with this command, before or after the drain retires its notify, naming it by its ID `notify-<task>-<seq>`.
+A question the supervisor answered by default, or by the ruling it named, can still be changed with this command, before or after the drain retires its notify, naming it by its ID `notify-<task>-<seq>`, once the board shows that answer landed.
 The goblin hears the CEO's answer as any answer, told that it replaces the one taken by default or by that ruling, and the CEO's own answer is final.
 Every answer is kept as a ruling the next goblin with the same case may name, as [goblins rulings](rulings.md) says.
 An argument shape the command cannot act on, such as a task ID where the wake sequence belongs or a choice given without `--option`, exits 2 with the reason and its usage.

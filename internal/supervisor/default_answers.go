@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/goblinname"
 	"github.com/fpresta0607/code-goblins/internal/memory"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
@@ -37,11 +38,17 @@ import (
 // default answer to the notify it names.
 const defaultAnswerKey = "default-answer:"
 
+// defaultAnswerFailedKey is the fleet wakes' record that an answer taken for
+// the CEO to the notify it names failed and the CEO heard so. Some of it may have been
+// typed before it failed, so it is never tried again.
+const defaultAnswerFailedKey = "default-answer-failed:"
+
 // The kinds of question that always wait for the CEO, each read from the
 // question and its choices: one that would accept a defect, widen the change
-// beyond its brief, spend money or credits, or touch production, which is a
-// deploy, production data, a credential or a merge. No default answer and no
-// ruling settles one (#3172, #3173).
+// beyond its brief, spend money or credits, or touch production or what
+// cannot be undone, which is a deploy, production data, a credential, a
+// merge, a push, or deleting, resetting or rewriting something. No default
+// answer and no ruling settles one (#3172, #3173).
 var mustAsk = []struct {
 	kind  string
 	words *regexp.Regexp
@@ -49,7 +56,7 @@ var mustAsk = []struct {
 	{"defect", regexp.MustCompile(`(?i)\b(findings?|defects?|bugs?|regressions?|security|vulnerab\w*|correctness|fail\w*|errors?|flaky|broken)\b`)},
 	{"widening", regexp.MustCompile(`(?i)\b(scope|brief|widen\w*|beyond|outside)\b`)},
 	{"spending", regexp.MustCompile(`(?i)(\$\s?\d|\b(spend\w*|cost\w*|credits?|billing|bills?|pay\w*|purchas\w*|buy\w*|subscri\w*|usd|dollars?|budget\w*)\b)`)},
-	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*)\b`)},
+	{"production", regexp.MustCompile(`(?i)\b(deploy\w*|production|prod|database|credentials?|secrets?|tokens?|passwords?|keys?|sign[- ]?ins?|merg\w*|releas\w*|publish\w*|push\w*|force\w*|main|master|delet\w*|drop\w*|reset\w*|rewrit\w*|destr\w*|purg\w*|wipe\w*|truncat\w*|irreversib\w*)\b`)},
 }
 
 // defectCategories are the gate finding categories that are defects whatever
@@ -75,7 +82,7 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 		return err
 	}
 	var problems error
-	for _, record := range pending {
+	for i, record := range pending {
 		key := defaultAnswerKey + strconv.Itoa(record.Seq)
 		if wake.IsTakenForCEO(record.AnsweredBy) {
 			if _, told := w.Woke[key]; !told {
@@ -83,10 +90,15 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 			}
 			continue
 		}
-		if record.Answered != "" {
+		if _, failed := w.Woke[defaultAnswerFailedKey+strconv.Itoa(record.Seq)]; failed || record.Answered != "" {
 			continue
 		}
 		if verb, ok := wake.BlockingNotify(record); !ok || verb != "blocked" {
+			continue
+		}
+		// A goblin that reported again since it asked has moved past the
+		// question, so only its newest is answered.
+		if slices.ContainsFunc(pending[i+1:], func(later wake.Record) bool { return later.Kind == record.Kind && later.Key == record.Key }) {
 			continue
 		}
 		asked, options, ok := wake.Question(record)
@@ -113,7 +125,7 @@ func (s *Service) checkDefaultAnswers(ctx context.Context, w *fleetWakes, now ti
 			return s.Store.recordCEOAnswer(ceoAnswer{QuestionID: id, Option: answeredOption(q, chosen), Answer: answer, Awaiting: awaiting, At: now, ByDefault: by == wake.AnsweredByDefault, Ruling: ruling})
 		})
 		if err != nil {
-			problems = errors.Join(problems, fmt.Errorf("answer to notify %d: %w", record.Seq, err))
+			problems = errors.Join(problems, fmt.Errorf("answer to notify %d: %w", record.Seq, err), s.tellAnswerFailed(w, record, err, now))
 			continue
 		}
 		record.Answered, record.AnsweredBy = choice, by
@@ -153,7 +165,7 @@ func (s *Service) takenAnswer(record wake.Record, asked string, options []string
 	if wait == 0 || recommended == "" || now.Sub(record.Time) < wait {
 		return "", "", "", "", nil
 	}
-	explain = fmt.Sprintf("Taken by default: the CEO left your question unanswered for %d minutes, so carry on with your own recommendation. The CEO may still change it.", int(wait/time.Minute))
+	explain = fmt.Sprintf("Taken by default: the CEO left your question unanswered for %d minutes, so carry on with your own recommendation. The CEO may still change it.", int(now.Sub(record.Time)/time.Minute))
 	return wake.AnsweredByDefault, recommended, explain, "", nil
 }
 
@@ -192,9 +204,25 @@ func QuestionKind(asked string, options []string) string {
 	return memory.RoutineKind
 }
 
+// tellAnswerFailed wakes the CEO once about the answer taken for record in
+// the CEO's place, by default or by a ruling, that failed with failure,
+// which leaves the question to the CEO.
+func (s *Service) tellAnswerFailed(w *fleetWakes, record wake.Record, failure error, now time.Time) error {
+	id := fmt.Sprintf("notify-%s-%d", record.Key, record.Seq)
+	detail := fmt.Sprintf("default_answer_failed: %s's question %s waited for you, but answering it in your place failed: %v. It waits for you now: answer it with goblins answer %s --option \"<choice>\".",
+		goblinname.Called(record.Goblin, record.Key), id, failure, id)
+	key := defaultAnswerFailedKey + strconv.Itoa(record.Seq)
+	if err := wake.AppendFirstAndPublish(s.Store.Home.State, key, "check", "default-answer:"+record.Key, detail); err != nil {
+		return fmt.Errorf("tell the CEO the answer to notify %d failed: %w", record.Seq, err)
+	}
+	w.woke(key, now)
+	return nil
+}
+
 // isAnswerable reports whether record's question can still be answered by
 // default: the goblin that asked it runs in the generation that asked, and
-// the Overlord is not answering it on the board. One that cannot is passed
+// the Overlord never answered or changed it on the board, whatever became of
+// his answer. One that cannot is passed
 // over without an error, as an ordinary reason to leave it to the CEO.
 func (s *Service) isAnswerable(record wake.Record) (bool, error) {
 	q, err := readQuestion(s.Store.Home.State, fmt.Sprintf("notify-%s-%d", record.Key, record.Seq))
@@ -205,7 +233,7 @@ func (s *Service) isAnswerable(record wake.Record) (bool, error) {
 		}
 	case err != nil:
 		return false, err
-	case q.Status == "superseded" || q.AnswerID != "" && q.Status != "failed":
+	case q.Status == "superseded" || q.AnswerID != "" || q.ChangeID != "":
 		return false, nil
 	}
 	meta, err := readAnswerRecipient(s.Store.Home.State, q.Task)
@@ -223,9 +251,10 @@ func (s *Service) mustWaitForCEO(ctx context.Context, task, asked string, option
 	return err != nil || isDefect
 }
 
-// gateParkedOnDefect reports whether task's gate run failed or is parked on a
-// step with an error, correctness, security or regression finding, or a
-// failed step: a question it asks then may be about accepting one.
+// gateParkedOnDefect reports whether a gate run of task, on its worktree or
+// one of its extra worktrees, failed or is parked on a step with an error,
+// correctness, security or regression finding, or a failed step: a question
+// it asks then may be about accepting one.
 func (s *Service) gateParkedOnDefect(ctx context.Context, task string) (bool, error) {
 	meta, err := state.ReadTaskMeta(s.Store.Home.State, task)
 	if err != nil {
@@ -237,14 +266,35 @@ func (s *Service) gateParkedOnDefect(ctx context.Context, task string) (bool, er
 	if s.Options.Gate == nil {
 		return false, errors.New("no gate reader")
 	}
-	branch, err := s.Git.Branch(ctx, meta.Worktree)
+	for _, worktree := range append([]string{meta.Worktree}, meta.Extras...) {
+		if worktree != meta.Worktree {
+			// An extra worktree already gone has no run left to read.
+			if worktree, err = fsx.Canonical(worktree); errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return false, err
+			}
+		}
+		isDefect, err := s.runParkedOnDefect(ctx, meta.Project, worktree)
+		if err != nil || isDefect {
+			return isDefect, err
+		}
+	}
+	return false, nil
+}
+
+// runParkedOnDefect reports whether the gate run on the branch worktree has
+// checked out failed or is parked on a defect. A worktree on no branch, as
+// each goblin's starts, holds no gate run.
+func (s *Service) runParkedOnDefect(ctx context.Context, project, worktree string) (bool, error) {
+	branch, err := s.Git.Branch(ctx, worktree)
 	if errors.Is(err, errDetachedHead) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	p, err := s.Options.Gate.Progress(ctx, meta.Project, branch)
+	p, err := s.Options.Gate.Progress(ctx, project, branch)
 	if errors.Is(err, pipeline.ErrNoProgress) {
 		return false, nil
 	}
