@@ -197,9 +197,10 @@ func TestCEOPluginItCannotReadIsSaidAndTheOthersStillSwitch(t *testing.T) {
 	}
 }
 
-// A plugin its record names otherwise than its manifest switches by either
-// name, since its tools may carry either (#3344).
-func TestCEOPluginNamedOtherwiseByItsRecordSwitchesByThatName(t *testing.T) {
+// Claude Code names a plugin's components by its manifest, which may name the
+// plugin otherwise than its record, so its servers switch by the manifest's
+// name (#3344).
+func TestCEOPluginNamedOtherwiseByItsRecordSwitchesByItsManifestName(t *testing.T) {
 	// Arrange
 	f := newCEOFixture(t)
 	plugins := filepath.Join(f.UserHome, ".claude", "plugins")
@@ -208,13 +209,13 @@ func TestCEOPluginNamedOtherwiseByItsRecordSwitchesByThatName(t *testing.T) {
 		"globex-tools@market": []map[string]string{{"scope": "user", "installPath": folder}},
 	}}))
 	writeFile(t, filepath.Join(folder, ".claude-plugin", "plugin.json"), `{"name":"globex","mcpServers":{"db":{"command":"globex-db"}}}`)
-	f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex-tools_db__query"}}))
+	f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex_db__query"}}))
 
 	// Act
 	ceo, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
 
 	// Assert
-	want := []string{"loaded:plugin:globex-tools:db loaded verified disable"}
+	want := []string{"loaded:plugin:globex:db loaded verified disable"}
 	if got := rows(ceo.Items); !slices.Equal(got, want) || ceo.Error != "" {
 		t.Errorf("items = %v, error %q, want %v with nothing to say", got, ceo.Error, want)
 	}
