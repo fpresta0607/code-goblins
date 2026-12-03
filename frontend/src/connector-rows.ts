@@ -93,7 +93,7 @@ interface RowContext { level: ConnectorLevelResult; origin: string; project: str
 
 // The harnesses and accounts the page can filter by, as their makers write
 // them, in the order its switch lists them.
-const ACCOUNT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", kimi: "Kimi", openrouter: "OpenRouter" };
+const ACCOUNT_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", pi: "Pi", openrouter: "OpenRouter" };
 
 // The harness a machine item belongs to by where it was read.
 const SOURCE_ACCOUNTS: Record<string, string> = { "~/.claude.json": "claude", Claude: "claude", "~/.codex/config.toml": "codex" };
@@ -111,11 +111,10 @@ function itemAccounts(item: ConnectorItem, harness: string): string[] {
 
 export const accountName = (account: string): string => ACCOUNT_NAMES[account] ?? account;
 
-// The harnesses and accounts the rows belong to, the known ones in their order.
+// The four harnesses and accounts the switch offers, those the rows belong to, in their order.
 export function accountChoices(rows: ConnectorRow[]): string[] {
   const found = new Set(rows.flatMap((row) => row.accounts));
-  const known = Object.keys(ACCOUNT_NAMES);
-  return [...known.filter((account) => found.has(account)), ...[...found].filter((account) => !known.includes(account)).sort()];
+  return Object.keys(ACCOUNT_NAMES).filter((account) => found.has(account));
 }
 
 // The rows of one harness or account, or every row for none.
@@ -212,10 +211,6 @@ export function goblinRows(snapshot: ConnectorSnapshot, nameOf: (task: string) =
     const row = { ...placeRow("goblin", { key: "goblin|" + goblin.task, name: nameOf(goblin.task), about, place: { kind: "goblin", task: goblin.task }, result: goblin, troubled: failed }), persona: personaOf(goblin.task) };
     return failed ? { ...row, word: countWords(failed, "server") + " failed to load" } : row;
   });
-}
-
-export function isUnchecked(result: ConnectorLevelResult): boolean {
-  return !hasChecked(result.checkedAt) && result.items.length === 0;
 }
 
 // When the oldest check among every level ended, or nothing when none has.

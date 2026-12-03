@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/fpresta0607/code-goblins/internal/decide"
+	"github.com/fpresta0607/code-goblins/internal/routing"
 )
 
 const decideTestKey = "test-decide-key-not-a-real-one"
@@ -86,7 +87,7 @@ func TestDecideKindAsksAboutTheWordsTheRulesReadAndRecordsTheirHashButNeverTheBr
 	if (*asked)[0] != wantSent {
 		t.Errorf("sent %q, want the lowercased ask without its constraints %q", (*asked)[0], wantSent)
 	}
-	if err != nil || !strings.Contains(string(record), `"outcome":"answered"`) || !strings.Contains(string(record), `"input_sha256":"`+decide.InputHash("kind", wantSent)+`"`) || strings.Contains(string(record), decideTestKey) || strings.Contains(strings.ToLower(string(record)), "the board starts") {
+	if err != nil || !strings.Contains(string(record), `"outcome":"answered"`) || !strings.Contains(string(record), `"input_sha256":"`+decide.InputHash(routing.KindQuestion(), wantSent)+`"`) || strings.Contains(string(record), decideTestKey) || strings.Contains(strings.ToLower(string(record)), "the board starts") {
 		t.Errorf("record = %s, %v; want the answer and the hash of what was sent without the key or the brief", record, err)
 	}
 }
@@ -219,7 +220,7 @@ func TestDecideScoreReusesTheRecordsAnswersAndReportsTheirMedianAndNinetiethPerc
 		input := fmt.Sprintf("fix crash %d", index)
 		items = append(items, fmt.Sprintf(`{"id":"%d","input":"%s","label":"debug"}`, index, input))
 		answer := decide.Answer{Outcome: decide.Answered, Value: "debug", Proposed: "debug", Certainty: 0.9, Model: "test/model", Milliseconds: milliseconds}
-		if err := decide.Append(record, decide.Record{Use: "kind", Input: decide.InputHash("kind", input), Asked: "test/model", Answer: answer}); err != nil {
+		if err := decide.Append(record, decide.Record{Use: "kind", Input: decide.InputHash(routing.KindQuestion(), routing.AskText(input)), Asked: "test/model", Answer: answer}); err != nil {
 			t.Fatal(err)
 		}
 	}

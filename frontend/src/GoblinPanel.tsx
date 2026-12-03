@@ -80,7 +80,7 @@ export function GoblinPanel({ task, node, child, snapshot, connected, reviews, v
     </div>}
     {!task?.archived && owner ? <TaskView task={task} snapshot={snapshot} connected={connected} reviews={reviews} log={{ open: isLogOpen, onOpenChange: setLogOpen }} now={now} onConnectors={onConnectors} /> : <div className="panel-content">
       {!task && !node && snapshot.ceo_conversation_left && <p className="ceo-conversation-left">{linkedText(snapshot.ceo_conversation_left)}</p>}
-      <WorkspaceDetails task={task} node={node} snapshot={snapshot} connected={connected} onConnectors={onConnectors} />
+      {(task || node) && <WorkspaceDetails task={task} node={node} snapshot={snapshot} onConnectors={onConnectors} />}
       {!task && !node && (!isBoardShown || snapshot.tasks.some((queued) => taskGroup(queued, now) === "Up next")) && <section className="ceo-queue" aria-label="Queued tasks">
         <QueuedTasks snapshot={snapshot} now={now} presentations={presentations} hasMeters={!isBoardShown} onSelect={onOpenTask} />
         {!isBoardShown && <ScheduleList snapshot={snapshot} now={now} onSelect={onOpenTask} />}

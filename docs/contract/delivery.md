@@ -52,7 +52,7 @@ This contract adds no native recovery procedure or authority over another task's
 
 **Finding authority.**
 
-Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding.
+Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except that from the review's second round it may accept one that is no defect with `--accept-reason <why>`, which the CEO is told of.
 It reports the actual finding to the CEO and applies only the returned decision through the active gate.
 Once they are spent, the worker may accept that run's open review findings itself with `goblins pipeline respond <its task> --action approve --accept <ids>`, under the exact-IDs rule of the CEO's own accept.
 The task's status log records it with the task as who accepted, and the CEO is told of it in a notify nothing waits on.
@@ -115,7 +115,7 @@ While [AFK mode](afk.md#afk-mode) is on, merge authority is your own merge word 
 
 ### What CI runs
 
-A pull request's checks come from `.github/workflows/go.yml`, whose jobs run at once: the frontend's checks, the board's browser tests across the shards in the browser job matrix, each slow Go package in two jobs and cmd/goblins in three, and every other package in one.
+A pull request's checks come from `.github/workflows/go.yml`, whose jobs run at once: the frontend's checks, the board's browser tests across the shards in the browser job matrix, each slow Go package in two jobs and cmd/goblins in eight, and every other package in one.
 A merge train's run and a run on the default branch start every one of them, so nothing reaches the default branch that the full set did not test.
 A push to the default branch starts none of them again when a pull request run of the same workflow that started every job passed on the push's exact tree and first parent, which is what a merge train's run is for the tree the train lands: that run leaves a record named for the pair, kept a week, and the push's plan job finds it with `tools/pushreuse`, takes it only from a green pull request run whose head is in this repository, and names it in the push's `test` check.
 Any other push, one whose records cannot be read, and one whose pull request was tested on an older main start every job as before, and `install.yml` reuses its own records the same way.

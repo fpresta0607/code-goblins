@@ -48,23 +48,36 @@ func DefaultRoot() (string, error) {
 // update check, since the fleet installs no-mistakes itself: a call whose
 // cached check is a day old starts a background program that rewrites
 // update-check.json in the gate's home, which made a move's proof of its copy
-// fail on 2026-11-19 (#2817).
+// fail on 2026-11-19 (#2817). A daemon any of them starts is given
+// DaemonStartBudget to answer.
 func NativeEnv(root string) []string {
-	env := make([]string, 0, len(os.Environ())+2)
+	env := make([]string, 0, len(os.Environ())+3)
 	for _, entry := range os.Environ() {
 		// Windows matches environment names without case, so an existing
 		// entry has to be dropped rather than left beside the override.
 		name, _, ok := strings.Cut(entry, "=")
-		if ok && (strings.EqualFold(name, gatehome.Variable) || strings.EqualFold(name, noUpdateCheckVariable)) {
+		if ok && (strings.EqualFold(name, gatehome.Variable) || strings.EqualFold(name, noUpdateCheckVariable) || strings.EqualFold(name, daemonStartBudgetVariable)) {
 			continue
 		}
 		env = append(env, entry)
 	}
-	return append(env, gatehome.Variable+"="+root, noUpdateCheckVariable+"=1")
+	return append(env, gatehome.Variable+"="+root, noUpdateCheckVariable+"=1", daemonStartBudgetVariable+"="+DaemonStartBudget.String())
 }
 
 // noUpdateCheckVariable set to 1 turns off no-mistakes' own update check.
 const noUpdateCheckVariable = "NO_MISTAKES_NO_UPDATE_CHECK"
+
+// DaemonStartBudget is how long a no-mistakes command the fleet runs waits
+// for a daemon it starts to answer, its startup making progress or not.
+// no-mistakes' own budget is 45 seconds without startup progress, and on
+// 2026-12-02, after a restart, its startup's evidence cleanup alone ran 230
+// seconds without any, so goblins' commands ended two daemons partway and a
+// third start given 15 minutes answered after 321 seconds (#3206).
+const DaemonStartBudget = 15 * time.Minute
+
+// daemonStartBudgetVariable is the one setting no-mistakes reads for that
+// budget, under the name of the test setting it began as.
+const daemonStartBudgetVariable = "NM_TEST_DAEMON_START_TIMEOUT"
 
 // stateQueryTimeout bounds one read of the gate's database, so a wedged read
 // cannot hold a command forever. The fleet's runners answer a read in process
@@ -668,11 +681,12 @@ func (r Reader) RunBranch(ctx context.Context, project, run string) (string, err
 // also needs Accept and the CEO's Reason, which the native exception keeps.
 type Response struct{ Action, Findings, Instructions, Accept, Reason string }
 type finding struct {
-	ID          string `json:"id"`
-	Action      string `json:"action"`
-	Severity    string `json:"severity"`
-	Category    string `json:"category"`
-	Description string `json:"description"`
+	ID           string `json:"id"`
+	Action       string `json:"action"`
+	Severity     string `json:"severity"`
+	Category     string `json:"category"`
+	Description  string `json:"description"`
+	FailingInput string `json:"failing_input"`
 }
 
 func ResponseArgs(s Selection, gate Gate, response Response) ([]string, error) {

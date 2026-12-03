@@ -1108,7 +1108,7 @@ func deliveryInstruction(meta state.TaskMeta) string {
 	}
 	askUser := " The implementation worker never decides an ask-user question of its own: report it to the CEO and follow the returned decision."
 	if meta.Mode == "no-mistakes" {
-		askUser = " Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding: report it to the CEO and apply the returned decision through goblins pipeline respond."
+		askUser = " Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except to accept one that is no defect from the review's second round as above: report it to the CEO and apply the returned decision through goblins pipeline respond."
 	}
 	return " Your delivery mode is " + meta.Mode + ", frozen at " + filepath.Join(meta.TaskTmp, "delivery.json") + " before validation: it supersedes the brief's mode line and Verification section. " + fleet.BriefVerification(meta.ID, meta.Mode) + " Follow only this path and its required checks, and add no manual review gate." + askUser
 }

@@ -344,7 +344,7 @@ func TestRunSpawnRoutesFromTheFleetTableWithoutHarness(t *testing.T) {
 	if got.BriefPath != brief || got.Capsule != nil {
 		t.Errorf("brief = %q capsule = %v, want the original brief and no capsule when the project has no manifest", got.BriefPath, got.Capsule != nil)
 	}
-	want := "spawned g10\nrouted lane=build class=implementation risk=normal source=fleet table " + filepath.Join(h.Data, "routing.json") + " quota=check skipped (no quota reader in this runtime) implement=light-codex verify=verification\n"
+	want := "spawned g10\nrouted lane=build class=implementation class_by=rules risk=normal source=fleet table " + filepath.Join(h.Data, "routing.json") + " quota=check skipped (no quota reader in this runtime) implement=light-codex verify=verification\n"
 	if stdout.String() != want {
 		t.Errorf("stdout = %q, want %q", stdout.String(), want)
 	}
@@ -477,7 +477,7 @@ func TestRunSpawnRoutesHighRiskWorkToTheDeepLane(t *testing.T) {
 	if string(got.Harness) != "codex" || got.Model != "gpt-6-astra" || got.Effort != "xhigh" {
 		t.Errorf("request = %+v, want the deep lane (codex/gpt-6-astra/xhigh)", *got)
 	}
-	if !strings.Contains(stdout.String(), "routed lane=deep class=security risk=high source=fleet table ") {
+	if !strings.Contains(stdout.String(), "routed lane=deep class=security class_by=rules risk=high source=fleet table ") {
 		t.Errorf("stdout = %q, want the deep lane reported", stdout.String())
 	}
 }
@@ -508,7 +508,7 @@ func TestRunSpawnAppliesAModelFlagOverTheRoutedLaneAndSaysSo(t *testing.T) {
 	if string(got.Harness) != "codex" || got.Model != "gpt-6-sol" || got.Effort != "xhigh" {
 		t.Errorf("request = %+v, want the deep lane with the given model (codex/gpt-6-sol/xhigh)", *got)
 	}
-	if !strings.Contains(stdout.String(), "routed lane=deep class=security risk=high ") || !strings.HasSuffix(stdout.String(), " overrides=--model gpt-6-sol\n") {
+	if !strings.Contains(stdout.String(), "routed lane=deep class=security class_by=rules risk=high ") || !strings.HasSuffix(stdout.String(), " overrides=--model gpt-6-sol\n") {
 		t.Errorf("stdout = %q, want the routed line to end with the override", stdout.String())
 	}
 }
@@ -587,7 +587,7 @@ func TestRunSpawnProjectManifestOverridesTheFleetTable(t *testing.T) {
 	if string(got.Harness) != "pi" || got.Model != "open-model" || got.Effort != "low" {
 		t.Errorf("request = %+v, want the project's own lane", *got)
 	}
-	if !strings.Contains(stdout.String(), "routed lane=open class=implementation risk=normal source=project override "+manifestPath) {
+	if !strings.Contains(stdout.String(), "routed lane=open class=implementation class_by=rules risk=normal source=project override "+manifestPath) {
 		t.Errorf("stdout = %q, want the override named with its manifest", stdout.String())
 	}
 	if got.Capsule == nil {
@@ -630,7 +630,7 @@ func TestRunSpawnWritesTheManifestCapsuleAndDispatches(t *testing.T) {
 	}
 
 	stdout, _ := runFleetCommand(t, fixture.runtime, "spawn", "g-fresh1", "--project", fixture.project, "--brief", brief, "--mode", "local-only")
-	if !strings.Contains(stdout, "spawned g-fresh1 ") || !strings.Contains(stdout, "routed lane=open class=implementation risk=normal source=project override "+manifestPath) {
+	if !strings.Contains(stdout, "spawned g-fresh1 ") || !strings.Contains(stdout, "routed lane=open class=implementation class_by=rules risk=normal source=project override "+manifestPath) {
 		t.Errorf("stdout = %q, want the goblin spawned on the project's own lane", stdout)
 	}
 	if capsuleBrief != filepath.Join(taskTmp, "brief.md") {
@@ -727,7 +727,7 @@ func TestRunSpawnKeepsALaneThatIsOnlyProjectedToExhaust(t *testing.T) {
 	if got.Model != "fable" {
 		t.Errorf("request = %+v, want the deep lane kept: projected exhaustion is not exhausted now", *got)
 	}
-	if !strings.Contains(stdout.String(), "routed lane=deep class=security risk=high source=fleet table ") || !strings.Contains(stdout.String(), " quota=deep: claude model:fable 12% remaining, runway projected_exhaustion, projected exhausted 2026-09-17T14:05:00Z\n") {
+	if !strings.Contains(stdout.String(), "routed lane=deep class=security class_by=rules risk=high source=fleet table ") || !strings.Contains(stdout.String(), " quota=deep: claude model:fable 12% remaining, runway projected_exhaustion, projected exhausted 2026-09-17T14:05:00Z\n") {
 		t.Errorf("stdout = %q, want the runway reported on the lane it applies to", stdout.String())
 	}
 }
@@ -747,7 +747,7 @@ func TestRunSpawnRoutesAsConfiguredWhenQuotaAxiIsMissing(t *testing.T) {
 	if string(got.Harness) != "codex" {
 		t.Errorf("request = %+v, want the configured deep lane with no quota evidence", *got)
 	}
-	if !strings.Contains(stdout.String(), `routed lane=deep class=security risk=high source=fleet table `) || !strings.Contains(stdout.String(), ` quota=check skipped (axi: quota-axi --json: exec: "quota-axi": executable file not found in %PATH%)`) {
+	if !strings.Contains(stdout.String(), `routed lane=deep class=security class_by=rules risk=high source=fleet table `) || !strings.Contains(stdout.String(), ` quota=check skipped (axi: quota-axi --json: exec: "quota-axi": executable file not found in %PATH%)`) {
 		t.Errorf("stdout = %q, want the skipped check said out loud", stdout.String())
 	}
 }
