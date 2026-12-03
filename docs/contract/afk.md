@@ -70,6 +70,7 @@ The board does not prompt him while it is on.
 The board is handed nothing to announce, so it shows no alert, sends no Windows notification and never opens the Command Center by itself.
 Every item that still waits on him in the Command Center, a question from before it turned on, a review item or a goblin's wait, a command to run or a credential request, is recorded, and his page of the stretch counts each as it stands when AFK mode turns off: as needing him while it still waits, and in its Record once it does not.
 A goblin's question, its page filed while it is on among them, is yours to answer, so it is never among them.
+A card a goblin on another machine raised is the exception: it waits for him, it is not yours to answer, and it is not recorded.
 A page item a goblin filed before it turned on stays his and is held for him, and closes with your answer only when AFK mode asks you that same page as the goblin's question, never with your answer to any other question.
 What the board asked to announce while he was away is not announced once he is back either.
 Nothing glows on the CEO's bar whatever waits on him: it says since when it is on, who turned it on and how much you decided, it lists nothing held, and Open Command Center, unlit, is its one way to whatever is there.

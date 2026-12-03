@@ -45,6 +45,12 @@ func SessionTranscript(home, harness, session string) string {
 // character that is not a letter or digit as a dash.
 var claudeProjectFolder = regexp.MustCompile(`[^A-Za-z0-9]`)
 
+// ClaudeProjectFolder is the name of the folder under .claude\projects where
+// Claude Code keeps the conversations held in the working folder dir.
+func ClaudeProjectFolder(dir string) string {
+	return claudeProjectFolder.ReplaceAllString(dir, "-")
+}
+
 // HeldTranscript is SessionTranscript for a conversation held in dir. Claude
 // Code keeps it in dir's own folder, so that folder is asked first, and only
 // a conversation it does not hold is looked for in every folder. Looking in

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -268,6 +269,50 @@ func TestWhatTheGoblinOnTheOtherMachineReportsShowsOnThisBoard(t *testing.T) {
 	}
 	if shown != 1 {
 		t.Errorf("the board shows the task %d times, want once", shown)
+	}
+}
+
+// His answer on this board to a card the goblin on the other machine raised
+// reaches that machine's own board through its served link: the desk takes
+// it at its next beat as his press there, and the board's reply goes.
+func TestHisAnswerHereReachesTheOtherMachinesOwnBoard(t *testing.T) {
+	// Arrange
+	homes := startOnDesk(t)
+	if err := state.WriteTaskMeta(homes.desk.State, state.TaskMeta{ID: "task", Project: homes.deskCheckout, Worktree: homes.deskCheckout, Harness: "codex", Mode: "no-mistakes", Kind: "ship", Backend: "herdr", SpawnGen: "g1", HerdrSession: "desk", HerdrWorkspaceID: "w1", HerdrTabID: "tab1", HerdrPaneID: "p1"}); err != nil {
+		t.Fatal(err)
+	}
+	identity, now := strings.Repeat("d", 64), time.Now().UTC()
+	plantJSON(t, filepath.Join(homes.desk.State, ".supervisor.json"), map[string]any{"reviews": []supervisor.Review{{ID: "review-task", Identity: identity, Task: "task", Title: "Approve the deploy", State: "open", CreatedAt: now, UpdatedAt: now}}})
+	deskStore, err := supervisor.Open(homes.desk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deskHTTP := supervisor.NewHTTP(&supervisor.Service{Store: deskStore, Instance: "desk"}, "127.0.0.1:4310", nil)
+	deskRemote := boardRemoteAccess(homes.desk, "http://127.0.0.1:4310")
+	deskRemote.Commands = linkTailscale{host: placeDeskHost, peer: placeBoardHost}
+	if err := homes.link.Reply("task", "answer-1", json.RawMessage(`{"id":"answer-1","kind":"review_answer","generation":"`+identity+`","review_id":"review-task","text":"Ship it"}`)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	// Act
+	serveLink(ctx, deskHTTP.Service, homes.worker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(string) {})
+	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if replies, err := homes.link.Replies(); err != nil || len(replies) == 0 || replies[0].Error != "" {
+			break
+		}
+	}
+	cancel()
+	replies, err := homes.link.Replies()
+
+	// Assert
+	if err != nil || len(replies) != 0 {
+		t.Errorf("the board keeps the replies %+v (%v), want his taken by the desk", replies, err)
+	}
+	own := deskStore.Snapshot()
+	if len(own.Reviews) != 1 || own.Reviews[0].State != "answered" || own.Reviews[0].AnswerID != "answer-1" || !slices.ContainsFunc(own.Actions, func(a supervisor.Action) bool { return a.ID == "answer-1" && a.Status == "queued" }) {
+		t.Errorf("the desk's own board holds the reviews %+v and the actions %+v, want his answer queued for its goblin", own.Reviews, own.Actions)
 	}
 }
 
