@@ -104,7 +104,7 @@ test("a start time reads in the owner's time zone: the time today, the weekday a
 test("the schedule lists tasks held until a time and the scheduled asks as one list, soonest first and paused asks last, each task named as its card names it", () => {
   // Arrange
   const snapshot = snapshotOf([
-    paused("build", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }),
+    { ...paused("build", { reason: "dependency", until: "date:" + FRIDAY_NIGHT.toISOString() }), goblin_title: "Night Builder" },
     queued("audit-task", [timeWait(MONDAY_MORNING)]),
     queued("plain"),
     paused("waiting", { reason: "dependency", until: "pr:" + PR }),
@@ -117,11 +117,11 @@ test("the schedule lists tasks held until a time and the scheduled asks as one l
   const rows = scheduleRows(snapshot, NOW);
 
   // Assert
-  assert.deepEqual(rows.map((row) => [row.kind, row.name, row.when]), [
-    ["Ask", "Morning summary", "Thu 8:00 AM"],
-    ["Task", "build", "Fri 11:00 PM"],
-    ["Task", "Work of audit-task", "Mon 8:00 AM"],
-    ["Ask", "Weekly audit", "Paused"],
+  assert.deepEqual(rows.map((row) => [row.kind, row.name, row.title, row.when]), [
+    ["Ask", "Morning summary", "", "Thu 8:00 AM"],
+    ["Task", "build", "Night Builder", "Fri 11:00 PM"],
+    ["Task", "Work of audit-task", "", "Mon 8:00 AM"],
+    ["Ask", "Weekly audit", "", "Paused"],
   ]);
 });
 

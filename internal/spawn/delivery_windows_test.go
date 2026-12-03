@@ -3,11 +3,13 @@ package spawn
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/project"
+	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -142,5 +144,86 @@ func TestASpawnFitsAGoblinsChecksToItsTask(t *testing.T) {
 			}
 			checkFitsTheTask(t, delivered(t, submittedLines(t, fixture, 1)[0]), "task-7", kind, selection.Mode)
 		})
+	}
+}
+
+// A goblin of careful work, which goes direct-PR with no gate run, is told to
+// commit its change and audit its own diff with its review skill, then run
+// its one review and one reread on another provider. No other goblin is: not
+// one of work that is not careful, a scout, or careful work that asked for
+// the gate (#3269).
+func TestASpawnTellsCarefulWorkToRunItsReviewAndItsReread(t *testing.T) {
+	for _, test := range []struct {
+		name, delivery, mode string
+		isTold               bool
+	}{
+		{name: "careful work", delivery: "kind: ship\ncareful: yes\n", mode: "direct-PR", isTold: true},
+		{name: "work that is not careful", delivery: "kind: ship\ncareful: no\n", mode: "direct-PR"},
+		{name: "a careful scout", delivery: "kind: scout\ncareful: yes\n", mode: "direct-PR"},
+		{name: "careful work that asked for the gate", delivery: "kind: ship\ncareful: yes\n", mode: "no-mistakes"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			fixture := newQuickFixture(t)
+			fixture.service.DataDir = t.TempDir()
+			writeFile(t, filepath.Join(fixture.service.DataDir, routing.FileName), carefulTable)
+			brief := strings.Replace(completedSpawnBrief, "kind: ship\nmode: no-mistakes\n", carefulAssessment+test.delivery+"mode: "+test.mode+"\n", 1)
+			writeFile(t, fixture.brief, brief)
+			selection := project.SelectDelivery(carefulProject, brief, "", "")
+			fixture.request.Mode, fixture.request.Delivery = selection.Mode, &selection
+
+			// Act
+			_, err := fixture.service.Spawn(t.Context(), fixture.request)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			instruction := delivered(t, submittedLines(t, fixture, 1)[0])
+			for _, line := range []string{
+				"Your brief marks this task careful. Before its pull request, commit your whole change, audit your diff with your harness's code-review skill and fix what it finds, then run goblins careful task-7 once",
+				"then run goblins careful task-7 --reread once, which rereads only what changed since.",
+				"when either fails report it with goblins notify --blocked rather than run it again.",
+			} {
+				if strings.Contains(instruction, line) != test.isTold {
+					t.Errorf("instruction tells %q = %t, want %t:\n%s", line, !test.isTold, test.isTold, instruction)
+				}
+			}
+		})
+	}
+}
+
+// carefulProject is a project that delivers direct-PR with checks, and
+// carefulAssessment a change of it that would take a gate run unless it is
+// careful work. carefulTable is a routing table that names a careful lane.
+var carefulProject = project.Manifest{Delivery: project.DeliveryPolicy{Posture: "direct-PR"}, Verification: project.Verification{Fast: []project.Command{{"go", "test", "./..."}}}}
+
+const (
+	carefulAssessment = "surface: internal\nrisk: credentials\nreason: changes how a key is read\n"
+	carefulTable      = `{"lanes": {"review": {"harness": "pi", "model": "openrouter/some/model"}}, "default_lane": "review", "careful_lane": "review"}`
+)
+
+// Careful work goes direct-PR with no gate run, so it does not start where
+// the routing table names no careful lane to run the review that replaces
+// that run (#3269).
+func TestASpawnRefusesCarefulWorkWhileNoCarefulLaneIsNamed(t *testing.T) {
+	// Arrange
+	fixture := newQuickFixture(t)
+	fixture.service.DataDir = t.TempDir()
+	writeFile(t, filepath.Join(fixture.service.DataDir, routing.FileName), `{"lanes": {"review": {"harness": "pi", "model": "openrouter/some/model"}}, "default_lane": "review"}`)
+	brief := strings.Replace(completedSpawnBrief, "kind: ship\nmode: no-mistakes\n", carefulAssessment+"kind: ship\ncareful: yes\nmode: direct-PR\n", 1)
+	writeFile(t, fixture.brief, brief)
+	selection := project.SelectDelivery(carefulProject, brief, "", "")
+	fixture.request.Mode, fixture.request.Delivery = selection.Mode, &selection
+
+	// Act
+	_, err := fixture.service.Spawn(t.Context(), fixture.request)
+
+	// Assert
+	if selection.Mode != "direct-PR" || err == nil || !strings.Contains(err.Error(), "task-7 is careful work, whose review on another provider replaces the gate run, but") || !strings.Contains(err.Error(), "names no careful_lane to run it") {
+		t.Fatalf("mode %s, Spawn error = %v; want careful direct-PR work refused", selection.Mode, err)
+	}
+	if _, err := state.ReadTaskMeta(fixture.stateDir, "task-7"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("task record read error = %v, want none written", err)
 	}
 }

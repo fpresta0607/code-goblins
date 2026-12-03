@@ -69,6 +69,7 @@ var overlordsWords = []struct{ day, words string }{
 	{"2026-11-04", "Modern shat goblins that are not the CFO. Never pick up their cube message when I send them."},
 	{"2026-11-04", "Scroll up on mobile in cfo chat jitters worse!"},
 	{"2026-10-28", "afk commands dont have proper multiple choice answers like normal command cfo prompts please fix so its options arent always done / later"},
+	{"2026-12-03", "remeber its CEO not CFO fix anywhere ti still says CFO"},
 }
 
 var oldRoleNamePattern = regexp.MustCompile(`(?i)` + oldRoleName)

@@ -413,7 +413,7 @@ func (s Service) requireGateRunEnded(ctx context.Context, meta state.TaskMeta) e
 		return fmt.Errorf("cleanup: the gate run of %s cannot be read, so nothing was removed, and the cleanup can run again once it can: %w", meta.ID, err)
 	}
 	if run != "" {
-		return fmt.Errorf("cleanup: the gate run %s of %s is still open, so nothing was removed; goblins kill %s aborts the run after keeping its commits and retires the task, but while the task's worktree is gone or no longer a Git worktree goblins kill cannot find the run (issue #2246), so end it with no-mistakes axi abort --run %s and run the cleanup again", run, meta.ID, meta.ID, run)
+		return fmt.Errorf("cleanup: the gate run %s of %s is still open, so nothing was removed; goblins kill %s aborts the run after keeping its commits and retires the task", run, meta.ID, meta.ID)
 	}
 	return nil
 }
