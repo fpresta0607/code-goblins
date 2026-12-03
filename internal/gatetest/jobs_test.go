@@ -167,14 +167,14 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 		"the Go renderer a browser spec builds":         {[]string{"internal/afk/page.go"}, []string{"browser", "linux"}, []string{"frontend", "go (conpty)"}},
 		"the report page the Go renderer embeds":        {[]string{"internal/afk/page.html"}, []string{"browser", "linux"}, []string{"frontend", "go (conpty)"}},
 		"a dependency of the Go renderer":               {[]string{"internal/disk/disk.go"}, []string{"browser", "go (rest)", "linux"}, []string{"frontend", "go (conpty)"}},
-		"a Go change in a package of the rest job":      {[]string{"internal/train/engine.go"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)", "linux"}, []string{"frontend", "browser", "go (conpty)"}},
+		"a Go change in a package of the rest job":      {[]string{"internal/train/engine.go"}, []string{"go (rest)", "linux"}, []string{"frontend", "browser", "go (conpty)", "go (cmd-goblins-1)", "macos"}},
 		"a Go change in a package with jobs of its own": {[]string{"internal/conpty/conpty_windows.go"}, []string{"go (conpty)", "go (rest)"}, []string{"browser"}},
 		"a Go file named for Linux":                     {[]string{"internal/host/launch_linux.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
 		"a Go file named for macOS":                     {[]string{"internal/host/launch_darwin.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
-		"a Go file whose build line leaves out Windows": {[]string{"internal/localsocket/folder.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
+		"a Go file whose build line leaves out Windows": {[]string{"internal/localsocket/folder.go"}, []string{"go (rest)", "linux"}, []string{"frontend", "browser", "macos"}},
 		"a document nothing reads":                      {[]string{"CONTRIBUTING.md"}, nil, repo.every()},
-		"the README the root and goblins tests read":    {[]string{"README.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)", "go (cmd-goblins-3)"}, []string{"frontend", "browser", "go (conpty)"}},
-		"a document the binary embeds":                  {[]string{"AGENTS.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)"}, []string{"frontend", "browser"}},
+		"the README the root and goblins tests read":    {[]string{"README.md"}, []string{"linux"}, []string{"frontend", "browser", "go (conpty)", "go (rest)", "go (cmd-goblins-1)"}},
+		"a document the binary embeds":                  {[]string{"AGENTS.md"}, []string{"go (rest)", "linux"}, []string{"frontend", "browser", "go (cmd-goblins-1)"}},
 		"a file a browser spec reads":                   {[]string{"cmd/goblins-window/notes.go"}, []string{"browser", "go (rest)"}, []string{"go (conpty)"}},
 		"the page served where no board is built":       {[]string{"internal/boardweb/dist/index.html"}, []string{"browser", "frontend", "go (rest)"}, nil},
 		"the licence notices":                           {[]string{"THIRD_PARTY_NOTICES"}, []string{"frontend"}, append([]string{"browser"}, goJobs...)},
@@ -203,7 +203,7 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 			}
 			for _, job := range test.leaveOut {
 				if slices.Contains(started, job) {
-					t.Errorf("a change to %v starts %s, which nothing in it reaches; it starts %v", test.changed, job, started)
+					t.Errorf("a change to %v starts %s, which it has no need of; it starts %v", test.changed, job, started)
 				}
 			}
 		})
@@ -214,7 +214,8 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 // every one it builds outside its exceptions, Windows' rest job those Linux
 // cannot stand in for, and macOS those it builds otherwise than Linux. A
 // package the rule cannot read is tested everywhere, since what it cannot be
-// sure of widens the run.
+// sure of widens the run. Each change here names a file the rule cannot
+// read, which counts as one every system builds otherwise.
 func TestEachSystemTestsTheReachedPackagesOnlyItCanTest(t *testing.T) {
 	// Arrange
 	root := t.TempDir()
@@ -297,6 +298,81 @@ func TestEachSystemTestsTheReachedPackagesOnlyItCanTest(t *testing.T) {
 	}
 }
 
+// A change whose Go files Windows and macOS each build as Linux does, and
+// which asks no runtime.GOOS, leaves those systems to Linux on every package
+// Linux tests: a Windows job runs only for a reached package Linux does not
+// build or leaves out, and macOS runs not at all. A changed file Windows or
+// macOS builds otherwise, one that asks runtime.GOOS, and one the rule cannot
+// read start that system's jobs for the packages that need them, and a
+// reached package the rule cannot read is tested everywhere whatever the
+// change.
+func TestAChangeEverySystemBuildsAlikeIsLeftToLinux(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	for file, source := range map[string]string{
+		"win/shared.go":              "package win\n",
+		"win/shared_test.go":         "package win\n\nfunc TestShared(t *testing.T) {}\n",
+		"win/proc_windows.go":        "package win\n",
+		"win/proc_linux.go":          "package win\n",
+		"win/proc_darwin.go":         "package win\n",
+		"win/asks.go":                "package win\n\nvar isWindows = runtime.GOOS == \"windows\"\n",
+		"winonly/console_windows.go": "package winonly\n",
+		"excepted/shared.go":         "package excepted\n",
+		"win/README.md":              "runtime.GOOS\n",
+	} {
+		file = filepath.Join(root, filepath.FromSlash(file))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	table := JobTable{Go: []Shard{{Shard: "win", Packages: "./win"}, {Shard: "rest", Except: "./win"}}}
+	ports := Ports{LinuxExcept: []string{"./excepted"}}
+	for name, test := range map[string]struct {
+		changed, reached []string
+		want             []string
+		rest             string
+	}{
+		"code every system builds alike":           {[]string{"win/shared.go"}, []string{"win"}, []string{"linux"}, ""},
+		"a test every system builds alike":         {[]string{"win/shared_test.go"}, []string{"win"}, []string{"linux"}, ""},
+		"a file no system builds as Go":            {[]string{"win/README.md"}, []string{"win"}, []string{"linux"}, ""},
+		"a file only Windows builds":               {[]string{"win/proc_windows.go"}, []string{"win"}, []string{"go (win)", "linux"}, ""},
+		"a file that asks which system it is on":   {[]string{"win/asks.go"}, []string{"win"}, []string{"go (win)", "linux"}, ""},
+		"a file Linux builds and Windows does not": {[]string{"win/proc_linux.go"}, []string{"win"}, []string{"go (win)", "linux", "macos"}, ""},
+		"a file only macOS builds":                 {[]string{"win/proc_darwin.go"}, []string{"win"}, []string{"linux", "macos"}, ""},
+		"a file the rule cannot read":              {[]string{"win/gone.go"}, []string{"win"}, []string{"go (win)", "linux", "macos"}, ""},
+		"a package only Windows builds":            {[]string{"win/shared.go"}, []string{"win", "winonly"}, []string{"go (rest)", "linux"}, "./winonly"},
+		"a package Linux leaves out":               {[]string{"win/shared.go"}, []string{"excepted", "win"}, []string{"go (rest)", "linux"}, "./excepted"},
+		"a package the rule cannot read":           {[]string{"win/shared.go"}, []string{"gone", "win"}, []string{"go (rest)", "linux", "macos"}, "./gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan := Plan{Root: root, Module: "example.com/m", Required: Affected, Changed: test.changed}
+			for _, dir := range test.reached {
+				plan.Choices = append(plan.Choices, Choice{ImportPath: "example.com/m/" + dir})
+			}
+
+			// Act
+			jobs := ChooseJobs(plan, table, ports, planner)
+
+			// Assert
+			rest := ""
+			for _, shard := range jobs.Go {
+				if shard.Shard == "rest" {
+					rest = shard.Packages
+				}
+			}
+			if got := started(jobs); !slices.Equal(got, test.want) || rest != test.rest {
+				t.Errorf("a change to %v reaching %v starts %v with the rest job testing %q, want %v testing %q", test.changed, test.reached, got, rest, test.want, test.rest)
+			}
+			if !slices.Contains(jobs.LinuxPackages, "./win") {
+				t.Errorf("a change to %v tests %v on Linux, want ./win among them", test.changed, jobs.LinuxPackages)
+			}
+		})
+	}
+}
+
 // The workflow's lists read as the jobs read them: packages apart by spaces
 // or lines, and one test name a line, where a line that starts with # says
 // why.
@@ -334,7 +410,7 @@ func TestAPullRequestsRunTestsWhatItsChangeReachesOnTheSystemsThatNeedIt(t *test
 	}{
 		"a document":                   {"CONTRIBUTING.md", nil, true, nil},
 		"the board":                    {"frontend/src/App.tsx", []string{"frontend", "browser"}, true, nil},
-		"a program nothing imports":    {"tools/pushreuse/main.go", []string{"go (rest)", "linux", "macos"}, true, []string{"./tools/pushreuse"}},
+		"a program nothing imports":    {"tools/pushreuse/main.go", []string{"go (rest)", "linux"}, true, []string{"./tools/pushreuse"}},
 		"a package many others import": {"internal/decide/chat.go", nil, false, []string{"./internal/decide"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -428,8 +504,9 @@ func TestAChangeTheRuleCannotJudgeStartsEveryJob(t *testing.T) {
 
 // Whatever a change reaches, a job that tests it starts: for one Go file of
 // every package in turn, each package the change reaches is tested by a job
-// that starts, all of a split package's jobs start together, and a package
-// of the rest job is tested there or on Linux. A table that named a package
+// that starts: a package with jobs of its own in all of them together, or on
+// Linux when no changed file builds otherwise on Windows, and a package of
+// the rest job there or on Linux. A table that named a package
 // wrong, or a rule that dropped one, would leave a reached package untested
 // on the pull request's own run.
 func TestEveryPackageAChangeReachesIsTestedByAJobThatStarts(t *testing.T) {
@@ -464,6 +541,7 @@ func TestEveryPackageAChangeReachesIsTestedByAJobThatStarts(t *testing.T) {
 		// Act
 		jobs, started := repo.jobsFor(repo.tracked[index])
 		plan := build(findings{root: repo.root, module: repo.module, changed: []string{repo.tracked[index]}, packages: repo.packages, policy: repo.policy, hasPolicy: true}, Affected)
+		isWindowsChange, _ := readChange(repo.root, []string{repo.tracked[index]})
 
 		// Assert
 		if jobs.Everything {
@@ -475,6 +553,9 @@ func TestEveryPackageAChangeReachesIsTestedByAJobThatStarts(t *testing.T) {
 		for _, choice := range plan.Choices {
 			dir := "." + strings.TrimPrefix(choice.ImportPath, repo.module)
 			if tests := own[dir]; tests != nil {
+				if !isWindowsChange && slices.Contains(jobs.LinuxPackages, dir) {
+					continue
+				}
 				for _, job := range tests {
 					if !slices.Contains(started, job) {
 						t.Errorf("a change to %s reaches %s, which %s tests, and starts only %v", repo.tracked[index], choice.ImportPath, job, started)
