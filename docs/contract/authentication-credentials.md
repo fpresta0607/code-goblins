@@ -66,3 +66,20 @@ Grant it what it still needs.
 Such a task was also handed every MCP server by its entry's shape, and its record names none.
 Its next relaunch withholds every server whose entry holds a value: the relaunch names them and the line that grants one in its output, tells the goblin, and writes a `credentials:` record of what it took into the task's status log.
 Its running harness keeps the servers it started with until then.
+
+**Connectors signed in on this PC.**
+A browser sign-in connector is an MCP server that signs in through the browser and whose sign-in Claude Code keeps itself, such as Mobbin's.
+A goblin can never take that browser step, so a Claude goblin starts with `--strict-mcp-config`, which keeps out every server it is not handed, the claude.ai connectors and every plugin connector it is not given included.
+A plugin's connector it is given is the one exception (#3204).
+Claude Code names it `plugin:<plugin>:<server>`, such as `plugin:mobbin:mobbin`, and keeps its sign-in by that name.
+A Claude goblin is handed it in a second `--mcp-config`, `connectors.json` in its tasktmp folder, which holds the entry under that same name as the plugin installed at user scope in the goblin's Claude Code folder defines it, so the goblin uses that sign-in with no browser step.
+It is given the connectors `claude_goblin_connectors` in `config/fleet.json` names for every Claude goblin, `plugin:mobbin:mobbin` unless the file says otherwise, and the ones its record names: its brief's `mcp:` line, or `goblins auth grant <id> --mcp plugin:<plugin>:<server>` since.
+Each start, a spawn or a relaunch, asks Claude Code with `claude mcp get <name>` whether each one is signed in, reads only its Status line, and hands over only the ones that are connected.
+One that is not signed in is withheld, and the start says so on its `mcp:` line, such as ``mcp: withheld plugin:mobbin:mobbin, not signed in on this PC, so it waits on his sign-in``.
+He signs in from `/mcp` in his own Claude Code, and `goblins switch <id> --restart` then gives it to the goblin.
+A connector a task names that no installed plugin defines is withheld and named too, while a default one that is not installed is left out without a word.
+A brief's `mcp:` line or a grant that names a connector no installed plugin defines is refused by name.
+`goblins auth revoke <id> --mcp <name>` takes a granted one out of the record, and the task's next start hands it no `connectors.json` for it.
+A connector `claude_goblin_connectors` names reaches every Claude goblin until the file stops naming it, and an empty list gives none.
+Codex and Pi goblins are given none.
+Nothing here reads Claude Code's credential store: the entry comes from the plugin's own files and the state from Claude Code, by names and connection states only.
