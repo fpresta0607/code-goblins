@@ -818,7 +818,7 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
         @{ Name = "no-mistakes";         Kind = "release";    Cmd = $(if ($Dev) { "tools\build-no-mistakes.ps1, $noMistakesRepository at $noMistakesCommit" } else { "$releaseBase/no-mistakes.exe" }) },
         @{ Name = "gh-axi";              Kind = "npm";        Cmd = "npm.cmd install -g gh-axi@0.1.52"; HasFloor = $true },
         @{ Name = "chrome-devtools-axi"; Kind = "npm-file";   Cmd = "https://github.com/fpresta0607/chrome-devtools-axi/releases/download/v0.1.40-codegoblins.4/chrome-devtools-axi-0.1.40-codegoblins.4.tgz"; Sha256 = "74BA3A616B598B931527E306753BFCEB672A0D17F8F40693DEAB69D88842D57F" },
-        @{ Name = "lavish-axi";          Kind = "npm-file";   Cmd = "https://github.com/fpresta0607/lavish-axi/releases/download/v0.1.79-codegoblins.19/lavish-axi-0.1.79-codegoblins.19.tgz"; Sha256 = "AFEADA08E260F0EF38792D28B65B8A5D79B200C9C89F9BCD916837345679E714" }
+        @{ Name = "lavish-axi";          Kind = "npm-file";   Cmd = "https://github.com/fpresta0607/lavish-axi/releases/download/v0.1.79-codegoblins.22/lavish-axi-0.1.79-codegoblins.22.tgz"; Sha256 = "AFEADA08E260F0EF38792D28B65B8A5D79B200C9C89F9BCD916837345679E714" }
     )
 
     $npmPresent = [bool](Get-Command npm -ErrorAction SilentlyContinue)

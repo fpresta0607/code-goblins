@@ -283,7 +283,8 @@ func TestOneLineInstallReplacesAForkToolThatIsNotItsReleaseOrLater(t *testing.T)
 		{name: "a later build of the fork's with a suffix after its build number", tool: "chrome-devtools-axi", version: "0.1.40-codegoblins.5-dirty"},
 		{name: "an older build of the fork's with a suffix after its build number", tool: "chrome-devtools-axi", version: "0.1.40-codegoblins.3-dirty", isReplaced: true},
 		{name: "a Scrawl build before the release", tool: "lavish-axi", version: "0.1.79-codegoblins.17", isReplaced: true},
-		{name: "the Scrawl release's build", tool: "lavish-axi", version: "0.1.79-codegoblins.19"},
+		{name: "a Scrawl build before in-line choices", tool: "lavish-axi", version: "0.1.79-codegoblins.21", isReplaced: true},
+		{name: "the Scrawl release's build", tool: "lavish-axi", version: "0.1.79-codegoblins.22"},
 	} {
 		t.Run(tc.tool+" "+tc.name, func(t *testing.T) {
 			// Arrange

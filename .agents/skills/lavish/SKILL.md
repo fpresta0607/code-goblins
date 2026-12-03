@@ -90,6 +90,24 @@ When the page asks him to pick, declare the question as data inside the section 
 </script>
 ```
 
+When the page lays out the options as cards of its own, mark them instead of letting Scrawl draw them a second time: `data-lavish-choices-for` with the question's `id` on the element that holds them, and `data-lavish-choice` with each option exactly as declared on its card, every option once.
+Those cards become the answer, one radio group he picks from by click, tap or keyboard, with Send, End and Other right after them, and Scrawl draws no separate question card for it.
+A group that misses an option, names one twice or names one the question does not declare is left as it is, and Scrawl draws the question card as above.
+
+```html
+<script type="application/json" data-lavish-choices>
+  { "id": "poll-timeout", "asker": "your task id", "question": "Fix the poll timeout next, or keep 300 s?",
+    "options": ["Fix it next", "Keep 300 s"], "recommended": "Fix it next" }
+</script>
+<section class="compare" data-lavish-choices-for="poll-timeout">
+  <article class="card option recommended" data-lavish-choice="Fix it next">
+    <h3>Fix it next <span class="recommendation">Recommended</span></h3>
+    <p>Polls stop timing out on slow links.</p>
+  </article>
+  <article class="card option" data-lavish-choice="Keep 300 s"><h3>Keep 300 s</h3><p>No change.</p></article>
+</section>
+```
+
 - Two to four options, each the answer itself as a short phrase, never a bare letter, with `recommended` equal to one; several questions are several declarations, each in its own section with its own `id`.
 - His pick reaches the CEO as the exact option text, or his words for Other; relay it to the goblin unchanged.
 - Never build your own answer form, notes box, dropdown or send button, and never ask the same thing again with `goblins question`: the page is the one place he answers, and anything else he wants to say goes in Scrawl's conversation box or a comment on the page.
