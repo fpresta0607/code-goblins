@@ -9,6 +9,7 @@ import { EndedSession } from "./ended-session";
 import { sessionEnd } from "./session-end";
 import { CEO_KEY, ceoView, goblinView, idleView } from "./terminalOrder";
 import { Composer } from "./composer";
+import type { Place } from "./connector-place";
 import { takesMessages } from "./messages";
 import { messagesQuery } from "./session-messages";
 import { taskStatus } from "./task-status";
@@ -32,8 +33,9 @@ import { goblinName, terminalOf } from "./task-words";
 // offers its link by its key (terminal-link.ts), so a Messages view's box
 // types through it. behind keeps that connection parsing for Chat, with its
 // visual surface detached until the terminal is requested.
-export function TerminalDeck({ snapshot, task, node, child, ceo, shown, behind = false, hasComposer = false, connected, focus, onOwner, onHistory }: {
+export function TerminalDeck({ snapshot, task, node, child, ceo, shown, behind = false, hasComposer = false, connected, focus, onOwner, onHistory, onConnectors }: {
   snapshot: Snapshot; task?: Task; node?: Session; child?: TreeNode; ceo: boolean; shown: boolean; behind?: boolean; hasComposer?: boolean; connected: boolean; focus: number; onOwner?: () => void; onHistory?: () => void;
+  onConnectors: (start?: Place) => void;
 }) {
   const owner = !!task && (!!task.generation || !!sessionEnd(task)) && (!node || ownsTaskSession(node, task));
   const key = ceo ? CEO_KEY : owner && !child ? task.id : "";
@@ -43,7 +45,7 @@ export function TerminalDeck({ snapshot, task, node, child, ceo, shown, behind =
   // A box is keyed by its goblin, since the idle slot shows one goblin after
   // another and each keeps a draft of its own; a box to no goblin is the CEO's.
   const messaging = (key: string, view: ReactNode, to?: Task) => messagesQuery(snapshot, to) ? slot(key, view)
-    : <div className="deck-slot with-messages" key={key} hidden={!shown}>{view}<Composer key={to?.id ?? CEO_KEY} snapshot={snapshot} task={to} name={to ? goblinName(to) : "CEO"} terminal={to?.id ?? CEO_KEY} /></div>;
+    : <div className="deck-slot with-messages" key={key} hidden={!shown}>{view}<Composer key={to?.id ?? CEO_KEY} snapshot={snapshot} task={to} name={to ? goblinName(to) : "CEO"} terminal={to?.id ?? CEO_KEY} onConnectors={onConnectors} /></div>;
   const terminal = (): ReactNode => {
     // A CEO in a native terminal is shown from its host like a native goblin.
     if (key === CEO_KEY) {

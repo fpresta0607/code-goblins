@@ -166,12 +166,22 @@ func (e Environment) signedIn(ctx context.Context, program string, args []string
 }
 
 // claudeSettings holds the names Claude's user settings file keeps: the
-// connectors the account's own sessions have connected, and the MCP servers
-// of its user configuration. A server's own fields are skipped as they are
-// read, never decoded or kept.
+// connectors the account's own sessions have connected, the MCP servers of its
+// user configuration, and each folder's own. A server's own fields are skipped
+// as they are read, never decoded or kept.
 type claudeSettings struct {
 	Connectors []string                 `json:"claudeAiMcpEverConnected"`
 	Servers    map[string]skippedFields `json:"mcpServers"`
+	// Projects are Claude Code's settings for each folder it ran in, by the
+	// folder's path.
+	Projects map[string]claudeProject `json:"projects"`
+}
+
+// claudeProject holds the names Claude Code keeps for one folder: the MCP
+// servers of its local configuration, and those its /mcp turned off there.
+type claudeProject struct {
+	Servers  map[string]skippedFields `json:"mcpServers"`
+	Disabled []string                 `json:"disabledMcpServers"`
 }
 
 // skippedFields is a value that is read past and kept as nothing.
