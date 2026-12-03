@@ -245,7 +245,8 @@ func TestGateLintVetsAndSaysWhyWhenItCannotReadTheReportStore(t *testing.T) {
 
 // Only lint takes a test run's vet: a goblins gate test whose plan is a vet
 // alone, as one at the changed level is for a change that edits no test,
-// vets again and leaves a report of its own (#3061).
+// vets again and leaves a report of its own (#3061). It vets only the changed
+// package and leaves the vet of b, which imports it, to CI.
 func TestGateTestVetsAgainAndLeavesItsReportWhenItsPlanIsAVetAlone(t *testing.T) {
 	// Arrange
 	lintModule(t)
@@ -264,9 +265,12 @@ func TestGateTestVetsAgainAndLeavesItsReportWhenItsPlanIsAVetAlone(t *testing.T)
 	exit := gateTestWith(runtime, &stdout, &stderr, "--level", "changed")
 
 	// Assert
-	vet := []string{"go", "vet", "example.com/m/a", "example.com/m/b"}
+	vet := []string{"go", "vet", "example.com/m/a"}
 	if exit != 0 || len(commands) != 2 || !slices.Equal(commands[0], vet) || !slices.Equal(commands[1], vet) {
 		t.Fatalf("exit = %d, the two runs ran %v; want 0 and %v run by each; stdout=%s stderr=%s", exit, commands, vet, &stdout, &stderr)
+	}
+	if want := "left to CI:\n"; !strings.Contains(stdout.String(), want) || !strings.Contains(stdout.String(), "\n- go vet of example.com/m/b (imports example.com/m/a)\n") {
+		t.Errorf("stdout %q; want %q naming the vet of example.com/m/b, which imports example.com/m/a", stdout.String(), want)
 	}
 	if reports, err := filepath.Glob(filepath.Join(os.Getenv("GOBLINS_VERIFY_DIR"), "reports", "*", "*.json")); err != nil || len(reports) != 2 {
 		t.Errorf("the store holds %v (%v); want a report from each run", reports, err)
