@@ -1,0 +1,7 @@
+/* The run line at the end of a goblin's session (run-progress.tsx): the dot
+   and what runs in the run's blue, then how far it got, muted, on one row
+   that ends in an ellipsis rather than wrapping. */
+.run-progress { display: flex; align-items: center; gap: .5em; min-width: 0; min-height: 32px; font-size: .9375em; white-space: nowrap; }
+.run-progress > .status-dot { flex: none; }
+.run-progress-head { flex: none; }
+.run-progress-detail { min-width: 0; overflow: hidden; color: var(--muted); font-size: .8125em; text-overflow: ellipsis; }
