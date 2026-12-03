@@ -1095,11 +1095,13 @@ func TestServicesInstructionNamesTheCommandsThatHoldAndReleaseThem(t *testing.T)
 	}
 }
 
-// A goblin that opens its own pull request opens it as a draft and marks it
-// ready once, on the head it means to merge, so the pushes before that start
-// no hosted CI. A gate opens its pull request itself, at the head its review,
-// tests and lint passed, and a helper opens none.
-func TestNotifyInstructionOpensADirectPullRequestAsADraftUntilItsHeadIsFinal(t *testing.T) {
+// A worker that opens its own pull request opens it ready once its head is
+// final. Issue #3276: a draft marked ready before its head's draft state check
+// ran had that run read it ready and start every job beside the ready run, so
+// a draft is marked ready only after that check has finished. A gate opens
+// its pull request itself, at the head its review, tests and lint passed, and
+// a helper opens none.
+func TestNotifyInstructionOpensADirectPullRequestReadyOnceItsHeadIsFinal(t *testing.T) {
 	// Arrange
 	for _, test := range []struct {
 		name   string
@@ -1117,9 +1119,13 @@ func TestNotifyInstructionOpensADirectPullRequestAsADraftUntilItsHeadIsFinal(t *
 			instruction := notifyInstruction(test.meta)
 
 			// Assert
-			isTold := strings.Contains(instruction, "gh pr create --draft") && strings.Contains(instruction, "gh pr ready <url>")
+			isTold := strings.Contains(instruction, "Open each pull request ready, with gh pr create and no --draft, once its head is the one you mean to merge") &&
+				strings.Contains(instruction, "gh pr ready <url>") && strings.Contains(instruction, "only after the draft state check on its head has finished")
 			if isTold != test.isTold {
-				t.Errorf("told to open a draft and mark it ready = %v, want %v:\n%s", isTold, test.isTold, instruction)
+				t.Errorf("told to open it ready, and to mark a draft ready only after its draft state check = %v, want %v:\n%s", isTold, test.isTold, instruction)
+			}
+			if test.isTold && strings.Contains(instruction, "Open each pull request as a draft") {
+				t.Errorf("told to open every pull request as a draft:\n%s", instruction)
 			}
 		})
 	}

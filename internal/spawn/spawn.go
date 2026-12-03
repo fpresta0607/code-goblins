@@ -1290,7 +1290,7 @@ func notifyInstruction(meta state.TaskMeta) string {
 		// last.
 		switch meta.Mode {
 		case "direct-PR":
-			ticket += " Open each pull request as a draft, with gh pr create --draft, so the pushes before its head is final start no hosted CI. Mark it ready with gh pr ready <url> once, on the head you mean to merge, after its local checks pass: that starts its CI, and you report it done once that run is green. After that every push runs CI again, so push each later round of fixes once, whole, and only once that CI has ended, since a push while it runs cancels it after it billed its minutes."
+			ticket += " Open each pull request ready, with gh pr create and no --draft, once its head is the one you mean to merge and its local checks pass: that starts its CI, and you report it done once that run is green. Open it as a draft, with gh pr create --draft, only when it must open while fix rounds are still coming, so their pushes start no hosted CI, and mark it ready with gh pr ready <url> once, on the head you mean to merge, only after the draft state check on its head has finished: marked ready before that check ran, the draft's run reads it ready and starts every job beside the ready run, twice on one head. After that every push runs CI again, so push each later round of fixes once, whole, and only once that CI has ended, since a push while it runs cancels it after it billed its minutes."
 		case "no-mistakes":
 			ticket += " Your gate opens your pull request ready, so every push to it runs CI again: push a later round, your own commits included, once, whole, and only once the pull request's CI has ended, since a push while it runs cancels it after it billed its minutes."
 		}
