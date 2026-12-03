@@ -2,21 +2,17 @@ package harnessmap
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/fpresta0607/code-goblins/internal/execx"
 )
 
-// mklink makes a directory junction as goblins does on Windows.
-func mklink(link, target string) error {
-	out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
-	if err != nil {
-		return &os.PathError{Op: "mklink " + strings.TrimSpace(string(out)), Path: link, Err: err}
-	}
-	return nil
-}
+// mklink links a skill folder as goblins does: a junction on Windows and a
+// symbolic link elsewhere.
+var mklink = Junction(execx.OSRunner{})
 
 func profile(t *testing.T) (string, Map) {
 	t.Helper()

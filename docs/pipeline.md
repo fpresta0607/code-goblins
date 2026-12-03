@@ -46,7 +46,7 @@ The driver does not rewrite repository configuration, and non-CEO no-mistakes us
 Policy v6 names no harness, and neither do v7 and v8.
 Every gate role of a task, which is review, review fix, test, document and lint, runs on the harness that task's goblin runs on.
 A Claude Code goblin's gate runs Claude Code, a Codex goblin's gate runs Codex, and a pi goblin's gate runs pi.
-Each role runs on the lane the task's spawn chose for it from its route lane's roles (docs/contract/dispatch.md, Model routing): review on the review lane, review fixes on the fix lane, and the Test step, with document and lint, on the verify lane, since the primary agent runs them.
+Each role runs on the lane the task's spawn chose for it from its route lane's roles (docs/contract/dispatch-routing.md, Model routing): review on the review lane, review fixes on the fix lane, and the Test step, with document and lint, on the verify lane, since the primary agent runs them.
 A role its spawn chose no lane for runs with the model and effort the task's record holds, as every role did before roles, and so does every role of a task spawned before roles or switched to another engine since.
 A task whose record names no model or no effort, or a role lane that names no effort, takes the machine config's `agent_config.<harness>` value, which is the operator's default for that harness.
 A gate with neither is refused, and the refusal names both ways to name them: `goblins switch <id> --model <model> --effort <effort>`, or `agent_config.<harness>`.
@@ -163,7 +163,7 @@ It also appends a `working:` line naming the run, step and findings to the task'
 A Test step whose every open finding is `test-command-no-turn` is not handed back: its test command was given no turn, as by a missing required environment, which is the CEO's to repair, so the driver says nothing of it and the supervisor shows the task blocked on its decision.
 For a Test or Lint failure it moves the task's branch to the run's head when the branch still holds the head the run was submitted from, and keeps that head at `refs/heads/archive/handback-<run>-<head>` in the gate's repository, so the correction carries every commit the run validated.
 A branch the goblin has moved since is left as it is, and the driver says to make the correction on the run's head.
-A Test failure is a failed verification, so it also moves the task's implement worker up one tier of its harness, once for that run, and every read of that run says where it went and that the goblin implements the correction itself ([Model routing](contract/dispatch.md#model-routing)).
+A Test failure is a failed verification, so it also moves the task's implement worker up one tier of its harness, once for that run, and every read of that run says where it went and that the goblin implements the correction itself ([Model routing](contract/dispatch-routing.md#model-routing)).
 `respond --action fix` on such a step is refused, since the gate repairs none of it.
 The one fix left is a Test rerun of nothing but `test-command-no-turn`, which asks no repair agent, so a test command refused its turn still runs again once its environment is repaired.
 
@@ -276,6 +276,7 @@ Resume reads the saved run identity without recovering branch custody, starting 
 A different current run, unreadable state or a run without a saved pause identity refuses the resume instead of adopting another run.
 The one newer run it takes is one that has ended and whose chain of validation admissions reaches the saved run, since that is the same validation; the task's lifecycle then records that run, its intent and head as the task's run (issue 2462).
 A newer run still running, pending or parked, or one outside that chain, refuses the resume as before.
+A task whose recorded worktree is gone is refused before any of that, with the worktree's path and the way back: drop git's record of it with `git -C <project> worktree prune`, recreate it on the task's branch with `git -C <project> worktree add <path> <branch>`, or, where that branch is gone too, from the `archive/<branch>` tag a removal keeps of unlanded work with `git -C <project> worktree add -b <branch> <path> archive/<branch>`, then resume it again (#3237).
 While a task's current generation is pausing or paused, `validate-authored` and `validate-terminal` refuse it and admit nothing, since its lifecycle keeps the run its pause saved and no goblin is there to carry a new run on; resume it with `goblins resume <id>`, then admit the run.
 A direct-PR task whose current branch has no gate can resume even when its saved pause names an earlier branch's run.
 A still-live original run is named in the contributor's resume instruction, so it continues that run without starting another beside it.
@@ -589,7 +590,8 @@ An optional `goos` restricts the guard to that operating system; other platforms
 It omits a guard's separate run only for a quick package the change itself reaches, which runs whole with the guard among its tests.
 A slow package, or one the change reaches through an import, runs its guard first and its own tests later, so the cheap guard runs before slow packages.
 
-A change reaches the packages that own a changed file, the packages that import one of those directly or transitively from their code or tests, and the packages a contract of the policy names for a changed file.
+A change reaches the packages that own a changed file, the packages whose code imports one whose code may have changed, directly or transitively, the packages whose tests import any of those, and the packages a contract of the policy names for a changed file.
+A change to a package's `_test.go` files alone alters no other package's build, so it reaches no importer, and neither does a package only its tests reach.
 A package owns Go build inputs (`.go`, `.s`, `.c`, `.h` or `.syso`) directly in its directory, the files under its `testdata` folder and the files its embed patterns cover, even deleted files, so a doc the binary embeds selects the package that embeds it and a doc nothing embeds selects none.
 A changed Go build input gone from a directory with no package names a deleted or moved package, which is not tested, but every package that still imports it directly or transitively is.
 One still in the checkout there, such as a file every build on this system excludes, is one the policy does not account for unless `outside` lists it (#2644).
@@ -796,7 +798,7 @@ A gate shows a step's output only once the step has ended, so `goblins gate turn
 When runs that asked after the oldest goblin's own turn stand ahead of it, a line after the waiting runs says how long that turn has waited and how many of them stand ahead of it, as `oldest goblin turn: run 4 has waited 1h10m0s, and 3 runs that asked after it stand ahead of it`.
 A goblin's own turn that has waited an hour wakes the CEO once, naming it ([the board's wakes](native-board.md)).
 At capacity two it also shows what each run is expected to use and what each holder uses now.
-When memory and commit, less the about 1 GB a new goblin's session takes, are short of the floor for the line's next run, its last line says the supervisor starts and resumes no goblin by itself, keeping the test slots open, as the scheduler's own line says ([The fleet never idles](contract/dispatch.md#the-fleet-never-idles)).
+When memory and commit, less the about 1 GB a new goblin's session takes, are short of the floor for the line's next run, its last line says the supervisor starts and resumes no goblin by itself, keeping the test slots open, as the scheduler's own line says ([The fleet never idles](contract/dispatch-idle.md#the-fleet-never-idles)).
 `goblins gate turns` shows each light run apart from the slots' holders, as `light, beside the slots:`, with its bound and the memory it uses of what it is expected to use.
 `goblins gate turns --json` gives the same, less why a run stands behind another, as one JSON object, for the board to read, whose keys stay as they are and are always there, an empty line being empty lists: `capacity`, `is_weighed`, `holding`, `light` and `waiting`, each run with `who`, `pid`, `since`, `budget_seconds`, `now`, `estimate_bytes`, `used_bytes`, `is_low_priority` and `is_test_step`, `memory` with `available_bytes`, `commit_available_bytes`, `floor_bytes` and `is_short`, and `hold`, which says why no goblin starts or resumes by itself and is empty when one may.
 Under a run that holds a turn, `goblins gate turns` prints what the run says it is doing, which the run renews every five seconds while its tests run: how many packages are done, which tests are running and for how long, and the last line of its output.

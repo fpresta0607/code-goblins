@@ -2,6 +2,7 @@ package codegoblins
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +58,7 @@ func TestGoWorkflowKeepsAndFetchesTheRecordOfEachTestThatFailedOnce(t *testing.T
 			writes: func(step recordStep) bool {
 				return strings.Contains(step.Run, "& $citest ") && strings.Contains(step.Run, "-record (Join-Path $env:RUNNER_TEMP failed-once.jsonl)")
 			},
-			artifact: "failed-once-go-${{ matrix.shard }}",
+			artifact: "failed-once-go-${{ matrix.shard }}-attempt-${{ github.run_attempt }}",
 		},
 		"browser": {
 			writes: func(step recordStep) bool {
@@ -65,18 +66,24 @@ func TestGoWorkflowKeepsAndFetchesTheRecordOfEachTestThatFailedOnce(t *testing.T
 			},
 			artifact: "failed-once-browser-${{ matrix.shard }}",
 		},
+		"browser-named": {
+			writes: func(step recordStep) bool {
+				return strings.Contains(step.Run, "npm run test:browser") && step.Env["FAILED_ONCE_RECORD"] == record && step.Env["FAILED_ONCE_JOB"] != ""
+			},
+			artifact: "failed-once-browser-named",
+		},
 		// The jobs of no matrix.
 		"linux": {
 			writes: func(step recordStep) bool {
 				return strings.Contains(step.Run, `"$citest" -job linux `) && strings.Contains(step.Run, `-record "$RUNNER_TEMP/failed-once.jsonl"`)
 			},
-			artifact: "failed-once-linux",
+			artifact: "failed-once-linux-attempt-${{ github.run_attempt }}",
 		},
 		"macos": {
 			writes: func(step recordStep) bool {
 				return strings.Contains(step.Run, `"$citest" -job macos `) && strings.Contains(step.Run, `-record "$RUNNER_TEMP/failed-once.jsonl"`)
 			},
-			artifact: "failed-once-macos",
+			artifact: "failed-once-macos-attempt-${{ github.run_attempt }}",
 		},
 	}
 
@@ -122,6 +129,58 @@ func TestGoWorkflowKeepsAndFetchesTheRecordOfEachTestThatFailedOnce(t *testing.T
 	// Assert
 	if fetched < 0 || named < 0 || folder == "" {
 		t.Errorf("test fetches the records in step %d into %q and names them in step %d, want both whatever became of the jobs, the fetch first", fetched, folder, named)
+	}
+}
+
+// A Go job whose tests failed twice by name keeps their names, and a rerun of
+// the job, as the merge train makes of a job that failed, fetches what every
+// earlier attempt of that job kept and hands it to citest, which confirms
+// those tests on the rerun's fresh machine in place of the job's share. Each
+// attempt keeps its own under a name of its own, as it keeps its record of
+// tests that failed once, so a rerun's never meets an earlier attempt's.
+func TestGoWorkflowsRerunOfAGoJobConfirmsTheTestsItsEarlierAttemptsFailedTwice(t *testing.T) {
+	// Arrange
+	const failed, confirm = "${{ runner.temp }}/failed-tests.json", "${{ runner.temp }}/confirm"
+	for name, job := range map[string]struct {
+		citest, kept string
+	}{
+		"go": {
+			citest: `-failed (Join-Path $env:RUNNER_TEMP failed-tests.json) -confirm (Join-Path $env:RUNNER_TEMP confirm) `,
+			kept:   "failed-tests-go-${{ matrix.shard }}",
+		},
+		"linux": {citest: `-failed "$RUNNER_TEMP/failed-tests.json" -confirm "$RUNNER_TEMP/confirm" `, kept: "failed-tests-linux"},
+		"macos": {citest: `-failed "$RUNNER_TEMP/failed-tests.json" -confirm "$RUNNER_TEMP/confirm" `, kept: "failed-tests-macos"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act
+			fetched, tested, kept := -1, -1, -1
+			for index, step := range recordSteps(t, name) {
+				switch {
+				case strings.HasPrefix(step.Uses, "actions/download-artifact@") && step.With["path"] == confirm:
+					fetched = index
+					want := map[string]string{"pattern": job.kept + "-attempt-*", "path": confirm}
+					if step.If != "github.run_attempt != '1'" || !maps.Equal(step.With, want) {
+						t.Errorf("the step that fetches what earlier attempts kept runs if %q with %v, want only on a rerun, with %v", step.If, step.With, want)
+					}
+				case strings.Contains(step.Run, "citest"+`" -job `) || strings.Contains(step.Run, "& $citest -job "):
+					tested = index
+					if !strings.Contains(step.Run, job.citest) {
+						t.Errorf("job %s does not run citest with %s:\n%s", name, job.citest, step.Run)
+					}
+				case strings.HasPrefix(step.Uses, "actions/upload-artifact@") && step.With["path"] == failed:
+					kept = index
+					want := map[string]string{"name": job.kept + "-attempt-${{ github.run_attempt }}", "path": failed, "if-no-files-found": "ignore", "retention-days": "14"}
+					if step.If != "failure()" || !maps.Equal(step.With, want) {
+						t.Errorf("the step that keeps the tests that failed twice runs if %q with %v, want when the job failed, with %v", step.If, step.With, want)
+					}
+				}
+			}
+
+			// Assert
+			if fetched < 0 || tested < fetched || kept < tested {
+				t.Errorf("job %s fetches in step %d, runs citest in step %d and keeps in step %d, want them in that order", name, fetched, tested, kept)
+			}
+		})
 	}
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reportToCeo } from "./api";
-import { Dictation, dictationKey } from "./dictation";
+import { Dictation, device, dictationKey } from "./dictation";
 import { dictationStatus, modelName, openMicrophone, prepareDictation, recognizerFor } from "./dictationEngine";
 import { rememberDictation } from "./useVoice";
 
@@ -11,7 +11,9 @@ const NOTE_MS = 6000;
 // supervisor this often how far it is.
 const SETUP_MS = 1000;
 
-const READY = "Dictation is ready: hold Ctrl+Shift+Space and speak.";
+// What the note says once the speech model is ready: a touch screen has no
+// keys to hold (#3322).
+const ready = () => device() !== "desk" ? "Dictation is ready: tap the microphone and speak." : "Dictation is ready: hold Ctrl+Shift+Space and speak.";
 
 // Keys that only modify another, as the shortcut's own Ctrl and Shift do.
 const MODIFIERS = ["Control", "Shift", "Alt", "Meta"];
@@ -82,7 +84,7 @@ export function useDictation(type: (text: string, isSent: boolean) => void, inst
         if (!live.current || !status) return;
         if (status.state !== "fetching") {
           if (status.state === "missing" && status.note) setNote({ text: status.note, lasting: true });
-          else if (status.state === "ready" && settingUp) setNote({ text: READY, lasting: false });
+          else if (status.state === "ready" && settingUp) setNote({ text: ready(), lasting: false });
           return;
         }
         settingUp = true;
@@ -125,8 +127,10 @@ export function useDictation(type: (text: string, isSent: boolean) => void, inst
       followsDictation.current = !isSent;
       rememberDictation(text, token.current);
     };
+    // A note of steps to take stays until the next dictation, so he can
+    // follow it (#3322).
     const problem = (text: string) => {
-      setNote({ text, lasting: false });
+      setNote({ text, lasting: text.includes("\n") });
       if (text) void follow();
     };
     // Words that could not be had go to the CEO, not onto the board.

@@ -21,14 +21,9 @@
       "why": "they read every tracked file against this policy"
     },
     {
-      "package": "internal/fsx",
-      "tests": ["TestEveryFleetReadGoesThroughFsx"],
-      "why": "it reads every Go file for a read that goes around fsx"
-    },
-    {
-      "package": "internal/execx",
-      "tests": ["TestEveryProcessStartGoesThroughCommand"],
-      "why": "it reads every Go file for a process start that goes around execx"
+      "package": "internal/sourceguard",
+      "tests": ["TestEveryFleetReadGoesThroughFsx", "TestEveryProcessStartGoesThroughCommand"],
+      "why": "they read every Go file for a read that goes around fsx and a process start that goes around execx"
     }
   ],
   "contracts": [
@@ -84,7 +79,7 @@
     },
     {
       "paths": ["data/routing.json"],
-      "packages": ["internal/routing", "cmd/goblins"],
+      "packages": ["internal/routing", "internal/spawn", "cmd/goblins"],
       "why": "the lane tests read the shipped table"
     },
     {
@@ -144,8 +139,8 @@
     },
     {
       "paths": ["**/*.go"],
-      "packages": ["internal/fsx", "internal/execx"],
-      "why": "the read and process-start guards scan every Go file"
+      "packages": ["internal/sourceguard"],
+      "why": "the read, removal, process-start and command-line text guards scan every Go file"
     }
   ],
   "outside": [

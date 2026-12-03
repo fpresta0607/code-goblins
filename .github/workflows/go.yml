@@ -160,6 +160,7 @@ jobs:
       frontend: ${{ steps.plan.outputs.frontend }}
       browser: ${{ steps.plan.outputs.browser }}
       everything: ${{ steps.plan.outputs.everything }}
+      browser_specs: ${{ steps.plan.outputs.browser_specs }}
       reused: ${{ steps.plan.outputs.run }}
     env:
       # A pull request's own run, which may leave a job out. A merge train
@@ -308,9 +309,13 @@ jobs:
   # 2026-10-22 while every shard paid it, and it has a step limit of its own so
   # a stalled install fails this job rather than spending its whole budget
   # (#1406).
+  #
+  # A pull request's own run whose plan names the specs that cover its change
+  # runs those in the browser-named job instead, and every other run that
+  # starts the browser tests runs them all here.
   browser:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs == '' }}
     name: browser (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: windows-latest
     # A shard that hangs must fail rather than run to GitHub's six-hour job
@@ -411,6 +416,75 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-results-${{ matrix.shard }}
+          path: |
+            frontend/test-results
+            !frontend/test-results/.last-run.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A pull request's own run runs only the browser specs its plan names: the
+  # ones that cover its change and the critical path (tools/ciplan). The merge
+  # train runs every spec in the browser job before anything lands, so a
+  # pull request waits for one job of its own specs, not five of all of them.
+  browser-named:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs != '' }}
+    name: browser (named)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      # A spec can build its fixture with go test, as afk.spec.ts does.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the browser the named specs run in
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install WebKit for a named iPhone spec
+        if: contains(needs.plan.outputs.browser_specs, 'iphone-')
+        timeout-minutes: 10
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          Install-WindowsFeature Server-Media-Foundation | Out-Null
+          npx playwright install webkit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Each named spec runs in every project it belongs to: the board, the
+      # stepped-in stage and, for an iPhone spec, WebKit.
+      - name: Run the named browser specs
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm run test:browser -- @($env:BROWSER_SPECS -split ' ')
+        env:
+          BROWSER_SPECS: ${{ needs.plan.outputs.browser_specs }}
+          FAILED_ONCE_JOB: browser (named)
+          FAILED_ONCE_RECORD: ${{ runner.temp }}/failed-once.jsonl
+      - name: Keep the record of each test that failed once
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-once-browser-named
+          path: ${{ runner.temp }}/failed-once.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the browser tests' failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-named
           path: |
             frontend/test-results
             !frontend/test-results/.last-run.json
@@ -528,6 +602,19 @@ jobs:
           lavish-axi --version
       - if: matrix.shard == 'rest'
         run: go vet ./...
+      # A job whose tests failed twice by name kept their names below, and a
+      # rerun of it, as the merge train makes of a job that failed, fetches
+      # what each earlier attempt kept: citest then confirms those tests on
+      # this fresh machine, three rounds that must all pass, in place of the
+      # job's share. With nothing kept, as after a failure no test was named
+      # for, the fetch finds nothing, which is no error, and the rerun tests
+      # the whole share again.
+      - name: Fetch the tests an earlier attempt failed twice
+        if: github.run_attempt != '1'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: failed-tests-go-${{ matrix.shard }}-attempt-*
+          path: ${{ runner.temp }}/confirm
       - name: Run Go tests with isolated CEO state
         # go test's default of 10 minutes a package left too little headroom
         # while one job ran every package at once: internal/spawn took 8
@@ -549,7 +636,7 @@ jobs:
           # tools/citest runs go test -count=1 on the packages, and runs a
           # test that failed once more, by its name: one that passes then is
           # kept in the record and the job passes, and one that fails twice
-          # fails the job.
+          # fails the job and is written down for a rerun to confirm.
           $citest = Join-Path $env:RUNNER_TEMP citest.exe
           go build -o $citest ./tools/citest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -561,7 +648,7 @@ jobs:
             $env:GOBLINS_CHROME_TIMINGS = '5'
             $env:GOBLINS_CHROME_TIMINGS_FILE = Join-Path $env:RUNNER_TEMP chrome-timings.txt
           }
-          & $citest -job "go ($env:SHARD)" -record (Join-Path $env:RUNNER_TEMP failed-once.jsonl) "-run=$env:RUN" "-skip=$env:SKIP" -timeout 20m $packages
+          & $citest -job "go ($env:SHARD)" -record (Join-Path $env:RUNNER_TEMP failed-once.jsonl) -failed (Join-Path $env:RUNNER_TEMP failed-tests.json) -confirm (Join-Path $env:RUNNER_TEMP confirm) "-run=$env:RUN" "-skip=$env:SKIP" -timeout 20m $packages
         env:
           SHARD: ${{ matrix.shard }}
           PACKAGES: ${{ matrix.packages }}
@@ -581,12 +668,22 @@ jobs:
         if: matrix.shard == 'chrome' && !cancelled()
         shell: pwsh
         run: Get-Content (Join-Path $env:RUNNER_TEMP chrome-timings.txt) -ErrorAction Continue
+      # Each attempt keeps its own under a name of its own, so what a rerun
+      # keeps never meets what an earlier attempt kept.
       - name: Keep the record of each test that failed once
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: failed-once-go-${{ matrix.shard }}
+          name: failed-once-go-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/failed-once.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the tests that failed twice for a rerun to confirm
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-tests-go-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failed-tests.json
           if-no-files-found: ignore
           retention-days: 14
       - if: matrix.shard == 'rest'
@@ -622,6 +719,13 @@ jobs:
       # job proves it is there before any test runs.
       - name: Ensure SQLite integration tests can run
         run: sqlite3 --version
+      # A rerun confirms what an earlier attempt failed twice, as the go jobs do.
+      - name: Fetch the tests an earlier attempt failed twice
+        if: github.run_attempt != '1'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: failed-tests-linux-attempt-*
+          path: ${{ runner.temp }}/confirm
       - name: Run Go tests with isolated CEO state
         shell: bash
         run: |
@@ -632,7 +736,7 @@ jobs:
           # test that failed once more, by its name, as the go jobs do.
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
-          "$citest" -job linux -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
+          "$citest" -job linux -record "$RUNNER_TEMP/failed-once.jsonl" -failed "$RUNNER_TEMP/failed-tests.json" -confirm "$RUNNER_TEMP/confirm" "-skip=$skip" -timeout 20m $packages
         env:
           # The packages whose tests wait on a later layer of the port: 3
           # brings process trees, file replacements and the home, 4
@@ -647,8 +751,6 @@ jobs:
             ./internal/fleet
             ./internal/fleettree
             ./internal/fsx
-            ./internal/harnessmap
-            ./internal/install
             ./internal/layout
             ./internal/memory
             ./internal/pathguard
@@ -762,13 +864,9 @@ jobs:
             TestRunRequestCommandRefusesBeforeRecordingAnything
             TestRunShellPathFindsExactlyTheNamedShell
             TestSandboxRunRunsTheCommandInItsContainerAndRemovesIt
-            # Layer 8, the installer and the updater: install, uninstall, the
-            # home's move and doctor's checks of what install puts in place.
+            # Layer 8, the installer and the updater: the home's move and
+            # doctor's checks of what install puts in place.
             TestHomeMoveDryRunChangesNothingAndApplyMakesItsPlan
-            TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
-            TestInstallKeepsTheAnswerToTheDevDriveOffer
-            TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
-            TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
             TestRunDoctorFixSaysWhenNoHarnessIsBehind
             TestRunDoctorIsHealthyWithoutHerdrOrKimi
             TestRunDoctorNamesAChromeDevtoolsAxiThatIsNotTheForkRelease
@@ -776,17 +874,22 @@ jobs:
             TestRunDoctorNamesMissingCommandCenterRulesAndStaysHealthy
             TestRunDoctorReportsAMissingWingetAndStaysHealthy
             TestRunDoctorReportsPresentationUnavailableAndStaysHealthy
-            TestUninstallChangesNothingUnlessThePersonSaysYes
-            TestUninstallRefusesToRunInACodeGoblinsTerminal
-            TestUninstallRemovesTheHomeAndKeepsTheFleetData
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: failed-once-linux
+          name: failed-once-linux-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/failed-once.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the tests that failed twice for a rerun to confirm
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-tests-linux-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failed-tests.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -814,16 +917,23 @@ jobs:
       - run: go vet ./...
       - name: Ensure SQLite integration tests can run
         run: sqlite3 --version
+      # A rerun confirms what an earlier attempt failed twice, as the go jobs do.
+      - name: Fetch the tests an earlier attempt failed twice
+        if: github.run_attempt != '1'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: failed-tests-macos-attempt-*
+          path: ${{ runner.temp }}/confirm
       - name: Run Go tests with isolated CEO state
         shell: bash
         run: |
           except=$(go list $EXCEPT)
           packages=$(go list ./... | grep -vxF "$except")
           # macOS's paste reads standard input only when it is named.
-          skip="^($(grep -v '^#' <<< "$SKIP" | paste -sd '|' -))\$"
+          skip="^($(printf '%s\n%s' "$SKIP" "$MACOS_SKIP" | grep -v -e '^#' -e '^$' | paste -sd '|' -))\$"
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
-          "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
+          "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" -failed "$RUNNER_TEMP/failed-tests.json" -confirm "$RUNNER_TEMP/confirm" "-skip=$skip" -timeout 20m $packages
         env:
           # The packages whose tests wait on a later layer of the port, as
           # the linux job's do, and internal/supervisor, which comes off it as
@@ -849,16 +959,34 @@ jobs:
             ./internal/update
             ./internal/voice
             ./internal/watch
-          # The linux job's tests that wait on a later layer, by name.
+          # The linux job's tests that wait on a later layer, by name, and
+          # the install's and uninstall's, which run on Linux and wait here
+          # on the macOS installer, layer 8m.
           SKIP: *port-layer-skips
+          MACOS_SKIP: |
+            TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
+            TestInstallKeepsTheAnswerToTheDevDriveOffer
+            TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
+            TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
+            TestUninstallChangesNothingUnlessThePersonSaysYes
+            TestUninstallRefusesToRunInACodeGoblinsTerminal
+            TestUninstallRemovesTheHomeAndKeepsTheFleetData
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: failed-once-macos
+          name: failed-once-macos-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/failed-once.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the tests that failed twice for a rerun to confirm
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-tests-macos-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/failed-tests.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -877,7 +1005,7 @@ jobs:
   # tree on the same main, which leaves every job out.
   test:
     if: ${{ always() && needs.draft.outputs.draft != 'true' && (needs.draft.result == 'skipped' || !cancelled()) }}
-    needs: [draft, plan, frontend, browser, go, linux, macos]
+    needs: [draft, plan, frontend, browser, browser-named, go, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -911,6 +1039,13 @@ jobs:
             # The Linux and macOS builds start when the go jobs do.
             if ($said.go -eq '[]') { $leftOut += 'go', 'linux', 'macos' }
             "left out by the plan: $($leftOut -join ', ')"
+          }
+          # One browser job runs the specs a pull request's own run names,
+          # and the sharded one runs every spec on every other run.
+          if ($env:OWN_RUN -eq 'true' -and $plan.result -eq 'success' -and "$($plan.outputs.browser_specs)" -ne '') {
+            $leftOut += 'browser'
+          } else {
+            $leftOut += 'browser-named'
           }
           $notPassed = @($jobs | Where-Object { $_.Value.result -ne 'success' -and -not ($_.Value.result -eq 'skipped' -and $leftOut -contains $_.Name) })
           if ($jobs.Count -eq 0 -or $notPassed.Count -gt 0) {

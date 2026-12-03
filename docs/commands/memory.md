@@ -34,7 +34,7 @@ An id is only ever spelled bare, as an argument and in a file alike.
 `--ids` reads one bare id from each line of a file and ignores blank lines; a line holding anything more refuses the whole command, naming the line's number, and nothing is tagged.
 `--list` prints the rulings no scope is ruled for yet, in the map's form, and writes nothing.
 An id no entry has refuses the whole command, and nothing is tagged.
-`sync` and every `scope` are the CEO's alone, but for the one spelled exactly `goblins memory scope --list`: a goblin, a gate agent and an agent session that is not [the CEO's own](../contract/supervision.md#the-ceos-own-session) are refused, and they act only on the resolved CEO home.
+`sync` and every `scope` are the CEO's alone, but for the one spelled exactly `goblins memory scope --list`: a goblin, a gate agent and an agent session that is not [the CEO's own](../contract/supervision-session.md#the-ceos-own-session) are refused, and they act only on the resolved CEO home.
 
 `goblins memory retrieve --search "cache port" [--project <name>] [--task <id>] [--topic <topic>] [--limit 5] [--include-completed]`
 
@@ -79,7 +79,7 @@ An `expect` entry is an item id, or `text:` and a phrase the item's text must ho
 `goblins memory lesson accept <id> [--incident] [--supersedes <fact-id>]...` and `goblins memory lesson reject <id> --reason "<why>"`
 
 Decide a lesson a done report proposed, as [`goblins notify`](notify.md) records it and `goblins drain` lists it.
-The decision is the CEO's alone: a goblin, a gate agent and an agent session that is not [the CEO's own](../contract/supervision.md#the-ceos-own-session) are refused, and nothing is decided.
+The decision is the CEO's alone: a goblin, a gate agent and an agent session that is not [the CEO's own](../contract/supervision-session.md#the-ceos-own-session) are refused, and nothing is decided.
 Accepting writes a new fact file in `data/memory`, named from the lesson's first words with a number added when that name is taken, and records the decision.
 The fact is scoped to the task's repository and holds the lesson as its description and text, the status lines it cites, the task and pull request it came from and the lesson's id.
 The cited lines, the goblin's own words, stand in a code block, and the file ends with an aging marker for the day it was accepted, so nothing a goblin wrote is read as the fact's tier.

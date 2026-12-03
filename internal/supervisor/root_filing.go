@@ -28,7 +28,9 @@ func (s *Service) fileFoundRoot(project string, root tickets.Root) {
 	if file == nil {
 		return
 	}
+	s.rootFilings.Add(1)
 	go func() {
+		defer s.rootFilings.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), rootFilingWithin)
 		defer cancel()
 		if _, err := file(ctx, project, root); err != nil {

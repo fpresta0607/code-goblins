@@ -19,12 +19,14 @@ import (
 )
 
 // Package is what go list reports about one package. Imports holds the
-// packages it imports from its code and from its tests, and EmbedPatterns
-// the //go:embed patterns they use, relative to Dir.
+// packages its code imports, TestImports those its tests import, and
+// EmbedPatterns the //go:embed patterns its code and tests use, relative to
+// Dir.
 type Package struct {
 	ImportPath    string
 	Dir           string
 	Imports       []string
+	TestImports   []string
 	EmbedPatterns []string
 }
 
@@ -72,8 +74,11 @@ var buildInputs = []string{".go", ".s", ".c", ".h", ".syso"}
 
 // Select returns the packages a change to files, given relative to root, the
 // directory of module, asks to test: every package that owns a changed file,
-// then every package that imports one of those directly or transitively, from
-// its code or tests. A package owns a build input directly in its directory (.go, .s, .c,
+// then every package whose code imports one whose code may have changed,
+// directly or transitively, and every package whose tests import one of
+// those. A change to a package's _test.go files alone alters no other
+// package's build, so it reaches no importer, and neither does a package only
+// its tests reach. A package owns a build input directly in its directory (.go, .s, .c,
 // .h or .syso), a file under its testdata directory, and a file one of its
 // embed patterns covers, present or deleted. A file no package owns this way,
 // such as README.md or a doc nothing embeds, chooses nothing. A changed build
@@ -208,6 +213,10 @@ type owned struct {
 	// changed are the packages that own a changed file and gone the packages
 	// a changed build input names that are no longer there, by import path.
 	changed, gone map[string]bool
+	// built are the changed packages that own a changed file other than a
+	// _test.go file, so their code may have changed: an embedded file or one
+	// under testdata counts, since an embed pattern of their code may cover it.
+	built map[string]bool
 	// files are the changed files a package owns or a gone package owned.
 	files map[string]bool
 	// unlisted are the changed build inputs still in the checkout in a
@@ -223,7 +232,7 @@ func ownership(root, module string, files []string, packages []Package) owned {
 	for _, p := range packages {
 		dirs[caseKey(filepath.ToSlash(filepath.Clean(p.Dir)), isFolded)] = true
 	}
-	found := owned{changed: map[string]bool{}, gone: map[string]bool{}, files: map[string]bool{}, unlisted: map[string]bool{}}
+	found := owned{changed: map[string]bool{}, gone: map[string]bool{}, built: map[string]bool{}, files: map[string]bool{}, unlisted: map[string]bool{}}
 	for _, name := range files {
 		file := caseKey(filepath.ToSlash(name), isFolded)
 		if file == "go.mod" || file == "go.sum" {
@@ -241,6 +250,9 @@ func ownership(root, module string, files []string, packages []Package) owned {
 		for _, p := range packages {
 			if rel, inside := strings.CutPrefix(full, caseKey(filepath.ToSlash(filepath.Clean(p.Dir)), isFolded)+"/"); inside && owns(rel, p.EmbedPatterns, isFolded) {
 				found.changed[p.ImportPath] = true
+				if !strings.HasSuffix(rel, "_test.go") {
+					found.built[p.ImportPath] = true
+				}
 				found.files[name] = true
 			}
 		}
@@ -249,11 +261,13 @@ func ownership(root, module string, files []string, packages []Package) owned {
 }
 
 // choices lists the packages to test: those that changed, then readers, the
-// packages a contract selects, then the packages that import a changed or a
-// gone one directly or transitively, each group in import-path order and each
-// package once, under the first of those reasons that holds for it. A reader
-// is not a starting point, since its code did not change, but one the walk
-// reaches through an import still leads on to its own importers.
+// packages a contract selects, then the packages whose code imports a built
+// or a gone one directly or transitively, and those whose tests import one of
+// these, each group in import-path order and each package once, under the
+// first of those reasons that holds for it. A reader is not a starting point,
+// since its code did not change, but one the walk reaches through its code's
+// imports still leads on to its own importers. A package reached through its
+// tests' imports leads nowhere, since its own build did not change.
 func (o owned) choices(packages []Package, readers []Choice) []Choice {
 	var choices []Choice
 	changedPaths := make([]string, 0, len(o.changed))
@@ -277,31 +291,56 @@ func (o owned) choices(packages []Package, readers []Choice) []Choice {
 		gonePaths = append(gonePaths, path)
 	}
 	slices.Sort(gonePaths)
-	imported := append(slices.Clip(changedPaths), gonePaths...)
+	selected := map[string]bool{}
+	for _, importPath := range append(slices.Clip(changedPaths), gonePaths...) {
+		selected[importPath] = true
+	}
+	// The walk starts at the built and the gone packages, whose build the
+	// change may alter, and altered marks each package it has reached
+	// through its code, whose build the change may alter in turn.
+	var imported []string
+	for _, importPath := range changedPaths {
+		if o.built[importPath] {
+			imported = append(imported, importPath)
+		}
+	}
+	imported = append(imported, gonePaths...)
+	altered := map[string]bool{}
+	for _, importPath := range imported {
+		altered[importPath] = true
+	}
 
-	reverseImports := map[string][]string{}
+	reverseImports, reverseTestImports := map[string][]string{}, map[string][]string{}
 	for _, p := range packages {
 		for _, importedPath := range p.Imports {
 			reverseImports[importedPath] = append(reverseImports[importedPath], p.ImportPath)
 		}
-	}
-	selected := map[string]bool{}
-	for _, importPath := range imported {
-		selected[importPath] = true
+		for _, importedPath := range p.TestImports {
+			reverseTestImports[importedPath] = append(reverseTestImports[importedPath], p.ImportPath)
+		}
 	}
 	var importers []Choice
+	choose := func(importPath, importedPath string) {
+		if selected[importPath] {
+			return
+		}
+		selected[importPath] = true
+		if !listed[importPath] {
+			importers = append(importers, Choice{ImportPath: importPath, Imports: importedPath})
+		}
+	}
 	for len(imported) > 0 {
 		var next []string
 		for _, importedPath := range imported {
 			for _, importPath := range reverseImports[importedPath] {
-				if selected[importPath] {
-					continue
+				choose(importPath, importedPath)
+				if !altered[importPath] {
+					altered[importPath] = true
+					next = append(next, importPath)
 				}
-				selected[importPath] = true
-				if !listed[importPath] {
-					importers = append(importers, Choice{ImportPath: importPath, Imports: importedPath})
-				}
-				next = append(next, importPath)
+			}
+			for _, importPath := range reverseTestImports[importedPath] {
+				choose(importPath, importedPath)
 			}
 		}
 		slices.Sort(next)

@@ -183,8 +183,20 @@ func ReadRecord(stateDir string) (Record, error) {
 // Sweep tidies the home once. Each pass reports what it could not read as a
 // note and takes nothing on the strength of it; one pass failing never stops
 // the others.
+//
+// What is a task's it reads from the home's task records, and what it sweeps
+// it finds from the home's root, its Dev Drive folder and the machine, so
+// only an installed home reading its own state sweeps at all. A run under the
+// fleet's home with GOBLINS_STATE_OVERRIDE naming a state of its own, or a
+// home that is not installed on the fleet's Dev Drive folder, has none of the
+// records of the tasks those folders hold: on 2026-12-02 one such run took
+// two paused tasks' worktrees for orphans and removed them (#3237).
 func Sweep(ctx context.Context, cfg Config) Record {
 	record := Record{Time: cfg.Now.UTC()}
+	if !home.IsPrimary(cfg.Home) || !fsx.SamePath(cfg.Home.State, filepath.Join(cfg.Home.Root, "state")) {
+		record.Notes = append(record.Notes, "the task records this janitor reads are not its installed home's own, so it swept nothing")
+		return record
+	}
 	cfg.tidyWorktrees(ctx, &record)
 	cfg.keepCurrentBuild(&record)
 	processes, ok := cfg.readableProcesses(&record)

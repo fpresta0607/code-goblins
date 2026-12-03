@@ -46,9 +46,8 @@ $out = foreach ($r in $rows.Values) {
 }
 ConvertTo-Json -InputObject @($out) -Compress -Depth 3`
 
-// machineScript reads memory, commit, the disk holding the CEO home, and the
-// WSL virtual machine's footprint, in one query. Win32_OperatingSystem gives
-// the commit figures in kilobytes.
+// machineScript reads memory, commit and the WSL virtual machine's footprint,
+// in one query. Win32_OperatingSystem gives the commit figures in kilobytes.
 //
 // Available memory is read from the performance counter rather than from
 // Win32_OperatingSystem.FreePhysicalMemory, which counts only the free and
@@ -64,16 +63,12 @@ ConvertTo-Json -InputObject @($out) -Compress -Depth 3`
 const machineScript = utf8OutputPrelude + `
 $os = Get-CimInstance Win32_OperatingSystem
 $memory = Get-CimInstance Win32_PerfRawData_PerfOS_Memory
-$disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='%s'"
 $wsl = Get-Process -Name vmmem,vmmemWSL -ErrorAction SilentlyContinue | Measure-Object -Property WorkingSet64 -Sum
 [pscustomobject]@{
   memory_total = [int64]$os.TotalVisibleMemorySize * 1024
   memory_available = [int64]$memory.AvailableBytes
   commit_available = [int64]$os.FreeVirtualMemory * 1024
   commit_limit = [int64]$os.TotalVirtualMemorySize * 1024
-  disk_name = [string]$disk.DeviceID
-  disk_total = [int64]$disk.Size
-  disk_free = [int64]$disk.FreeSpace
   wsl = [int64]$wsl.Sum
 } | ConvertTo-Json -Compress`
 
@@ -128,22 +123,18 @@ func (s System) Listeners(ctx context.Context) ([]Listener, error) {
 	return listeners, nil
 }
 
-// Machine reads memory, commit, disk and the WSL footprint. disk is the drive the
-// report accounts for, as a DeviceID such as "C:".
-func (s System) Machine(ctx context.Context, disk string) (Machine, error) {
-	raw, err := s.run(ctx, fmt.Sprintf(machineScript, disk))
+// Machine reads memory, commit and the WSL footprint.
+func (s System) Machine(ctx context.Context) (Machine, error) {
+	raw, err := s.run(ctx, machineScript)
 	if err != nil {
 		return Machine{}, err
 	}
 	var row struct {
-		MemoryTotal     int64  `json:"memory_total"`
-		MemoryAvailable int64  `json:"memory_available"`
-		CommitAvailable int64  `json:"commit_available"`
-		CommitLimit     int64  `json:"commit_limit"`
-		DiskName        string `json:"disk_name"`
-		DiskTotal       int64  `json:"disk_total"`
-		DiskFree        int64  `json:"disk_free"`
-		WSL             int64  `json:"wsl"`
+		MemoryTotal     int64 `json:"memory_total"`
+		MemoryAvailable int64 `json:"memory_available"`
+		CommitAvailable int64 `json:"commit_available"`
+		CommitLimit     int64 `json:"commit_limit"`
+		WSL             int64 `json:"wsl"`
 	}
 	if err := json.Unmarshal(raw, &row); err != nil {
 		return Machine{}, fmt.Errorf("runtime: decode machine reading: %w", err)
@@ -153,9 +144,6 @@ func (s System) Machine(ctx context.Context, disk string) (Machine, error) {
 		MemoryAvailable: row.MemoryAvailable,
 		CommitAvailable: row.CommitAvailable,
 		CommitLimit:     row.CommitLimit,
-		DiskName:        row.DiskName,
-		DiskTotal:       row.DiskTotal,
-		DiskFree:        row.DiskFree,
 		WSL:             row.WSL,
 	}, nil
 }
