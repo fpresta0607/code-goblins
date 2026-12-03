@@ -44,6 +44,38 @@ func TestGateTurnRefusesMissingRequiredProjectEnvironmentBeforeCommand(t *testin
 	}
 }
 
+// A run of no fleet task has no task whose environment its gate's Test step
+// can be bound to, so a project whose record requires a test environment
+// refuses that step before its command, whatever its test evidence.
+func TestGateTurnRefusesARequiredProjectEnvironmentForARunOfNoFleetTask(t *testing.T) {
+	for name, record := range map[string]string{
+		"environment alone":         `"test_environment":{"python_version":"3.12.10"}`,
+		"environment and hosted CI": `"test_environment":{"python_version":"3.12.10"},"light_test":{"memory_mib":512,"limit_minutes":5},"test_evidence":"hosted-ci"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			project, gateRoot, worktree := gateTaskFixture(t, "cg-example")
+			comparison := writeGateSource(t, gateRoot, project, worktree, "feature")
+			t.Setenv("NM_HOME", gateRoot)
+			if err := os.MkdirAll(filepath.Join(os.Getenv("GOBLINS_HOME"), "data", "projects", filepath.Base(project)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRecord(t, record)
+			turnLine(t)
+			dir := commandFolder(t)
+			var stdout, stderr lockedBuffer
+
+			// Act
+			exit := gateTurn(turnRuntime(), &stdout, &stderr, append([]string{"--gate-run", "run", "--test-comparison-sha", comparison}, turnCommand(dir, "configured", 0, false)...)...)
+
+			// Assert
+			if exit != exitNotStarted || left(dir, "configured", "started") || !strings.Contains(stderr.String(), "cannot verify the gate's source task") {
+				t.Fatalf("exit=%d started=%v stderr=%q; want the step refused before its command, naming its unverified task", exit, left(dir, "configured", "started"), stderr.String())
+			}
+		})
+	}
+}
+
 func TestGateTurnBindsTheVerifiedEnvironmentWithoutReplacingTheConfiguredCommand(t *testing.T) {
 	for _, code := range []string{"0", "7"} {
 		t.Run(code, func(t *testing.T) {
