@@ -19,7 +19,8 @@ import { DictatedAnswer } from "./dictated-answer";
 // choice or a written answer, at any time and whoever gave the answer. His
 // change is the answer the moment he makes it, while it goes on its way, and
 // choosing the answer already chosen sends nothing. When the first answer did
-// what cannot be undone by itself, one line says so. In the Command Center's
+// what cannot be undone by itself, one line says so, as it does why another
+// machine did not take his change. In the Command Center's
 // stack, where he went back to a question he answered, it carries the stack's
 // Back and Skip in place of its own Close.
 export function ChangeCard({ question, snapshot, connected, now, draft, onDraft, onChange, onClose, pager }: {
@@ -51,6 +52,7 @@ export function ChangeCard({ question, snapshot, connected, now, draft, onDraft,
     </fieldset>
     <p className="question-outcome answered-by" role="status"><AnswerMark who={who.mark} />{who.label}{who.at && " · " + age(who.at, now)}</p>
     {warning && <p className="change-warning">{warning}</p>}
+    {question.change_refused && <p className="change-warning">{question.change_refused}</p>}
     <div className="card-actions">
       <ClickFeedback text={feedback} />
       {pager || <button type="button" className="icon-button raised" aria-label="Close" onClick={onClose}><Icon name="close" /></button>}

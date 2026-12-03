@@ -646,8 +646,13 @@ export interface Question {
   // change_id is his board action changing the CEO's answer to his own, and
   // replaced_answer the CEO's choice it replaced once the goblin has his.
   answered_away: boolean; change_id: string; replaced_answer: string;
+  // change_refused is why another machine did not take his change.
+  change_refused: string;
   // mail is a message the question gives him to send himself, null for none.
   mail: Mail | null;
+  // machine is the machine working for this board whose task asked, which
+  // takes his answer itself; "" for this board's own.
+  machine: string;
 }
 // A message a card gives the Overlord to send himself, such as an email:
 // where it goes, an email address or an https page ("" when the card does not
@@ -680,6 +685,9 @@ export interface Review {
   // or null for any other item.
   document: ReviewDocument | null;
   state: string; answer: string; answer_id: string; delivered: boolean; reason: string; created_at: string; updated_at: string;
+  // machine is the machine working for this board whose task raised the
+  // item there, which takes his answer itself; "" for this board's own.
+  machine: string;
 }
 // A file delivered with goblins deliver: kind is set when its page shows it, and
 // download says its page offers it to download.
@@ -970,7 +978,7 @@ function itemLists(v: Record<string, unknown>) {
     questions: array(v.questions).map((value) => {
       const q = object(value);
       return { id: string(q.id), identity: string(q.identity), text: string(q.text), options: strings(q.options), recommended: string(q.recommended), answer: string(q.answer), answer_kind: string(q.answer_kind), created_at: string(q.created_at), answer_id: string(q.answer_id), status: string(q.status), message: string(q.message), answered_option: string(q.answered_option), answered_by: string(q.answered_by), answered_at: string(q.answered_at), task: string(q.task), image_count: number(q.image_count), generation: string(q.generation), answered_in: string(q.answered_in),
-        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), for_task: string(q.for_task), mail: parseMail(q.mail) };
+        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
     }),
     reviews: array(v.reviews).map((value) => {
       const r = object(value);
@@ -978,7 +986,7 @@ function itemLists(v: Record<string, unknown>) {
         document: r.document === undefined || r.document === null ? null : (({ name, size, kind, download }) => ({ name: string(name), size: number(size), kind: string(kind), download: download === true }))(object(r.document)),
         state: string(r.state), answer: string(r.answer), answer_id: string(r.answer_id), delivered: r.delivered === undefined ? false : boolean(r.delivered), reason: string(r.reason),
         answered_by: string(r.answered_by), answered_in: string(r.answered_in), window_closed_at: string(r.window_closed_at), revising_since: string(r.revising_since),
-        created_at: string(r.created_at), updated_at: string(r.updated_at) };
+        created_at: string(r.created_at), updated_at: string(r.updated_at), machine: string(r.machine) };
     }),
     runs: array(v.runs).map((value) => {
       const r = object(value);
