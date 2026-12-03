@@ -732,6 +732,7 @@ func TestStatusLineSpeaksTheBoardsWords(t *testing.T) {
 			State             string `json:"state"`
 			CredentialRequest string `json:"credential_request"`
 			RemoteFix         string `json:"remote_fix"`
+			MachineAdd        string `json:"machine_add"`
 		}{{State: "failed"}}}, "CEO supervising · 0 goblins working · 0 waiting on you"},
 		"a handed-off task": {launcherSnapshot{Tasks: []launcherTask{{ID: "cloud-task", Phase: "paused", CloudHandoff: &struct {
 			PullRequest string `json:"pull_request"`
@@ -740,6 +741,7 @@ func TestStatusLineSpeaksTheBoardsWords(t *testing.T) {
 			State             string `json:"state"`
 			CredentialRequest string `json:"credential_request"`
 			RemoteFix         string `json:"remote_fix"`
+			MachineAdd        string `json:"machine_add"`
 		}{{State: "running"}}}, "CEO supervising · 0 goblins working · 1 waiting on you"},
 	} {
 		if got := statusLine(c.snapshot); got != c.want {
@@ -758,7 +760,7 @@ func TestStatusLineCountsWhatTheBadgeCounts(t *testing.T) {
 		"a question asked about its goblin's open review page is that page's one card": {`{"questions":[{"status":"pending","page":"waiting-billing-7"}],"reviews":[{"state":"open"}]}`, 1},
 		"a question of its own and a page":                                             {`{"questions":[{"status":"pending"}],"reviews":[{"state":"open"}]}`, 2},
 		"a page he sent a revision on waits on its goblin, not on him":                 {`{"reviews":[{"state":"open","revising_since":"2026-10-01T05:09:00Z"},{"state":"open"}]}`, 1},
-		"a terminal a card or a setting opened is no item of its own":                  {`{"runs":[{"state":"ready"},{"state":"running","credential_request":"c1"},{"state":"running","remote_fix":"tailscale"}]}`, 1},
+		"a terminal a card or a setting opened is no item of its own":                  {`{"runs":[{"state":"ready"},{"state":"running","credential_request":"c1"},{"state":"running","remote_fix":"tailscale"},{"state":"running","machine_add":"you@desk.example.ts.net"}]}`, 1},
 	} {
 		// Arrange
 		var snapshot launcherSnapshot
