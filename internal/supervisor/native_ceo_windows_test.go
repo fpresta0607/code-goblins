@@ -1221,10 +1221,11 @@ func TestAClosedCEOThatAStartBringsBackIsSaidToBeOpening(t *testing.T) {
 				t.Fatal(err)
 			}
 			var board struct {
-				CEOOpening *bool `json:"ceo_opening"`
+				CEOOpening json.RawMessage `json:"ceo_opening"`
 			}
-			if err := json.Unmarshal(sent, &board); err != nil || board.CEOOpening == nil || *board.CEOOpening != test.isOpening {
-				t.Errorf("the board reads ceo_opening %v (error %v) from %s, want %v", board.CEOOpening, err, sent, test.isOpening)
+			want := fmt.Sprint(test.isOpening)
+			if err := json.Unmarshal(sent, &board); err != nil || string(board.CEOOpening) != want {
+				t.Errorf("the board reads ceo_opening %q (error %v), want %s", board.CEOOpening, err, want)
 			}
 		})
 	}
