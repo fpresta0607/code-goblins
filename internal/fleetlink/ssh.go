@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -88,7 +87,7 @@ func (s SSH) Copy(ctx context.Context, a Address, local, path string) error {
 // accepts its new one, so the next call pins the key it shows then. Every
 // other machine's stays pinned.
 func (s SSH) Forget(a Address) error {
-	data, err := os.ReadFile(s.KnownHosts)
+	data, err := fsx.ReadFile(s.KnownHosts)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
