@@ -3,6 +3,7 @@
 package supervisor
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,113 @@ func TestASecondSendNowOfAMessageAlreadySentNowIsNoError(t *testing.T) {
 			// Assert
 			if err != nil || again.ID != "m1" || !again.IsSentNow {
 				t.Errorf("the second Send now came back as %+v, %v; want the same message and no error", again, err)
+			}
+		})
+	}
+}
+
+// messagesOf is what the store holds for task, each message as "id: text".
+func messagesOf(store *Store, task string) []string {
+	var held []string
+	for _, a := range store.db.Actions {
+		if a.Kind == "message" && a.TaskID == task {
+			held = append(held, a.ID+": "+a.Text)
+		}
+	}
+	return held
+}
+
+// The Overlord, 2026-12-03, of his messages queued to one goblin: "claud
+// stacks them all together as one card... if you look with one send now all
+// grouped" (#3339), and the CEO's AFK decision of that day: the stack's one
+// Send now delivers every queued line as one message, in order, a blank line
+// between lines, as Claude delivers its queued messages. The board's own
+// messages join the first; a command, which its harness runs alone, and a
+// message the board is trying or that is another goblin's, keep their own.
+func TestSendNowOfAStackJoinsTheBoardsMessagesIntoTheFirstInTheirOrder(t *testing.T) {
+	const all = "also check the iPad\n\nmerge main first\n\nthen rerun the phone tests"
+	for _, testCase := range []struct {
+		name     string
+		queue    func(store *Store)
+		with     []string
+		wantText string
+		wantHeld []string
+	}{
+		{name: "his three messages, named in any order", with: []string{"m3", "m2"}, wantText: all, wantHeld: []string{"m1: " + all}, queue: func(*Store) {}},
+		{name: "a command among them", with: []string{"m2", "m3", "m4"}, wantText: all, wantHeld: []string{"m1: " + all, "m4: /compact"}, queue: func(store *Store) {
+			queueMessageFor(t, store, "m4", "task-1", "/compact", true, "")
+		}},
+		{name: "another goblin's message", with: []string{"m2", "m3", "m5"}, wantText: all, wantHeld: []string{"m1: " + all, "m5: not this one"}, queue: func(store *Store) {
+			queueMessageFor(t, store, "m5", "task-2", "not this one", true, "")
+		}},
+		{name: "one the board is trying", with: []string{"m2", "m3"}, wantText: "also check the iPad\n\nthen rerun the phone tests", wantHeld: []string{"m1: also check the iPad\n\nthen rerun the phone tests", "m2: merge main first\n"}, queue: func(store *Store) {
+			store.db.Actions[1].Status = "running"
+		}},
+		{name: "a first he sent now that the board still holds", with: []string{"m2", "m3"}, wantText: all, wantHeld: []string{"m1: " + all}, queue: func(store *Store) {
+			store.db.Actions[0].IsSentNow = true
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			queueMessageFor(t, store, "m1", "task-1", "also check the iPad", true, "")
+			queueMessageFor(t, store, "m2", "task-1", "merge main first\n", true, "")
+			queueMessageFor(t, store, "m3", "task-1", "then rerun the phone tests", true, "")
+			testCase.queue(store)
+
+			// Act
+			sent, err := store.SendQueuedMessageNow("m1", "task-1", testCase.with...)
+
+			// Assert
+			if err != nil || sent.ID != "m1" || !sent.IsSentNow || sent.Text != testCase.wantText {
+				t.Fatalf("the stack's Send now came back as %+v, %v; want m1 sent now as %q", sent, err, testCase.wantText)
+			}
+			if held := append(messagesOf(store, "task-1"), messagesOf(store, "task-2")...); !slices.Equal(held, testCase.wantHeld) {
+				t.Fatalf("the store holds %q, want %q", held, testCase.wantHeld)
+			}
+		})
+	}
+}
+
+func TestSendNowOfAStackJoinsNothingWhenItCannotGoNowOrWouldBeTooLong(t *testing.T) {
+	for _, testCase := range []struct {
+		name, first, why string
+		canSendNow       bool
+		move             func(first *Action)
+	}{
+		{name: "the first cannot be typed now", first: "also check the iPad", canSendNow: false, why: "Its gate holds the branch."},
+		{name: "together past what the board takes in one go", first: strings.Repeat("a", 15990), canSendNow: true, why: "16,000 bytes"},
+		{name: "the first is a command", first: "/compact", canSendNow: true, why: "on its own"},
+		{name: "the first reads Not sent since", first: "also check the iPad", canSendNow: true, why: "Not sent", move: func(first *Action) {
+			first.Status, first.Message = "failed", "Not sent: its session ended."
+		}},
+		{name: "the first was typed into its turn since", first: "also check the iPad", canSendNow: true, why: "already typed", move: func(first *Action) {
+			first.Status, first.Awaiting = "running", &Awaiting{Task: "task-1", Since: time.Now().UTC()}
+		}},
+		{name: "the first he sent now has gone since", first: "also check the iPad", canSendNow: true, why: "already took it", move: func(first *Action) {
+			first.Status, first.IsSentNow = "succeeded", true
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			queueMessageFor(t, store, "m1", "task-1", testCase.first, testCase.canSendNow, map[bool]string{false: testCase.why}[testCase.canSendNow])
+			queueMessageFor(t, store, "m2", "task-1", "merge main first", true, "")
+			if testCase.move != nil {
+				testCase.move(&store.db.Actions[0])
+			}
+			moved := store.db.Actions[0]
+			before := messagesOf(store, "task-1")
+
+			// Act
+			_, err := store.SendQueuedMessageNow("m1", "task-1", "m2")
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), testCase.why) {
+				t.Fatalf("the stack's Send now came back as %v, want a refusal that says %q", err, testCase.why)
+			}
+			if after, first := messagesOf(store, "task-1"), store.db.Actions[0]; !slices.Equal(after, before) || first.Status != moved.Status || first.IsSentNow != moved.IsSentNow {
+				t.Fatalf("the store holds %q with the first %s, sent now %t, after a refusal; want %q untouched, the first %s, sent now %t", after, first.Status, first.IsSentNow, before, moved.Status, moved.IsSentNow)
 			}
 		})
 	}

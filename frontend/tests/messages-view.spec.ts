@@ -881,7 +881,9 @@ for (const isAwaiting of [false, true]) {
     const words = "also check the iPad";
     const action = { id: "a1", kind: "message", task_id: "cg-touch", text: words, status: "running", message: "", awaiting: isAwaiting ? { task: "cg-touch" } : undefined, created_at: at, updated_at: at };
     await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: [action] });
-    const rows = talk.locator(".queued-message.pane");
+    // Each of his messages is a row: a card of its own, or a line of the one
+    // card two or more of his stack as (#3339).
+    const rows = talk.locator(":is(.queued-message.pane, .queued-message.line)");
     await expect(rows.filter({ hasText: words })).toHaveCount(1);
     const prompt = (id: string, text: string, action?: string) => ({ id, at, source: "overlord", text, action });
 
@@ -891,7 +893,7 @@ for (const isAwaiting of [false, true]) {
     // Assert
     await expect(rows.filter({ hasText: "and the phone" })).toHaveCount(1);
     await expect(rows.filter({ hasText: words })).toHaveCount(1);
-    await expect(rows.filter({ hasText: words })).toContainText("Queued");
+    await expect(talk.locator(".queued-stack > .queued-state")).toHaveText("Queued");
     // What its harness holds queued is still his to send now, edit or cancel
     // (#2332), on that one row.
     await expect(rows.filter({ hasText: words }).getByRole("button", { name: "Cancel" })).toHaveCount(1);
@@ -901,11 +903,13 @@ for (const isAwaiting of [false, true]) {
 
     // Assert
     await expect(rows.filter({ hasText: words })).toHaveCount(2);
-    await expect(rows.filter({ hasText: words }).filter({ hasText: "Queued" })).toHaveCount(2);
+    await expect(rows.filter({ hasText: words }).locator(".queued-bubble.waiting")).toHaveCount(2);
     await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ ...prompt("q1", words, "a1"), sending: true }, prompt("q3", words)] });
     await expect(rows.filter({ hasText: words })).toHaveCount(2);
-    await expect(rows.filter({ hasText: words }).filter({ hasText: "Sending" })).toHaveCount(1);
-    await expect(rows.filter({ hasText: words }).locator(".queued-state")).toHaveText(["Sending", "Queued"]);
+    // The one its harness hands to a turn is solid and says so to a screen
+    // reader, and the other still waits.
+    await expect(rows.filter({ hasText: words }).locator(".queued-bubble")).toHaveClass([/^(?!.*\bwaiting\b)/, /\bwaiting\b/]);
+    await expect(rows.filter({ hasText: words }).first().locator(".queued-bubble")).toHaveAccessibleDescription("Sending");
     await expect(rows.filter({ hasText: words }).getByRole("button", { name: "Cancel" })).toHaveCount(0);
     await send(page, "messages", { conversation: "fixture-conversation", messages: [message(11, { source: "overlord", queued: true, text: words })], waiting: [prompt("q3", words)] });
     await expect(rows.filter({ hasText: words })).toHaveCount(1);
@@ -1257,7 +1261,8 @@ test("a send still reaching the board and the prompt its harness recorded for it
   await board.sayTo("cg-touch", { type: "held", reason: "pipeline: native custody status check failed" });
   await expect(messageBox(page, who)).toHaveAttribute("data-queues", "");
   const words = "also check the iPad";
-  const rows = list(page, who).locator(".queued-message.pane").filter({ hasText: words });
+  // A card of its own, or a line of the one card his stack as (#3339).
+  const rows = list(page, who).locator(":is(.queued-message.pane, .queued-message.line)").filter({ hasText: words });
   await boxField(page, who).fill(words);
   await boxSend(page, who).click();
   await expect.poll(() => posted.length).toBe(1);
@@ -2052,8 +2057,9 @@ test("a queued withdrawal names the row he picked, not just its words", async ({
     { id: "a2", kind: "message", task_id: "cg-pi", text: "same words", status: "queued", message: "", awaiting: "" }];
   await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: queue });
 
-  // Act: he withdraws the second of the two equal messages.
-  const rows = page.locator(".queued-message.pane").filter({ hasText: "same words" });
+  // Act: he withdraws the second of the two equal messages, each a line of
+  // the one card the three stack as (#3339).
+  const rows = page.locator(".queued-message.line").filter({ hasText: "same words" });
   await expect(rows).toHaveCount(2);
   const withdraw = rows.nth(1).getByRole("button", { name: "Cancel" });
   await withdraw.focus();

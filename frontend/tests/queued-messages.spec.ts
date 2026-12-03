@@ -802,7 +802,8 @@ test("Up in the empty box takes the newest queued message back into the box, its
     return route.fulfill({ status: 202, json: { status: "succeeded" } });
   });
   await openGoblin(page);
-  await expect(entry(page)).toHaveCount(2);
+  // His two wait as the lines of one card (#3339).
+  await expect(page.locator(".queued-stack .queued-message.line")).toHaveCount(2);
 
   // Act
   await field(page).focus();
@@ -1191,4 +1192,150 @@ test("a queued message stays at the chat's end, right above the box, with its th
   });
   expect(gap).toBeGreaterThanOrEqual(0);
   expect(gap).toBeLessThan(48);
+});
+
+// The Overlord, 2026-12-03, of his messages queued to one goblin: "claud
+// stacks them all together as one card... if you look with one send now all
+// grouped" (#3339). Two or more of his are one card where his first was, a
+// line each in the order he sent them with its own Edit and Cancel, and one
+// Send now with the clock and Queued at its corner, which sends them all as
+// one message (the CEO, 2026-12-03). A command, which its harness runs on its
+// own, and a line the CEO sent keep cards of their own.
+test.describe("his queued messages to one session as one card", () => {
+  const LINES = ["also check the iPad", "merge main first", "then rerun the phone tests"];
+  const three = (fields: Record<string, unknown> = {}) => LINES.map((text, at) => queued({ id: "q" + (at + 1), text, created_at: `2026-10-22T09:0${at}:00Z`, updated_at: `2026-10-22T09:0${at}:00Z`, ...fields }));
+  const READY = { can_send_now: true, send_now_why: "" };
+  const stack = (page: Page) => page.locator(".queued-stack");
+
+  async function openStack(page: Page, actions: object[], waiting: object[] = []) {
+    const posts: { kind: string; target: string; with: string[] }[] = [];
+    const relay = await open(page, snapshot({ actions }));
+    await page.route("**/api/actions", (route) => {
+      const body = route.request().postDataJSON() as { kind: string; target?: string; with?: string[] };
+      posts.push({ kind: body.kind, target: body.target ?? "", with: body.with ?? [] });
+      return route.fulfill({ status: 202, json: { status: "ok" } });
+    });
+    await openGoblin(page);
+    relay.say({ type: "screen", asking: false, open: false, working: true });
+    if (waiting.length) await page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "page", data } })), { ...PAGE, waiting });
+    return posts;
+  }
+
+  for (const width of [375, 768, 1440]) {
+    test(`at ${width} wide, three of his queued messages are one card, a line each in order with its Edit and Cancel, and one Send now with the clock and Queued at its corner`, async ({ page }, testInfo) => {
+      // Arrange
+      await page.setViewportSize({ width, height: 844 });
+
+      // Act
+      await openStack(page, three(READY));
+
+      // Assert
+      await expect(stack(page)).toHaveCount(1);
+      await expect(entry(page)).toHaveCount(0);
+      await expect(stack(page).locator(".queued-bubble")).toHaveText(LINES);
+      for (const line of await stack(page).locator(".queued-message.line").all()) {
+        for (const name of ["Edit", "Cancel"]) await expect(line.getByRole("button", { name, exact: true })).toBeVisible();
+        await expect(line.getByRole("button", { name: "Send now", exact: true })).toHaveCount(0);
+        expect(Number(await line.locator(".queued-bubble").evaluate((element) => getComputedStyle(element).opacity))).toBeLessThan(1);
+      }
+      await expect(stack(page).getByRole("button", { name: "Send now", exact: true })).toHaveCount(1);
+      const state = stack(page).locator(".queued-state");
+      await expect(state).toHaveText(WAITING);
+      await expect(state.locator("svg.icon")).toBeVisible();
+      const [card, corner] = await Promise.all([stack(page).locator(".queued-lines").boundingBox(), state.boundingBox()]);
+      expect(card && corner && card.y + card.height <= corner.y + 1, "its state under the card").toBe(true);
+      expect(card && corner && Math.abs(card.x + card.width - (corner.x + corner.width)) <= 1, "its state at the card's corner").toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      const shot = testInfo.outputPath(`queued-stack-${width}.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`queued-stack-${width}`, { path: shot, contentType: "image/png" });
+    });
+  }
+
+  test("the card's one Send now asks once, however often he presses it, for its messages to go as one from the first, and the card reads Sending", async ({ page }) => {
+    // Arrange
+    const posts = await openStack(page, three(READY));
+    const sendNow = stack(page).getByRole("button", { name: "Send now", exact: true });
+
+    // Act
+    await sendNow.click();
+    await sendNow.dblclick({ force: true });
+
+    // Assert
+    await expect.poll(() => posts).toEqual([{ kind: "message_now", target: "q1", with: ["q2", "q3"] }]);
+    await expect(stack(page).locator(".queued-state")).toHaveText("Sending");
+    await expect(sendNow).toBeDisabled();
+    for (const line of await stack(page).locator(".queued-bubble").all()) expect(Number(await line.evaluate((element) => getComputedStyle(element).opacity))).toBe(1);
+  });
+
+  test("each line's Edit and Cancel act on its own message alone, and the one left is a card of its own as before", async ({ page }) => {
+    // Arrange
+    const actions = three(READY);
+    const posts = await openStack(page, actions);
+    const line = (text: string) => stack(page).locator(".queued-message.line").filter({ hasText: text });
+
+    // Act
+    await line(LINES[1]).getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(field(page)).toHaveValue(LINES[1]);
+    await line(LINES[2]).getByRole("button", { name: "Cancel", exact: true }).click();
+
+    // Assert
+    await expect.poll(() => posts).toEqual([{ kind: "message_withdraw", target: "q2", with: [] }, { kind: "message_withdraw", target: "q3", with: [] }]);
+    await expect(stack(page).locator(".queued-bubble")).toHaveText(LINES.slice(0, 2));
+
+    // Act: the board holds the first alone.
+    await page.evaluate((next) => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next })), snapshot({ revision: 2, actions: actions.slice(0, 1) }));
+
+    // Assert
+    await expect(stack(page)).toHaveCount(0);
+    await expect(entry(page).locator(".queued-bubble")).toHaveText(LINES[0]);
+    for (const name of ["Send now", "Edit", "Cancel"]) await expect(entry(page).getByRole("button", { name, exact: true })).toBeVisible();
+    await expect(entry(page).locator(".queued-state")).toHaveText(WAITING);
+  });
+
+  test("a command among his messages and a line the CEO sent keep cards of their own, and his card stands where his first message was", async ({ page }) => {
+    // Arrange
+    const [first, , last] = three(READY);
+
+    // Act
+    await openStack(page, [first, queued({ id: "c1", text: "/compact", created_at: "2026-10-22T09:01:30Z", ...READY }), last], [{ id: "w1", at: SINCE, source: "ceo", text: "rebase onto main first" }]);
+
+    // Assert
+    await expect(stack(page).locator(".queued-bubble")).toHaveText([LINES[0], LINES[2]]);
+    await expect(entry(page)).toHaveText([/rebase onto main first/, /\/compact/]);
+    expect(await log(page).locator(".conversation-items > :is([data-queued], .queued-stack)").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-queued") ?? row.className))).toEqual(["w1", "queued-stack", "c1"]);
+  });
+
+  for (const { name, actions, waiting, target, word, isDimmed } of [
+    {
+      name: "one its harness holds and one the board holds go from the board's",
+      actions: [queued({ id: "h1", text: WORDS, status: "running", ...READY, message: HELD_WHY, awaiting: HELD, created_at: SINCE, updated_at: "2026-10-22T09:01:01Z" }), queued({ id: "q2", text: LINES[1], created_at: "2026-10-22T09:02:00Z", ...READY })],
+      waiting: [{ id: "w1", at: SINCE, source: "overlord", text: WORDS, action: "h1" }], target: "q2", word: "Sending", isDimmed: [false, false],
+    },
+    {
+      name: "two its harness holds go from the first, by its harness's own key",
+      actions: [queued({ id: "h1", text: WORDS, status: "running", ...READY, message: HELD_WHY, awaiting: HELD, created_at: SINCE, updated_at: "2026-10-22T09:01:01Z" }), queued({ id: "h2", text: LINES[1], status: "running", ...READY, message: HELD_WHY, awaiting: HELD, created_at: "2026-10-22T09:02:00Z", updated_at: "2026-10-22T09:02:01Z" })],
+      waiting: [{ id: "w1", at: SINCE, source: "overlord", text: WORDS, action: "h1" }, { id: "w2", at: "2026-10-22T09:02:00Z", source: "overlord", text: LINES[1], action: "h2" }], target: "h1", word: "Sending", isDimmed: [false, false],
+    },
+    {
+      // The board's own waits on its gate, which its harness's key does not.
+      name: "one its harness holds goes by its harness's own key while the board cannot send its own now",
+      actions: [queued({ id: "h1", text: WORDS, status: "running", ...READY, message: HELD_WHY, awaiting: HELD, created_at: SINCE, updated_at: "2026-10-22T09:01:01Z" }), queued({ id: "q2", text: LINES[1], created_at: "2026-10-22T09:02:00Z" })],
+      waiting: [{ id: "w1", at: SINCE, source: "overlord", text: WORDS, action: "h1" }], target: "h1", word: WAITING, isDimmed: [false, true],
+    },
+  ]) {
+    test(`his messages ${name}, as one card`, async ({ page }) => {
+      // Arrange
+      const posts = await openStack(page, actions, waiting);
+      await expect(stack(page).locator(".queued-bubble")).toHaveText([WORDS, LINES[1]]);
+
+      // Act
+      await stack(page).getByRole("button", { name: "Send now", exact: true }).click();
+
+      // Assert
+      await expect.poll(() => posts).toEqual([{ kind: "message_now", target, with: [] }]);
+      await expect(stack(page).locator(".queued-bubble")).toHaveClass(isDimmed.map((isLineDimmed) => isLineDimmed ? /\bwaiting\b/ : /^(?!.*\bwaiting\b)/));
+      await expect(stack(page).locator(".queued-state")).toHaveText(word);
+    });
+  }
 });

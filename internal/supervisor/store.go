@@ -723,8 +723,15 @@ func (s *Store) awaitTries(ctx context.Context, isNamed func(Action) bool) bool 
 
 // SendQueuedMessageNow clears a queued message's wait so the worker types it
 // at its next safe moment, and refuses when its own reason says typing now
-// would break a gate or has nowhere to go.
-func (s *Store) SendQueuedMessageNow(id, task string) (Action, error) {
+// would break a gate or has nowhere to go. with names the messages the board
+// holds beside it that go with it as one (#3339): each still waiting on the
+// board for the same session, and no command, which its harness runs alone,
+// gives it its words, all in the order they were queued, a blank line between
+// them, as Claude Code takes the prompts its own queue holds, and leaves the
+// queue. They join only while the board holds the first of them, so one that
+// has left since, or was sent now and has gone, joins none. A refusal joins
+// none.
+func (s *Store) SendQueuedMessageNow(id, task string, with ...string) (Action, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A message that reads Not sent reached nobody, so its Send now puts it
@@ -732,6 +739,9 @@ func (s *Store) SendQueuedMessageNow(id, task string) (Action, error) {
 	if at := slices.IndexFunc(s.db.Actions, func(unsent Action) bool {
 		return unsent.ID == id && unsent.TaskID == task && isNotSent(unsent)
 	}); at >= 0 {
+		if len(with) > 0 {
+			return Action{}, errors.New("It reached nobody and reads Not sent, so none was sent now.")
+		}
 		a := &s.db.Actions[at]
 		a.Status, a.Message, a.IsSentNow, a.Awaiting, a.LeftTyped, a.UpdatedAt = "queued", "", true, nil, nil, time.Now().UTC()
 		if err := s.save(); err != nil {
@@ -744,7 +754,7 @@ func (s *Store) SendQueuedMessageNow(id, task string) (Action, error) {
 	// Overlord, 2026-10-28: "lack of indmepotent click on teh queue").
 	if at := slices.IndexFunc(s.db.Actions, func(sent Action) bool {
 		return sent.ID == id && sent.TaskID == task && sent.Kind == "message" && sent.IsSentNow
-	}); at >= 0 {
+	}); at >= 0 && len(with) == 0 {
 		return s.db.Actions[at], nil
 	}
 	a, err := s.queuedMessage(id, task)
@@ -758,16 +768,43 @@ func (s *Store) SendQueuedMessageNow(id, task string) (Action, error) {
 		}
 		return Action{}, errors.New(why)
 	}
+	if len(with) > 0 && isHarnessCommand(a.Text) {
+		return Action{}, errors.New("A command goes on its own, so it was not sent now with the messages beside it.")
+	}
+	isJoined := func(each Action) bool {
+		return each.ID != id && slices.Contains(with, each.ID) && each.Kind == "message" && each.TaskID == task && each.Status == "queued" && !isHarnessCommand(each.Text)
+	}
+	var words, joined []string
+	for _, each := range s.db.Actions {
+		if each.ID == id || isJoined(each) {
+			words = append(words, strings.TrimSpace(each.Text))
+		}
+		if isJoined(each) {
+			joined = append(joined, each.ID)
+		}
+	}
+	if len(joined) > 0 {
+		text := strings.Join(words, "\n\n")
+		if len(text) > messageTextLimit {
+			return Action{}, errors.New("Together they are longer than the 16,000 bytes the board takes in one go, so none was sent now.")
+		}
+		a.Text = text
+	}
 	delete(s.deferredUntil, a.ID)
 	a.IsSentNow = true
 	if a.IsSendNowSpent {
 		a.IsSendNowSpent, a.Message = false, "Queued. "+commandWaits+" "+commandSendsNow
 	}
 	a.UpdatedAt = time.Now().UTC()
+	sent := *a
+	for _, id := range joined {
+		delete(s.deferredUntil, id)
+	}
+	s.db.Actions = slices.DeleteFunc(s.db.Actions, isJoined)
 	if err := s.save(); err != nil {
 		return Action{}, err
 	}
-	return *a, nil
+	return sent, nil
 }
 
 // markTyped records, the moment its submit key went, that message id to task
@@ -900,6 +937,9 @@ func isClosedHistory(a Action) bool {
 	return a.Status == "succeeded" || a.Status == "failed" || a.Status == "uncertain" && a.Awaiting == nil
 }
 
+// messageTextLimit is the most text, in bytes, the board takes in one message.
+const messageTextLimit = 16000
+
 func (s *Store) queue(a Action) (Action, error) {
 	if existing, found, err := s.lookup(a); err != nil || found {
 		return existing, err
@@ -922,7 +962,7 @@ func (s *Store) queue(a Action) (Action, error) {
 	}
 	// The board shows each refusal to him as it is, so each names its limit
 	// (#2404).
-	if len(a.Text) > 16000 {
+	if len(a.Text) > messageTextLimit {
 		return Action{}, errors.New("Its text is longer than the 16,000 bytes the board takes in one go.")
 	}
 	if len(a.File) > 4096 {
