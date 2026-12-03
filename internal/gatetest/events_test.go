@@ -172,6 +172,76 @@ func TestEventsGivesEachPackageItsResult(t *testing.T) {
 	}
 }
 
+// A test go test -count=3 runs three times fails when any of its runs fails,
+// as go test then fails its package: a later run that passes does not undo
+// it. The result names the test once, the short output keeps what its failed
+// run wrote, and the run keeps no time for it.
+func TestEventsKeepATestFailedWhenAnyOfItsRepeatedRunsFailed(t *testing.T) {
+	for name, isFailedRun := range map[string][]bool{
+		"fails only on its second run": {false, true, false},
+		"fails on every run":           {true, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange: what go test -json -count=3 wrote for the test.
+			var stream strings.Builder
+			stream.WriteString(`{"Time":"2026-10-02T20:25:00Z","Action":"start","Package":"example.com/lab/a"}` + "\n")
+			for _, isFailed := range isFailedRun {
+				stream.WriteString(`{"Time":"2026-10-02T20:25:01Z","Action":"run","Package":"example.com/lab/a","Test":"TestFlaky"}` + "\n" +
+					`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Test":"TestFlaky","Output":"=== RUN   TestFlaky\n"}` + "\n")
+				if isFailed {
+					stream.WriteString(`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Test":"TestFlaky","Output":"    a_test.go:10: fails on this run\n"}` + "\n" +
+						`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Test":"TestFlaky","Output":"--- FAIL: TestFlaky (0.00s)\n"}` + "\n" +
+						`{"Time":"2026-10-02T20:25:01Z","Action":"fail","Package":"example.com/lab/a","Test":"TestFlaky","Elapsed":0.01}` + "\n")
+				} else {
+					stream.WriteString(`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Test":"TestFlaky","Output":"--- PASS: TestFlaky (0.00s)\n"}` + "\n" +
+						`{"Time":"2026-10-02T20:25:01Z","Action":"pass","Package":"example.com/lab/a","Test":"TestFlaky","Elapsed":0.01}` + "\n")
+				}
+			}
+			stream.WriteString(`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Output":"FAIL\n"}` + "\n" +
+				`{"Time":"2026-10-02T20:25:01Z","Action":"output","Package":"example.com/lab/a","Output":"FAIL\texample.com/lab/a\t0.095s\n"}` + "\n" +
+				`{"Time":"2026-10-02T20:25:01Z","Action":"fail","Package":"example.com/lab/a","Elapsed":0.095}` + "\n")
+
+			// Act
+			events, short, _ := read(t, stream.String())
+
+			// Assert
+			results := events.Results()
+			if len(results) != 1 || results[0].Status != "failed" || results[0].Tests != 3 || !slices.Equal(results[0].Failed, []string{"TestFlaky"}) || len(results[0].Unfinished) != 0 {
+				t.Errorf("results = %+v, want example.com/lab/a failed with TestFlaky failed once, of 3 test runs", results)
+			}
+			if want := "    a_test.go:10: fails on this run\n--- FAIL: TestFlaky (0.00s)\n"; !strings.Contains(short, want) {
+				t.Errorf("the short output is\n%s\nwant it to keep what the failed run wrote:\n%s", short, want)
+			}
+			if times := events.Times(); len(times) != 0 {
+				t.Errorf("Times = %v, want none for a test that failed", times)
+			}
+		})
+	}
+}
+
+// A test running again under -count after a run of it failed is running.
+func TestEventsSaysATestRunningAgainAfterItFailedIsRunning(t *testing.T) {
+	// Arrange
+	events := NewEvents(io.Discard, io.Discard)
+	stream := `{"Time":"2026-10-02T20:25:00Z","Action":"start","Package":"example.com/lab/a"}
+{"Time":"2026-10-02T20:25:01Z","Action":"run","Package":"example.com/lab/a","Test":"TestFlaky"}
+{"Time":"2026-10-02T20:25:01Z","Action":"fail","Package":"example.com/lab/a","Test":"TestFlaky","Elapsed":0.01}
+{"Time":"2026-10-02T20:25:02Z","Action":"run","Package":"example.com/lab/a","Test":"TestFlaky"}
+`
+
+	// Act
+	if _, err := events.Write([]byte(stream)); err != nil {
+		t.Fatal(err)
+	}
+	running, _, _ := events.Progress()
+
+	// Assert
+	since := time.Date(2026, 10, 2, 20, 25, 2, 0, time.UTC)
+	if len(running) != 1 || running[0].Test != "TestFlaky" || !running[0].Since.Equal(since) {
+		t.Errorf("running = %+v, want TestFlaky running since its second run started at %s", running, since)
+	}
+}
+
 // A package whose tests were still running when the stream ended, because
 // the run was stopped or the test binary died, did not pass: its result names
 // the tests that never finished, and the short output keeps what they wrote.
