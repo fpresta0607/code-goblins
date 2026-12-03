@@ -7,7 +7,7 @@ For a repository other people work in, add a `## Ticket` section: two or three p
 It is the only text of the brief its ticket carries, and the ticket also names the brief's repository paths as its area.
 To have the task take up existing issues of that repository rather than open a new one, list each in the Task as a line that opens with its number, as in `- #1343 Project Home reads an unfinished search as a miss`, or name it by its link or as "issue #N": the task claims every one GitHub says is an open issue and closes each on the merge, and a listed number that is a pull request or a closed issue is passed over.
 Under Authentication, name the services whose credentials the task needs on the `credentials:` line, by their names in the project's manifest, or leave it at `none`: the task's terminal carries those and no other ([Credentials by need](authentication-credentials.md#credentials-by-need)).
-On the `mcp:` line beside it, name the MCP servers the task needs among those whose entry in the project's `.mcp.json` holds a value, or leave it at `none`.
+On the `mcp:` line beside it, name the MCP servers the task needs among those whose entry in the project's `.mcp.json` holds a value, and any plugin's browser sign-in connector by its `plugin:<plugin>:<server>` name ([Credentials by need](authentication-credentials.md#credentials-by-need)), or leave it at `none`.
 
 **Authenticate it.**
 `goblins auth <name|path> --fix` adopts what the machine already has and hands you one consolidated sign-in request for anything genuinely missing, so a goblin never stalls on an auth prompt mid-task.
