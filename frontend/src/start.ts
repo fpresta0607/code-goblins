@@ -183,9 +183,10 @@ export function coreCount(cores: number): string {
   return `${shown} ${shown === 1 ? "core" : "cores"}`;
 }
 
-// The CPU meter's reading: the counted cores free, out of how many there are.
+// The CPU meter's reading: the counted cores free, out of how many there are,
+// with performance cores short as P-cores so the line fits a phone's width.
 export function freeCores(processors: Processors): string {
-  return `${freeCoreCount(processors.free, processors.performance_cores)} of ${processors.performance_cores} ${countedCores(processors)}`;
+  return `${freeCoreCount(processors.free, processors.performance_cores)} of ${processors.performance_cores} ${processors.efficiency_cores > 0 ? "P-cores" : "cores"}`;
 }
 
 // The CPU meter under the disk meter: under the mark the supervisor starts

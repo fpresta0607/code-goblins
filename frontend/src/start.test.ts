@@ -445,12 +445,12 @@ test("a snapshot carries the disk reading, and none when the board cannot read i
 const processors = (free: number, changes: Partial<Processors> = {}): Processors => ({ performance_cores: 6, efficiency_cores: 4, free, efficiency_free: 0, next: 0.25, busiest: [{ name: "WmiPrvSE", cores: 1.3 }, { name: "MsMpEng", cores: 0.85 }], ...changes });
 
 test("the CPU meter reads the free cores it counts, rounded down, and a core count reads as a person counts", () => {
-  assert.equal(freeCores(processors(0.55)), "3.3 of 6 performance cores");
-  assert.equal(freeCores(processors(0.2499)), "1.4 of 6 performance cores", "cores just under the mark never read as the mark");
-  assert.equal(freeCores(processors(0.24999999999)), "1.4 of 6 performance cores", "nor do cores a hair under it");
+  assert.equal(freeCores(processors(0.55)), "3.3 of 6 P-cores");
+  assert.equal(freeCores(processors(0.2499)), "1.4 of 6 P-cores", "cores just under the mark never read as the mark");
+  assert.equal(freeCores(processors(0.24999999999)), "1.4 of 6 P-cores", "nor do cores a hair under it");
   assert.equal(freeCores(processors(0.57, { performance_cores: 10, efficiency_cores: 0 })), "5.7 of 10 cores");
-  assert.equal(freeCores(processors(1)), "6 of 6 performance cores");
-  assert.equal(freeCores(processors(-0.1)), "0 of 6 performance cores");
+  assert.equal(freeCores(processors(1)), "6 of 6 P-cores");
+  assert.equal(freeCores(processors(-0.1)), "0 of 6 P-cores");
   for (const [cores, shown] of [[1, "1 core"], [2.5, "2.5 cores"], [0.25, "0.3 cores"], [3, "3 cores"], [0.04, "0 cores"]] as const) assert.equal(coreCount(cores), shown, `${cores} cores`);
 });
 

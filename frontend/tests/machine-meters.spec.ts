@@ -101,7 +101,7 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
         // Assert
         expect(measured).toEqual(clean);
         const cpu = column.getByRole("group", { name: "CPU" }), graphics = column.getByRole("group", { name: "GPU" });
-        await expect(cpu.locator(".memory-line")).toHaveText(`CPU free${state === "roomy" ? "3.3" : "0.4"} of 6 performance cores`);
+        await expect(cpu.locator(".memory-line")).toHaveText(`CPU free${state === "roomy" ? "3.3" : "0.4"} of 6 P-cores`);
         await expect(cpu.locator(".memory-fill")).toHaveClass(new RegExp(state === "roomy" ? "ready" : "waiting"));
         await expect(cpu.locator(".memory-mark")).toHaveCount(1);
         await expect(cpu.locator(".memory-bar")).toHaveAttribute("data-tip", tips[state as keyof typeof states]);
