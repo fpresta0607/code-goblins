@@ -548,6 +548,14 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: provision worktree environment: %w", err))
 	}
+	connectors, err := s.planConnectors(ctx, req.Harness, req.Account, userEnv, need.MCPServers)
+	if err != nil {
+		return fail(result, fmt.Errorf("spawn: %w", err))
+	}
+	connectorConfig, err := writeConnectors(taskTmp, connectors)
+	if err != nil {
+		return fail(result, fmt.Errorf("spawn: %w", err))
+	}
 	codexServers, err := codexMCPServers(req.Harness)
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: %w", err))
@@ -569,6 +577,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		Effort:          req.Effort,
 		PiExtensionPath: piExtension,
 		MCPConfig:       provision.MCPConfig,
+		ConnectorConfig: connectorConfig,
 		Settings:        settings,
 		CodexMCPServers: codexServers,
 		CodexHooks:      codexHooks,
@@ -693,6 +702,9 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	}
 	if len(provision.MCPHeld) > 0 {
 		result.Output += "\n" + mcpHeldLine(req.ID, provision.MCPHeld)
+	}
+	for _, line := range connectors.lines(req.ID) {
+		result.Output += "\n" + line
 	}
 	if provision.MCPWorktreeOccupied {
 		result.Output += "\nmcp: the worktree already held a .mcp.json this spawn did not write, so it was left alone; a harness that reads its working directory sees that file, not the filtered configuration"
