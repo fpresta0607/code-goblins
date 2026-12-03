@@ -263,6 +263,7 @@ env:
     TestGateTurnExecutionLimitEndsAStalledCommand
     TestGateTurnRunsASandboxTasksTestStepInItsContainer
     TestHostCommandsTrustTheWalkASandboxRunEndedWith
+    TestKillRetiresATaskWhoseLifecycleRecordCannotBeRead
     TestKillStillArchivesThroughItsOwnCleanup
     TestNotifyCarriesACommandForTheOverlordToRun
     TestOpenCardPathOpensAPathNamedInAnotherCase
