@@ -52,7 +52,16 @@ type Policy struct {
 	Fallback Reviewer `json:"fallback,omitzero"`
 	AutoFix  AutoFix  `json:"auto_fix"`
 	Classes  Classes  `json:"classes"`
+	// Test, which only version 8 names and only as ChangedFilesTest, has the
+	// gate's Test step of a project whose record makes its hosted CI its test
+	// evidence run the changed-files check in a light turn. Left out, the
+	// step runs the project's local level, as it did before version 8, so
+	// taking the field out puts that step back alone.
+	Test string `json:"test,omitempty"`
 }
+
+// ChangedFilesTest is the one value of Policy.Test.
+const ChangedFilesTest = "changed"
 
 // Selection freezes the whole approved policy plus the chosen class at spawn.
 // Editing the source later cannot silently change a running task's budget.
@@ -111,7 +120,7 @@ func (p Policy) Validate() error {
 		if p.Primary != (Reviewer{"codex", "gpt-6.1-sol", "xhigh"}) || p.Fallback != (Reviewer{Harness: "claude"}) || p.Reviewer != (Reviewer{}) || p.Fixer != (Reviewer{}) {
 			return errors.New("pipeline: every role runs Codex gpt-6.1-sol xhigh first and Claude next, so no role names a profile of its own")
 		}
-	case 6, 7:
+	case 6, 7, 8:
 		if p.Primary != (Reviewer{}) || p.Reviewer != (Reviewer{}) || p.Fixer != (Reviewer{}) {
 			return errors.New("pipeline: from version 6 a gate runs on its task's own harness, so the policy names no primary, reviewer or fixer")
 		}
@@ -121,7 +130,10 @@ func (p Policy) Validate() error {
 			}
 		}
 	default:
-		return errors.New("pipeline: policy version must be 1, 2, 3, 4, 5, 6 or 7")
+		return errors.New("pipeline: policy version must be 1, 2, 3, 4, 5, 6, 7 or 8")
+	}
+	if p.Test != "" && (p.Version < 8 || p.Test != ChangedFilesTest) {
+		return fmt.Errorf("pipeline: only a policy from version 8 names test, and only as %q", ChangedFilesTest)
 	}
 	// From version 7 the gate only checks: a Test, Lint or CI failure goes
 	// back to the goblin that owns the branch, and only a rebase keeps its
@@ -147,6 +159,12 @@ func ValidClass(class string) bool {
 // gate repairs none.
 func (p Policy) HandsBack(step string) bool {
 	return p.Version >= 7 && (step == "test" || step == "lint" || step == "ci")
+}
+
+// IsChangedFilesTest reports whether the gate's Test step of a project whose
+// hosted CI is its test evidence runs only the changed-files check.
+func (p Policy) IsChangedFilesTest() bool {
+	return p.Test == ChangedFilesTest
 }
 
 func (p Policy) Select(class string) (Selection, error) {
@@ -192,7 +210,8 @@ func MigrateSelection(old Selection, current Policy) (Selection, error) {
 		return old, nil
 	}
 	// Two policies of one version differ only from version 6, in the fallback
-	// the operator names, which a task takes as it takes a newer version.
+	// the operator names, and from version 8 in its test, which a task takes
+	// as it takes a newer version.
 	if old.Policy.Version == current.Version && current.Version < 6 {
 		return Selection{}, errors.New("pipeline: policy migration requires a newer approved version")
 	}
@@ -256,6 +275,9 @@ func (s Selection) Instruction(id, path string) string {
 	}
 	if s.Policy.Version >= 7 {
 		roles += fmt.Sprintf(" The gate repairs no Test, Lint or CI failure: while its run waits at one, goblins pipeline run returns it to you with its findings and log. Fix exactly those findings in one commit on the run's head, changing only files your branch changes or the failure names, then submit it with goblins pipeline validate-authored %s --run <run> --findings <ids>, or for CI with goblins pipeline handback %s --run <run>. A test command given no turn, a run already stopped and any wider correction stay the CEO's.", id, id)
+	}
+	if s.Policy.IsChangedFilesTest() {
+		roles += " For a project whose hosted CI is its test evidence, the gate's Test step runs only the changed-files check in a light turn: go vet of the packages your change touches, each test you added or edited run 3 times, and the policy's guards; CI tests every package before the merge."
 	}
 	return fmt.Sprintf(" Pipeline policy: read %s. Class %s permits %d review repair cycles, then unresolved. Write the run's intent to a file and use goblins pipeline run %s --intent-file <file>, never the intent on a command line, and goblins pipeline respond %s for gate decisions. Never use --yes, skip a gate, or bypass an exhausted budget with native AXI. %s Shared config changes require an explicit idle config-apply; spawn never changes it.", path, s.Class, s.ReviewCycles, id, id, roles)
 }
