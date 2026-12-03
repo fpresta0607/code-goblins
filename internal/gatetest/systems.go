@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
 // systems is how each system's build treats one package, its tests
@@ -69,7 +71,7 @@ func readSystems(root, dir string, skips []string) systems {
 		if !isLinux {
 			continue
 		}
-		source, err := os.ReadFile(filepath.Join(folder, name))
+		source, err := fsx.ReadFile(filepath.Join(folder, name))
 		if err != nil {
 			return apart
 		}
