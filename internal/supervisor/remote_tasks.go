@@ -16,37 +16,40 @@ import (
 // remoteTask is what a machine that works for another board tells that
 // board of a task it started for it: how the task stands as the machine's
 // own board reads it, with nothing that names the machine's files,
-// terminals or sessions, and its words redacted.
+// terminals or sessions, and its words redacted, and the cards it raised.
 type remoteTask struct {
-	GoblinName  string    `json:"goblin_name,omitempty"`
-	GoblinTitle string    `json:"goblin_title,omitempty"`
-	Harness     string    `json:"harness,omitempty"`
-	Model       string    `json:"model,omitempty"`
-	Effort      string    `json:"effort,omitempty"`
-	Mode        string    `json:"mode,omitempty"`
-	Branch      string    `json:"branch,omitempty"`
-	Phase       string    `json:"phase"`
-	Reason      string    `json:"reason,omitempty"`
-	WaitingOn   string    `json:"waiting_on,omitempty"`
-	Activity    string    `json:"activity,omitempty"`
-	Report      string    `json:"report,omitempty"`
-	LastReport  string    `json:"last_report,omitempty"`
-	ClosedIssue string    `json:"closed_issue,omitempty"`
-	ReportedAt  time.Time `json:"reported_at,omitzero"`
-	RetiredAt   time.Time `json:"retired_at,omitzero"`
-	PR          string    `json:"pr,omitempty"`
-	Verified    bool      `json:"verified,omitempty"`
-	At          time.Time `json:"at,omitzero"`
+	GoblinName  string     `json:"goblin_name,omitempty"`
+	GoblinTitle string     `json:"goblin_title,omitempty"`
+	Harness     string     `json:"harness,omitempty"`
+	Model       string     `json:"model,omitempty"`
+	Effort      string     `json:"effort,omitempty"`
+	Mode        string     `json:"mode,omitempty"`
+	Branch      string     `json:"branch,omitempty"`
+	Phase       string     `json:"phase"`
+	Reason      string     `json:"reason,omitempty"`
+	WaitingOn   string     `json:"waiting_on,omitempty"`
+	Activity    string     `json:"activity,omitempty"`
+	Report      string     `json:"report,omitempty"`
+	LastReport  string     `json:"last_report,omitempty"`
+	ClosedIssue string     `json:"closed_issue,omitempty"`
+	ReportedAt  time.Time  `json:"reported_at,omitzero"`
+	RetiredAt   time.Time  `json:"retired_at,omitzero"`
+	PR          string     `json:"pr,omitempty"`
+	Verified    bool       `json:"verified,omitempty"`
+	At          time.Time  `json:"at,omitzero"`
+	Questions   []Question `json:"questions,omitempty"`
+	Reviews     []Review   `json:"reviews,omitempty"`
 }
 
 // RemoteReports says, for each task that this home started for the board
 // it works for, placed at the time given, how it stands as this home's
-// board reads it: its row while its record is here, and once cleanup
-// retired it, that it finished, with its row in Completed of that
-// placement. A task whose record is here with no row yet is left out, and
-// so is one whose record is gone with no row in Completed until this home
-// rebuilt Completed since it first found the record gone: then it only
-// says the task finished.
+// board reads it, with the cards it raised here, as many as one report
+// holds: its row while its record is here, and once cleanup retired it,
+// that it finished, with its row in Completed of that placement. A task
+// whose record is here with no row yet is left out, and so is one whose
+// record is gone with no row in Completed until this home rebuilt
+// Completed since it first found the record gone: then it only says the
+// task finished.
 func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetlink.Report, error) {
 	goneSince := map[string]uint64{}
 	for id := range started {
@@ -74,6 +77,7 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 	if err != nil {
 		return nil, err
 	}
+	items := boardItems(s.Store.Snapshot())
 	reports := map[string]fleetlink.Report{}
 	for id, placedAt := range started {
 		since, isFinished := goneSince[id]
@@ -93,12 +97,29 @@ func (s *Service) RemoteReports(started map[string]time.Time) (map[string]fleetl
 			continue
 		}
 		task := snapshot.Tasks[at]
-		data, err := json.Marshal(remoteTask{
+		row := remoteTask{
 			GoblinName: task.GoblinName, GoblinTitle: redact(bounded(task.GoblinTitle, 200)), Harness: task.Harness, Model: task.Model, Effort: task.Effort, Mode: task.Mode, Branch: redact(bounded(task.Branch, 250)),
 			Phase: task.Phase, Reason: redact(bounded(task.Reason, 1000)), WaitingOn: redact(bounded(task.WaitingOn, 200)),
 			Activity: redact(bounded(task.Activity, 2000)), Report: task.Report, LastReport: redact(bounded(task.LastReport, 2000)), ClosedIssue: redact(bounded(task.ClosedIssue, 200)),
 			ReportedAt: task.ReportedAt, RetiredAt: task.RetiredAt, PR: task.PR, Verified: task.Verified, At: task.At,
-		})
+		}
+		row.Questions, row.Reviews = s.tasksCards(id, items)
+		data, err := json.Marshal(row)
+		// The oldest closed card of either list goes first, and an open one
+		// only once no closed card is left, so the report fits.
+		for err == nil && len(data) > fleetlink.MaxReport && len(row.Questions)+len(row.Reviews) > 0 {
+			isQuestionDropped := len(row.Reviews) == 0
+			if len(row.Questions) > 0 && len(row.Reviews) > 0 {
+				q, r := row.Questions[len(row.Questions)-1], row.Reviews[len(row.Reviews)-1]
+				isQuestionDropped = cmp.Or(compareOpen(r.isOpen(), q.isOpen()), q.CreatedAt.Compare(r.CreatedAt)) <= 0
+			}
+			if isQuestionDropped {
+				row.Questions = row.Questions[:len(row.Questions)-1]
+			} else {
+				row.Reviews = row.Reviews[:len(row.Reviews)-1]
+			}
+			data, err = json.Marshal(row)
+		}
 		if err != nil {
 			return nil, err
 		}
