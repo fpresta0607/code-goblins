@@ -242,7 +242,11 @@ func (service Service) Run(ctx context.Context, request Request) (result state.L
 	if handedOver != nil {
 		result.Problems = append(result.Problems, handedOver.Error())
 	}
-	if prior.Phase != "running" && (prior.Generation == meta.SpawnGen || prior.IsInterruptedResume(meta)) {
+	// A stop of a running goblin keeps the run its resume carried on from as
+	// well: while its worktree is gone or no longer a Git worktree, that run
+	// is the only way left to find its gate run, and a stop retires the task,
+	// so no resume ever takes it for its own (#2246).
+	if (prior.Phase != "running" || request.Action == "stop") && (prior.Generation == meta.SpawnGen || prior.IsInterruptedResume(meta)) {
 		result.GateRun, result.GateIntent, result.GateHead = prior.GateRun, prior.GateIntent, prior.GateHead
 	}
 	if request.Session != "" {

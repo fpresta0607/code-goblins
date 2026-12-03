@@ -33,10 +33,11 @@ func TestGeneratedVerificationLeavesAnOrdinaryBriefOrdinary(t *testing.T) {
 
 // A task that delivers without a gate checks its own change, as Infinitary's
 // workers do: the tests it touched, run by name, each edited test 3 times and
-// each new one seen failing without the change, its own audit for bugs, and
-// the docs in the same commit. A direct-PR task then opens its pull request
-// for GitHub's checks, and a local-only one, which no CI checks, runs the
-// project's own checks before it is landed locally.
+// each new one seen failing without the change, its own audit for bugs with the
+// self-review skill every harness reads, and the docs in the same commit. A
+// direct-PR task then opens its pull request for GitHub's checks, and a
+// local-only one, which no CI checks, runs the project's own checks before it
+// is landed locally.
 func TestUngatedVerificationIsTheWorkersOwnCheckAndNoGate(t *testing.T) {
 	for _, test := range []struct {
 		mode    string
@@ -51,12 +52,12 @@ func TestUngatedVerificationIsTheWorkersOwnCheckAndNoGate(t *testing.T) {
 			verification := BriefVerification("task", test.mode)
 
 			// Assert
-			for _, want := range append([]string{"default branch from origin", "Run by name the tests your change touches", "3 times in a row with no retry", "fail once against the code without your change", "audit it for bugs", "docs your change makes stale", "Start no gate run", "Keep every test that was there before your change", "never use --yes", "merge no pull request yourself"}, test.want...) {
+			for _, want := range append([]string{"default branch from origin", "Run by name the tests your change touches", "3 times in a row with no retry", "fail once against the code without your change", "audit it for bugs with the self-review skill", "docs your change makes stale", "Start no gate run", "Keep every test that was there before your change", "never use --yes", "merge no pull request yourself"}, test.want...) {
 				if !strings.Contains(verification, want) {
 					t.Errorf("verification lacks %q: %s", want, verification)
 				}
 			}
-			for _, notWant := range append([]string{"goblins pipeline run", "origin/main"}, test.notWant...) {
+			for _, notWant := range append([]string{"goblins pipeline run", "origin/main", "code-review skill"}, test.notWant...) {
 				if strings.Contains(verification, notWant) {
 					t.Errorf("verification names %q: %s", notWant, verification)
 				}
