@@ -223,6 +223,7 @@ func TestLatestReportSkipsCEOAuditLines(t *testing.T) {
 		"pipeline-policy-migrated: class=ordinary review_cycles=3 old=aaa new=bbb",
 		"overlap-accepted: it only adds a log line (PR #412 by ana-teammate changes tasks/billing_sync.py)",
 		`notify-handled: {"seq":7,"kind":"notify","key":"g1","detail":"failed: Which fix?"}`,
+		`pipeline-check-size: branch=feat/x run=01ABC size=light rule=docs why="it changes documentation alone"`,
 	} {
 		t.Run(audit, func(t *testing.T) {
 			dir := t.TempDir()
