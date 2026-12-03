@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fpresta0607/code-goblins/internal/cutover/oldrole"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -229,6 +230,38 @@ func TestAssignNamesTheSubjectOfRealBacklogTasks(t *testing.T) {
 			// Assert
 			if err != nil || pair.Title != tc.want {
 				t.Fatalf("pair = %+v, %v, want the title %q", pair, err, tc.want)
+			}
+		})
+	}
+}
+
+// The Overlord, 2026-12-03, of a title fitted from a root issue written before
+// the rename: "remeber its CEO not CFO fix anywhere ti still says CFO". The
+// role's old name, in any case, reads as the CEO, and words without it fit
+// the title they did before.
+func TestAssignReadsTheRolesOldNameAsTheCEO(t *testing.T) {
+	old := oldrole.Name
+	cases := []struct {
+		name string
+		work Work
+		want string
+	}{
+		{name: "lower case", work: Work{ID: "root-acme-7", Title: old + " pr merge refuses a stale head"}, want: "CEO Captain"},
+		{name: "upper case", work: Work{ID: "root-acme-7", Title: strings.ToUpper(old) + " pr merge refuses a stale head"}, want: "CEO Captain"},
+		{name: "mixed case", work: Work{ID: "root-acme-7", Title: strings.ToUpper(old[:1]) + old[1:] + " pr merge refuses a stale head"}, want: "CEO Captain"},
+		{name: "in the id", work: Work{ID: "acme-" + old + "-banner", Title: "Make it right"}, want: "CEO Captain"},
+		{name: "inside a joined word", work: Work{ID: "root-acme-7", Title: "pr " + old + "Chat refuses a stale head"}, want: "Head Herder"},
+		{name: "the new name", work: Work{ID: "root-acme-7", Title: "ceo pr merge refuses a stale head"}, want: "Merge Maestro"},
+		{name: "neither name", work: Work{ID: "root-acme-7", Title: "pr merge refuses a stale head"}, want: "Merge Maestro"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Act
+			pair, err := Assign(t.TempDir(), tc.work)
+
+			// Assert
+			if err != nil || pair.Title != tc.want || strings.Contains(strings.ToLower(pair.Title), old) {
+				t.Fatalf("pair = %+v, %v, want the title %q, which never says the old name", pair, err, tc.want)
 			}
 		})
 	}
