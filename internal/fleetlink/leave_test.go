@@ -60,6 +60,9 @@ func TestAddingAMachineKeepsTheAddressItWasAddedBy(t *testing.T) {
 	if record.Address != "you@"+deskHost {
 		t.Errorf("the desk's record keeps the address %q, want %q", record.Address, "you@"+deskHost)
 	}
+	if listed := f.machines(t); len(listed) != 1 || listed[0].Address != "you@"+deskHost {
+		t.Errorf("the board lists %+v, want the desk with the address it was added by", listed)
+	}
 }
 
 // The owner's word on 2026-12-03 (#3314): Leave on a machine's row stops

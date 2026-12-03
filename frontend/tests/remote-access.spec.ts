@@ -284,7 +284,7 @@ test("a board with no machine paired lists none", async ({ page }) => {
 // #3314: on this PC, Devices adds a machine of his by the address he signs
 // in to it with over SSH, with no visit there: Add runs goblins link add in
 // a terminal of its own under the list, never as a Command Center card.
-const ADD = { id: "machine-add-1", identity: "m".repeat(64), title: "Add desk to this board", shell: "powershell", command: "goblins link add", cwd: "C:\\home", machine_add: "you@desk.example.ts.net", created_at: "2026-12-03T12:00:00Z" };
+const ADD = { id: "machine-add-1", identity: "m".repeat(64), title: "Add desk to this board", shell: "powershell", command: "goblins link add", cwd: "C:\\home", for_machine: "you@desk.example.ts.net", created_at: "2026-12-03T12:00:00Z" };
 const HOST_KEY_CHANGED = "desk stops here: its SSH host key changed since this board pinned it. If you changed that key yourself, add it again with --new-host-key";
 
 // openAdd opens Devices on this PC with the board's Add played by answer,
@@ -377,6 +377,107 @@ test("a phone on the private board is offered no Add, since only this PC's SSH r
   // Assert
   await expect(panel.getByRole("switch", { name: "Tailscale", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Add a machine" })).toHaveCount(0);
+});
+
+// #3314: on this PC, Leave on the row of a machine added by its address
+// stops Code Goblins there, keeps it from starting again and unpairs it,
+// once he says yes: it runs goblins link leave in a terminal of its own
+// under the row, never as a Command Center card. A machine paired by a link
+// left the board no address to reach it by, so its row offers no Leave.
+const LEAVE = { ...ADD, id: "machine-leave-1", title: "Make desk leave this board", command: "goblins link leave", for_machine: "desk" };
+const ADDED_DESK = { name: "desk", state: "connected", goblins: 1, free_memory: 8 * 2 ** 30, address: "you@desk.example.ts.net" };
+const LINKED_SERVER = { name: "server", state: "out_of_reach", goblins: 0 };
+const NOT_LEFT = "desk did not leave and stays paired, and goblins link remove desk cuts it off from this board without it: ssh: connect to host desk.example.ts.net port 22: Connection timed out";
+
+// openLeave opens Devices on this PC with his desk, added by its address,
+// and his server, paired by a link, with the board's Leave played by
+// answer, which by default starts a run of its own for each press, the
+// first being LEAVE, and keeps each body Leave sends.
+async function openLeave(page: Page, answer: (count: number) => { status: number; json: unknown } = (count) => ({ status: 200, json: { run_id: "machine-leave-" + count } })) {
+  const opened = await open(page, ON, { workers: [ADDED_DESK, LINKED_SERVER] });
+  const leaves: unknown[] = [];
+  await page.route("**/api/link/leave", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["x-ceo-token"]).toBe("fixture");
+    leaves.push(route.request().postDataJSON());
+    return route.fulfill(answer(leaves.length));
+  });
+  await page.routeWebSocket("**/api/terminal/native?*", (socket) => {
+    socket.send(JSON.stringify({ type: "history", bytes: 0 }));
+    socket.send(Buffer.from("desk: Start at login is off, so Code Goblins does not start here again.\r\n"));
+  });
+  const rows = page.getByRole("region", { name: "Machines that work for this board" }).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  return { ...opened, leaves, desk: rows.nth(0), server: rows.nth(1) };
+}
+
+test("on this PC, Leave on a machine's row asks first, then makes it leave in its own terminal under the row", async ({ page }) => {
+  // Arrange
+  const { leaves, push, desk, server } = await openLeave(page);
+  await expect(server.getByRole("button", { name: "Leave", exact: true })).toHaveCount(0);
+
+  // Act: he presses Leave, then keeps the desk.
+  await desk.getByRole("button", { name: "Leave", exact: true }).click();
+  const ask = desk.getByRole("group", { name: "Make desk leave this board" });
+  await expect(ask).toContainText("does not start there again");
+  await ask.getByRole("button", { name: "Keep desk" }).click();
+
+  // Assert: nothing ran.
+  await expect(ask).toHaveCount(0);
+  expect(leaves).toEqual([]);
+
+  // Act: he presses Leave and says yes, and the supervisor starts its terminal.
+  await desk.getByRole("button", { name: "Leave", exact: true }).click();
+  await desk.getByRole("button", { name: "Leave desk" }).click();
+  await push({ revision: 2, runs: [{ ...LEAVE, state: "running", terminal: true }] });
+
+  // Assert: its terminal is under its row, and nothing waits on him.
+  await expect(desk.getByRole("region", { name: "Terminal of Make desk leave this board" })).toBeVisible();
+  await expect(desk.getByRole("button", { name: "Leave", exact: true })).toBeDisabled();
+  expect(leaves).toEqual([{ machine: "desk" }]);
+  await expect(page.locator(".run-card")).toHaveCount(0);
+});
+
+test("a leave that fails says why beside the machine's row, which offers Leave again", async ({ page }) => {
+  // Arrange
+  const { push, desk } = await openLeave(page);
+  await desk.getByRole("button", { name: "Leave", exact: true }).click();
+  await desk.getByRole("button", { name: "Leave desk" }).click();
+  await push({ revision: 2, runs: [{ ...LEAVE, state: "running", terminal: true }] });
+
+  // Act
+  await push({ revision: 3, runs: [{ ...LEAVE, state: "failed", terminal: false, exit_code: 1, output: NOT_LEFT }] });
+
+  // Assert
+  await expect(desk.locator(".notice")).toHaveText(/^Failed: desk did not leave and stays paired/);
+  await expect(desk.getByRole("alert")).toHaveCount(0);
+  await expect(desk.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
+  await expect(desk.getByRole("button", { name: "Leave", exact: true })).toBeEnabled();
+});
+
+test("a leave the board refuses says why and starts nothing", async ({ page }) => {
+  // Arrange
+  const refusal = "Another machine's run is under way: wait for it to end";
+  const { desk } = await openLeave(page, () => ({ status: 409, json: { error: refusal } }));
+
+  // Act
+  await desk.getByRole("button", { name: "Leave", exact: true }).click();
+  await desk.getByRole("button", { name: "Leave desk" }).click();
+
+  // Assert
+  await expect(desk.locator(".notice")).toHaveText(refusal);
+  await expect(desk.getByRole("alert")).toHaveCount(0);
+  await expect(desk.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
+});
+
+test("a phone on the private board is offered no Leave, since only this PC's SSH reaches a machine", async ({ page }) => {
+  // Act
+  await open(page, ON, { origin: URL, workers: [ADDED_DESK] });
+
+  // Assert
+  const desk = page.getByRole("region", { name: "Machines that work for this board" }).getByRole("listitem");
+  await expect(desk).toContainText("Connected");
+  await expect(desk.getByRole("button", { name: "Leave", exact: true })).toHaveCount(0);
 });
 
 test("settings that cannot be read leave the switch off with an amber mark that says so", async ({ page }) => {

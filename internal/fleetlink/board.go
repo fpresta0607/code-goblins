@@ -85,10 +85,12 @@ type Reading struct {
 }
 
 // MachineState is how a paired machine stands now: connected, while it beat
-// within reachFor, with its last reading, or out_of_reach.
+// within reachFor, with its last reading, or out_of_reach, and the address
+// it was added by, "" for one paired by a link.
 type MachineState struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Address string `json:"address,omitempty"`
 	Reading
 }
 
@@ -301,7 +303,11 @@ func (b *Board) Machines() ([]MachineState, error) {
 		if !isRecord || !validName(name) {
 			continue
 		}
-		state := MachineState{Name: name, State: "out_of_reach"}
+		record, err := b.machine(name)
+		if err != nil {
+			return nil, err
+		}
+		state := MachineState{Name: name, State: "out_of_reach", Address: record.Address}
 		data, err := fsx.ReadFile(filepath.Join(b.Dir, heardDir, name+".json"))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

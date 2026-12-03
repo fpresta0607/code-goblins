@@ -755,9 +755,9 @@ func waitingOnOverlord(d Database) []heldItem {
 	for _, r := range d.Runs {
 		// A run the board made itself, for a credential card's terminal, a
 		// connection's repair, a Remote access fix, a machine's add or
-		// billing consent, is ready only for the moment after his own click,
+		// leave, or billing consent, is ready only for the moment after his own click,
 		// and was never something that waited on him.
-		if r.State == "ready" && r.CredentialRequest == "" && r.ConnectionProject == "" && r.RemoteFix == "" && r.MachineAdd == "" && r.Billing == nil {
+		if r.State == "ready" && r.CredentialRequest == "" && r.ConnectionProject == "" && r.RemoteFix == "" && r.ForMachine == "" && r.Billing == nil {
 			items = append(items, heldItem{"run", r.ID, r.Task, r.Title, ""})
 		}
 	}

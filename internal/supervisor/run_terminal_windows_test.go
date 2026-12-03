@@ -281,7 +281,7 @@ func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 	store.mu.Lock()
 	store.db.Runs[1].CredentialRequest = "request-1"
 	store.db.Runs[2].RemoteFix = "tailscale"
-	store.db.Runs[3].MachineAdd = "you@desk.example.ts.net"
+	store.db.Runs[3].ForMachine = "you@desk.example.ts.net"
 	store.mu.Unlock()
 	pressRun(t, s, credential, "press-credential")
 	hostTerminal(t, runDir(h.State, credential), runTerminal)
@@ -302,7 +302,7 @@ func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 		"a command not running":  {query: "run=" + ready.ID + "&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"an unknown command":     {query: "run=missing-item-1&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"values through a proxy": {query: "run=" + credential.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Values are typed only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
-		"an add through a proxy": {query: "run=" + add.ID + "&token=instance", header: "Tailscale-User-Login", reason: "A machine is added only from the board's own page on this PC.", code: websocket.StatusPolicyViolation},
+		"an add through a proxy": {query: "run=" + add.ID + "&token=instance", header: "Tailscale-User-Login", reason: "A machine is added or made to leave only from the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 		"a fix through a proxy":  {query: "run=" + fix.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Remote access is mended only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 	} {
 		t.Run(name, func(t *testing.T) {

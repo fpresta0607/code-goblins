@@ -108,6 +108,12 @@ Settings lists each paired machine under Devices, below Remote access.
 It says Connected while the machine checked in within the last 35 seconds, with its goblins and free memory, and Out of reach otherwise.
 `goblins link remove <machine>` cuts a machine off.
 
+A machine added by its address can leave from here: press **Leave** on its row under Devices and say yes, or run `goblins link leave desk`.
+Leave stops Code Goblins there, saving each goblin's place, keeps it from starting there again, then drops the machine from this board.
+It runs in a terminal of its own under the row, and a refused or failed leave says why beside it for a moment, with the machine still paired.
+The board on this PC offers Leave, and a phone does not, since this PC's SSH reaches the machine.
+A machine paired by a link left the board no address, so run `goblins leave` there, then `goblins link remove <machine>` here.
+
 Each project runs on this PC unless you say otherwise.
 `goblins link runs-on <project> <machine>` runs its new tasks on that machine, and `automatic` on the machine with the most free memory, this PC or one in reach.
 `goblins spawn` then sends the task's brief to that machine and starts nothing here.

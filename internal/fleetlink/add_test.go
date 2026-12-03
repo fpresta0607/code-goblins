@@ -208,8 +208,8 @@ func TestAddingAWindowsMachinePutsThisBuildThereAndPairsItWithNoLinkToCarry(t *t
 	if !slices.Contains(said, "desk runs no Code Goblins, so this home's build goes there first.") {
 		t.Errorf("Add said %q, want it to say the desk runs no Code Goblins", said)
 	}
-	if listed := f.machines(t); !slices.Equal(listed, []MachineState{{Name: "desk", State: "out_of_reach"}}) {
-		t.Errorf("the board lists %+v, want the desk paired", listed)
+	if listed := f.machines(t); !slices.Equal(listed, []MachineState{{Name: "desk", State: "out_of_reach", Address: "you@" + deskHost}}) {
+		t.Errorf("the board lists %+v, want the desk paired at the address it was added by", listed)
 	}
 	if _, err := os.Stat(filepath.Join(desk.dir, boardFile)); err != nil {
 		t.Errorf("the desk keeps no board it works for: %v", err)

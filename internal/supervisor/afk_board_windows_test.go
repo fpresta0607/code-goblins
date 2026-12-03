@@ -620,7 +620,7 @@ func TestACommandTheBoardMadeItselfIsNotHeld(t *testing.T) {
 		case "remote-fix-tailscale":
 			store.db.Runs[i].RemoteFix = "tailscale"
 		case "machine-add-desk":
-			store.db.Runs[i].MachineAdd = "you@desk.example.ts.net"
+			store.db.Runs[i].ForMachine = "you@desk.example.ts.net"
 		}
 	}
 	err := store.save()

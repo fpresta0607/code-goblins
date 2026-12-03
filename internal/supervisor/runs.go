@@ -119,10 +119,11 @@ type Run struct {
 	// scrawl, whose mending command the Overlord ran from it: the setting
 	// draws its terminal, and it is never a Command Center item.
 	RemoteFix string `json:"remote_fix,omitempty"`
-	// MachineAdd is the address of the machine the Devices tab's Add adds,
-	// with goblins link add: the tab draws its terminal, and it is never a
-	// Command Center item.
-	MachineAdd string `json:"machine_add,omitempty"`
+	// ForMachine is the machine a Devices tab run acts on with goblins
+	// link: the address its Add adds, or the name of the machine its Leave
+	// makes leave. The tab draws its terminal, and it is never a Command
+	// Center item.
+	ForMachine string `json:"for_machine,omitempty"`
 	// CEOUnwoken is the oldest wake the supervisor could not type into the
 	// CEO, for the item that offers the Overlord its restart.
 	CEOUnwoken int `json:"ceo_unwoken,omitempty"`
