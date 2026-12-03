@@ -89,6 +89,7 @@ Nothing is rewritten in place, and no background process reads or rewrites memor
 When the home has a [startup catalog](../contract/memory.md#catalog-schema), the fact joins it as one cold fact routed to its repository and triggered by the lesson's words, so a CEO session's startup memory leaves it out and a retrieval for that repository carries it; an acceptance made while the catalog does not load, or one that would leave it unreadable, writes nothing.
 Two decisions made at once take turns, and one that waits 30 seconds for another decides nothing.
 Rejecting records the reason and writes no memory, and a lesson once decided is not decided again.
+A decision files its lesson, and any decided before decisions filed them, into `state/lessons/decided`, so `goblins drain` opens only the lessons still waiting.
 Recall has an accepted lesson within ten seconds, and the next context pack for its repository carries it.
 
 `goblins spawn` and a harness switch write `context-pack.md` beside the brief and tell the goblin to read it.

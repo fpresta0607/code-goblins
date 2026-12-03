@@ -33,6 +33,13 @@ const (
 
 const lessonsDir = "lessons"
 
+// decidedDir is the folder in lessonsDir that each decision files its lesson
+// into, so the folder the drain reads holds only the lessons still waiting:
+// on 2026-12-02 it held 1,553 lessons of which one waited, and a drain that
+// opened every one ran out its limit while an open on the system drive took
+// tens of milliseconds (#3217).
+const decidedDir = "decided"
+
 // lessonLockName is the lock in the home's state that every writer of the
 // memory catalog holds, as lockCatalog says. One decision on a lesson holds
 // it across its read, its check and its writes, so two at once take turns.
@@ -151,6 +158,10 @@ func lessonPath(stateDir, id string) string {
 	return filepath.Join(stateDir, lessonsDir, id+".json")
 }
 
+func decidedPath(stateDir, id string) string {
+	return filepath.Join(stateDir, lessonsDir, decidedDir, id+".json")
+}
+
 // ProposeLessons records each lesson as a candidate for the CEO. A lesson
 // already proposed, or already decided, is left as it is.
 func ProposeLessons(stateDir string, candidate LessonCandidate, lessons []ProposedLesson) ([]string, error) {
@@ -161,6 +172,11 @@ func ProposeLessons(stateDir string, candidate LessonCandidate, lessons []Propos
 		ids = append(ids, proposed.ID)
 		path := lessonPath(stateDir, proposed.ID)
 		if _, err := os.Stat(path); err == nil {
+			continue
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		if _, err := os.Stat(decidedPath(stateDir, proposed.ID)); err == nil {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
@@ -183,12 +199,15 @@ func writeCandidate(path string, candidate LessonCandidate) error {
 	return fsx.AtomicWriteFile(path, append(encoded, '\n'))
 }
 
-// ReadLesson reads one candidate by its id.
+// ReadLesson reads one candidate by its id, waiting or decided.
 func ReadLesson(stateDir, id string) (LessonCandidate, error) {
 	if !strings.HasPrefix(id, "lesson-") || strings.ContainsAny(id, `/\.`) {
 		return LessonCandidate{}, fmt.Errorf("%q is no lesson id; a lesson id reads lesson-<12 hex digits>", id)
 	}
 	content, err := fsx.ReadFile(lessonPath(stateDir, id))
+	if errors.Is(err, fs.ErrNotExist) {
+		content, err = fsx.ReadFile(decidedPath(stateDir, id))
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return LessonCandidate{}, fmt.Errorf("no lesson %s was proposed", id)
 	}
@@ -360,6 +379,9 @@ func AcceptLesson(dataDir, stateDir, id string, acceptance Acceptance) (name str
 		if err := writeCandidate(lessonPath(stateDir, id), candidate); err != nil {
 			return "", fmt.Errorf("fact %s was written, but the lesson's decision could not be recorded, so it still waits at the drain: %w", name, err)
 		}
+		if err := fileDecided(stateDir); err != nil {
+			return name, fmt.Errorf("lesson %s was accepted as fact %s, but decided lessons could not be filed out of the drain's folder, which reads them until a later decision files them: %w", id, name, err)
+		}
 		return name, nil
 	}
 }
@@ -396,7 +418,42 @@ func RejectLesson(stateDir, id, reason string, now time.Time) (err error) {
 		return errors.New("a rejection says why")
 	}
 	candidate.Decision, candidate.DecidedAt, candidate.Reason = LessonRejected, now.UTC(), strings.TrimSpace(reason)
-	return writeCandidate(lessonPath(stateDir, id), candidate)
+	if err := writeCandidate(lessonPath(stateDir, id), candidate); err != nil {
+		return err
+	}
+	if err := fileDecided(stateDir); err != nil {
+		return fmt.Errorf("lesson %s was rejected, but decided lessons could not be filed out of the drain's folder, which reads them until a later decision files them: %w", id, err)
+	}
+	return nil
+}
+
+// fileDecided moves every decided lesson in the drain's folder into
+// decidedDir: the one a decision just recorded, and any decided before
+// decisions filed them. A lesson that cannot be read stays, so the drain
+// names it. The caller holds the lessons' lock.
+func fileDecided(stateDir string) error {
+	paths, err := filepath.Glob(filepath.Join(stateDir, lessonsDir, "lesson-*.json"))
+	if err != nil {
+		return err
+	}
+	var problems error
+	for _, path := range paths {
+		content, err := fsx.ReadFile(path)
+		if err != nil {
+			problems = errors.Join(problems, err)
+			continue
+		}
+		var candidate LessonCandidate
+		if Decode(content, &candidate) != nil || candidate.Decision == "" {
+			continue
+		}
+		target := decidedPath(stateDir, strings.TrimSuffix(filepath.Base(path), ".json"))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		problems = errors.Join(problems, fsx.WaitOut(func() error { return os.Rename(path, target) }))
+	}
+	return problems
 }
 
 func undecided(stateDir, id string) (LessonCandidate, error) {
