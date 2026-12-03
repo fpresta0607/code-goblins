@@ -4,11 +4,13 @@ import { object, type Action, type Snapshot, type Task } from "./types";
 import { message, reportToCeo, request, useResource } from "./api";
 import { ComposerAttachments } from "./composer-attachments";
 import { ComposerBanner } from "./composer-banner";
+import type { Place } from "./connector-place";
 import { DictationButton } from "./dictation-button";
 import { parseEngineCatalog, useEngineCatalog, type EngineModel } from "./engine-catalog";
 import { CODEX_NOT_SENT, driveCodexPicker } from "./codex-picker";
 import { effortTone, engineCommand, MODES, settingCommand, type EngineSetting } from "./engine-choices";
 import { EnginePane } from "./engine-pane";
+import { ConnectorsPane } from "./connectors-pane";
 import { HarnessMark } from "./harness-mark";
 import { HarnessPanel } from "./harness-panel";
 import { Icon } from "./Icon";
@@ -144,7 +146,7 @@ function boxText(text: string): string {
 // harness's interrupt, and a paste the board cannot keep says so here. On a
 // touch screen the + opens Paste a picture, since an iPhone's own Paste in a
 // text box takes text alone, and Photos or files, the phone's own picker.
-export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, model, effort, hasConversation = false, isTerminalShown = false, isShown = true, isWorking = false, isCompacting = false, history = [], handedOver = [], usage, onActive, askSlot }: {
+export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, model, effort, hasConversation = false, isTerminalShown = false, isShown = true, isWorking = false, isCompacting = false, history = [], handedOver = [], usage, onActive, askSlot, onConnectors }: {
   snapshot: Snapshot; task?: Task; name: string; hasConversation?: boolean;
   model?: string;
   // model and effort are what the session's own record last says it runs.
@@ -168,6 +170,8 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   // askSlot is the conversation's last row, where a box with a conversation
   // draws what the harness's own screen asks (#2223).
   askSlot?: HTMLElement | null;
+  // onConnectors opens Settings at its Connectors tab, at the place named.
+  onConnectors: (start?: Place) => void;
 }) {
   // A task whose terminal reads and takes messages directly is queued through
   // the board. So is a running task whose terminal refuses typing: its send
@@ -227,6 +231,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const [isAddOpen, setAddOpen] = useState(false);
   // Which of the board's own setting panes is open over the row, if one is.
   const [pane, setPane] = useState<EngineSetting | null>(null);
+  const [isConnectorsOpen, setConnectorsOpen] = useState(false);
   // What he last picked in a pane, kept on its control until the session's
   // record says something other than what it said when he picked (over).
   const [chosenEngine, setChosenEngine] = useState<{ model?: { value: string; over: string }; effort?: { value: string; over: string } }>({});
@@ -264,6 +269,8 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   // Escape and a pick hand it back to the box.
   const closePane = useCallback(() => setPane(null), []);
   const modelControl = useRef<HTMLButtonElement>(null);
+  const closeConnectors = useCallback(() => setConnectorsOpen(false), []);
+  const connectorsControl = useRef<HTMLButtonElement>(null);
   const speechHistory = useRef<HTMLButtonElement>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -385,6 +392,9 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const mode = live?.screen?.mode ?? "";
   const isUnread = !!live?.isUnread;
   const harness = task?.harness || snapshot.ceo_harness;
+  // How many servers the session has on, which the plug shows once the
+  // board has read which servers it loaded (#3200).
+  const serversOn = task ? task.servers_on : snapshot.ceo_servers_on;
   const isEngineSupported = ["claude", "codex", "pi"].includes(harness);
   // The harnesses' catalog is read as a box with a model button shows, so
   // its pane opens at once.
@@ -547,6 +557,9 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     // while those controls cannot change the session it stays in the box and
     // is never queued. A Codex model typed by its id keeps the effort a pick
     // of it in the pane would, when the harness's catalog lists it.
+    // /mcp by itself opens the board's own connectors pane in place of the
+    // harness's text menu (#3200), and is never sent.
+    if (text.trim() === "/mcp") { setDraft(""); setConnectorsOpen(true); return; }
     const asked = settingCommand(harness, text);
     if (asked && !canChangeEngine) { setUnsent("The model and effort controls need a connected, unheld session."); return; }
     if (asked) {
@@ -937,7 +950,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     // Escape with the box's own pane, speech history or add menu open closes
     // it (the box's handler below), and reaches neither the harness nor its
     // screen.
-    if (event.key === "Escape" && (pane || isRecentOpen || isAddOpen)) return;
+    if (event.key === "Escape" && (pane || isConnectorsOpen || isRecentOpen || isAddOpen)) return;
     // An open screen of the harness's own takes the terminal's keys from an
     // empty box, so it is answered here as in the terminal.
     const keysForPanel = panel && !isHeld && !draft ? panelKey(event, panel) : null;
@@ -1021,6 +1034,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     <div ref={composerBox} className="composer-box" onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (pane) { event.stopPropagation(); setPane(null); field.current?.focus(); }
+      else if (isConnectorsOpen) { event.stopPropagation(); setConnectorsOpen(false); field.current?.focus(); }
       else if (isRecentOpen) { event.stopPropagation(); closeRecent(); }
       else if (isAddOpen) { event.stopPropagation(); setAddOpen(false); }
     }}>
@@ -1048,6 +1062,10 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
               <button type="button" onClick={() => { setAddOpen(false); void pastePicture(); }}><Icon name="paste" />Paste a picture</button>
               <button type="button" onClick={() => { setAddOpen(false); files.current?.click(); }}><Icon name="images" />Photos or files</button>
             </div>}
+            <button ref={connectorsControl} type="button" className="composer-control" aria-label={serversOn === undefined ? "Connectors" : "Connectors, " + serversOn + " on"} aria-haspopup="dialog" aria-expanded={isConnectorsOpen}
+              onClick={() => { setAddOpen(false); setConnectorsOpen((open) => !open); }}><Icon name="plug" />{serversOn !== undefined && <span className="composer-count">{serversOn}</span>}</button>
+            {isConnectorsOpen && <ConnectorsPane snapshot={snapshot} task={task} name={name} harness={harness} canType={canChangeEngine} control={connectorsControl}
+              onLine={(line) => { const isSent = !!link?.send(line); if (!isSent) refuse(unsentWhy); return isSent; }} onConnectors={onConnectors} onClose={closeConnectors} />}
             {/* The chat style is the panel header's choice (#1987); Speech history
                 keeps its place here, and a press while it shows leaves it shown.
                 Clear message follows it, on a phone only (composer.css). */}

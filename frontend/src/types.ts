@@ -149,6 +149,10 @@ export interface Task extends Evaluation {
   // ago, which its card shows as Browser active (#2537).
   browser?: boolean;
   browser_in_use?: boolean;
+  // servers_on is how many MCP servers the goblin's own session record says
+  // loaded, the count on its chat's plug (#3200); absent while the board has
+  // not read which servers that session loaded.
+  servers_on?: number;
 }
 // FleetTree is a goblin and what runs under it as the supervisor last read
 // it: memory is its harness and everything under it, own_memory the harness
@@ -519,6 +523,8 @@ export interface Snapshot {
   // The registered CEO's session, as sessions key it; empty while no CEO is
   // registered or its registration names no session.
   ceo_session: string;
+  // The CEO's own servers_on, as a task's is its goblin's.
+  ceo_servers_on?: number;
   // The conversation the CEO could not resume when it last came back, and how
   // to resume it by hand; empty when it came back on its own.
   ceo_conversation_left: string;
@@ -1126,6 +1132,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_harness: v.ceo_harness === undefined ? "" : string(v.ceo_harness),
     ...(v.ceo_engine == null ? {} : { ceo_engine: ((engine) => ({ harness: string(engine.harness), model: string(engine.model), effort: string(engine.effort), pending: engine.pending === undefined ? false : boolean(engine.pending), problem: engine.problem === undefined ? "" : string(engine.problem), waiting: engine.waiting === undefined ? "" : string(engine.waiting) }))(object(v.ceo_engine)) }),
     ceo_session: v.ceo_session === undefined ? "" : string(v.ceo_session),
+    ...(v.ceo_servers_on == null ? {} : { ceo_servers_on: number(v.ceo_servers_on) }),
     ceo_conversation_left: v.ceo_conversation_left === undefined ? "" : string(v.ceo_conversation_left),
     ceo_update: v.ceo_update == null ? null : ((update) => ({ ...parseHarnessUpdate(update), pending: update.pending === undefined ? false : boolean(update.pending), updating: update.updating === undefined ? false : boolean(update.updating), problem: update.problem === undefined ? "" : string(update.problem) }))(object(v.ceo_update)),
     update_checks: Object.fromEntries(Object.entries(v.update_checks == null ? {} : object(v.update_checks)).map(([harness, value]) => {
@@ -1216,6 +1223,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         ...(t.comeback == null ? {} : { comeback: parseComebackEntry(t.comeback) }),
         ...(t.browser === undefined ? {} : { browser: boolean(t.browser) }),
         ...(t.browser_in_use === undefined ? {} : { browser_in_use: boolean(t.browser_in_use) }),
+        ...(t.servers_on == null ? {} : { servers_on: number(t.servers_on) }),
         ...(t.hosted_checks == null ? {} : { hosted_checks: ((c) => ({ head: string(c.head), state: string(c.state), checks: number(c.checks), failed: strings(c.failed), rate_limited: strings(c.rate_limited), link: string(c.link), approved: c.approved === undefined ? false : boolean(c.approved) }))(object(t.hosted_checks)) }),
         ...(t.tree == null ? {} : { tree: parseTree(t.tree) }),
         ...(t.local_checks == null ? {} : { local_checks: ((c) => ({ commit: string(c.commit), level: string(c.level), required_level: string(c.required_level), status: string(c.status), duration_seconds: number(c.duration_seconds), queue_seconds: number(c.queue_seconds), failed: strings(c.failed), at: string(c.at) }))(object(t.local_checks)) }),

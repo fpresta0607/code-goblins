@@ -162,10 +162,10 @@ test("the snapshot says whether any level is being checked and when its oldest c
   assert.equal(isAnyChecking(view), true);
   assert.equal(oldestCheck(view), AT);
   assert.equal(isAnyChecking({ ...view, projects: view.projects.map((project) => ({ ...project, isChecking: false })) }), false);
-  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], catalog: [] }), "");
+  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], ceo: null, catalog: [] }), "");
 });
 
-test("a snapshot with a level that is not one of the four is refused rather than drawn", () => {
+test("a snapshot with a level that is not one of the five is refused rather than drawn", () => {
   // Arrange
   const broken = { machine: { items: [item("planet", "cli", "cli", "gh", "set")] }, projects: [], goblins: [] };
 
