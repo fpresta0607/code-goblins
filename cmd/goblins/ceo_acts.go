@@ -27,8 +27,9 @@ var notTheCEO = supervisor.NotTheCEO
 // goblin's seal stopped (start-hook), deciding a lesson a done report
 // proposed for memory (memory lesson), writing the catalog that decides what
 // startup loads (memory sync, and every memory scope but the one spelled
-// exactly memory scope --list, the only one that cannot tag) and authorizing a
-// task to spend paid Codex credits (an auth grant --codex-credits). Reading
+// exactly memory scope --list, the only one that cannot tag), authorizing a
+// task to spend paid Codex credits (an auth grant --codex-credits) and ending
+// one of the CEO's own long commands that runs as a job (job stop). Reading
 // the fleet is anyone's:
 // fleet-view, peek, runtime, tickets, a backlog review, which only reads, a
 // drain that only prints, a reap that
@@ -65,6 +66,8 @@ func actsAsCEO(args []string) bool {
 		return len(args) > 1 && (args[1] == "lesson" || args[1] == "sync" || args[1] == "scope" && !slices.Equal(args[2:], []string{"--list"}))
 	case "auth":
 		return len(args) > 1 && args[1] == "grant" && hasFlag("codex-credits")
+	case "job":
+		return len(args) > 1 && args[1] == "stop"
 	}
 	return false
 }

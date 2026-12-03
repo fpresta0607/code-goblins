@@ -98,11 +98,11 @@ func runRemote(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 			fmt.Fprintln(stdout, "Scrawl:", status.ScrawlIssue)
 		}
 		if on, unavailable, err := login.StartsAtLogin(); err == nil && on {
-			fmt.Fprintln(stdout, "Start at login is on. The board returns after Windows sign-in.")
+			fmt.Fprintln(stdout, "Start at login is on. The board returns after sign-in.")
 		} else if unavailable != "" {
 			fmt.Fprintln(stdout, unavailable)
 		} else {
-			fmt.Fprintln(stdout, "Start at login is off or unavailable. Enable it on this PC for automatic recovery after Windows sign-in.")
+			fmt.Fprintln(stdout, "Start at login is off or unavailable. Enable it on this PC for automatic recovery after sign-in.")
 		}
 	}
 	if status.Issue != "" {

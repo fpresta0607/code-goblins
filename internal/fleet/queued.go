@@ -55,7 +55,12 @@ func BriefVerification(id, mode string) string {
 			" From the review's second round, while cycles remain, you may accept findings that are no defects with the same command and --accept-reason <why>, and the CEO is told of it too." +
 			" An error finding, one raised as a correctness, security or regression problem, or one with a failing input still needs the CEO then."
 	}
-	return "Before each push run `goblins verify " + id + "`. It runs the check this project's record names for a change, the one the CEO runs, and when the check fails it prints the line that says what failed and the file that holds the rest. Fix that before you push. Do not pick tests to run by name in its place: what the check leaves to CI it says, and CI is the check of that."
+	checks := "Merge the repository's default branch from origin into your branch first. Run by name the tests your change touches, which needs no turn, each test you add or edit 3 times in a row with no retry, and watch each test you add fail once against the code without your change. Read your whole diff once against the brief, audit it for bugs, with the code-review skill where your harness has one, and fix every real problem it finds. Update in the same commit the docs your change makes stale."
+	rules := " Start no gate run. Keep every test that was there before your change, never use --yes, treat a red check as not done, and merge no pull request yourself."
+	if mode == "local-only" {
+		return checks + " No CI checks local work, so then run `goblins verify " + id + "`, the project's own checks, fix what it finds, and commit on your branch, which is landed locally and never pushed." + rules
+	}
+	return checks + " Leave whole package trees and the browser suite to GitHub's checks, and wait in no line. Then push and open the pull request yourself, its body saying why, what changed, before and after with a picture of each view a UI change touches, and what you checked: GitHub's checks judge it once." + rules
 }
 
 // BriefProcesses is what the Constraints section of every brief says of the

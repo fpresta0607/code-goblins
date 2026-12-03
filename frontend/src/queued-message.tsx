@@ -18,6 +18,11 @@ export const TAKE_BACK_MESSAGE = "ceo-take-back-message";
 // itself (composer.tsx).
 export const QUEUED_NOTICE = "ceo-queued-notice";
 
+// HARNESS_HOLDS is why a prompt its harness holds waits: Claude Code, whose
+// record alone lists such prompts, takes one at its next tool call or as its
+// turn ends (#3188).
+export const HARNESS_HOLDS = "Its session takes it at its next tool call, or as its turn ends.";
+
 // One message the board holds for delivery, shown where it waits: its words,
 // what it waits on in the supervisor's own plain reason, and the three things
 // he can do with it (the Overlord, 2026-10-26: "Does this seem to be a way to
@@ -36,7 +41,9 @@ export const QUEUED_NOTICE = "ceo-queued-notice";
 // session's record shows it and his own row takes its place (the Overlord,
 // 2026-10-29: "the user can't really tell what's been sent and what's getting
 // sent", and 2026-10-30: "id ratehr it just say qeued"). What
-// it waits on is its description for a screen reader, and nothing about it is
+// it waits on is its description for a screen reader, which a held one in the
+// conversation also says in a quiet line under its Queued, so a message held
+// reads as held rather than stalled (#3188), and nothing about it is
 // drawn as a warning. Every message the board still holds offers Send now
 // (the Overlord, 2026-10-28: "send now should be an option with all queued
 // messages"): one that cannot go now says why over the box when pressed, as
@@ -126,6 +133,7 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   // what that send says of itself.
   const movedWhy = current ? "It is already on its way to its session." : action.created_at ? "It has already left the queue." : action.send_now_why || "It is still reaching the board.";
   const reason = harnessState ?? (isHeld || isTyped || isUnsent ? action.message : "");
+  const heldWhy = variant === "pane" && isHeld && !isSentNow ? harnessState === "Queued" ? HARNESS_HOLDS : action.message : "";
   const pasted = pastedTexts(action.text);
   const kept = keptPictures(pasted.text);
   const keptFile = (path: string) => keptFileAddress(instance, action.task_id || undefined, path);
@@ -135,9 +143,10 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
     {variant === "pane" && <PastedTexts pastes={pasted.pastes} source={keptFile} />}
     {variant === "pane" && kept.text && <div className={"message-bubble queued-bubble" + (isHeld && !isSentNow ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
     {variant === "pane" && <p className="queued-state">{state}</p>}
+    {heldWhy && <p className="queued-why" id={why}>{heldWhy}</p>}
     {variant === "queue" && <span className="composer-sent-text" aria-describedby={why}>{linkedText(action.text)}</span>}
     {variant === "queue" && <p className="queued-line"><strong>{state}</strong></p>}
-    <p className="sr-only" id={why}>{reason || state}</p>
+    {!heldWhy && <p className="sr-only" id={why}>{reason || state}</p>}
     {isHeld && <div className="queued-actions">
       <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} aria-disabled={!canSendNow}
         onClick={() => {
