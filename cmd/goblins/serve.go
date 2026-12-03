@@ -322,6 +322,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		VerifyDelivery:   (supervisor.Git{}).VerifyDelivery,
 		VerifyReports:    verify.Reports,
 		Runs:             supervisor.OSRunLauncher{HostCommand: []string{self, "host"}},
+		Machines:         supervisor.OSMachineLauncher{HostCommand: []string{self, "host"}},
 		PollPage:         (axi.Lavish{Commands: execx.OSRunner{}}).Poll,
 		PageSessions:     (axi.Lavish{}).Sessions,
 		EndPage:          (axi.Lavish{Commands: execx.OSRunner{}}).End,

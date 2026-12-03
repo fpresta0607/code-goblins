@@ -244,6 +244,10 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 		_ = view.Close(websocket.StatusPolicyViolation, binding.localOnly)
 		return
 	}
+	if binding.ownerOnly != "" && h.isOffHisBoards(r) {
+		_ = view.Close(websocket.StatusPolicyViolation, binding.ownerOnly)
+		return
+	}
 	// A goblin's session shows on the board as soon as its start or resume
 	// writes it, a second or more before its terminal's host runs, so its
 	// view waits for the host while the start or resume runs.
@@ -778,14 +782,17 @@ func typedAlone(screens harness.Screens, screen []string, typed string) bool {
 }
 
 // nativeBinding is the terminal a native view shows: a task's, the
-// registered CEO's, or a run item's on its card. Its host records itself as
+// registered CEO's, a run item's on its card, or the board's terminal on one
+// of his other machines. Its host records itself as
 // id in the state directory dir, and key names it among every view's: every
 // run item's terminal is recorded as run, in the item's own directory. check
 // repeats what opening it proved: it returns an error once the view must
 // close, and custody, the reason typing is held while a gate owns the task.
 // localOnly, when set, is why a view opens only on the board's own page on
 // this PC: a terminal where values are typed, or one that mends remote
-// access, which only this PC does. isLaunching, when set, says the terminal's host may not run
+// access, which only this PC does. ownerOnly, when set, is why a view opens
+// only on this PC's own page or his private board: a shell on another of his
+// machines. isLaunching, when set, says the terminal's host may not run
 // yet because its goblin starts or resumes now. harness, when set, returns the
 // harness the terminal runs at the moment, whose screens the relay reads: for
 // the CEO, the one it registered as. A run item's terminal has none.
@@ -793,6 +800,7 @@ type nativeBinding struct {
 	id, name, dir, key string
 	harness            func() string
 	localOnly          string
+	ownerOnly          string
 	check              func(ctx context.Context) (custody, err error)
 	isLaunching        func() bool
 }
@@ -820,6 +828,9 @@ func (s *Service) nativeBinding(query url.Values) (nativeBinding, error) {
 			}
 			return nil, nil
 		}}, nil
+	}
+	if machine := query.Get("machine"); machine != "" {
+		return s.machineBinding(machine)
 	}
 	// A view of the CEO names the terminal it expects the CEO in, so a CEO
 	// that moved is opened again rather than shown in a view of another.
