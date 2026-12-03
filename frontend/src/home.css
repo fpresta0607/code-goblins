@@ -7,19 +7,45 @@
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
 
-.home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
+.home-crew { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
 .home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .home-side:first-child { justify-content: flex-end; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
-.home-goblin > span:not(.goblin-avatar) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-goblin > span:not(.home-goblin-picture) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-goblin .goblin-avatar { width: 40px; height: 40px; }
 .home-goblin.waiting { color: var(--amber); }
-/* Under the name, its card's status dot and words, Waiting in the name's
-   amber (#3203). A goblin's 128 px holds Working 23h 59m and Waiting on the
-   CEO whole. */
-.home-goblin-state .status-dot { width: 6px; height: 6px; margin-right: 4px; vertical-align: 1px; }
+/* Each one's status is a small glass light in its picture's top right
+   corner, as if powered on (#3335): a highlight and a darker rim over its
+   card's colour, amber while it waits on him. A light whose goblin works
+   breathes slowly and every other stands steady, so a board at rest moves
+   nothing. */
+.home-goblin-picture, .home-ceo-picture { position: relative; display: block; }
+.home-goblin-picture > .status-dot, .home-ceo-picture > .status-dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; outline: 1px solid #03050aa6; }
+.home-goblin-picture > .status-dot::after, .home-ceo-picture > .status-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, transparent 45%, #0000004d 100%); }
+.home-ceo-picture > .status-dot { top: 8px; right: 10px; width: 10px; height: 10px; }
 .home-goblin.waiting .status-dot { background: var(--amber); }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.home-goblin-picture, .home-ceo):is(.phase-working, .phase-busy, .phase-active, .phase-started) .status-dot { animation: home-light 2.8s ease-in-out infinite; }
+}
+@keyframes home-light { 50% { opacity: .55; } }
+
+/* Demon time (#3335): while AFK mode is on, the CEO and each goblin glow red
+   off their own edges, their pictures being cut out, with no wash behind
+   them, and embers rise over the crew. */
+.demon-time .goblin-avatar, .demon-time .ceo-state { filter: drop-shadow(0 0 1.5px #ff5a44) drop-shadow(0 0 8px #ff3b2a99); }
+.home-embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.home-embers > span { position: absolute; bottom: 8px; width: 3px; height: 3px; border-radius: 50%; background: #ffb08a; box-shadow: 0 0 6px 2px #ff5a3cb3; opacity: .6; animation-duration: 3.6s; }
+.home-embers > span:nth-child(1) { left: 16%; }
+.home-embers > span:nth-child(2) { left: 29%; animation-duration: 4.2s; animation-delay: -1.4s; }
+.home-embers > span:nth-child(3) { left: 41%; animation-delay: -2.6s; }
+.home-embers > span:nth-child(4) { left: 58%; animation-duration: 4.6s; animation-delay: -.7s; }
+.home-embers > span:nth-child(5) { left: 71%; animation-duration: 3.9s; animation-delay: -2s; }
+.home-embers > span:nth-child(6) { left: 84%; animation-delay: -3.1s; }
+@media (prefers-reduced-motion: no-preference) {
+  .home-embers > span { opacity: 0; animation-name: home-ember; animation-timing-function: linear; animation-iteration-count: infinite; }
+}
+@keyframes home-ember { 20% { opacity: 1; } to { transform: translateY(-120px); opacity: 0; } }
 
 /* An empty Home chat says what it is for in the middle of the conversation,
    with the quick starts under the box, or under that line on a phone, each
@@ -34,15 +60,22 @@
 .home-ceo { display: grid; justify-items: center; margin: 0 10px; }
 .home-ceo p { display: grid; justify-items: center; margin: 0; line-height: 1.2; }
 .home-ceo strong { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--mint); }
-.home-ceo-state { font-size: .75rem; color: var(--accent-green); }
+.home-ceo .afk-header { margin-top: 6px; }
 
 /* On a phone Home is one 56 px row, the menu of the other views, the CEO
-   and its state, and the Command Center's button with its count, then the
-   conversation and the box with 12 px gutters. */
+   with its light and the AFK switch, and the Command Center's button with its
+   count, then the conversation and the box with 12 px gutters. */
 .topbar.home-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; height: 56px; padding: 0 10px; }
 .home-row .panel-more-menu { left: 0; right: auto; }
 .home-row .home-ceo { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
 .home-row .home-ceo .ceo-state { width: 36px; height: 36px; }
+.home-row .home-ceo-picture > .status-dot { top: 0; right: 0; width: 7px; height: 7px; }
+/* What the switch says there, the words of a switch that cannot be read or a
+   refusal, hangs under the row at its right, inside the screen, since the
+   row has no room for it. */
+.home-row .home-ceo .afk-header { position: static; margin-top: 0; }
+.home-row .afk-header > .notice { right: 10px; }
+.home-row .afk-header > .muted { position: absolute; top: calc(100% + 6px); right: 10px; padding: 4px 10px; border-radius: 999px; background: var(--hero-surface); }
 .home-row .home-ceo p { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-row .home-ceo strong { font-size: .9375rem; }
 /* The shell's own 6 px edge and 6 px here make the 12 px gutters. */

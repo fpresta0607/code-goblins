@@ -5,6 +5,7 @@ import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { Icon } from "./Icon";
 import { Notice } from "./notice";
 import { putImage } from "./terminal-image";
+import { TerminalKeyRow } from "./terminal-key-row";
 import { TerminalTextSheet } from "./terminal-text-sheet";
 import { TerminalTouchTools } from "./terminal-touch-tools";
 import { GATE_CUSTODY, isDetachedHold, keysHeldReason } from "./terminalInput";
@@ -14,6 +15,7 @@ import { TerminalView } from "./terminalView";
 import { useDictation } from "./useDictation";
 import { VoiceBubble } from "./VoiceBubble";
 import { LoadingLine } from "./loading-line";
+import { TOUCH_SCREEN } from "./small-screen";
 
 // A view that keeps dropping stops retrying and says why.
 const MAX_RETRIES = 5;
@@ -252,6 +254,7 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
     {phase === "live" && historyEnd !== null && <button type="button" className="icon-button raised terminal-jump" aria-label="Jump to bottom" style={{ top: historyEnd - 8 }} onClick={() => current.current?.jumpToBottom()}><Icon name="arrow-down" /></button>}
     {textSheet !== null && <TerminalTextSheet text={textSheet} onClose={() => { setTextSheet(null); current.current?.focus(); }} />}
     {hasComposer && <button type="button" className="icon-button terminal-copy" aria-label="Copy terminal text" onClick={() => setTextSheet(current.current?.text() ?? "")}><Icon name="copy" /></button>}
+    {matchMedia(TOUCH_SCREEN).matches && <TerminalKeyRow onKey={(key) => current.current?.pressKey(key)} />}
     {(hasMicrophone || dictation.listening) && <VoiceBubble listening={dictation.listening} level={dictation.level} model={dictation.model} onTap={dictation.toggle} onPaste={(text) => { current.current?.paste(text); current.current?.focus(); }}
       tools={<TerminalTouchTools events={{ text: (text) => current.current?.paste(text), image: addImage, copy: () => setTextSheet(current.current?.text() ?? ""), problem: showFeedback }} />} />}
     {!hasComposer && (feedback || dictation.note) && <div className="terminal-float">{feedback ? <ClickFeedback text={feedback} /> : <Notice tone="warning">{dictation.note}</Notice>}</div>}

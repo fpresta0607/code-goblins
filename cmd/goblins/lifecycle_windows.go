@@ -79,7 +79,7 @@ func taskLifecycleService(h home.Home, meta state.TaskMeta, runtime commandRunti
 			if resources.Gate.ID == "" || resources.Gate.IsTerminal() || record.Action == "pause" {
 				return nil
 			}
-			preserved, err := gate.Interrupt(ctx, meta.Project, meta.Worktree, resources.Gate.Branch, resources.Gate.ID)
+			preserved, err := gate.Interrupt(ctx, meta.Project, meta.Worktree, resources.GateBranch, resources.Gate.ID)
 			if err != nil {
 				return err
 			}
@@ -187,6 +187,11 @@ func resumeTask(ctx context.Context, h home.Home, runtime commandRuntime, comman
 	if meta.Backend != "native" {
 		return fmt.Errorf("resume: task %s runs in backend %q; only a task in a native terminal can resume; retire it with goblins cleanup %s --force-archive", meta.ID, meta.Backend, meta.ID)
 	}
+	// A worktree removed while its task was paused has no branch to read, so
+	// the resume says it is gone and how to bring it back (#3237).
+	if _, err := os.Stat(meta.Worktree); meta.Worktree != "" && errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf(`resume: task %s: its worktree %s is gone; drop git's record of it with git -C "%s" worktree prune, recreate it on the task's branch with git -C "%s" worktree add "%s" <branch>, or, where that branch is gone too, from the archive tag a removal keeps of unlanded work with git -C "%s" worktree add -b <branch> "%s" archive/<branch>, then resume it again`, meta.ID, meta.Worktree, meta.Project, meta.Project, meta.Worktree, meta.Project, meta.Worktree)
+	}
 	choice, choiceErr := state.ReadEngineChoice(h.State, meta.ID)
 	if choiceErr != nil && !errors.Is(choiceErr, os.ErrNotExist) {
 		return choiceErr
@@ -229,7 +234,7 @@ func resumeTask(ctx context.Context, h home.Home, runtime commandRuntime, comman
 			prior.GateRun, prior.GateIntent, prior.GateHead = retained.ID, retained.Intent, retained.Head
 		}
 	} else {
-		current, err := lifecycle.TaskGate(ctx, meta, gate)
+		current, _, err := lifecycle.TaskGate(ctx, meta, "", gate)
 		if err != nil {
 			return err
 		}
@@ -336,11 +341,12 @@ func endLeftProcesses(ctx context.Context, h home.Home, meta state.TaskMeta) ([]
 // nothing, and its own retirement must still go through (issue #1578). The
 // run a pause saved is read by its id, whatever state the worktree is in,
 // since a pause leaves its run running and a worktree gone or no longer a Git
-// worktree names no branch to find it by. The worktree's branch is read as
-// well, and only while the folder is still a Git worktree, since a goblin
-// that runs again, as after a resume or a failed pause, can start a newer run
-// there; a folder gone or no longer one with no saved run retires unread.
-// Either run still open names it.
+// worktree names no branch to find it by. The task's branch is read as well,
+// since a goblin that runs again, as after a resume or a failed pause, can
+// start a newer run there: the worktree's while the folder is still a Git
+// worktree, and else the saved run's, as lifecycle.SavedGate reads it for the
+// kill (#2246); a folder gone or no longer one with no saved run retires
+// unread. Either run still open names it.
 func openGateRun(h home.Home) func(context.Context, state.TaskMeta) (string, error) {
 	return func(ctx context.Context, meta state.TaskMeta) (string, error) {
 		root, err := pipeline.DefaultRoot()
@@ -358,8 +364,12 @@ func openGateRun(h home.Home) func(context.Context, state.TaskMeta) (string, err
 		if _, statErr := os.Stat(filepath.Join(root, "state.sqlite")); errors.Is(statErr, os.ErrNotExist) {
 			return "", nil
 		}
-		if err == nil && record.GateRun != "" {
-			run, err := gate.Run(ctx, record.GateRun)
+		saved := ""
+		if err == nil {
+			saved = record.GateRun
+		}
+		if saved != "" {
+			run, err := gate.Run(ctx, saved)
 			if err != nil && !errors.Is(err, pipeline.ErrNoProgress) {
 				return "", err
 			}
@@ -367,36 +377,19 @@ func openGateRun(h home.Home) func(context.Context, state.TaskMeta) (string, err
 				return run.RunID, nil
 			}
 		}
-		isWorktree, err := isGitWorktree(ctx, gate.Commands, meta.Worktree)
-		if err != nil || !isWorktree {
+		isWorktree, err := lifecycle.IsGitWorktree(ctx, gate.Commands, meta.Worktree)
+		if err != nil {
 			return "", err
 		}
-		run, err := lifecycle.TaskGate(ctx, meta, gate)
+		var run pipeline.InterruptedRun
+		if isWorktree {
+			run, _, err = lifecycle.TaskGate(ctx, meta, "", gate)
+		} else {
+			run, err = lifecycle.SavedGate(ctx, meta, saved, gate)
+		}
 		if err != nil || run.ID == "" || run.IsTerminal() {
 			return "", err
 		}
 		return run.ID, nil
 	}
-}
-
-// isGitWorktree reports whether dir is still a Git worktree: it holds the
-// .git link Git reads it by, and Git still resolves that link. A folder gone,
-// one whose link went, or one whose link names a worktree Git pruned is none.
-func isGitWorktree(ctx context.Context, commands execx.Runner, dir string) (bool, error) {
-	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	result, err := commands.Run(ctx, execx.Request{Dir: dir, Name: "git", Args: []string{"rev-parse", "--git-dir"}})
-	if err != nil {
-		return false, err
-	}
-	if result.ExitCode != 0 {
-		if stderr := string(result.Stderr); strings.Contains(stderr, "not a git repository") || strings.Contains(stderr, "gitfile does not point to a valid repository") {
-			return false, nil
-		}
-		return false, fmt.Errorf("read whether %s is still a Git worktree: git exited %d: %s", dir, result.ExitCode, strings.TrimSpace(string(result.Stderr)))
-	}
-	return true, nil
 }

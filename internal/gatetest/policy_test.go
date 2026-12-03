@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	gobuild "go/build"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -76,6 +77,74 @@ func TestParsePolicyRefusesWhatItCannotBeSureItUnderstands(t *testing.T) {
 				t.Errorf("ParsePolicy(%s) = %+v with no error", text, policy)
 			}
 		})
+	}
+}
+
+// A contract that names every Go file makes every Go change reach its
+// packages, so each holds only files Windows, Linux and macOS build alike,
+// and none asks runtime.GOOS which system it runs on: a package one system
+// builds otherwise would start that system's job for every Go change in a
+// pull request's own run.
+func TestEveryPackageThatReadsEveryGoFileBuildsAlikeOnEverySystem(t *testing.T) {
+	// Arrange
+	root := filepath.Join("..", "..")
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(PolicyPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := ParsePolicy(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var systems []gobuild.Context
+	for _, system := range []struct {
+		name, arch string
+		isCgo      bool
+	}{{"windows", "amd64", false}, {"linux", "amd64", false}, {"darwin", "arm64", true}} {
+		context := gobuild.Default
+		context.GOOS, context.GOARCH, context.CgoEnabled = system.name, system.arch, system.isCgo
+		systems = append(systems, context)
+	}
+	var packages []string
+	for _, contract := range policy.Contracts {
+		if slices.Contains(contract.Paths, "**/*.go") {
+			packages = append(packages, contract.Packages...)
+		}
+	}
+	if len(packages) == 0 {
+		t.Fatalf("%s has no contract naming every Go file, so this test reads nothing", PolicyPath)
+	}
+
+	for _, dir := range packages {
+		// Act
+		folder := filepath.Join(root, filepath.FromSlash(dir))
+		files, err := filepath.Glob(filepath.Join(folder, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s names %s for every Go file, which holds no Go file: %v", PolicyPath, dir, err)
+		}
+		for _, file := range files {
+			name := filepath.Base(file)
+			var built []bool
+			for _, context := range systems {
+				isBuilt, err := context.MatchFile(folder, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				built = append(built, isBuilt)
+			}
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Assert
+			if slices.Contains(built, !built[0]) {
+				t.Errorf("%s/%s is built on Windows, Linux and macOS as %v, and %s, which reads every Go file, must build alike on each", dir, name, built, dir)
+			}
+			if bytes.Contains(source, []byte("runtime.GOOS")) {
+				t.Errorf("%s/%s asks runtime.GOOS, and %s, which reads every Go file, must test alike on each system", dir, name, dir)
+			}
+		}
 	}
 }
 

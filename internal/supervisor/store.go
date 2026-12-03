@@ -1248,7 +1248,9 @@ func (s *Store) ProcessOne(ctx context.Context, execute func(context.Context, Ac
 				completed.Message = bounded(result.Reason, 1200)
 			}
 			completed.CanSendNow, completed.SendNowWhy = result.CanSendNow, result.SendNowWhy
-			if a.Kind == "message" {
+			// His messages behind a line goblins send typed that the board
+			// types again wait on it as they wait on one of his (#3337).
+			if a.Kind == "message" || a.Kind == "send" {
 				s.waitBehind(i, result.CommandSendsNow)
 				// A Send now of a command is one try, spent by the try it
 				// reaches: one that could not run it says so, and no later turn

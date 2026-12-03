@@ -29,6 +29,7 @@ Give the title yourself when you know the task best: a `goblin title: <title>` l
 A queued task keeps its name when its brief gives a title later, and its card takes that title.
 Without the line, the title names the subject of the work in the task's own words with a fun role, such as Estimate Elf for a cost estimate fix, Corpus Curator for reloading legal corpora or Voice Whisperer for long dictation.
 The subject is the word the task's title leans on most, the last word of a phrase counting most, so "cost estimate" is about an estimate; a label before a colon, words in brackets and the id count less, the project the id names never counts, and the brief's Task section is read only when the title and id give no word.
+The role's old name from before the rename to CEO reads as CEO, so a title fitted to a task written before the rename never says the old name.
 A subject word another live or queued goblin's title already names is passed over while the task names another, so two goblins on different work read apart on the board.
 A task that gives no word a title can use gets a generic title, such as Code Designer.
 A helper goblin, `<parent>-h<n>`, is named after its parent with its number as the board numbers a goblin's baby goblins, Jerry Jr. for h1, then Jerry II and on, so a parent's builder reads as one goblin round after round (the Overlord, 2026-11-26: "Why do goblins names keep changing?"; #2959).

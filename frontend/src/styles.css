@@ -576,6 +576,9 @@ summary { cursor: pointer; }
    centered in the room it has (#3219). */
 .loading-line { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 0; color: var(--muted); }
 .loading-line.centered { flex: 1 1 auto; justify-content: center; padding: 24px 12px; text-align: center; }
+/* The connection's pill, alone before the first snapshot, in the middle of
+   the screen (see App, #3360). */
+.connection-wait { position: fixed; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%); }
 .loading-spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #1d3a32; border-top-color: var(--mint); animation: loading-spin .8s linear infinite; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 /* Reduced motion stops every other animation (below); the spinner keeps
@@ -960,6 +963,9 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
 .terminal-overlay { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 8px; z-index: 2; }
 /* What his click or his dictation met, over the terminal's lower lines. */
 .terminal-float { position: absolute; left: 12px; bottom: 70px; z-index: 2; max-width: calc(100% - 24px); }
+/* A note that tells him what to do keeps each numbered step on a line of its
+   own (#3322), here, over the message box and under an answer box. */
+.terminal-float .notice-words, .written-answer > .notice .notice-words { white-space: pre-line; }
 .terminal-empty { display: grid; place-items: center; align-content: center; gap: 16px; flex: 1; padding: 32px; color: var(--muted); text-align: center; }
 .terminal-empty > .icon { width: 36px; height: 36px; }
 /* A native terminal owns its scrollback and is sized to the panel, so the
@@ -1022,6 +1028,17 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
 /* On a touch screen the strip holds Paste, Add a picture and Copy text before
    the microphone. */
 .terminal-touch-tools { display: flex; align-items: center; gap: 4px; margin-right: 8px; color: var(--bone); }
+/* On a touch screen the keys a phone's keyboard lacks, Escape first, take a
+   strip of their own between the terminal's screen and the voice strip, so
+   they cover no line of the screen and stay above the keyboard with it
+   (#3323). What a click or dictation met floats above them. */
+.terminal-key-row { flex: none; display: flex; gap: 4px; padding: 6px 14px 0; border-top: 1px solid #14262c; background: #071015; }
+.terminal-key-row button { flex: 1; min-width: 0; height: 40px; min-height: 40px; padding: 0 2px; border-color: #1d3a32; background: #0c1a20; color: var(--bone); font: 600 .875rem/1 var(--font-mono); }
+.terminal-key-row + .voice-dock { border-top: 0; }
+.terminal-key-row ~ .terminal-float { bottom: 116px; }
+.native-terminal:not(.host-terminal) > .terminal-key-row { grid-column: 1 / -1; }
+.host-terminal.has-composer .terminal-key-row { display: none; }
+.terminal-deck.behind .host-terminal.has-composer .terminal-key-row { display: flex; }
 /* A terminal's text to select on a touch screen, over the whole terminal. */
 .terminal-text { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #071015; }
 .terminal-text header { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid #14262c; color: var(--muted); }
@@ -1499,6 +1516,15 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .panel-style-button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; }
 .panel-style-button:focus-visible { outline-offset: -3px; }
 .panel-style-menu { right: auto; left: 8px; top: calc(100% - 2px); }
+/* On a touch screen the name opens the list of every terminal (see
+   TerminalPicker), a 44 px target that keeps the name's look with a chevron
+   after it, and its list hangs from the header, scrolling past a screen's
+   worth of goblins (#3353). */
+.terminal-picker { display: flex; flex: 0 1 auto; min-width: 0; }
+.terminal-picker-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; }
+.terminal-picker-button > .icon { flex: none; width: 14px; height: 14px; transform: rotate(90deg); color: var(--muted); }
+.terminal-picker-button[aria-expanded="true"] > .icon { transform: rotate(-90deg); }
+.terminal-picker-menu { right: auto; left: 8px; top: calc(100% - 2px); min-width: min(260px, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: min(60vh, 420px); overflow-y: auto; }
 .panel-more-menu .labelled-button[aria-checked="true"] { color: var(--mint); border-color: var(--accent-green); background: var(--glass-bg); }
 .one-row > .panel-identity { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 32px; overflow: hidden; }
 .one-row > .panel-identity:has(> .panel-style) { min-width: 44px; }

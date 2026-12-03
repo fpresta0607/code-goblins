@@ -53,6 +53,8 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "an OpenRouter cap of nothing", settings: `{"openrouter_cap":{"monthly_usd":0,"task_usd":0}}`},
 		{name: "an OpenRouter cap with no task stop", settings: `{"openrouter_cap":{"monthly_usd":50}}`},
 		{name: "an OpenRouter task stop past the monthly cap", settings: `{"openrouter_cap":{"monthly_usd":5,"task_usd":10}}`},
+		{name: "a goblin connector that is no plugin server", settings: `{"claude_goblin_connectors":["mobbin"]}`},
+		{name: "a goblin connector with no server part", settings: `{"claude_goblin_connectors":["plugin:mobbin"]}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -373,6 +375,34 @@ func TestClaudeGoblinsOnStreamIsOffUnlessAHomeTurnsItOn(t *testing.T) {
 	}
 	if Defaults().ClaudeGoblinsOnStream {
 		t.Error("the defaults start Claude Code goblins on stream-json pipes")
+	}
+}
+
+func TestEveryClaudeGoblinIsGivenMobbinUnlessTheFileSaysOtherwise(t *testing.T) {
+	for _, testCase := range []struct {
+		name, settings string
+		want           []string
+	}{
+		{name: "no file", want: []string{"plugin:mobbin:mobbin"}},
+		{name: "a file without the setting", settings: `{"disk_floor_gb":20}`, want: []string{"plugin:mobbin:mobbin"}},
+		{name: "a file that names others", settings: `{"claude_goblin_connectors":["plugin:figma:figma","plugin:mobbin:mobbin"]}`, want: []string{"plugin:figma:figma", "plugin:mobbin:mobbin"}},
+		{name: "a file that names none", settings: `{"claude_goblin_connectors":[]}`, want: []string{}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || strings.Join(settings.ClaudeGoblinConnectors, ",") != strings.Join(testCase.want, ",") {
+				t.Fatalf("goblin connectors %q, err %v, want %q", settings.ClaudeGoblinConnectors, err, testCase.want)
+			}
+		})
 	}
 }
 

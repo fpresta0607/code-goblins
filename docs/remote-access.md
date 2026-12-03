@@ -27,6 +27,8 @@ owner account. No personal hostname, account or key is included in the build.
    types your phone's clipboard or adds its picture, **Add a picture** adds
    one from your photos, and **Copy text** shows the terminal's text to select
    and copy.
+   Under the terminal, a row of keys your phone's keyboard lacks starts with
+   **Esc**, then Tab, Shift+Tab, Ctrl+C and the arrows.
    To keep the board beside your apps, use Safari's **Share → Add to
    Home Screen** on an iPhone, or Chrome's menu **→ Add to Home screen** on
    Android: it becomes a Code Goblins app with the goblin icon. In that app,

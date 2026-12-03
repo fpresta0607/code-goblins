@@ -122,7 +122,7 @@ func TestChooseJobsNamesTheRulesFilesByTheFileSystemsCase(t *testing.T) {
 	table := JobTable{Frontend: JobRule{Paths: []string{"frontend/**"}}}
 
 	// Act
-	jobs := ChooseJobs(plan, table, "./tools/ciplan")
+	jobs := ChooseJobs(plan, table, Ports{}, "./tools/ciplan")
 
 	// Assert
 	if jobs.Frontend != isOnePath {

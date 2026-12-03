@@ -101,61 +101,58 @@ test("the conversation draws no speaker name and no harness icon above a message
   await expect(log.locator(".message-reply")).toContainText("On it.");
 });
 
-// Copied is said where the selection that copied ends, as a button says it
-// on itself, never in a notice over the top of the conversation (#2438).
-test("a selection he settles copies itself, with the quiet Copied where it ends, and a cleared selection copies nothing", async ({ page }) => {
-  // Arrange
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { __copied?: string[] }).__copied = ((window as unknown as { __copied?: string[] }).__copied ?? []).concat(text); } } });
+// A selection that copies itself says Copied centered above the message box,
+// wherever the selection was, so he finds it in one place, never by the
+// pointer or where the selection ends (#3329, which replaced #2438's place).
+for (const [device, width, height] of [["a phone", 375, 812], ["a tablet", 768, 1024], ["a desktop", 1440, 900]] as const) {
+  test(`on ${device}, a selection he drags and lets go copies itself, with Copied centered above the message box, and a cleared selection copies nothing`, async ({ page }, testInfo) => {
+    // Arrange
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { __copied?: string[] }).__copied = ((window as unknown as { __copied?: string[] }).__copied ?? []).concat(text); } } });
+    });
+    await open(page);
+    await openGoblin(page);
+    const words = page.locator(".messages-view:not([hidden]) .message-prompt .message-bubble");
+    await words.scrollIntoViewIfNeeded();
+    const bubble = (await words.boundingBox())!;
+
+    // Act: he presses at the prompt's first word, drags across its words and
+    // lets go.
+    await page.mouse.move(bubble.x + 2, bubble.y + bubble.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bubble.x + bubble.width - 2, bubble.y + bubble.height / 2, { steps: 8 });
+    await page.mouse.up();
+
+    // Assert: the words are copied, and Copied stands centered right above
+    // the box.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.join("") ?? "")).toContain("Read the brief");
+    const copied = page.getByRole("status").filter({ hasText: "Copied" });
+    await expect(copied).toBeVisible();
+    const said = (await copied.boundingBox())!;
+    const box = (await page.locator(".messages-view:not([hidden]) .composer-input").boundingBox())!;
+    expect(Math.abs(said.x + said.width / 2 - (box.x + box.width / 2)), "Copied is centered over the box").toBeLessThanOrEqual(1);
+    expect(said.y + said.height, "Copied stands above the box").toBeLessThanOrEqual(box.y);
+    expect(box.y - (said.y + said.height), "right above it").toBeLessThanOrEqual(24);
+    await page.screenshot({ path: testInfo.outputPath(`copied-above-box-${width}.png`), fullPage: true });
+
+    // Act: a cleared selection settles.
+    await page.evaluate(() => {
+      window.getSelection()?.removeAllRanges();
+      document.querySelector(".messages-view:not([hidden]) .conversation")!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    });
+
+    // Assert: nothing new copied.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.length ?? 0)).toBe(1);
   });
-  await open(page);
-  await openGoblin(page);
+}
 
-  // Act: a selection of a prompt's words settles.
-  await page.evaluate(() => {
-    const bubble = document.querySelector(".message-prompt .message-bubble");
-    const conversation = document.querySelector(".conversation");
-    if (!bubble || !conversation) throw new Error("no conversation");
-    bubble.scrollIntoView({ block: "center" });
-    const range = document.createRange();
-    range.selectNodeContents(bubble);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-  });
-
-  // Assert: Copied is said under the selection's last line, and the
-  // selection is copied.
-  const copied = page.getByRole("status").filter({ hasText: "Copied" });
-  await expect(copied).toBeVisible();
-  const said = (await copied.boundingBox())!;
-  const selected = await page.evaluate(() => {
-    const { left, right, bottom } = [...window.getSelection()!.getRangeAt(0).getClientRects()].at(-1)!;
-    return { left, right, bottom };
-  });
-  expect(said.y, "Copied starts under the selection's last line").toBeGreaterThanOrEqual(selected.bottom);
-  expect(said.y - selected.bottom, "Copied sits right under it").toBeLessThanOrEqual(12);
-  expect(said.x, "Copied overlaps the selection's last line across").toBeLessThan(selected.right);
-  expect(said.x + said.width).toBeGreaterThan(selected.left);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.join("") ?? "")).toContain("Read the brief");
-
-  // Act: a cleared selection settles.
-  await page.evaluate(() => {
-    window.getSelection()?.removeAllRanges();
-    document.querySelector(".conversation")!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-  });
-
-  // Assert: nothing new copied.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.length ?? 0)).toBe(1);
-});
-
-// A selection can end below what the conversation shows, as a long reply's
-// paragraph does when he selects it from its first line. Copied is then said
-// at the frame's foot, never under the box or off the panel (#2438).
-test("a selection that ends below the conversation's frame says Copied inside the frame", async ({ page }) => {
+// While he reads up the conversation, Jump to latest stands where Copied
+// would, right above the box, so Copied stands over it, still centered above
+// the box, and leaves it clear (#3329).
+test("a selection he copies while reading up the conversation says Copied centered above the box, over Jump to latest and clear of it", async ({ page }) => {
   // Arrange: a reply whose one paragraph is taller than the conversation,
-  // read from its first line, so its end lies below the frame.
+  // read from its first line, so Jump to latest shows.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { (window as unknown as { __copied?: string[] }).__copied = ((window as unknown as { __copied?: string[] }).__copied ?? []).concat(text); } } });
   });
@@ -168,31 +165,27 @@ test("a selection that ends below the conversation's frame says Copied inside th
     const words = conversation.querySelector(".message-reply .message-words")!;
     conversation.scrollTop += words.getBoundingClientRect().top - conversation.getBoundingClientRect().top - 24;
   });
-  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(jump).toBeVisible();
+  const words = (await page.locator(".messages-view:not([hidden]) .message-reply .message-words").boundingBox())!;
 
-  // Act: the whole paragraph, selected from its first line, settles.
-  const selectedBottom = await page.evaluate(() => {
-    const words = document.querySelector(".messages-view:not([hidden]) .message-reply .message-words")!;
-    const range = document.createRange();
-    range.selectNodeContents(words);
-    const selection = window.getSelection()!;
-    selection.removeAllRanges();
-    selection.addRange(range);
-    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
-    return [...range.getClientRects()].at(-1)!.bottom;
-  });
+  // Act: he drags across the paragraph's first lines and lets go.
+  await page.mouse.move(words.x + 2, words.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(words.x + words.width / 2, words.y + 60, { steps: 8 });
+  await page.mouse.up();
 
-  // Assert: the selection ends below the frame, and Copied is said within it.
+  // Assert: the words are copied, and Copied stands centered above the box,
+  // over Jump to latest, which stays.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.join("") ?? "")).toContain("The brief asks for one long answer.");
   const copied = page.getByRole("status").filter({ hasText: "Copied" });
   await expect(copied).toBeVisible();
-  const frame = (await page.locator(".messages-view:not([hidden]) .conversation-frame").boundingBox())!;
   const said = (await copied.boundingBox())!;
-  expect(selectedBottom, "the selection ends below the frame").toBeGreaterThan(frame.y + frame.height);
-  expect(said.y, "Copied starts inside the frame").toBeGreaterThanOrEqual(frame.y);
-  expect(said.y + said.height, "Copied ends inside the frame").toBeLessThanOrEqual(frame.y + frame.height + 1);
-  expect(said.x).toBeGreaterThanOrEqual(frame.x);
-  expect(said.x + said.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string[] }).__copied?.join("") ?? "")).toContain("The brief asks for one long answer.");
+  const box = (await page.locator(".messages-view:not([hidden]) .composer-input").boundingBox())!;
+  const below = (await jump.boundingBox())!;
+  expect(Math.abs(said.x + said.width / 2 - (box.x + box.width / 2)), "Copied is centered over the box").toBeLessThanOrEqual(1);
+  expect(said.y + said.height, "Copied stands over Jump to latest, clear of it").toBeLessThanOrEqual(below.y);
+  await expect(jump).toBeVisible();
 });
 
 for (const runtime of [undefined, { state: "idle" }]) {

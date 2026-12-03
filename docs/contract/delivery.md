@@ -22,6 +22,10 @@ A narrower requested mode, from `--mode` or the brief, with neither a qualifying
 Such a queued task does not start automatically or from the board: its start waits and names the `goblins spawn` command with which the primary CEO approves it, so it never freezes no-mistakes ahead of the spawn that brings the exception.
 A queued row with no brief first gets its brief written from the row, and the waiting reason names that brief.
 An explicit no-mistakes mode can always increase rigor.
+Careful work, which the brief marks `careful: yes` only when the Overlord asks, takes direct-PR wherever this intake would select no-mistakes, since its one read-only review on another provider with [goblins careful](../commands/careful.md) replaces the gate run.
+It keeps no-mistakes for a malformed declaration, a project with no valid delivery posture or no defined fast-tier checks, or an explicit no-mistakes mode, and a local-only posture stays local-only.
+The frozen selection records `careful`, and a spawn of careful work delivered direct-PR is refused while the routing table names no `careful_lane` to run its review.
+A careful line that says anything but `yes` or `no` leaves the brief not ready.
 At spawn `--mode` only repeats the brief: one that differs from the `mode:` line under the brief's Delivery heading is refused and names both, so a stricter or a narrower mode is chosen in the brief.
 
 `goblins brief` and `goblins spawn` use the same resolver.
@@ -38,7 +42,7 @@ Intake never migrates, restarts or repairs a running validation.
 **One validation owner.**
 
 The selected path owns its rigor.
-Direct-PR and local-only work follows the simple rule: the worker merges the default branch, runs by name the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff for bugs, with the code-review skill where its harness has one, fixes what it finds and folds stale docs into the same commit.
+Direct-PR and local-only work follows the simple rule: the worker merges the default branch, runs by name the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff for bugs with the `self-review` skill, which every harness reads and which runs the harness's own code review where it has one, fixes what it finds and folds stale docs into the same commit.
 A direct-PR worker then opens the pull request itself, saying why, what changed, before and after and what it checked, and GitHub's checks judge it once, with no gate run and no line; a local-only worker, which no CI checks, runs `goblins verify` and commits for a local landing.
 That self-audit is no gate: attach no independent model review, manual clean-verdict gate or second unchanged baseline.
 Every path keeps the hard rules: existing tests stay, never `--yes`, a red check is a stop, and merging needs the Supreme Overlord's word as the prime directives set it.
@@ -107,6 +111,8 @@ The goblin's first instruction says so for a direct-PR task.
 It tells a direct-PR or gated goblin too that a later round is pushed once, whole, and only once its pull request's CI has ended: a push while that CI runs cancels the run after it billed its minutes, as 18 runs of one private repository did in one week of October 2026.
 A gate opens its pull request ready, at the head its review, tests and lint passed, since its `ci` step waits on that pull request's CI: opened as a draft, a workflow that skips drafts would leave the step nothing to wait on, or skipped checks it would read as passed.
 A merge train and `goblins pr merge` take only a ready pull request, and only one on whose head a check ran: a check that was skipped or neutral tested nothing, though GitHub counts it as passing, and a pull request just marked ready shows its draft run's skipped checks until its ready run registers.
+Both judge each check by its newest `pull_request` run of the same workflow and job name, as the CI wakes do, so a run cancelled when a newer one started on the same head, or a run on an older merge ref, keeps no pull request off a train; a run cancelled before any of its jobs began, whose matrix names stay unexpanded such as `go (${{ matrix.shard }})`, is replaced by a later run's jobs of its workflow whose names start as its own does before the expression, such as `go (rest)`, and by no other job of that run.
+That holds only while the head branch has been the head of this one pull request alone, and a newer run that skipped a job or concluded it neutral hides nothing.
 A deploy status the host refused for its rate limit, a failed Vercel status whose target is its upgrade page with `upgradeToPro=build-rate-limit`, counts as not run in the same way, never as failed: the host never built the head, and pushing again for a fresh status spends another build of the same allowance.
 The train, `goblins pr merge`, the CI wakes and a card's hosted checks name it as rate limited, and any other failed deploy status still fails.
 gh's check rollup gives a commit status's state and target but never its description, so the target is what is read.

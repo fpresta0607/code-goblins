@@ -563,6 +563,10 @@ type Policy struct {
 	// names, such as a Pi lane over OpenRouter that runs small work once
 	// every Claude account is at its floor (#3033).
 	LastResort LastResort `json:"last_resort,omitzero"`
+	// CarefulLane is the Pi lane whose model reviews, read-only, the change
+	// of a task the Overlord marks careful, with goblins careful, on another
+	// provider than the goblin's. With none, that review is off (#3269).
+	CarefulLane string `json:"careful_lane,omitempty"`
 	// Decide names the small model goblins decide asks its closed-set
 	// questions, and the environment variable that holds the user's own key
 	// for it. With no model it is off (#3034).
@@ -666,6 +670,9 @@ func (p Policy) LaneTable() (Table, error) {
 		if _, ok := p.Lanes[name]; !ok || name == p.LastResort.Lane {
 			return Table{}, fmt.Errorf("routing: %s: last_resort for %q must name another defined lane", p.Path, name)
 		}
+	}
+	if lane, ok := p.Lanes[p.CarefulLane]; p.CarefulLane != "" && (!ok || lane.Harness != "pi" || lane.Model == "") {
+		return Table{}, fmt.Errorf("routing: %s: careful_lane %q must name a defined Pi lane with a model", p.Path, p.CarefulLane)
 	}
 	roles, err := p.roleTable()
 	if err != nil {

@@ -192,6 +192,33 @@ func TestChooseTakesTheLastResortLaneOnlyForItsLanesAfterEveryOther(t *testing.T
 	}
 }
 
+// The careful lane is a Pi lane with a model, since goblins careful runs Pi
+// read-only on it (#3269).
+func TestLaneTableRefusesACarefulLaneThatIsNoPiLaneWithAModel(t *testing.T) {
+	for _, test := range []struct {
+		name, careful string
+		isRefused     bool
+	}{
+		{name: "a Pi lane with a model", careful: "review"},
+		{name: "an undefined lane", careful: "nowhere", isRefused: true},
+		{name: "a lane of another harness", careful: "build", isRefused: true},
+		{name: "a Pi lane with no model", careful: "bare", isRefused: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			policy := Policy{Lanes: map[string]Lane{"build": {Harness: "claude", Model: "opus"}, "review": {Harness: "pi", Model: "openrouter/some/model"}, "bare": {Harness: "pi"}}, DefaultLane: "build", CarefulLane: test.careful}
+
+			// Act
+			_, err := policy.LaneTable()
+
+			// Assert
+			if isRefused := err != nil && strings.Contains(err.Error(), "careful_lane"); isRefused != test.isRefused || err != nil && !test.isRefused {
+				t.Fatalf("err = %v, want refused %t", err, test.isRefused)
+			}
+		})
+	}
+}
+
 func TestLaneTableRefusesALastResortThatNamesNoLane(t *testing.T) {
 	for _, test := range []struct {
 		name       string

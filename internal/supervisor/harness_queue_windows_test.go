@@ -16,11 +16,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/monitor"
+	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/state"
+	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
 // heldQueue starts the fixture harness of mode in a turn, as the CEO's
@@ -792,16 +795,20 @@ func refusalOf(t *testing.T, response *httptest.ResponseRecorder) (string, bool)
 // record the board reads that session's waiting lines from. A line there that
 // no board message typed, as one typed in the terminal, refuses the press,
 // naming the line, for as long as the queue stays as it is. A notice the
-// supervisor told the CEO in its turn, and a message goblins send typed into
-// a goblin's, refuse it too, each named as what it is whether or not the
-// record shows it yet. No key goes, and a record that shows only the board's
-// lines has them taken back as before, his words among them though the record
-// shows them without a character that draws nothing (#1915).
+// supervisor told the CEO in its turn refuses it too, whether or not the
+// record shows it yet, and so does a message goblins send typed into a
+// goblin's whose words the record does not show, each named as what it is;
+// one whose words it shows the board takes back and types again (#3337),
+// unless goblins send typed it over several lines, which the board would type
+// as one. No
+// key goes, and a record that shows only the board's lines has them taken
+// back as before, his words among them though the record shows them without a
+// character that draws nothing (#1915).
 func TestCancelPressesNoKeyWhileTheQueueHoldsALineTheBoardDidNotType(t *testing.T) {
 	for _, test := range []struct {
 		name                 string
 		isGoblin             bool
-		words                string
+		words, send          string
 		inTerminal, inRecord string
 		hasNotice, hasSend   bool
 		wantSays             string
@@ -809,7 +816,9 @@ func TestCancelPressesNoKeyWhileTheQueueHoldsALineTheBoardDidNotType(t *testing.
 		{name: "a line typed in the CEO's terminal", inTerminal: "check the logs too", wantSays: `The CEO's queue also holds "check the logs too", which the board did not type, so this message cannot be taken back alone.`},
 		{name: "a line typed in a goblin's terminal", isGoblin: true, inTerminal: "check the logs too", wantSays: `task-1's queue also holds "check the logs too", which the board did not type, so this message cannot be taken back alone.`},
 		{name: "a notice the supervisor told the CEO", hasNotice: true, inRecord: "Overlord: Run item r1 (build) finished with exit code 0.", wantSays: "The CEO's queue also holds a notice the supervisor told it, so this message cannot be taken back alone."},
-		{name: "a message goblins send typed into a goblin's turn", isGoblin: true, hasSend: true, inRecord: "CEO: merge main first", wantSays: "task-1's queue also holds a message goblins send typed there, so this message cannot be taken back alone."},
+		{name: "a message goblins send typed into a goblin's turn that its record does not show", isGoblin: true, hasSend: true, wantSays: "task-1's queue also holds a message goblins send typed there, so this message cannot be taken back alone."},
+		{name: "a line typed in a goblin's terminal beside a message goblins send typed there", isGoblin: true, hasSend: true, inTerminal: "check the logs too", inRecord: "CEO: merge main first", wantSays: `task-1's queue also holds "check the logs too", which the board did not type, so this message cannot be taken back alone.`},
+		{name: "a message goblins send typed over several lines", isGoblin: true, hasSend: true, send: "CEO: merge main first\nthen run the tests", inRecord: "CEO: merge main first\nthen run the tests", wantSays: `task-1's queue also holds "merge main first then run the tests", which goblins send typed over several lines, so this message cannot be taken back alone.`},
 		{name: "only the board's lines in the CEO's queue"},
 		{name: "only the board's lines in a goblin's queue", isGoblin: true},
 		// The console draws a word joiner over the letter before it, so the
@@ -852,7 +861,7 @@ func TestCancelPressesNoKeyWhileTheQueueHoldsALineTheBoardDidNotType(t *testing.
 				store.db.HeldNotices = []Awaiting{{Host: "ceo", Harness: "claude", Since: now, QuietSince: now, Digest: monitor.TextDigest("Overlord: Run item r1 (build) finished with exit code 0."), IsHeld: true}}
 			}
 			if test.hasSend {
-				store.db.QueuedSends = []BoardActivity{{ID: "send-1", Kind: "send", TaskID: task, Target: task, State: "queued", At: now}}
+				store.db.QueuedSends = []BoardActivity{{ID: "send-1", Kind: "message", TaskID: task, Target: task, State: "queued", At: now, Digest: monitor.TextDigest(cmp.Or(test.send, "CEO: merge main first"))}}
 			}
 			saved := store.save()
 			store.mu.Unlock()
@@ -881,6 +890,251 @@ func TestCancelPressesNoKeyWhileTheQueueHoldsALineTheBoardDidNotType(t *testing.
 				t.Errorf("terminal input = %q; want no key pressed", input)
 			}
 		})
+	}
+}
+
+// The Overlord, 3 Dec 2026, of his message to a goblin the board would not
+// take back: "goblin messags cant be taken back??" (#3337). Its queue also
+// held a line the CEO typed there with goblins send, which the board knows by
+// that send's receipt and reads in the session's record. So Cancel takes the
+// whole queue back and deletes his message, and the board's worker types that
+// line as it was and his other message again, each once, in the order that
+// record shows them, whenever the send's receipt was timed, and in room that
+// finished history makes when the board's actions are at their bound. A line
+// typed in the terminal that the record does not show comes onto the prompt
+// line with them and keeps them there, and the CEO, who sent the goblins send
+// line, is told it waits there unsent.
+func TestCancelOfHisMessageBesideALineGoblinsSendTypedTypesThatLineAgainInItsPlace(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		sentAfter  time.Duration
+		isFull     bool
+		inTerminal string
+	}{
+		{name: "in the order they were sent"},
+		{name: "its receipt timed after his later message", sentAfter: time.Minute},
+		{name: "with the board's actions at their bound", isFull: true},
+		{name: "beside a line typed in the terminal that the record does not show", inTerminal: "check the logs too"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			store, service, terminal, task, typed := heldQueue(t, true, "claude-busy", "first words")
+			meta, err := state.ReadTaskMeta(store.Home.State, task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			send := "CEO: merge main first"
+			sentAt := time.Now().UTC().Add(test.sentAfter)
+			terminal.typeLine(t, send)
+			terminal.waitForLines(t, 3)
+			promptLineEmpties(t, terminal, "claude")
+			messageTo(t, store, meta, "m2", "second words")
+			if err := store.ProcessOne(context.Background(), func(_ context.Context, a Action) (Evaluation, error) {
+				terminal.typeLine(t, goblinLine(a.Text))
+				return service.behindGoblinsTurn(meta.ID, time.Now().UTC(), a.Text, ""), nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			terminal.waitForLines(t, 4)
+			promptLineEmpties(t, terminal, "claude")
+			if test.inTerminal != "" {
+				terminal.typeLine(t, test.inTerminal)
+				terminal.waitForLines(t, 5)
+				promptLineEmpties(t, terminal, "claude")
+			}
+			userHome := os.Getenv("USERPROFILE")
+			service.Options.Tree = &fleettree.Reader{Home: userHome}
+			if err := state.WriteConversation(store.Home.State, state.Conversation{ID: task, Generation: meta.SpawnGen, Harness: "claude", Session: "goblin-session", ProvedAt: time.Now().UTC()}); err != nil {
+				t.Fatal(err)
+			}
+			writeQueueRecord(t, filepath.Join(ceoConversationFile(userHome, meta.Worktree), "goblin-session.jsonl"), goblinLine(fromOverlord("first words")), send, goblinLine(fromOverlord("second words")))
+			store.mu.Lock()
+			store.db.QueuedSends = []BoardActivity{{ID: "send-1", Kind: "message", TaskID: task, Generation: meta.SpawnGen, Target: task, State: "queued", At: sentAt, Digest: monitor.TextDigest(send)}}
+			if test.isFull {
+				older := make([]Action, maxActions-len(store.db.Actions))
+				for i := range older {
+					older[i] = Action{ID: fmt.Sprintf("older-%d", i), Kind: "message", TaskID: task, Text: "older words", Status: "succeeded", CreatedAt: sentAt, UpdatedAt: sentAt}
+				}
+				store.db.Actions = append(older, store.db.Actions...)
+			}
+			saved := store.save()
+			store.mu.Unlock()
+			if saved != nil {
+				t.Fatal(saved)
+			}
+			gitWorktree(t, meta.Worktree)
+			service.Options.Gate = fakeProgress{err: pipeline.ErrNoProgress}
+			var retyped []string
+			previous := typeIntoGoblin
+			t.Cleanup(func() { typeIntoGoblin = previous })
+			typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, text string, _, _, his bool) error {
+				retyped = append(retyped, fmt.Sprintf("%s (his: %t)", text, his))
+				return fleet.ErrQueuedForToolCall
+			}
+
+			// Act
+			cancel := pressOnQueued(service, "message_withdraw", task, "m1", "first words")
+			input := terminal.lines(t)
+			if test.inTerminal == "" {
+				for range 2 {
+					if err := store.ProcessOne(context.Background(), service.execute); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+
+			// Assert
+			if test.inTerminal != "" {
+				pending, err := wake.Pending(store.Home.State)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cancel.Code != 409 || !strings.Contains(cancel.Body.String(), "holds words the board cannot take back alone") || slices.Contains(input, "cleared") {
+					t.Errorf("Cancel = %d %s, terminal input = %q; want the queue left on the prompt line, nothing cleared", cancel.Code, cancel.Body, input)
+				}
+				if !slices.ContainsFunc(pending, func(r wake.Record) bool { return r.Key == task && strings.Contains(r.Detail, send) }) {
+					t.Errorf("wakes = %+v; want the CEO told its goblins send line %q waits unsent on that prompt line", pending, send)
+				}
+				return
+			}
+			if cancel.Code != 202 || slices.ContainsFunc(store.Snapshot().Actions, func(a Action) bool { return a.ID == "m1" }) {
+				t.Errorf("Cancel = %d %s; want his message taken off the board", cancel.Code, cancel.Body)
+			}
+			if !slices.Contains(input, "took back "+typed("first words")+" | "+send+" | "+typed("second words")) || !slices.Contains(input, "cleared") {
+				t.Errorf("terminal input = %q; want the whole queue taken back and cleared off the prompt line", input)
+			}
+			if want := []string{send + " (his: false)", goblinLine(fromOverlord("second words")) + " (his: true)"}; !slices.Equal(retyped, want) {
+				t.Errorf("typed again = %q; want %q: the goblins send line as it was, then his other message", retyped, want)
+			}
+			actions := store.Snapshot().Actions
+			if slices.ContainsFunc(actions, func(a Action) bool {
+				return (a.Kind == "send" || a.Kind == "message") && a.Text != "older words" && !isHarnessHeld(a)
+			}) {
+				t.Errorf("after both were typed again, actions = %+v; want each held in the goblin's queue", actions)
+			}
+			if len(actions) > maxActions {
+				t.Errorf("the board holds %d actions; want at most its bound of %d, which a store over it is refused at its next load", len(actions), maxActions)
+			}
+		})
+	}
+}
+
+// A line goblins send typed that the board typed again after a Cancel waits
+// in its goblin's queue as the board's own, which no board message names in
+// the session's record, and whose send's receipt may be gone by then (#3337).
+// A second Cancel takes it back with the rest by its words, and types it again.
+func TestASecondCancelTakesBackALineGoblinsSendTypedThatTheBoardTypedAgain(t *testing.T) {
+	// Arrange
+	store, service, terminal, task, _ := heldQueue(t, true, "claude-busy", "first words")
+	meta, err := state.ReadTaskMeta(store.Home.State, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := "CEO: merge main first"
+	sentAt := time.Now().UTC()
+	terminal.typeLine(t, send)
+	terminal.waitForLines(t, 3)
+	promptLineEmpties(t, terminal, "claude")
+	messageTo(t, store, meta, "m2", "second words")
+	if err := store.ProcessOne(context.Background(), func(_ context.Context, a Action) (Evaluation, error) {
+		terminal.typeLine(t, goblinLine(a.Text))
+		return service.behindGoblinsTurn(meta.ID, time.Now().UTC(), a.Text, ""), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	terminal.waitForLines(t, 4)
+	promptLineEmpties(t, terminal, "claude")
+	userHome := os.Getenv("USERPROFILE")
+	service.Options.Tree = &fleettree.Reader{Home: userHome}
+	if err := state.WriteConversation(store.Home.State, state.Conversation{ID: task, Generation: meta.SpawnGen, Harness: "claude", Session: "goblin-session", ProvedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	conversation := filepath.Join(ceoConversationFile(userHome, meta.Worktree), "goblin-session.jsonl")
+	writeQueueRecord(t, conversation, goblinLine(fromOverlord("first words")), send, goblinLine(fromOverlord("second words")))
+	store.mu.Lock()
+	store.db.QueuedSends = []BoardActivity{{ID: "send-1", Kind: "message", TaskID: task, Generation: meta.SpawnGen, Target: task, State: "queued", At: sentAt, Digest: monitor.TextDigest(send)}}
+	saved := store.save()
+	store.mu.Unlock()
+	if saved != nil {
+		t.Fatal(saved)
+	}
+	gitWorktree(t, meta.Worktree)
+	service.Options.Gate = fakeProgress{err: pipeline.ErrNoProgress}
+	var retyped []string
+	previous := typeIntoGoblin
+	t.Cleanup(func() { typeIntoGoblin = previous })
+	typeIntoGoblin = func(_ context.Context, _ string, _ state.TaskMeta, text string, _, _, _ bool) error {
+		retyped = append(retyped, text)
+		terminal.typeLine(t, text)
+		return fleet.ErrQueuedForToolCall
+	}
+	if first := pressOnQueued(service, "message_withdraw", task, "m1", "first words"); first.Code != 202 {
+		t.Fatalf("the first Cancel = %d %s; want it taken back", first.Code, first.Body)
+	}
+	for range 2 {
+		if err := store.ProcessOne(context.Background(), service.execute); err != nil {
+			t.Fatal(err)
+		}
+	}
+	terminal.waitForLines(t, 8)
+	promptLineEmpties(t, terminal, "claude")
+	writeQueueRecord(t, conversation, send, goblinLine(fromOverlord("second words")))
+	store.mu.Lock()
+	store.db.QueuedSends = nil
+	saved = store.save()
+	store.mu.Unlock()
+	if saved != nil {
+		t.Fatal(saved)
+	}
+
+	// Act
+	cancel := pressOnQueued(service, "message_withdraw", task, "m2", "second words")
+	input := terminal.lines(t)
+	if err := store.ProcessOne(context.Background(), service.execute); err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	if cancel.Code != 202 || slices.ContainsFunc(store.Snapshot().Actions, func(a Action) bool { return a.ID == "m2" }) {
+		t.Errorf("the second Cancel = %d %s; want his other message taken off the board", cancel.Code, cancel.Body)
+	}
+	if !slices.Contains(input, "took back "+send+" | "+goblinLine(fromOverlord("second words"))) {
+		t.Errorf("terminal input = %q; want the queue the board typed again taken back whole", input)
+	}
+	if want := []string{send, goblinLine(fromOverlord("second words")), send}; !slices.Equal(retyped, want) {
+		t.Errorf("typed again = %q; want %q: the goblins send line typed a third time, alone", retyped, want)
+	}
+}
+
+// A take-back records in one save the lines it took back as queued, with the
+// line goblins send typed among them where it waited: two saves let the
+// worker type the board's lines before that line was there (#3337).
+func TestATakeBackIsRecordedInOneSave(t *testing.T) {
+	// Arrange
+	store, _, _, task, _ := heldQueue(t, true, "claude-busy", "first words", "second words")
+	held := store.heldWith("m1", task)
+	if len(held) != 2 || !store.setAside(held) {
+		t.Fatalf("held = %+v; want both messages set aside", held)
+	}
+	send := "CEO: merge main first"
+	typed := []Awaiting{*held[0].Awaiting, {Since: held[0].Awaiting.Since, Digest: monitor.TextDigest(send), Typed: send}, *held[1].Awaiting}
+	before := store.Snapshot().Revision
+
+	// Act
+	_, err := store.withdrawTakenBack(Action{ID: "w1", Kind: "message_withdraw", TaskID: task, Target: "m1", Text: "first words"}, held, typed)
+
+	// Assert
+	var lines []string
+	for _, a := range store.Snapshot().Actions {
+		if a.Kind == "message" || a.Kind == "send" {
+			lines = append(lines, a.Kind+" "+a.Status+" "+a.Text)
+		}
+	}
+	if want := []string{"send queued " + send, "message queued second words"}; err != nil || !slices.Equal(lines, want) {
+		t.Errorf("after the take-back = %v, lines %q; want %q", err, lines, want)
+	}
+	if after := store.Snapshot().Revision; after != before+1 {
+		t.Errorf("the take-back saved %d times; want once", after-before)
 	}
 }
 
@@ -2463,7 +2717,7 @@ func TestAQueueIsNotTakenBackOnceADeliveryJoinedItSinceThePressReadIt(t *testing
 			}
 
 			// Act
-			err := service.takeQueueBack(held[:1], task, record, screens)
+			err := service.takeQueueBack(held[:1], []Awaiting{*held[0].Awaiting}, task, record, screens)
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), "The board is typing for") {

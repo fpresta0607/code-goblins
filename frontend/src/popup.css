@@ -1,7 +1,8 @@
 /* The one surface every popup of the chat wears: its edge, its fill, its
    shadow and its radius, so a list, a menu and a card that open over the
-   conversation read as one family. */
-.popup-surface { border: 1px solid var(--glass-border-hover); border-radius: 12px; background: #0b171cf7; box-shadow: var(--glass-shadow-hover); color: var(--bone); }
+   conversation read as one family. The fill is opaque, since the chat's
+   bright words read through even a 97% one on the board's dark (#3179). */
+.popup-surface { border: 1px solid var(--glass-border-hover); border-radius: 12px; background: #0b171c; box-shadow: var(--glass-shadow-hover); color: var(--bone); }
 /* A card that pops up above the box as he types, over the conversation: as
    tall as the room above the box (popup-list.tsx measures it) up to a few
    options, it scrolls inside itself, each option its name and, quieter

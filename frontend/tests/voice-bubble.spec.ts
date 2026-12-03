@@ -519,6 +519,23 @@ test("the first visit explains the shortcut once, in the voice row beside the bu
   await expect(page.getByRole("note")).toHaveCount(0);
 });
 
+// The Overlord, 2026-12-03, of the hint cut to "Speak into ..." beside a
+// phone's touch tools: "speak into shoudl jsut be wavelength not shure what
+// it does".
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the first visit shows the microphone with no hint beside it", async ({ page }) => {
+    // Arrange and Act
+    const { pane } = await openPane(page, { hint: true });
+
+    // Assert
+    await expect(pane.getByRole("button", { name: "Dictate", exact: true })).toBeVisible();
+    await expect(page.getByRole("note")).toHaveCount(0);
+    await expect(page.getByText("Speak into this terminal")).toHaveCount(0);
+  });
+});
+
 test("holding the shortcut records one capture and its bars follow the voice", async ({ page }) => {
   const { bubble, posts } = await openPane(page);
   // Short fake-device beeps can be weak or missed between meter samples. Give
@@ -620,10 +637,10 @@ for (const [stop, kept] of [["release outside the terminal", "live"], ["window b
 // microphone it is refused was refused by Windows. A browser tab's refusal is
 // stubbed with what Chrome says of it and of the board's permission: denied
 // by the browser, its question closed unanswered, or kept from it by Windows.
-const WINDOWS_BLOCKED = "The microphone is blocked for Code Goblins by Windows. Turn on Microphone access and Let desktop apps access your microphone in Windows Settings > Privacy & security > Microphone, then hold Ctrl+Shift+Space again.";
-const BROWSER_BLOCKED = "The microphone is blocked for the board. To allow it, click the site icon at the left of the address bar, set Microphone to Allow, then hold Ctrl+Shift+Space again.";
-const BROWSER_UNANSWERED = "The browser's question about the microphone closed before it was answered. Hold Ctrl+Shift+Space again and choose Allow when it asks.";
-const BROWSER_KEPT_BY_WINDOWS = "Windows keeps the browser from the microphone. Turn on Microphone access and Let desktop apps access your microphone in Windows Settings > Privacy & security > Microphone, then hold Ctrl+Shift+Space again.";
+const WINDOWS_BLOCKED = "The microphone is blocked for Code Goblins by Windows.\n1. Open Windows Settings > Privacy & security > Microphone.\n2. Turn on Microphone access and Let desktop apps access your microphone.\n3. Hold Ctrl+Shift+Space again.";
+const BROWSER_BLOCKED = "The microphone is blocked for the board.\n1. Click the site icon at the left of the address bar.\n2. Set Microphone to Allow.\n3. Hold Ctrl+Shift+Space again.";
+const BROWSER_UNANSWERED = "The browser's question about the microphone closed before it was answered.\n1. Hold Ctrl+Shift+Space again.\n2. Choose Allow when the browser asks.";
+const BROWSER_KEPT_BY_WINDOWS = "Windows keeps the browser from the microphone.\n1. Open Windows Settings > Privacy & security > Microphone.\n2. Turn on Microphone access and Let desktop apps access your microphone.\n3. Hold Ctrl+Shift+Space again.";
 for (const [where, app, refusal, permission, expected] of [
   ["the desktop app", true, "Permission denied", "granted", WINDOWS_BLOCKED],
   ["the desktop app", true, "Permission denied by system", "granted", WINDOWS_BLOCKED],
