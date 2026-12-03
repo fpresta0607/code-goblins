@@ -212,7 +212,9 @@ export interface StartAtLoginView { on: boolean; unavailable: string }
 export interface DevDriveView { state: string; line: string; note: string; explain: string; choice: string; waiting: string; action: "" | "set-up" | "try-again" | "attach"; status: string }
 // HostedChecks is a pull request's hosted checks at its head: state is
 // pending while one runs and none has failed, failed as soon as one has,
-// cancelled when they ended with one cancelled, and passed when all passed;
+// cancelled when they ended with one cancelled, passed when all passed, and
+// waiting when only other apps' checks reported and a workflow run of the head
+// waits for runners, with link that run's page;
 // failed names the checks that failed or were cancelled and link is the first
 // one's page, or while they run the first running one's; approved says a
 // reviewer approved the pull request; rate_limited names the deploys the host
