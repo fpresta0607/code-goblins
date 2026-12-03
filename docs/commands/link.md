@@ -16,6 +16,7 @@ It tells builds apart by the SHA-256 of the program, which `goblins version --sh
 A Linux machine is added only once it runs this home's build, until Code Goblins for Linux has its installer.
 `link remove <machine>` cuts a paired machine off: the board refuses its next call.
 The board's Settings lists each paired machine under Devices, connected, with its goblins and free memory, or out of reach.
+On the board on this PC, the Add field under that list runs `link add` with the address typed there, in a terminal of its own under the field.
 `link runs-on <project>` says where the project's new tasks run, and with a third word sets it: `this-pc`, the default, `automatic`, or the name of a paired machine.
 `automatic` starts each new task on the machine with the most free memory, this PC or one in reach.
 A task already placed or started stays where it is.
