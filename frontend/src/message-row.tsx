@@ -64,7 +64,7 @@ function sentAt(at: string): string {
 // onRun runs a PowerShell block of a text among the row's first written
 // blocks, those whose words are written whole, by the message the text came
 // in, the text's place there and the block's place in it.
-// isTurnRunning is whether the session's turn runs, as its stream says, which
+// isTurnRunning is whether the row's own turn runs, as its stream says, which
 // alone lets a call still running count its time (MessageCall).
 export const MessageRow = memo(function MessageRow({ message, task, harness, picture, keptFile, onChild, openFolds, onFold, isTurnEnd, isTurnRunning, onRun, written }: {
   message: ConversationRow; task?: Task; harness: string; picture: (id: string) => string; keptFile: (path: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;

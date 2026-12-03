@@ -422,9 +422,10 @@ const unreadMessages = "The session's messages cannot be read"
 // The CEO running in no terminal, or naming no conversation yet, is away
 // rather than gone (isCEOAway), as between the end of one of its processes and
 // the registration of the next: an away event says why, the stream waits for
-// the next process, and an empty away event says the CEO is back once it names
-// a conversation, the page following it when that conversation is another
-// (#3188). away is why the CEO is away as the stream opens, or empty.
+// the next process and says nothing meanwhile of the session the CEO left, and
+// an empty away event says the CEO is back once it names a conversation, the
+// page following it when that conversation is another (#3188). away is why the
+// CEO is away as the stream opens, or empty.
 func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate func() (messagesSession, error), session messagesSession, task, away string) {
 	select {
 	case h.messageSlots <- struct{}{}:
@@ -584,6 +585,12 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 			// being quiet.
 			if time.Since(sent) >= h.terminalTick && !send("alive", struct{}{}) {
 				return
+			}
+			// A CEO that is away runs no turn, so its stream says nothing of
+			// the session it left, as a turn its process ended mid-way, until
+			// it is back.
+			if away != "" {
+				continue
 			}
 			if !turn() {
 				return

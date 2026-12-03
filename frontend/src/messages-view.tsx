@@ -154,6 +154,13 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // knows nothing of the turn, so a Stop still being pressed stays held.
   const hasTurnStopped = !!report && !isTurnRunning;
   useEffect(() => { if (hasTurnStopped) stoppedTurn(terminal); }, [hasTurnStopped, terminal]);
+  // A call counts its time only while its own turn runs (MessageCall): the
+  // rows after the prompt the running turn's report names. Rows held without
+  // that prompt are all of the turn, begun before them, while the view draws
+  // to the session's head, and none of it while the view is behind, as the
+  // working indicator is drawn, so a call an earlier turn left running, its
+  // harness ended mid-call, counts none through a later turn (#3188).
+  const runningTurnSeq = report?.state !== "running" ? Infinity : held.messages.find((message) => message.id === report.turn)?.seq ?? (standing.isBehind ? Infinity : -Infinity);
   const [isReconnecting, setReconnecting] = useState(false);
   const [closedWhy, setClosedWhy] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -317,12 +324,19 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     };
     // The CEO between two of its processes is away: its stream says why and
     // waits for the next, and says it is back with an empty word or, opened
-    // anew as each is every ten minutes, with its page (#3188).
+    // anew as each is every ten minutes, with its page (#3188). The away word
+    // is the stream speaking, so a stream renewed while the CEO is away is
+    // live again, never Reconnecting and never nearer giving up, however long
+    // the CEO is away; and a CEO that is away runs no turn, so none is drawn
+    // running meanwhile.
     let isAway = false;
     const awayFor = (why: string) => {
       if (isAway && !why) setPickedUp(true);
       isAway = !!why;
       setAway(why);
+      failures = 0;
+      setReconnecting(false);
+      if (why) setReport(null);
     };
     const take = (change: (prior: MessagePage) => MessagePage) => {
       failures = 0;
@@ -399,6 +413,10 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     return () => {
       if (stream.readyState !== EventSource.CLOSED) setReconnecting(true);
       stream.close();
+      // What this stream said of the CEO being away is its own: the next one
+      // says it again at once while the CEO still is.
+      setAway("");
+      setPickedUp(false);
     };
   }, [address, visible, attempt, where, pages, pageKey, harness]);
 
@@ -998,7 +1016,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               return ended
                 ? <QueuedMessage key={message.id} action={ended} liveAction={ended} instance={instance} name={name} variant="pane" row={message.id} onPutAway={putAwayRow} />
                 : <MessageRow key={message.id} message={message} openFolds={openFolds.get(message.id) ?? NO_FOLDS} onFold={foldRow}
-                  harness={harness} isTurnEnd={ends.has((message.members?.at(-1)?.message ?? message).id)} isTurnRunning={report?.state === "running"} onRun={runCode} written={writtenBlocks(message, held.messages, held.isWorking)}
+                  harness={harness} isTurnEnd={ends.has((message.members?.at(-1)?.message ?? message).id)} isTurnRunning={message.seq > runningTurnSeq} onRun={runCode} written={writtenBlocks(message, held.messages, held.isWorking)}
                   task={message.kind === "reply" && message.blocks.some((block) => block.kind === "call" && block.agent) ? held.task : undefined} picture={picture} keptFile={keptFile} onChild={openChild} />;
             }),
           ])}</PictureOpener>

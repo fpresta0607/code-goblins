@@ -21,7 +21,7 @@ import type { Task, TreeNode } from "./types";
 // any step in it was open, its own row or the fold it stood in, so a row he
 // opened stays open in the fold it joins, and a fold he opened stays open as
 // a call on either side finishes and joins it. isTurnRunning is whether the
-// session's turn runs, as its stream says.
+// row's own turn runs, as its stream says.
 export function MessageCalls({ steps, task, picture, onChild, fold, isTurnRunning }: {
   steps: ReplyStep[]; task?: Task; picture: (id: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
   fold: (key: string) => { open: boolean; onOpenChange: (isOpen: boolean) => void }; isTurnRunning: boolean;

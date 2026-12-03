@@ -32,8 +32,27 @@ func awayCEO(t *testing.T, stateDir string) func() {
 	if gone == string(registered) {
 		t.Fatalf("the registration names no process of this test: %s", registered)
 	}
-	writeFile(t, path, gone)
-	return func() { writeFile(t, path, string(registered)) }
+	rewriteRegistration(t, path, gone)
+	return func() { rewriteRegistration(t, path, string(registered)) }
+}
+
+// rewriteRegistration writes the CEO's registration again. The board holds it
+// against writes while it reads it (openPrimary), as an open stream's check of
+// the CEO does every tenth of a second, so a write that meets a read writes
+// again.
+func rewriteRegistration(t *testing.T, path, registration string) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for {
+		err := os.WriteFile(path, []byte(registration), 0o600)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // awayWhy reads what an away event says: why the CEO is away, or nothing
