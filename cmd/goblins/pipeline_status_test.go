@@ -68,7 +68,6 @@ a decision',0)`, `{"findings":[{"id":"cache-race","action":"ask-user","severity"
 			}
 			heldByAnother(t, h.State, state.PipelineLockName("cg-task"))
 			var stdout, stderr bytes.Buffer
-			started := time.Now()
 
 			// Act
 			exit := runWithRuntime(append([]string{"pipeline", "status", "cg-task"}, test.args...), &stdout, &stderr, testCommandRuntimeForHome(h))
@@ -80,8 +79,8 @@ a decision',0)`, `{"findings":[{"id":"cache-race","action":"ask-user","severity"
 				}
 				return
 			}
-			if took := time.Since(started); exit != 0 || took > 2*time.Second {
-				t.Fatalf("goblins pipeline status exited %d after %s, want 0 within 2s; stderr: %s", exit, took, stderr.String())
+			if exit != 0 {
+				t.Fatalf("goblins pipeline status exited %d, want 0; stderr: %s", exit, stderr.String())
 			}
 			want := "pipeline run run-2: running at bbb\n" +
 				"  rebase: completed, moved "

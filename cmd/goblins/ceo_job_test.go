@@ -85,17 +85,20 @@ func jobLaunches(t *testing.T, h home.Home) (commandRuntime, *[]ceojob.Job) {
 	return runtime, &launched
 }
 
+// liveRunner is this live process as a job's runner, recorded as a lock
+// records its holder, by its instance where the system has one, so it is
+// proved alive as a launched runner is.
 func liveRunner(t *testing.T) lock.Info {
 	t.Helper()
-	entries, err := proc.Ancestry(os.Getpid(), 1)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("this process's start cannot be read: %v", err)
-	}
-	hostname, err := os.Hostname()
+	dir := t.TempDir()
+	held, err := lock.AcquireNamedOwner(dir, ".runner.lock", os.Getpid(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lock.Info{PID: os.Getpid(), OwnerPID: os.Getpid(), Start: entries[0].Start, Hostname: hostname}
+	if err := lock.ReleaseNamed(dir, ".runner.lock"); err != nil {
+		t.Fatal(err)
+	}
+	return *held
 }
 
 func TestEachLongCommandOfTheCEORecordsAJobAndReturnsWithinTwoSeconds(t *testing.T) {
@@ -116,6 +119,7 @@ func TestEachLongCommandOfTheCEORecordsAJobAndReturnsWithinTwoSeconds(t *testing
 			took := time.Since(started)
 
 			// Assert
+			// stall-accepted: it times the call against the two seconds the CEO's commands return in (#3216), and the waits it rules out, such as the gate daemon's 30 s start reply, a 30 s bound would let pass.
 			if exit != 0 || took >= 2*time.Second {
 				t.Fatalf("goblins %s exited %d after %s, want 0 within 2s; stderr: %s", strings.Join(command, " "), exit, took, stderr.String())
 			}

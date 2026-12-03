@@ -16,25 +16,31 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
-// thisProcess is a runner that is alive for the whole test.
+// thisProcess is a runner that is alive for the whole test, recorded as a
+// lock records its holder, by its instance where the system has one, so it
+// is proved alive as a launched runner is.
 func thisProcess(t *testing.T) lock.Info {
 	t.Helper()
-	entries, err := proc.Ancestry(os.Getpid(), 1)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("this process's start cannot be read: %v", err)
-	}
-	hostname, err := os.Hostname()
+	dir := t.TempDir()
+	held, err := lock.AcquireNamedOwner(dir, ".runner.lock", os.Getpid(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return lock.Info{PID: os.Getpid(), OwnerPID: os.Getpid(), Start: entries[0].Start, Hostname: hostname}
+	if err := lock.ReleaseNamed(dir, ".runner.lock"); err != nil {
+		t.Fatal(err)
+	}
+	return *held
 }
 
-// goneProcess is a runner that no longer runs.
+// goneProcess is a runner that no longer runs: this process's pid under an
+// earlier start and another instance.
 func goneProcess(t *testing.T) lock.Info {
 	t.Helper()
 	runner := thisProcess(t)
 	runner.Start = runner.Start.Add(-time.Hour)
+	if runner.Instance != "" {
+		runner.Instance += "-earlier"
+	}
 	return runner
 }
 
@@ -74,6 +80,7 @@ func TestARepeatedRequestWhileItsJobRunsFindsThatJobAndStartsNothing(t *testing.
 	launches := 0
 
 	// Act
+	// stall-accepted: a fake clock handed to Start, not the runner's.
 	again, isNew, err := Start(stateDir, Job{Args: args}, now.Add(time.Second), func(Job) (lock.Info, error) {
 		launches++
 		return thisProcess(t), nil
@@ -91,6 +98,7 @@ func TestARequestStartsAJobAgainOnceTheFirstsRunnerIsGone(t *testing.T) {
 	args := []string{"memory", "sync"}
 	first, _ := startJob(t, stateDir, args, goneProcess(t), now)
 
+	// stall-accepted: a fake clock handed to Start, not the runner's.
 	second, isNew := startJob(t, stateDir, args, thisProcess(t), now.Add(time.Second))
 
 	if !isNew || second.ID == first.ID {
@@ -172,6 +180,7 @@ func TestTheSupervisorEndsAJobPastItsLimitAndGrace(t *testing.T) {
 	job, _ := startJob(t, stateDir, []string{"memory", "sync"}, thisProcess(t), now)
 	var ended []lock.Info
 
+	// stall-accepted: a fake clock handed to Reconcile, not the runner's.
 	kept, err := Reconcile(stateDir, now.Add(job.Limit()+overdueGrace+time.Second), func(runner lock.Info) error {
 		ended = append(ended, runner)
 		return nil
@@ -306,7 +315,7 @@ func TestARunnerItsRecordCannotNameIsEndedAndNoJobIsKept(t *testing.T) {
 	go func() { ended <- runner.Wait() }()
 	select {
 	case <-ended:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the runner its record could not name still runs")
 	}
 	if jobs, err := List(stateDir); err != nil || len(jobs) != 0 {

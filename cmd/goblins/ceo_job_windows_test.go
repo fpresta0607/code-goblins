@@ -59,6 +59,7 @@ func TestTheCEOsLongCommandStartsItsRunnerAndHearsHowItEnded(t *testing.T) {
 
 	// Assert
 	jobs, err := ceojob.List(h.State)
+	// stall-accepted: it times the call against the two seconds the CEO's commands return in (#3216), and the waits it rules out, such as the gate daemon's 30 s start reply, a 30 s bound would let pass.
 	if exit != 0 || took >= 2*time.Second || err != nil || len(jobs) != 1 {
 		t.Fatalf("goblins pr train exited %d after %s and left jobs %+v (%v); want 0 within 2s and one job; stderr: %s", exit, took, jobs, err, stderr.String())
 	}

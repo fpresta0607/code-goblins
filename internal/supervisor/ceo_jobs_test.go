@@ -7,21 +7,29 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/lock"
-	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
 func TestTheBoardShowsTheCEOsJobsAndTheSupervisorEndsALostOneOnce(t *testing.T) {
 	// Arrange
 	service, h := fleetService(t)
-	entries, err := proc.Ancestry(os.Getpid(), 1)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("this process's start cannot be read: %v", err)
+	// This live process is a runner recorded as a lock records its holder, by
+	// its instance where the system has one; the gone runner is its pid under
+	// an earlier start and another instance.
+	dir := t.TempDir()
+	held, err := lock.AcquireNamedOwner(dir, ".runner.lock", os.Getpid(), "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	hostname, _ := os.Hostname()
-	live := lock.Info{PID: os.Getpid(), OwnerPID: os.Getpid(), Start: entries[0].Start, Hostname: hostname}
+	if err := lock.ReleaseNamed(dir, ".runner.lock"); err != nil {
+		t.Fatal(err)
+	}
+	live := *held
 	gone := live
 	gone.Start = gone.Start.Add(-time.Hour)
+	if gone.Instance != "" {
+		gone.Instance += "-earlier"
+	}
 	now := time.Now()
 	// The train's limit outlasts every reading, so no reading ends this
 	// process as its overdue runner.
