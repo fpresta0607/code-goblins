@@ -267,6 +267,9 @@ func resumeTask(ctx context.Context, h home.Home, runtime commandRuntime, comman
 		if !retained.IsTerminal() {
 			told = "Your validation run " + retained.ID + " is still running; inspect its status and carry on from that original run, and start no other run beside it."
 		}
+		if retained.WorktreeEdits != "" {
+			told += " Its fixer's unfinished edits are kept at " + retained.WorktreeEdits + " under " + pipeline.WorktreeRef(retained.ID) + "; restore them with git cherry-pick -n " + retained.WorktreeEdits + "."
+		}
 		request.ResumeNote = strings.TrimPrefix(request.ResumeNote+"\n"+told, "\n")
 	}
 	if hasChoice {
