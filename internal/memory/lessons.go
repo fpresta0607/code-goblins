@@ -40,6 +40,12 @@ const lessonsDir = "lessons"
 // tens of milliseconds (#3217).
 const decidedDir = "decided"
 
+// decidedFiledAtOnce is the most decided lessons one decision files, as it
+// holds the lessons' lock, which writers wait on for lessonLockWait: filing
+// the 1,552 decided before decisions filed them would take minutes there.
+// Each later decision files the next ones.
+const decidedFiledAtOnce = 100
+
 // lessonLockName is the lock in the home's state that every writer of the
 // memory catalog holds, as lockCatalog says. One decision on a lesson holds
 // it across its read, its check and its writes, so two at once take turns.
@@ -427,17 +433,24 @@ func RejectLesson(stateDir, id, reason string, now time.Time) (err error) {
 	return nil
 }
 
-// fileDecided moves every decided lesson in the drain's folder into
-// decidedDir: the one a decision just recorded, and any decided before
-// decisions filed them. A lesson that cannot be read stays, so the drain
-// names it. The caller holds the lessons' lock.
+// fileDecided moves up to decidedFiledAtOnce decided lessons in the drain's
+// folder into decidedDir: the one a decision just recorded, and any decided
+// before decisions filed them. A lesson that cannot be read stays, so the
+// drain names it. The caller holds the lessons' lock.
 func fileDecided(stateDir string) error {
 	paths, err := filepath.Glob(filepath.Join(stateDir, lessonsDir, "lesson-*.json"))
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Join(stateDir, lessonsDir, decidedDir), 0o755); err != nil {
+		return err
+	}
 	var problems error
+	filed := 0
 	for _, path := range paths {
+		if filed == decidedFiledAtOnce {
+			break
+		}
 		content, err := fsx.ReadFile(path)
 		if err != nil {
 			problems = errors.Join(problems, err)
@@ -448,10 +461,8 @@ func fileDecided(stateDir string) error {
 			continue
 		}
 		target := decidedPath(stateDir, strings.TrimSuffix(filepath.Base(path), ".json"))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
 		problems = errors.Join(problems, fsx.WaitOut(func() error { return os.Rename(path, target) }))
+		filed++
 	}
 	return problems
 }

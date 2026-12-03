@@ -163,6 +163,54 @@ func TestTheDrainOpensOnlyTheLessonsStillWaiting(t *testing.T) {
 	}
 }
 
+// A decision holds the lessons' lock while it files, so it files at most
+// decidedFiledAtOnce of the lessons decided before decisions filed them, and
+// the next decision files the rest.
+func TestADecisionFilesAtMostDecidedFiledAtOnceLessons(t *testing.T) {
+	// Arrange
+	_, stateDir := writeIndexFixture(t)
+	ids := proposeHarborLessons(t, stateDir, "The harbor cache test needs its port free.", "Free the port before the gate.", "Run the gate twice.")
+	earlier, err := ReadLesson(stateDir, ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier.Decision, earlier.DecidedAt, earlier.Reason = LessonRejected, indexDate, "decided before filing"
+	for number := range decidedFiledAtOnce + 5 {
+		earlier.ID = fmt.Sprintf("lesson-%012x", number)
+		if err := writeCandidate(lessonPath(stateDir, earlier.ID), earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filedCount := func() int {
+		entries, err := os.ReadDir(filepath.Join(stateDir, "lessons", "decided"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(entries)
+	}
+
+	// Act
+	if err := RejectLesson(stateDir, ids[1], "already in the brief template", indexDate); err != nil {
+		t.Fatal(err)
+	}
+	filedFirst := filedCount()
+	if err := RejectLesson(stateDir, ids[2], "already in the brief template", indexDate); err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	if filedFirst != decidedFiledAtOnce {
+		t.Fatalf("the first decision filed %d lessons, want %d", filedFirst, decidedFiledAtOnce)
+	}
+	if filedNext, want := filedCount(), decidedFiledAtOnce+5+2; filedNext != want {
+		t.Fatalf("the next decision left %d lessons filed, want all %d decided", filedNext, want)
+	}
+	pending, problems, err := PendingLessons(stateDir)
+	if err != nil || len(problems) != 0 || len(pending) != 1 || pending[0].ID != ids[0] {
+		t.Fatalf("pending %+v, problems %v: %v", pending, problems, err)
+	}
+}
+
 // A decision files only the decided lessons it can read, so one it cannot
 // read stays where the drain names it, even when it carries a decision.
 func TestADecisionLeavesALessonItCannotReadForTheDrainToName(t *testing.T) {
