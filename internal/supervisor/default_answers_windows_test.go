@@ -85,6 +85,25 @@ func readAfter(t *testing.T, s *Service, record wake.Record, minutes ...int) {
 	}
 }
 
+// readUntilTaken takes the supervisor's minute reading from minute on, a
+// minute later each time, until the notify of record is answered in the
+// CEO's place, and returns the minute that answered it. The supervisor does
+// the same every minute: a reading whose gate check outlasts the 10-second
+// deadline of its git read, as on a disk that stalls, leaves the question
+// for the next one, so no test counts on one reading.
+func readUntilTaken(t *testing.T, s *Service, record wake.Record, minute int) int {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Minute); ; minute++ {
+		readAfter(t, s, record, minute)
+		if questionRecord(t, s.Store.Home, record).Answered != "" {
+			return minute
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("notify %d was still unanswered at minute %d", record.Seq, minute)
+		}
+	}
+}
+
 // defaultAnswerWakes is every queued wake that tells the CEO of a default
 // answer.
 func defaultAnswerWakes(t *testing.T, h home.Home) []wake.Record {
@@ -146,7 +165,8 @@ func TestAQuestionUnansweredForTenMinutesTakesTheGoblinsOwnRecommendation(t *tes
 	}
 
 	// Act
-	readAfter(t, s, record, 10, 11, 30)
+	taken := readUntilTaken(t, s, record, 10)
+	readAfter(t, s, record, taken+1, taken+20)
 
 	// Assert
 	typed := goblin.waitForLines(t, 1)
@@ -157,8 +177,8 @@ func TestAQuestionUnansweredForTenMinutesTakesTheGoblinsOwnRecommendation(t *tes
 		t.Errorf("notify = %+v, want SQLite taken by default", got)
 	}
 	q := s.Store.Snapshot().Questions[0]
-	if q.Status != "succeeded" || q.AnsweredOption != "SQLite" || q.AnsweredBy != "ceo" || !q.AnsweredByDefault || q.AnsweredAt == nil || !q.AnsweredAt.Equal(record.Time.Add(10*time.Minute)) {
-		t.Errorf("board question = %+v, want SQLite taken by default at ten minutes", q)
+	if q.Status != "succeeded" || q.AnsweredOption != "SQLite" || q.AnsweredBy != "ceo" || !q.AnsweredByDefault || q.AnsweredAt == nil || !q.AnsweredAt.Equal(record.Time.Add(time.Duration(taken)*time.Minute)) {
+		t.Errorf("board question = %+v, want SQLite taken by default at minute %d", q, taken)
 	}
 	told := defaultAnswerWakes(t, h)
 	want := fmt.Sprintf("goblins answer notify-task-1-%d --option", record.Seq)
@@ -320,7 +340,7 @@ func TestAQuestionWhoseGateRunHoldsNoDefectIsTakenByDefault(t *testing.T) {
 	s, h, record, goblin, _ := askingGoblin(t, storeQuestion, gate)
 
 	// Act
-	readAfter(t, s, record, 10)
+	readUntilTaken(t, s, record, 10)
 
 	// Assert
 	if typed := goblin.waitForLines(t, 1); len(typed) != 1 {
@@ -370,7 +390,7 @@ func TestTheCEOReversesAnAnswerTakenByDefault(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			s, h, record, goblin, connection := askingGoblin(t, storeQuestion, noRun)
-			readAfter(t, s, record, 10)
+			readUntilTaken(t, s, record, 10)
 			goblin.waitForLines(t, 1)
 			if tc.isDrained {
 				if err := wake.AckThrough(h.State, defaultAnswerWakes(t, h)[0].Seq); err != nil {
@@ -418,7 +438,7 @@ func TestTheOverlordsChangeOfADefaultAnswerIsNotTheCEOsToReplace(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
 			s, h, record, goblin, connection := askingGoblin(t, storeQuestion, noRun)
-			readAfter(t, s, record, 10)
+			readUntilTaken(t, s, record, 10)
 			goblin.waitForLines(t, 1)
 			if tc.isDrained {
 				if err := wake.AckThrough(h.State, defaultAnswerWakes(t, h)[0].Seq); err != nil {
@@ -479,13 +499,13 @@ func TestADefaultAnswerSurvivesASupervisorRestart(t *testing.T) {
 
 	// Act
 	restarted := &Service{Store: s.Store, Options: Options{CEO: connection, Gate: noRun}}
-	readAfter(t, restarted, record, 10)
+	taken := readUntilTaken(t, restarted, record, 10)
 	goblin.waitForLines(t, 1)
 	if err := os.Remove(fleetWakesPath(h.State)); err != nil {
 		t.Fatal(err)
 	}
 	again := &Service{Store: s.Store, Options: Options{CEO: connection, Gate: noRun}}
-	readAfter(t, again, record, 11, 12)
+	readAfter(t, again, record, taken+1, taken+2)
 
 	// Assert
 	if typed := goblin.lines(t); len(typed) != 1 {

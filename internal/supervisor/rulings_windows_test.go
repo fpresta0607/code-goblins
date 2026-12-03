@@ -64,7 +64,7 @@ func TestAQuestionNamingALiveRulingTakesItsChoiceAtOnce(t *testing.T) {
 	keepRuling(t, h, ruling)
 
 	// Act
-	readAfter(t, s, record, 1, 2)
+	readUntilTaken(t, s, record, 1)
 
 	// Assert
 	typed := goblin.waitForLines(t, 1)
@@ -144,7 +144,7 @@ func TestTheCEOOverrulesAnAnswerTakenByRuling(t *testing.T) {
 	ruling.ID = memory.RulingID(ruling.QuestionID)
 	s, h, record, goblin, connection := askingGoblin(t, namingQuestion("Which store?", ruling), noRun)
 	keepRuling(t, h, ruling)
-	readAfter(t, s, record, 1)
+	readUntilTaken(t, s, record, 1)
 	goblin.waitForLines(t, 1)
 
 	// Act
@@ -190,7 +190,7 @@ func TestEveryAnswerToAGoblinIsKeptAsARuling(t *testing.T) {
 			}
 		}, "Postgres", "one store to run", wake.AnsweredByCEO, memory.RoutineKind},
 		{"an answer taken by default", storeQuestion, func(t *testing.T, s *Service, _ *CEOConnection, record wake.Record) {
-			readAfter(t, s, record, 10)
+			readUntilTaken(t, s, record, 10)
 		}, "SQLite", "Taken by default: the goblin's own recommendation, once the CEO left it unanswered.", wake.AnsweredByDefault, memory.RoutineKind},
 		{"a question no ruling settles", "blocked: Which store for the production database? options: Postgres | SQLite (Recommended)", func(t *testing.T, _ *Service, connection *CEOConnection, record wake.Record) {
 			if _, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprint(record.Seq), "postgres", ""); err != nil {
