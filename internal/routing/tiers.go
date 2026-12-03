@@ -42,18 +42,42 @@ func (p Policy) tierTable() (map[string][]ExecutionLane, error) {
 // harness's tiers do not rank. A role on its harness's top tier stays where
 // it is.
 func (t Table) EscalateRole(current, lead ExecutionLane) ExecutionLane {
-	tiers := t.Tiers[current.Harness]
-	rank := func(lane ExecutionLane) int {
-		return slices.IndexFunc(tiers, func(tier ExecutionLane) bool { return SameModel(lane.Harness, tier.Model, lane.Model) })
-	}
-	from := rank(current)
+	from := t.rank(current)
 	switch {
 	case from < 0:
 		return lead
 	case from == 0:
 		return current
-	case from-1 == rank(lead):
+	case from-1 == t.rank(lead):
 		return lead
 	}
-	return tiers[from-1]
+	return t.Tiers[current.Harness][from-1]
+}
+
+// LightRole is the lane a gate role checks a light change on: the next
+// lighter tier on its harness, as EscalateRole moves the other way. A role on
+// its harness's last tier, or on a model its harness's tiers do not rank,
+// stays where it is.
+func (t Table) LightRole(current ExecutionLane) ExecutionLane {
+	tiers := t.Tiers[current.Harness]
+	if from := t.rank(current); from >= 0 && from+1 < len(tiers) {
+		return tiers[from+1]
+	}
+	return current
+}
+
+// StrongestRole is the lane a gate role checks a risky change on: its
+// harness's top tier when the role runs below it. A role on a model its
+// harness's tiers do not rank stays where it is.
+func (t Table) StrongestRole(current ExecutionLane) ExecutionLane {
+	if t.rank(current) > 0 {
+		return t.Tiers[current.Harness][0]
+	}
+	return current
+}
+
+// rank is the place of lane's model among its harness's tiers, the strongest
+// 0, or -1 when they do not rank it.
+func (t Table) rank(lane ExecutionLane) int {
+	return slices.IndexFunc(t.Tiers[lane.Harness], func(tier ExecutionLane) bool { return SameModel(lane.Harness, tier.Model, lane.Model) })
 }

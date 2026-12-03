@@ -42,21 +42,31 @@ function slotHold(memory: Memory): string {
   return memory.slot_hold && tighter(memory).free >= memory.next ? `Nothing starts by itself, keeping the test slots open: ${memory.slot_hold}.` : "";
 }
 
-// The memory bar spans twice the mark at which the CEO starts the next task,
-// or the machine's memory (or commit limit) if that is less, so the floor and
-// the mark sit well apart and a full bar says the next task starts: the fill
-// and both marks as percents of the bar.
-export function meterScale(memory: Memory): { fill: number; floor: number; next: number } {
+// A resource's figures as percents of a bar that spans its whole range, so a
+// bar's fill is the share the figure beside it is of the resource (the
+// Overlord, 2026-12-03: "all pill should be scaleld visually absed on range
+// of resoruce").
+const percentOf = (range: number) => (bytes: number) => Math.min(100, Math.max(0, bytes / range * 100));
+
+// What a bar whose range was not read says in its tip: it draws no fill
+// rather than a guessed one.
+const UNREAD_RANGE = "was not read, so the bar shows no fill.";
+
+// The memory bar spans the machine's memory, or its commit limit while commit
+// is shown: the fill and both marks as percents of the bar, or null when the
+// machine did not report its memory.
+export function meterScale(memory: Memory): { fill: number; floor: number; next: number } | null {
   const { free, total } = tighter(memory);
-  const span = Math.min(total, 2 * memory.next);
-  const percent = (bytes: number) => Math.min(100, Math.max(0, bytes / span * 100));
+  if (total <= 0) return null;
+  const percent = percentOf(total);
   return { fill: percent(free), floor: percent(memory.floor), next: percent(memory.next) };
 }
 
-// What the memory bar's two marks mean, for its tip, and why nothing starts
-// by itself while memory reaches the mark.
+// What the memory bar's two marks mean, or that its range was not read, for
+// its tip, and why nothing starts by itself while memory reaches the mark.
 export function memoryMarks(memory: Memory): string {
-  return [`Red mark: the ${gigabytes(memory.floor)} GB floor. Nothing starts under it. White mark: ${gigabytes(memory.next)} GB, where the next task starts.`, slotHold(memory), guardAction(memory)].filter(Boolean).join(" ");
+  const marks = meterScale(memory) ? `Red mark: the ${gigabytes(memory.floor)} GB floor. Nothing starts under it. White mark: ${gigabytes(memory.next)} GB, where the next task starts.` : `Total memory ${UNREAD_RANGE}`;
+  return [marks, slotHold(memory), guardAction(memory)].filter(Boolean).join(" ");
 }
 
 // What the memory guard last did about a reading under the floor, when (local
@@ -107,10 +117,13 @@ export function poolState(memory: Memory): { tone: "ready" | "under"; text: stri
     : { tone: "ready", text: `Windows holds ${held(kernelPools(memory))} GB of memory for itself, under the ${held(memory.pool_line)} GB line.` };
 }
 
-// The pools' bar spans twice the line, so the line sits at its middle: the
-// fill and the mark as percents of the bar.
-export function poolScale(memory: Memory): { fill: number; line: number } {
-  return { fill: Math.min(100, kernelPools(memory) / (2 * memory.pool_line) * 100), line: 50 };
+// The pools' bar spans the machine's memory, which they hold part of: the
+// fill and the mark as percents of the bar, or null when the machine did not
+// report its memory.
+export function poolScale(memory: Memory): { fill: number; line: number } | null {
+  if (memory.total <= 0) return null;
+  const percent = percentOf(memory.total);
+  return { fill: percent(kernelPools(memory)), line: percent(memory.pool_line) };
 }
 
 // A tag's growth in megabytes under a gigabyte, so a young leak reads as more
@@ -121,6 +134,7 @@ const grown = (bytes: number) => bytes < 2 ** 30 ? `${Math.round(bytes / 2 ** 20
 // tags that grew most since the sign-in began, which name what leaks.
 export function poolMarks(memory: Memory): string {
   const growth = memory.pool_growth.map((tag) => `${tag.tag.trim()} ${grown(tag.grown)} ${tag.pool}`).join(", ");
+  if (!poolScale(memory)) return `Total memory ${UNREAD_RANGE} Paged ${held(memory.paged_pool)} GB, nonpaged ${held(memory.nonpaged_pool)} GB.` + (growth ? ` Grew most since sign-in: ${growth}.` : "");
   return `Paged ${held(memory.paged_pool)} GB, nonpaged ${held(memory.nonpaged_pool)} GB. Red mark: ${held(memory.pool_line)} GB, past which free memory cannot hold the fleet and the CEO's panel offers Restart PC.` + (growth ? ` Grew most since sign-in: ${growth}.` : "");
 }
 
@@ -135,17 +149,18 @@ export function diskState(disk: DiskReading): { tone: "ready" | "waiting" | "und
   return { tone: "ready", text: "Enough disk for the next start." };
 }
 
-// What the disk bar's two marks mean, for its tip.
+// What the disk bar's two marks mean, or that the drive's size was not read,
+// for its tip.
 export function diskMarks(disk: DiskReading): string {
+  if (!diskScale(disk)) return `The drive's size ${UNREAD_RANGE}`;
   return `Red mark: ${gigabytes(disk.wake)} GB, where the CEO is woken. White mark: the ${gigabytes(disk.floor)} GB floor. No goblin or gate test run starts under it.`;
 }
 
-// The disk bar spans twice the floor, or the whole drive if that is less, so
-// both marks sit well inside it: the fill and both marks as percents of the
-// bar.
-export function diskScale(disk: DiskReading): { fill: number; wake: number; floor: number } {
-  const span = Math.min(disk.total || 2 * disk.floor, 2 * disk.floor) || 1;
-  const percent = (bytes: number) => Math.min(100, Math.max(0, bytes / span * 100));
+// The disk bar spans the whole drive: the fill and both marks as percents of
+// the bar, or null when the drive's size was not read.
+export function diskScale(disk: DiskReading): { fill: number; wake: number; floor: number } | null {
+  if (disk.total <= 0) return null;
+  const percent = percentOf(disk.total);
   return { fill: percent(disk.free), wake: percent(disk.wake), floor: percent(disk.floor) };
 }
 

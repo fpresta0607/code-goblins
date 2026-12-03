@@ -204,7 +204,7 @@ test("orchestration with seven goblins and Chat stays within its idle budget", a
   expect(counts.commits, JSON.stringify(counts.rendered)).toBeLessThanOrEqual(8);
   expect(mutations).toBeLessThan(40);
   await expect(page.locator(".xterm")).toHaveCount(0);
-  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "terminal-spin").length);
+  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "loading-spin").length);
   expect(spinners).toBe(0);
 });
 
