@@ -226,14 +226,14 @@ func (p GraphPullRequest) completeChecks() bool {
 	return true
 }
 
-// Checks is the rollup less the workflows' draft job's check, as Checks
-// reads gh's.
+// Checks is the head's newest checks (NewestChecks) as a train reads them:
+// a check a newer run superseded keeps no pull request off a train (#3156).
 func (p GraphPullRequest) Checks() Checks {
 	checks := Checks{}
-	for _, entry := range p.Rollup() {
+	for _, entry := range p.NewestChecks() {
 		checks = append(checks, entry.Check())
 	}
-	return withoutDraftState(checks)
+	return checks
 }
 
 // PullRequest is the pull request as Riders reads it. Whether its
