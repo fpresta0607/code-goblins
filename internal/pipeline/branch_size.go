@@ -23,16 +23,21 @@ const ReviewLineLimit = 2000
 var lockFiles = []string{"go.sum", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "uv.lock", "Cargo.lock"}
 
 // ChangedFile is a file a branch changes and how many lines it changes.
+// OldPath is the path a renamed file had, and empty for any other.
 type ChangedFile struct {
-	Path  string
-	Lines int
+	Path    string
+	Lines   int
+	OldPath string
 }
 
 // BranchSize is how many lines a branch changes, and the files it counted,
-// the largest first.
+// the largest first. Uncounted are the paths the branch changes that its size
+// leaves out, binary files, lock files and files marked generated, with a
+// renamed one's old path, which the risk rules still read.
 type BranchSize struct {
-	Lines int
-	Files []ChangedFile
+	Lines     int
+	Files     []ChangedFile
+	Uncounted []string
 }
 
 // BranchSizeOf counts the lines the HEAD of worktree changes against its merge
@@ -52,15 +57,48 @@ func BranchSizeOf(ctx context.Context, commands execx.Runner, worktree, base str
 	if err != nil || diff.ExitCode != 0 {
 		return BranchSize{}, fmt.Errorf("pipeline: the branch's changes since %s cannot be read, so its size is unknown and no run started: %v %s", fields[0], err, strings.TrimSpace(string(diff.Stderr)))
 	}
-	return numstatSize(string(diff.Stdout))
+	size, err := numstatSize(string(diff.Stdout))
+	if err != nil {
+		return BranchSize{}, err
+	}
+	every, err := commands.Run(ctx, execx.Request{Dir: worktree, Name: "git", Args: []string{"diff", "--numstat", "-z", "-M", fields[0], "HEAD"}})
+	if err != nil || every.ExitCode != 0 {
+		return BranchSize{}, fmt.Errorf("pipeline: every path the branch changes since %s cannot be read, so its risk is unknown and no run started: %v %s", fields[0], err, strings.TrimSpace(string(every.Stderr)))
+	}
+	changes, err := readNumstat(string(every.Stdout))
+	if err != nil {
+		return BranchSize{}, err
+	}
+	// A rename out of a generated path is no rename in the size's diff, which
+	// left that path out, so its counted file has no old path to read.
+	countedOldPath := make(map[string]string, len(size.Files))
+	for _, file := range size.Files {
+		countedOldPath[file.Path] = file.OldPath
+	}
+	for _, change := range changes {
+		oldPath, isCounted := countedOldPath[change.path]
+		if !isCounted {
+			size.Uncounted = append(size.Uncounted, change.path)
+		}
+		if change.oldPath != "" && change.oldPath != oldPath {
+			size.Uncounted = append(size.Uncounted, change.oldPath)
+		}
+	}
+	return size, nil
 }
 
-// numstatSize reads git diff --numstat -z: each file is its insertions, a
+// numstatChange is one file git diff --numstat -z wrote: its insertions and
+// deletions as written, - for a binary file, its path, and the path a renamed
+// file had.
+type numstatChange struct {
+	added, deleted, path, oldPath string
+}
+
+// readNumstat reads git diff --numstat -z: each file is its insertions, a
 // tab, its deletions, a tab and its path, ended by a NUL, and a renamed file
 // has an empty path followed by its old and new paths, each ended by a NUL.
-// A binary file counts - for both.
-func numstatSize(numstat string) (BranchSize, error) {
-	var size BranchSize
+func readNumstat(numstat string) ([]numstatChange, error) {
+	var changes []numstatChange
 	records := strings.Split(numstat, "\x00")
 	for at := 0; at < len(records); at++ {
 		if records[at] == "" {
@@ -68,29 +106,43 @@ func numstatSize(numstat string) (BranchSize, error) {
 		}
 		counts := strings.SplitN(records[at], "\t", 3)
 		if len(counts) != 3 {
-			return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote %q, which is no file's change", records[at])
+			return nil, fmt.Errorf("pipeline: git diff --numstat wrote %q, which is no file's change", records[at])
 		}
-		name := counts[2]
-		if name == "" {
+		change := numstatChange{added: counts[0], deleted: counts[1], path: counts[2]}
+		if change.path == "" {
 			if at+2 >= len(records) {
-				return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote a rename with no new path after %q", records[at])
+				return nil, fmt.Errorf("pipeline: git diff --numstat wrote a rename with no new path after %q", records[at])
 			}
-			name = records[at+2]
+			change.oldPath, change.path = records[at+1], records[at+2]
 			at += 2
 		}
-		if counts[0] == "-" && counts[1] == "-" {
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// numstatSize counts what git diff --numstat -z wrote, leaving out binary
+// files, whose counts are - for both, and lock files.
+func numstatSize(numstat string) (BranchSize, error) {
+	var size BranchSize
+	changes, err := readNumstat(numstat)
+	if err != nil {
+		return BranchSize{}, err
+	}
+	for _, change := range changes {
+		if change.added == "-" && change.deleted == "-" {
 			continue
 		}
-		if slices.Contains(lockFiles, path.Base(name)) {
+		if slices.Contains(lockFiles, path.Base(change.path)) {
 			continue
 		}
-		added, addedErr := strconv.Atoi(counts[0])
-		deleted, deletedErr := strconv.Atoi(counts[1])
+		added, addedErr := strconv.Atoi(change.added)
+		deleted, deletedErr := strconv.Atoi(change.deleted)
 		if addedErr != nil || deletedErr != nil {
-			return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote %q, whose counts are not numbers", records[at])
+			return BranchSize{}, fmt.Errorf("pipeline: git diff --numstat wrote %q for %s, whose counts are not numbers", change.added+"\t"+change.deleted, change.path)
 		}
 		size.Lines += added + deleted
-		size.Files = append(size.Files, ChangedFile{Path: name, Lines: added + deleted})
+		size.Files = append(size.Files, ChangedFile{Path: change.path, Lines: added + deleted, OldPath: change.oldPath})
 	}
 	slices.SortStableFunc(size.Files, func(a, b ChangedFile) int { return cmp.Compare(b.Lines, a.Lines) })
 	return size, nil

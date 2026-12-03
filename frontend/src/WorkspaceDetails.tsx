@@ -8,6 +8,7 @@ import { Disclosure } from "./Disclosure";
 import { Icon } from "./Icon";
 import { EngineSelector } from "./engine-selector";
 import { linkedText } from "./messageText";
+import { LoadingLine } from "./loading-line";
 
 export function parseWorkspace(value: unknown) {
   const v = object(value);
@@ -39,7 +40,7 @@ export function WorkspaceDetails({ task, node, snapshot, onConnectors }: { task?
   const hasConnectors = !child && !!task && !queued && !isArchived;
   return <>
     <Disclosure kind="workspace-details" title="Workspace">
-      {unlinked ? <p className="muted">No working folder.</p> : isArchived ? <p className="workspace-project">{task?.project || "Project not recorded"}</p> : queued ? <p className="workspace-project">{task.project || "Project not specified"}</p> : resource.error ? <button className="icon-button raised" aria-label="Retry" onClick={resource.reload}><Icon name="refresh" /></button> : !details ? <p className="loading" role="status">Reading workspace…</p> : <>
+      {unlinked ? <p className="muted">No working folder.</p> : isArchived ? <p className="workspace-project">{task?.project || "Project not recorded"}</p> : queued ? <p className="workspace-project">{task.project || "Project not specified"}</p> : resource.error ? <button className="icon-button raised" aria-label="Retry" onClick={resource.reload}><Icon name="refresh" /></button> : !details ? <LoadingLine text="Reading workspace" /> : <>
         <dl>{[["Repository", details.repository], ["Branch", details.branch], [child ? "Owning task folder" : "Working folder", details.root]].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {details.notes.map((note) => <p key={note}>{linkedText(note)}</p>)}
       </>}

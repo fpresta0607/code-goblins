@@ -27,6 +27,7 @@ import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
+import { LoadingLine } from "./loading-line";
 import "./messages-view.css";
 
 // A stream that keeps dropping stops retrying and says why.
@@ -951,7 +952,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   return <MessageDocumentScope query={query} instance={instance}><PastedTextOpener value={setPasteShown}><section className={"messages-view" + (box ? " has-box" : "")} hidden={!shown} aria-label="Messages" onKeyDown={keys}>
     {/* Connecting is a plain line above the conversation, never a cover over
         the box he types into. */}
-    {phase === "connecting" && <p className="terminal-connecting" role="status"><span className="terminal-spinner" aria-hidden="true" />Connecting to the messages</p>}
+    {phase === "connecting" && <LoadingLine text="Connecting to the messages" className="terminal-connecting" />}
     <div className="conversation-frame">
       <div ref={list} className="conversation" role="log" aria-label={"Messages of " + name} tabIndex={0} style={{ fontSize: font }} onScroll={remember} onCopy={copyPictured}
         onPointerDown={(event) => { if (event.pointerType !== "touch" && event.button === 0) isPressed.current = true; }}

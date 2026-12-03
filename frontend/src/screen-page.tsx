@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useRuntimeStream } from "./stream";
 import { goblinName } from "./task-words";
 import { ScreenView } from "./screen-view";
+import { LoadingLine } from "./loading-line";
 import goblinApp from "/assets/goblin-app.png";
 
 // ScreenPage is a goblin's Screen view at full size in a tab of its own, at
@@ -18,7 +19,7 @@ export function ScreenPage({ task: id }: { task: string }) {
       <h1>{name}'s browser</h1>
     </header>
     <main aria-label={name + "'s browser"}>
-      {!snapshot ? <p className="muted" role="status">Connecting to the board</p>
+      {!snapshot ? <LoadingLine text="Connecting to the board" isCentered />
         : !task ? <p role="status">No goblin on the board has the task {id}.</p>
         : !task.browser ? <p role="status">{name}'s browser is not open. It opens when {name} uses its browser.</p>
         : <ScreenView key={task.generation} task={task.id} generation={task.generation} name={name} instance={snapshot.instance} connected={connection === "Live"} isFull />}
