@@ -363,7 +363,7 @@ test("an add the board refuses says why and starts nothing", async ({ page }) =>
   await press.click();
 
   // Assert
-  await expect(section.locator(".notice")).toHaveText(/^stranger is not one of your own machines online/);
+  await expect(section.locator(".notice")).toHaveText(/^Stranger is not one of your own machines online/);
   await expect(section.getByRole("alert")).toHaveCount(0);
   await expect(press).toBeEnabled();
   await expect(section.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
