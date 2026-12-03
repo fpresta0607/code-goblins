@@ -340,7 +340,11 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
       document.removeEventListener("focusin", leave, true);
     };
   }, [isReplacing]);
-  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing);
+  // A box shown under the terminal stays while it holds his words, as it
+  // does for a failed Send, so a hold that lets go while he writes takes
+  // neither his draft nor his keyboard away (#3202).
+  const isDraftingUnderTerminal = isShown && isTerminalShown && !!draft.trim();
+  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing || isDraftingUnderTerminal);
   useEffect(() => {
     onActive?.(terminal, isActive);
     return () => onActive?.(terminal, false);
@@ -349,12 +353,18 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const isHeld = !!live?.held;
   // What a key the terminal could not take says over the box while a hold is
   // on: what holds it, never a bare Typing is paused (#3202).
-  const heldKeysWhy = live?.held ? "Not sent. " + keysHeldReason(live.held) : "";
+  const heldKeysWhy = live?.held && live.phase === "live" && !live.isReconnecting ? "Not sent. " + keysHeldReason(live.held) : "";
   // Under Classic's terminal a review gate's hold keeps the box open, with one
   // line over it naming the gate and saying his words wait for it, as the
   // Overlord ruled on 24 Oct that a gate hold delays delivery only (#3202).
   // Modern Chat says nothing of it, since a held message is assumed there.
   const isGateHeldUnderTerminal = isTerminalShown && !!live?.held && GATE_CUSTODY.test(live.held);
+  // A hold that starts while the terminal over this box has the keyboard
+  // hands it to the box, which queues his words: the terminal takes no keys
+  // until the hold lets go (#3202).
+  useEffect(() => {
+    if (isTerminalShown && isHeld && document.activeElement?.closest(".terminal-view")) field.current?.focus();
+  }, [isTerminalShown, isHeld, terminal]);
   // A question with choices or an explicit Enter hint is drawn and answered
   // here, and takes what he writes as its answer. A dialog whose footer
   // offers only to close it, as Claude Code answers /cost and /status with,
@@ -1027,7 +1037,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
         </li>;
       })}
     </ol>}
-    {isGateHeldUnderTerminal && <p className="composer-held">The review gate holds this branch. What you send waits for it and goes once it lets go.</p>}
+    {isGateHeldUnderTerminal && <p className="composer-held">The review gate holds this branch, so the terminal takes no keys. What you send waits for it and goes once it lets go.</p>}
     <div ref={composerBox} className="composer-box" onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (pane) { event.stopPropagation(); setPane(null); field.current?.focus(); }

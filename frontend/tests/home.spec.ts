@@ -213,7 +213,7 @@ test.describe("under the Classic chat style", () => {
     await expect(field(page, "CEO")).toBeFocused();
   });
 
-  test("a CEO that starts again while its terminal behind Home holds his typing opens on the Board with that terminal holding the keyboard", async ({ page }) => {
+  test("a CEO that starts again while its terminal behind Home holds his typing opens on the Board with the keyboard in the box the hold keeps under that terminal", async ({ page }) => {
     // Arrange: Home with the CEO's turn under way, then its terminal behind
     // the conversation holds his typing, so the box's Stop goes.
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -233,7 +233,10 @@ test.describe("under the Classic chat style", () => {
     // Assert
     await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#panel-title")).toHaveText("CEO");
-    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+    // A hold keeps Classic's box, which queues his words until it lets go
+    // (#3202).
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeVisible();
+    await expect(field(page, "CEO")).toBeFocused();
   });
 });
 

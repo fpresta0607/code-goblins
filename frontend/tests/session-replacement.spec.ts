@@ -7,7 +7,7 @@ const HISTORY = Array.from({ length: 300 }, (_, index) => "Codex history " + ind
 const pi = { id: "pi/old", task_id: GOBLIN.id, host_id: GOBLIN.id, role: "goblin", harness: "pi", generation: "pi-1", phase: "working" };
 const codex = { ...pi, id: "codex/current", harness: "codex", generation: "codex-2", phase: "started" };
 const pending = { id: "pending-one", kind: "message", task_id: GOBLIN.id, status: "queued", text: "keep the queued request", at };
-const GATE_LINE = "The review gate holds this branch. What you send waits for it and goes once it lets go.";
+const GATE_LINE = "The review gate holds this branch, so the terminal takes no keys. What you send waits for it and goes once it lets go.";
 
 for (const state of ["held", "reconnecting", "ended"] as const) {
   for (const input of ["wheel", "keyboard", "touch"] as const) {

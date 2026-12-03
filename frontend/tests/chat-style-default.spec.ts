@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./site";
-import { box, card, field, GOBLIN, NAME, open, OTHER, PAGE, pickStyle, snapshot, typed } from "./session-board";
+import { box, card, field, GOBLIN, NAME, open, OTHER, PAGE, pickStyle, snapshot, typed, type Relay } from "./session-board";
 
 // The board draws every conversation in Modern Chat where the browser saved
 // no style, and keeps a saved Classic, the harness's own terminal, one click
@@ -12,7 +12,14 @@ const styleButton = (page: Page) => header(page).getByRole("button", { name: "Ch
 const saved = (page: Page) => page.evaluate(() => localStorage.getItem("ceo-chat-style"));
 
 const IVY = OTHER.goblin_name + " - " + OTHER.goblin_title;
-const GATE_LINE = "The review gate holds this branch. What you send waits for it and goes once it lets go.";
+const GATE_LINE = "The review gate holds this branch, so the terminal takes no keys. What you send waits for it and goes once it lets go.";
+
+// holdBy has the relay tell the goblin's view a hold for reason once a view
+// has connected, since the relay speaks only to a connected view.
+async function holdBy(relay: Relay, reason: string): Promise<void> {
+  await expect.poll(() => relay.views).toBeGreaterThan(0);
+  relay.say({ type: "held", reason });
+}
 
 // classicShown says the panel draws the terminal as it was before Modern
 // Chat: no box, no terminal copy button beside it,
@@ -169,7 +176,7 @@ for (const style of ["classic", "modern"] as const) {
     await card(page, NAME).click();
     if (style === "classic") await classicShown(page, NAME);
     else await modernShown(page, NAME);
-    relay.say({ type: "held", reason: "pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence" });
+    await holdBy(relay, "pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence");
 
     // Act
     await field(page, NAME).fill("rebase onto main once the gate lets go");
@@ -194,7 +201,7 @@ test("Classic's box under a held terminal leaves once the gate lets go", async (
   const relay = await open(page);
   await card(page, NAME).click();
   await classicShown(page, NAME);
-  relay.say({ type: "held", reason: "pipeline custody has not been returned; use goblins pipeline recover" });
+  await holdBy(relay, "pipeline custody has not been returned; use goblins pipeline recover");
   await expect(box(page, NAME).getByText(GATE_LINE, { exact: true })).toBeVisible();
 
   // Act
@@ -203,6 +210,93 @@ test("Classic's box under a held terminal leaves once the gate lets go", async (
   // Assert
   await classicShown(page, NAME);
   await expect(page.locator(".classic-queue")).toBeHidden();
+});
+
+test("picking Terminal for a goblin its review gate holds hands the keyboard to the box under its terminal", async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => localStorage.setItem("ceo-chat-style", "modern"));
+  const relay = await open(page);
+  await card(page, NAME).click();
+  await modernShown(page, NAME);
+  await holdBy(relay, "pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence");
+
+  // Act
+  await pickStyle(page, "Terminal");
+
+  // Assert
+  await expect(terminalInput(page)).toBeVisible();
+  await expect(field(page, NAME)).toBeFocused();
+  await expect(box(page, NAME).getByText(GATE_LINE, { exact: true })).toBeVisible();
+});
+
+test("a hold that starts while Classic's terminal has the keyboard hands it to the box, so his keys are queued and none reach the terminal", async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => localStorage.setItem("ceo-chat-style", "classic"));
+  const relay = await open(page);
+  await card(page, NAME).click();
+  await classicShown(page, NAME);
+  await terminalInput(page).focus();
+  await expect(terminalInput(page)).toBeFocused();
+
+  // Act
+  await holdBy(relay, "pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence");
+  await expect(field(page, NAME)).toBeFocused();
+  await page.keyboard.type("hold on");
+
+  // Assert
+  await expect(field(page, NAME)).toHaveValue("hold on");
+  await expect(box(page, NAME).getByText(GATE_LINE, { exact: true })).toBeVisible();
+  expect(typed(relay)).toBe("");
+});
+
+// A hold that is not the review gate's keeps the terminal's own line under
+// its screen beside the box, naming what holds it, and draws no gate line.
+const OTHER_HOLDS = [
+  { of: "a detached working copy", reason: "HEAD is detached at eb020be993b5, so typing is held: pipeline: HEAD has moved since the worktree was made",
+    says: "The working copy is on no branch at eb020be993b5, so typing is held: pipeline: HEAD has moved since the worktree was made.",
+    note: "Working copy on no branch. Send to queue while typing is held: pipeline: HEAD has moved since the worktree was made." },
+  { of: "a hold the board cannot place", reason: "cannot verify pipeline custody", says: "Typing is held: cannot verify pipeline custody.", note: "" },
+];
+
+for (const hold of OTHER_HOLDS) {
+  test(`${hold.of} under Classic says what holds the terminal beside the box, with no gate line`, async ({ page }) => {
+    // Arrange
+    await page.addInitScript(() => localStorage.setItem("ceo-chat-style", "classic"));
+    const relay = await open(page);
+    await card(page, NAME).click();
+    await classicShown(page, NAME);
+
+    // Act
+    await holdBy(relay, hold.reason);
+
+    // Assert
+    await expect(field(page, NAME)).toBeVisible();
+    await expect(page.locator(".terminal-foot")).toHaveText(hold.says);
+    if (hold.note) await expect(box(page, NAME).locator(".composer-banner")).toHaveText(hold.note);
+    await expect(box(page, NAME).getByText(GATE_LINE, { exact: true })).toHaveCount(0);
+    await expect(page.locator(".context-pane").getByText("Typing is paused.")).toHaveCount(0);
+  });
+}
+
+test("a draft written under a held Classic terminal keeps its box and the keyboard once the gate lets go, and the box leaves once he clears it", async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => localStorage.setItem("ceo-chat-style", "classic"));
+  const relay = await open(page);
+  await card(page, NAME).click();
+  await classicShown(page, NAME);
+  await holdBy(relay, "pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence");
+  await field(page, NAME).fill("rebase onto main and then");
+  await expect(page.locator(".terminal-foot")).toHaveCount(0);
+
+  // Act
+  relay.say({ type: "held", reason: "" });
+
+  // Assert: his words and keyboard stay in the box until he clears them.
+  await expect(box(page, NAME).getByText(GATE_LINE, { exact: true })).toHaveCount(0);
+  await expect(field(page, NAME)).toHaveValue("rebase onto main and then");
+  await expect(field(page, NAME)).toBeFocused();
+  await field(page, NAME).fill("");
+  await classicShown(page, NAME);
 });
 
 // Every session opens in the chosen style whichever one the panel showed

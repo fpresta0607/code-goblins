@@ -328,7 +328,8 @@ export function App() {
     // The keyboard goes to whatever that session will actually show: the box
     // the panel draws for it, or its terminal. Classic draws the terminal
     // alone in the conversation's place, so a switch there reaches the
-    // terminal unless the goblin takes messages and has none.
+    // terminal unless the goblin takes messages and has none, or a hold or
+    // work of the box's own keeps the box under it.
     const target = key === CEO_KEY ? undefined : snapshot?.tasks.find((each) => each.id === key);
     const hasMessages = !!snapshot && !!messagesQuery(snapshot, target);
     const takes = !!target && takesMessages(target);
@@ -589,7 +590,8 @@ export function App() {
   // The chat style is chosen from the session's picture in the panel's
   // header (#1987) while the Chat view shows a conversation both styles can
   // draw: Modern hands the keyboard to the box, and Terminal to the terminal,
-  // or to the box while work of its own keeps it under the terminal. A goblin
+  // or to the box while a hold or work of its own keeps it under the
+  // terminal. A goblin
   // that takes messages draws no terminal in their place, so while its
   // conversation shows it has no Terminal to offer.
   const shownStyle: ChatStyle = terminalShown ? "classic" : "modern";
