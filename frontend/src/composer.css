@@ -18,6 +18,18 @@
 .composer-input { display: grid; gap: 4px; min-width: 0; padding: 10px 6px 4px; border: 1px solid var(--glass-border-hover); border-radius: 18px; background: var(--field-bg); box-shadow: 0 4px 16px #0002; }
 /* Shell mode: a message that starts with ! runs in PowerShell once sent. */
 .composer-input[data-shell] { border-color: var(--red); }
+/* The session's permission mode, which Shift+Tab in the box steps as it does
+   in the terminal, colours the box's edge, each mode in its own colour, while
+   the terminal names one (#3180; the Overlord, 2026-12-02: "a shift + tab
+   toggle that chagnes the otulinne color fot eh message input box"); shell
+   mode's edge, which says what a send does, stays over it. */
+.composer[data-mode="manual"] { --mode-ink: #dce6e3; }
+.composer[data-mode="edits"] { --mode-ink: var(--purple); }
+.composer[data-mode="plan"] { --mode-ink: #7cc4f0; }
+.composer[data-mode="auto"] { --mode-ink: var(--mint); }
+.composer[data-mode="unasked"] { --mode-ink: var(--amber); }
+.composer[data-mode="bypass"] { --mode-ink: var(--red); }
+.composer[data-mode] .composer-input:not([data-shell]) { border-color: var(--mode-ink); }
 /* The caret is as tall as the line, so the line is the text's own height
    (line-height normal) and the room around it is padding: the caret is the
    height of the letters he types (the Overlord, 2026-10-27: "the cursor
@@ -45,12 +57,12 @@
 /* The row inside the box: adding files, Speech history and, on a phone,
    Clear message at its start, then the session's model with the effort it
    runs, the microphone and the usage pies at its end. The model's button
-   opens the one pane for the session's settings, its mode among them
-   (engine-pane.tsx), so no other control crowds the row (the Overlord,
-   2026-10-28: "you don't need an effort button inside the mobile view. It's
-   too crowded"). Every control keeps its full words, but for the model's
-   button where the row has no room for them, as on a 360 px phone or while
-   he dictates (below). */
+   opens the one pane for the session's model and effort (engine-pane.tsx),
+   and its mode shows under the box (below), so no other control crowds the
+   row (the Overlord, 2026-10-28: "you don't need an effort button inside the
+   mobile view. It's too crowded"). Every control keeps its full words, but
+   for the model's button where the row has no room for them, as on a 360 px
+   phone or while he dictates (below). */
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; container-type: inline-size; }
 .composer-row-start { position: relative; display: flex; align-items: center; gap: 2px; flex: none; }
 .composer-row-end { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
@@ -132,3 +144,17 @@
 .engine-control-model, .engine-control > .effort-level { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .engine-control-model { flex-shrink: 100; }
 .composer-row-end > .usage-bar { flex: none; }
+
+/* Under the box, the session's permission mode in its words and its colour,
+   where the terminal's footer names it, and the terminal's gauge and notices
+   at the row's end (terminal-status.css). The mode wears the look its choice
+   wore in the model's pane; a press on it steps to the next mode, as
+   Shift+Tab in the box does, so a touch screen steps it too (#3180). The row
+   stands for as long as the conversation does, so the status keeps its place
+   and is not read out again as the mode comes and goes, and takes no room
+   while it holds neither. */
+.composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.composer-foot:empty { display: none; }
+.composer-foot > .terminal-status { flex: 1 1 auto; min-width: 0; }
+.composer-mode { flex: none; min-height: 28px; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; background: color-mix(in srgb, var(--mode-ink) 14%, transparent); box-shadow: none; color: var(--mode-ink); font-size: .8125rem; font-weight: 600; }
+@media (pointer: coarse) { .composer-mode { min-height: 36px; } }

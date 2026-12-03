@@ -352,32 +352,109 @@ for (const [label, width, height] of [["desktop", 1440, 960], ["phone", 390, 844
   });
 }
 
-test("the session's permission mode shows in the model's pane, and Shift+Tab in the box cycles it as in the terminal", async ({ page }) => {
+// The Overlord, 2026-12-02: "auto mode and permsiions mode should be a shift
+// + tab toggle that chagnes the otulinne color fot eh message input box not a
+// seletor" (#3180). The mode the terminal's footer names shows under the box
+// in its words and its own colour, the box's edge wears that colour, and
+// Shift+Tab in the box or a press on the mode's name steps to the next mode,
+// as Shift+Tab does in the terminal.
+const MODE_NAMES = { "manual mode": "Manual", "accept edits": "Accept edits", "plan mode": "Plan", "auto mode": "Auto", "don't ask": "Don't ask", "bypass permissions": "Bypass" };
+const BACK_TAB = "\x1b[Z";
+const shownMode = (page: Page) => box(page).getByRole("button", { name: /^Mode: / });
+const edge = (page: Page) => box(page).locator(".composer-input").evaluate((input) => getComputedStyle(input).borderTopColor);
+
+test("the session's permission mode shows by the box in its words and its own colour, which the box's edge wears, whoever changed it", async ({ page }) => {
   // Arrange
   const relay = await open(page);
   await openGoblin(page);
-  const control = box(page).getByRole("button", { name: "Change model", exact: true });
-  const modes = box(page).getByRole("group", { name: "Mode", exact: true });
-  const shownMode = async () => {
-    await control.click();
-    const name = await modes.getByRole("menuitemradio", { checked: true }).textContent();
-    await page.keyboard.press("Escape");
-    return name;
-  };
+  await expect(field(page)).toBeVisible();
+  const plain = await edge(page);
+  const looks: { name: string; ink: string; edge: string; hasIcon: boolean }[] = [];
 
-  // Act and Assert: the mode the terminal's footer names, then each change.
+  // Act: each mode the terminal's footer names, in the order Shift+Tab steps
+  // them there.
+  for (const [mode, name] of Object.entries(MODE_NAMES)) {
+    relay.say({ ...closed, mode });
+    await expect(shownMode(page)).toHaveText(name);
+    looks.push({
+      name: await shownMode(page).getAttribute("aria-label") ?? "",
+      ink: await shownMode(page).evaluate((control) => getComputedStyle(control).color),
+      edge: await edge(page),
+      hasIcon: await shownMode(page).locator("svg, .icon").count() > 0,
+    });
+  }
+
+  // Assert
+  expect(looks.map((look) => look.name)).toEqual(Object.values(MODE_NAMES).map((name) => "Mode: " + name));
+  for (const look of looks) expect(look.edge, look.name + ": the box's edge wears its colour").toBe(look.ink);
+  expect(new Set(looks.map((look) => look.ink)).size, "each mode its own colour").toBe(6);
+  expect(looks.map((look) => look.edge), "no mode leaves the plain edge").not.toContain(plain);
+  expect(looks.filter((look) => look.hasIcon), "no icon").toEqual([]);
+});
+
+test("Shift+Tab in the box steps the mode once per press and keeps the keyboard there, Tab leaves the box, and a harness that names no mode keeps the plain edge", async ({ page }) => {
+  // Arrange
+  const relay = await open(page);
+  await openGoblin(page);
+  await expect(field(page)).toBeVisible();
+  const plain = await edge(page);
   relay.say({ ...closed, mode: "auto mode" });
-  await expect(control).toBeEnabled();
-  expect(await shownMode()).toBe("Auto");
-  await field(page).press("Shift+Tab");
-  await expect.poll(() => typed(relay)).toBe("\x1b[Z");
-  await expect(field(page)).toBeFocused();
-  relay.say({ ...closed, mode: "plan mode" });
-  await expect.poll(shownMode).toBe("Plan");
+  await expect(shownMode(page)).toHaveText("Auto");
 
-  // A harness whose footer names no mode shows none.
+  // Act
+  await field(page).press("Shift+Tab");
+  await field(page).press("Shift+Tab");
+
+  // Assert
+  await expect.poll(() => typed(relay)).toBe(BACK_TAB.repeat(2));
+  await expect(field(page)).toBeFocused();
+  await field(page).press("Tab");
+  await expect(field(page), "Tab takes the keyboard out of the box").not.toBeFocused();
   relay.say(closed);
-  await control.click();
-  await expect(box(page).getByRole("menu", { name: "Model", exact: true })).toBeVisible();
-  await expect(modes).toHaveCount(0);
+  await expect(shownMode(page)).toHaveCount(0);
+  expect(await edge(page)).toBe(plain);
+  await field(page).press("Shift+Tab");
+  await expect.poll(() => typed(relay)).toBe(BACK_TAB.repeat(3));
+  await expect(field(page)).toBeFocused();
+});
+
+test("a step the terminal does not take says why, from the mode's name as from Shift+Tab", async ({ page }) => {
+  // Arrange
+  const relay = await open(page);
+  await openGoblin(page);
+  relay.say({ ...closed, mode: "plan mode" });
+  await expect(shownMode(page)).toHaveText("Plan");
+  relay.say({ type: "held", reason: "pipeline owns this task" });
+
+  // Act
+  await shownMode(page).click();
+
+  // Assert
+  await expect(box(page).locator(".composer-banner")).toHaveText("Typing is paused.");
+  expect(typed(relay)).toBe("");
+});
+
+test.describe("on a phone's touch screen", () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test("a tap on the mode's name by the box steps to the next mode and leaves the keyboard where it was", async ({ page }) => {
+    // Arrange
+    const relay = await open(page);
+    await openGoblin(page);
+    relay.say({ ...closed, mode: "accept edits" });
+    await expect(shownMode(page)).toHaveText("Accept edits");
+    await expect(shownMode(page)).toBeInViewport({ ratio: 1 });
+    await field(page).blur();
+
+    // Act and Assert: a tap brings up no keyboard, and one while he writes
+    // does not put it away.
+    await shownMode(page).tap();
+    await expect.poll(() => typed(relay)).toBe(BACK_TAB);
+    await expect(field(page)).not.toBeFocused();
+    await expect(shownMode(page)).not.toBeFocused();
+    await field(page).focus();
+    await shownMode(page).tap();
+    await expect.poll(() => typed(relay)).toBe(BACK_TAB.repeat(2));
+    await expect(field(page)).toBeFocused();
+  });
 });

@@ -15,7 +15,6 @@ import { Icon } from "./Icon";
 import { clipboardPicture, filesOf, inlinePictures, keptFiles, pastedPictures, pastedTextLine } from "./kept-files";
 import { isHarnessHeld, isPendingMessage, messagesTo, takesMessages } from "./messages";
 import { mentionAt, mentionedFiles, mentionFile, parseFiles } from "./mentions";
-import { cycleMode, MODE_NOT_SENT } from "./mode-cycle";
 import { shortModel } from "./model-name";
 import { isSentAsKeys, parseCommands, sendable, slashOptions } from "./commands";
 import { addPendingSend, removePendingSend, usePendingSends } from "./pending-sends";
@@ -50,9 +49,8 @@ const MENTION_WAIT_MS = 120;
 const LONGEST_PASTE = 4000;
 const LONGEST_MESSAGE = 16000;
 // How long the box waits for Codex's /model picker to show the choice it
-// set out to pick before it closes the picker and says so, for the harness to
-// take a model before the box sets that model's effort, and for its footer to
-// name the mode he picked.
+// set out to pick before it closes the picker and says so, and for the harness
+// to take a model before the box sets that model's effort.
 const CODEX_PICKER_WAIT_MS = 8000;
 // The box's notes, each from its own source, in the order its status line
 // reads the first that says anything: the files being added, the terminal's
@@ -381,8 +379,9 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   const isResult = !!screenPanel && !screenPanel.choices.length && !asksEnter && screenPanel.hints.some((hint) => /\bto close\b/i.test(hint));
   const panel = screenPanel && isHumanMenu && !isTypedList && (screenPanel.choices.length > 0 || asksEnter || isResult) ? screenPanel : null;
   const isAsking = !!panel && !isResult;
-  // The permission mode the session's terminal shows, which Shift+Tab cycles.
-  const mode = live?.screen?.mode ?? "";
+  // The permission mode the session's terminal shows, which Shift+Tab cycles,
+  // as the board names it, while the terminal names one (#3180).
+  const mode = MODES.find((each) => each.mode === live?.screen?.mode);
   const isUnread = !!live?.isUnread;
   const harness = task?.harness || snapshot.ceo_harness;
   const isEngineSupported = ["claude", "codex", "pi"].includes(harness);
@@ -459,18 +458,9 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     }
     requestAnimationFrame(() => field.current?.focus());
   };
-  // chooseMode sets the session's permission mode, as Shift+Tab cycles it in
-  // its terminal.
-  const chooseMode = (next: string) => {
-    setPane(null);
-    if (!live || next === mode) return;
-    stopDriving.current?.();
-    stopDriving.current = cycleMode(terminal, live, next, MODES.find((each) => each.mode === next)?.name ?? next, CODEX_PICKER_WAIT_MS, (failed) => {
-      stopDriving.current = null;
-      if (failed) refuse(failed === MODE_NOT_SENT ? unsentWhy : failed);
-    });
-    requestAnimationFrame(() => field.current?.focus());
-  };
+  // stepMode presses Shift+Tab in the session's terminal, which steps it to
+  // its next permission mode, or says why the terminal did not take it.
+  const stepMode = () => { if (!live?.control("\x1b[Z")) refuse(isHeld ? "Typing is paused." : unsentWhy); };
   // What this box saves as a board action types nothing into the terminal, so
   // a harness picker or a busy program does not stop it: those guard direct
   // typing, which is the path they were written for.
@@ -950,7 +940,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     if (event.key === "Escape" && canStop && !event.shiftKey) { event.preventDefault(); stopTurn(terminal, () => !!live?.escape()); return; }
     if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
       event.preventDefault();
-      if (!live?.control("\x1b[Z")) refuse(isHeld ? "Typing is paused." : unsentWhy);
+      stepMode();
       return;
     }
     if (event.key.toLowerCase() === "c" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
@@ -1000,7 +990,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     onKeys={(keys) => { if (!live?.control(keys)) refuse(unsentWhy); field.current?.focus(); }} /> : null;
   // data-queues says a Send now goes to the board's queue rather than into the
   // terminal, which no note tells him (queueNote).
-  return <section ref={composerSection} className="composer" aria-label={"Messages to " + name} data-queues={savesThroughBoard || holdsForTurn ? "" : undefined}>
+  return <section ref={composerSection} className="composer" aria-label={"Messages to " + name} data-queues={savesThroughBoard || holdsForTurn ? "" : undefined} data-mode={hasConversation ? mode?.tone : undefined}>
     {/* A screen reader hears the note from this line, which stays as its
         words change, and a refusal from its banner at once. */}
     <p className="sr-only" role="status">{note}</p>
@@ -1060,8 +1050,8 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
             <button ref={modelControl} type="button" className="composer-control engine-control" aria-label="Change model" aria-haspopup="menu" aria-expanded={!!pane} disabled={!canChangeEngine}
               onClick={() => setPane((open) => open ? null : "model")}>{harness && <HarnessMark harness={harness} />}<span className="engine-control-model">{modelName || "Model"}</span>
               {shownEffort && <span className={"effort-level " + effortTone(shownEffort)}>{shownEffort}</span>}</button>
-            {pane && <EnginePane setting={pane} harness={harness} model={shownModel} effort={shownEffort} mode={mode} control={modelControl}
-              onPick={(pick) => applyEngine({ model: pick.model?.id, effort: pick.effort }, true, pick.model)} onMode={chooseMode} onClose={closePane} />}
+            {pane && <EnginePane setting={pane} harness={harness} model={shownModel} effort={shownEffort} control={modelControl}
+              onPick={(pick) => applyEngine({ model: pick.model?.id, effort: pick.effort }, true, pick.model)} onClose={closePane} />}
             {live?.isDictating ? <button type="button" className="voice-bubble recording" aria-label="Stop terminal dictation" onClick={live.stopDictation}><Icon name="mic" /></button> : <DictationButton dictation={dictation} onClick={() => setRecentOpen((prior) => !prior)} />}
             {/* A phone's row gives the usage pies' room to the recording while
                 he dictates, and gets them back when he stops (the Overlord's
@@ -1073,7 +1063,15 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     </div>
     {/* The terminal's gauge and notices go under the box, as the terminal
         draws them under its prompt (#2294), all but a failed update, which
-        the panel's header offers as Retry update (#2956). */}
-    {hasConversation && live?.screen?.status && <TerminalStatus status={live.screen.status} />}
+        the panel's header offers as Retry update (#2956), and the session's
+        permission mode before them, in its colour, as the terminal's footer
+        names it: a press on it steps to the next mode, as Shift+Tab in the
+        box does, so a touch screen can step it too, and keeps the keyboard
+        where it was (#3180). */}
+    {hasConversation && <div className="composer-foot">
+      {mode && <button type="button" className="composer-mode" aria-label={"Mode: " + mode.name} aria-description="Steps to the next mode" aria-keyshortcuts="Shift+Tab"
+        onPointerDown={(event) => event.preventDefault()} onClick={stepMode}>{mode.name}</button>}
+      {live?.screen?.status && <TerminalStatus status={live.screen.status} />}
+    </div>}
   </section>;
 }
