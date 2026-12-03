@@ -90,9 +90,9 @@ When the page asks him to pick, declare the question as data inside the section 
 </script>
 ```
 
-When the page lays out the options as cards of its own, mark them instead of letting Scrawl draw them a second time: `data-lavish-choices-for` with the question's `id` on the element that holds them, and `data-lavish-choice` with each option exactly as declared on its card, every option once.
-Those cards become the answer, one radio group he picks from by click, tap or keyboard, with Send, End and Other right after them, and Scrawl draws no separate question card for it.
-A group that misses an option, names one twice or names one the question does not declare is left as it is, and Scrawl draws the question card as above.
+When the page lays out the options as its own cards, mark them: `data-lavish-choices-for` with the question's `id` on their container, and `data-lavish-choice` with each option exactly as declared on its card, every option once.
+Those cards become the answer, a radio group picked by click, tap or keyboard, with Send, End and Other right after them, and no separate question card.
+Marks that miss, repeat or invent an option are ignored, and the question card is drawn.
 
 ```html
 <script type="application/json" data-lavish-choices>
