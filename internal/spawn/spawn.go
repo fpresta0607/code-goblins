@@ -1094,23 +1094,40 @@ func (s Service) ensureProjectSeeded(ctx context.Context, project string) error 
 // then report outcomes through goblins notify so the CEO is woken with the real
 // payload rather than a guess from its screen.
 func spawnInstruction(briefPath string, meta state.TaskMeta, install []string, refused string) string {
-	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
+	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta) + taskTypeInstruction(meta) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
+}
+
+// taskTypeInstruction fits a ship goblin's checks and skills to the type of
+// its change, which the goblin reads from the change itself, as Infinitary's
+// runbooks leave that judgment to the worker (#3259): a fix, a change to a
+// view a person sees, and documentation alone. A scout changes no code, so it
+// gets none. The skills a brief names come first, as skillsInstruction says.
+func taskTypeInstruction(meta state.TaskMeta) string {
+	if meta.Kind != "ship" {
+		return ""
+	}
+	return " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request. A change of documentation alone runs no tests. When your brief names no skills, a fix loads the systematic-debugging and test-driven-development skills and a change to a view the frontend-design skill, each where your harness has it."
 }
 
 // deliveryInstruction names the frozen delivery mode of a task and the one
 // validation owner that mode gives it, over whatever its brief says, and
 // keeps its ask-user decisions the CEO's. Only a no-mistakes task has a gate
 // run, so only its instruction names goblins pipeline respond, which refuses
-// every other mode (issue 1952).
+// every other mode (issue 1952). A scout's report is its deliverable and
+// changes no code, so it is given no checks to run (#3259).
 func deliveryInstruction(meta state.TaskMeta) string {
 	if meta.DeliveryHash == "" {
 		return ""
+	}
+	checks := fleet.BriefVerification(meta.ID, meta.Mode)
+	if meta.Kind == "scout" {
+		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}
 	askUser := " The implementation worker never decides an ask-user question of its own: report it to the CEO and follow the returned decision."
 	if meta.Mode == "no-mistakes" {
 		askUser = " Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except to accept one that is no defect from the review's second round as above: report it to the CEO and apply the returned decision through goblins pipeline respond."
 	}
-	return " Your delivery mode is " + meta.Mode + ", frozen at " + filepath.Join(meta.TaskTmp, "delivery.json") + " before validation: it supersedes the brief's mode line and Verification section. " + fleet.BriefVerification(meta.ID, meta.Mode) + " Follow only this path and its required checks, and add no manual review gate." + askUser
+	return " Your delivery mode is " + meta.Mode + ", frozen at " + filepath.Join(meta.TaskTmp, "delivery.json") + " before validation: it supersedes the brief's mode line and Verification section. " + checks + " Follow only this path and its required checks, and add no manual review gate." + askUser
 }
 
 // heavyRunInstruction tells a goblin that one heavy run goes at a time on the
