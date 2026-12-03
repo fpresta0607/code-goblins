@@ -11,8 +11,9 @@ import { TerminalEmpty } from "./TerminalEmpty";
 import { bracketedPaste, clickJumper, clickJumps, endStep, ESTIMATED_CELL, fittedFontSize, gridToAsk, PANEL_RESIZED, previewScale, HISTORY_LINES, historyText, isDetachedHold, JUMP_TO_BOTTOM, judgeLines, liveWheel, panelGrid, queueInput, queueScroll, scrollAction, scrolledUp, scrollHeldReason, scrollsItself, sizeStep, typingHeldReason, wheelLines, wheelScroll, wheelTurn, type PaneCommand, type SizeEvent } from "./terminalInput";
 import { fontSizeFor, storedFontSize, storeFontSize } from "./terminalStream";
 import { terminalDocument } from "./terminalDocument";
-import { clipboardInput, imageKey, readClipboard, terminalKey } from "./terminal-keys";
+import { clipboardInput, imageKey, readClipboard, terminalKey, touchKeySequence, type TouchKey } from "./terminal-keys";
 import { putImage } from "./terminal-image";
+import { TerminalKeyRow } from "./terminal-key-row";
 import { TerminalTextSheet } from "./terminal-text-sheet";
 import { attachTouchScroll, terminalText } from "./terminal-touch";
 import { linkTerminalAddresses, openWebAddress } from "./terminal-links";
@@ -22,6 +23,7 @@ import { VoiceBubble } from "./VoiceBubble";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { terminalOf } from "./task-words";
 import { LoadingLine } from "./loading-line";
+import { TOUCH_SCREEN } from "./small-screen";
 
 const FALLBACK_FONT = '"Cascadia Mono", Consolas, monospace';
 // A panel that changes size asks for its new grid at once, and while it keeps
@@ -95,6 +97,8 @@ export function NativeTerminal({ task, node, harness, instance, visible, shown, 
   // A picture reaches the harness as a desktop paste's does: on this PC's
   // clipboard, then the harness's image key, which pressImageKey presses.
   const pressImageKey = useRef<(() => void) | null>(null);
+  // A key of a touch screen's key row, pressed as typing it would.
+  const pressKey = useRef<((key: TouchKey) => void) | null>(null);
   const [textSheet, setTextSheet] = useState<string | null>(null);
   const addImage = useCallback((picture: Blob) => {
     showFeedback("Adding the picture");
@@ -385,6 +389,7 @@ export function NativeTerminal({ task, node, harness, instance, visible, shown, 
     };
     pasteText.current = typePaste;
     pressImageKey.current = () => { closeHistory(); send(imageKey(harnessValue.current)); };
+    pressKey.current = (key) => { closeHistory(); term.input(touchKeySequence(key, term.modes.applicationCursorKeysMode), true); };
     const paste = (event: ClipboardEvent) => {
       event.preventDefault(); event.stopImmediatePropagation();
       const input = clipboardInput(event, harnessValue.current);
@@ -683,7 +688,7 @@ export function NativeTerminal({ task, node, harness, instance, visible, shown, 
       } catch (e: unknown) { if (!connection.abort.signal.aborted) ended(connection, message(e)); }
     };
     void connect(false);
-    return () => { lease = ""; liveValue.current = false; abort.abort(); queue.length = 0; clearTimeout(copiedTimer); clearTimeout(regrid); jumper.cancel(); resize.disconnect(); window.removeEventListener(PANEL_RESIZED, dropped); window.removeEventListener("focus", focused); shownChanged.current = null; element.removeEventListener("paste", paste, true); pastElement.removeEventListener("paste", paste, true); element.removeEventListener("pointerdown", startCopy); pastElement.removeEventListener("pointerdown", startCopy); element.removeEventListener("wheel", liveBeside); pastElement.removeEventListener("wheel", historyBeside); stopSwiping(); stopSwipingHistory(); window.removeEventListener("pointerup", release); detachDictatedInput(); detachPastDictatedInput(); term.dispose(); past.dispose(); terminal.current = null; history.current = null; pasteText.current = null; pressImageKey.current = null; setInHistory(false); };
+    return () => { lease = ""; liveValue.current = false; abort.abort(); queue.length = 0; clearTimeout(copiedTimer); clearTimeout(regrid); jumper.cancel(); resize.disconnect(); window.removeEventListener(PANEL_RESIZED, dropped); window.removeEventListener("focus", focused); shownChanged.current = null; element.removeEventListener("paste", paste, true); pastElement.removeEventListener("paste", paste, true); element.removeEventListener("pointerdown", startCopy); pastElement.removeEventListener("pointerdown", startCopy); element.removeEventListener("wheel", liveBeside); pastElement.removeEventListener("wheel", historyBeside); stopSwiping(); stopSwipingHistory(); window.removeEventListener("pointerup", release); detachDictatedInput(); detachPastDictatedInput(); term.dispose(); past.dispose(); terminal.current = null; history.current = null; pasteText.current = null; pressImageKey.current = null; pressKey.current = null; setInHistory(false); };
   }, [taskID, generation, session, instance, visible, attempt, unavailable, dictate, showFeedback]);
   if (unavailable) return <TerminalEmpty text="Terminal unavailable" />;
   return <section className="native-terminal" aria-label={ceo ? "CEO terminal" : "Goblin terminal"}>
@@ -703,6 +708,7 @@ export function NativeTerminal({ task, node, harness, instance, visible, shown, 
       {!live && status !== "Connecting" && <button className="icon-button raised" disabled={!visible} aria-label="Reconnect" onClick={() => setAttempt((prior) => prior + 1)}><Icon name="refresh" /></button>}
     </div>
     {textSheet !== null && <TerminalTextSheet text={textSheet} onClose={() => { setTextSheet(null); (inHistory ? history : terminal).current?.focus(); }} />}
+    {matchMedia(TOUCH_SCREEN).matches && <TerminalKeyRow onKey={(key) => pressKey.current?.(key)} />}
     <VoiceBubble listening={dictation.listening} level={dictation.level} model={dictation.model} onTap={dictation.toggle} onPaste={(text) => { pasteText.current?.(text); terminal.current?.focus(); }}
       tools={<TerminalTouchTools events={{ text: (text) => pasteText.current?.(text), image: addImage, copy: () => { const shown = (inHistory ? history : terminal).current; setTextSheet(shown ? terminalText(shown) : ""); }, problem: showFeedback }} />} />
     {(feedback || dictation.note) && <div className="terminal-float">{feedback ? <ClickFeedback text={feedback} /> : <Notice tone="warning">{dictation.note}</Notice>}</div>}
