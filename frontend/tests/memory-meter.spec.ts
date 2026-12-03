@@ -9,8 +9,7 @@ const machine = { total: 32 * GB, commit_limit: 48 * GB, floor: 4 * GB, next: 5 
 const holders = [{ name: "ChatGPT", commit: 11.2 * GB }, { name: "claude", commit: 5.7 * GB }, { name: "ceo", commit: 4.3 * GB }];
 // The three states of the approved mockup: memory is the tighter, commit is
 // the tighter, and the kernel's pools are past their line, as they were on
-// 2026-10-18 four days into a boot. Then the two that put
-// the start mark at the end of the bar: a snapshot with no commit figures,
+// 2026-10-18 four days into a boot. Then a snapshot with no commit figures,
 // and a machine with little more memory than the mark.
 const states = {
   memory: { ...machine, available: 7.3 * GB, commit_available: 20 * GB },
