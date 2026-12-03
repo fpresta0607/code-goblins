@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/actionsbilling"
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/axi"
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/connections"
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/defender"
@@ -397,6 +398,10 @@ type Service struct {
 	// trains are the merge trains the board shows, as keepTrains last read
 	// them.
 	trains []MergeTrainView
+	// ceoJobs are the CEO's jobs the board shows, as keepCEOJobs last read
+	// them, and ceoJobsErr why that read failed.
+	ceoJobs    []ceojob.Job
+	ceoJobsErr error
 	// runRequests takes one run request at a time, so two with one ID never
 	// both write a script.
 	runRequests sync.Mutex
@@ -799,6 +804,12 @@ func (s *Service) run(ctx context.Context) {
 		s.keepCarryingOnAfterAPIErrors(ctx, apiErrorCarryOnEvery)
 	}()
 	defer func() { s.cancel(); <-apiErrorsDone }()
+	ceoJobsDone := make(chan struct{})
+	go func() {
+		defer close(ceoJobsDone)
+		s.keepCEOJobs(ctx)
+	}()
+	defer func() { s.cancel(); <-ceoJobsDone }()
 	treesDone := make(chan struct{})
 	go func() {
 		defer close(treesDone)
@@ -1968,6 +1979,9 @@ type Snapshot struct {
 	// the last hours, newest first, each a card with its pull requests and
 	// the trains before it that it took on.
 	MergeTrains []MergeTrainView `json:"merge_trains"`
+	// CEOJobs are the CEO's long commands running as jobs, and those that
+	// ended in the last hours, newest first.
+	CEOJobs []ceojob.Job `json:"ceo_jobs"`
 }
 
 // setItems makes items the snapshot's Command Center items.
@@ -1994,6 +2008,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	out.CIUsual = usualCIDurations(s.ciDurations)
 	out.MergeTrains = append([]MergeTrainView{}, s.trains...)
+	out.CEOJobs = append([]ceojob.Job{}, s.ceoJobs...)
+	if s.ceoJobsErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.ceoJobsErr.Error())
+	}
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
 	}

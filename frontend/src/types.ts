@@ -233,6 +233,10 @@ export interface Deployment { commit: string; state: string; workflows: string[]
 // history keeps each, and note says what happened last. earlier are the
 // trains before it that landed nothing and whose pull requests it took on,
 // oldest first, so the board shows each batch once.
+// CeoJob is a long command the CEO ran, running as a job of its own outside
+// its session: its goblins arguments, the task it acts on, if any, its limit,
+// when it started and, once it ended, when, with what exit and its last words.
+export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 export interface MergeTrain { id: string; repository: string; base: string; pr: string; state: string; runs: number; started: string; finished: string; note: string; cars: TrainCar[]; history: TrainRun[]; earlier: MergeTrain[]; deploy_hold?: { workflow: string; status: string; conclusion: string; url: string } }
 // TrainRun is one CI run of a train: its number among the train's runs, the
 // pull requests it tested by number, its base and head commits, when it was
@@ -598,6 +602,9 @@ export interface Snapshot {
   // merge_trains are the trains running and those finished in the last
   // hours, newest first.
   merge_trains?: MergeTrain[];
+  // ceo_jobs are the CEO's long commands running as jobs and those that
+  // ended in the last hours, newest first.
+  ceo_jobs?: CeoJob[];
 }
 // AfkHeld is an item that waited on the Overlord in the Command Center while
 // AFK mode was on: its key there, its goblin (empty for the CEO's own), what
@@ -1014,6 +1021,11 @@ function parseMergeTrain(value: unknown): MergeTrain {
     earlier: array(t.earlier).map(parseMergeTrain),
   };
 }
+function parseCeoJob(value: unknown): CeoJob {
+  const j = object(value);
+  const optional = (field: unknown) => field === undefined ? "" : string(field);
+  return { id: string(j.id), args: strings(j.args), subject: optional(j.subject), limit_seconds: number(j.limit_seconds), started: string(j.started), state: string(j.state), ended: optional(j.ended), exit: number(j.exit), outcome: optional(j.outcome) };
+}
 function parseComebackEntry(value: unknown): ComebackEntry {
   const entry = object(value);
   const state = string(entry.state);
@@ -1152,6 +1164,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
     merge_trains: array(v.merge_trains).map(parseMergeTrain),
+    ceo_jobs: array(v.ceo_jobs).map(parseCeoJob),
     issues: strings(v.issues),
     attention: strings(v.attention),
     history_count: v.history_count === undefined ? 0 : number(v.history_count),
