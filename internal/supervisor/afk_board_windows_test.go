@@ -31,7 +31,7 @@ import (
 func asOverlordsBoard(s *Service) {
 	s.windows = (&standInWindows{image: `C:\Program Files\Code Goblins\goblins-window.exe`}).system()
 	s.peerOf = func(netip.AddrPort, netip.AddrPort) (int, error) { return 7001, nil }
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{
 			{PID: pid, ParentPID: 6200, ExeBase: "msedgewebview2.exe", Start: started},
@@ -127,7 +127,7 @@ func TestOnlyABoardOfTheOverlordsOwnSwitchesAFKMode(t *testing.T) {
 					}
 					return 7001, c.unfound
 				},
-				inspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}
+				Options: Options{InspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}}
 			request := httptest.NewRequest("POST", "http://"+credentialBoardHost+"/api/afk", nil)
 			request.RemoteAddr = "127.0.0.1:50000"
 			if c.elsewhere != nil {
@@ -331,8 +331,8 @@ func TestABoardThatIsNotHisIsRefusedAndChangesNothing(t *testing.T) {
 	store, h := testStore(t)
 	s := boardService(store)
 	asOverlordsBoard(s)
-	his := s.inspectCaller
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	his := s.Options.InspectCaller
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		ancestry, env, err := his(pid)
 		ancestry[2].ExeBase = "node.exe"
 		return ancestry, env, err

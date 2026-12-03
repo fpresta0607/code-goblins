@@ -30,7 +30,7 @@ import (
 // program that window runs.
 func asAWindowWhoseOpenerExited(s *Service, image string) {
 	s.peerOf = func(netip.AddrPort, netip.AddrPort) (int, error) { return 7001, nil }
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-2 * time.Hour)
 		return []proc.Entry{
 			{PID: pid, ParentPID: 6200, ExeBase: "msedgewebview2.exe", Start: started.Add(2 * time.Second)},

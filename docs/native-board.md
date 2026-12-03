@@ -2446,6 +2446,7 @@ An example board brings nothing back.
 The board's **Quit**, on the line under the CEO's header row, and `goblins quit` end every process the fleet started, and nothing else (#3050).
 Quit shows only on a board on this PC whose supervisor owns a fleet ([The fleet's job](#the-fleets-job)), asks once, with Cancel focused, and his Quit sends `POST /api/quit`.
 Only a board or a terminal of the Overlord's own quits, proven as AFK mode's switch is, so a goblin, a gate agent or his private board cannot.
+For a quit alone, an SSH session signed in as his account counts as a terminal of his own, since the board's Leave quits a machine of his that way ([another machine](remote-access.md#another-machine-works-for-this-board)) and such a session already reaches every process of his there (#3314).
 A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
 
 A quit runs in this order, and first tells the CEO.

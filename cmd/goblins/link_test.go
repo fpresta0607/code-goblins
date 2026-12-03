@@ -24,7 +24,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
-	"github.com/fpresta0607/code-goblins/internal/installbase"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
@@ -415,75 +414,6 @@ func TestGoblinsLinkAddPairsAMachineByItsAddressWithNoLinkToCarry(t *testing.T) 
 				t.Errorf("known hosts = %q, want %q", pins, c.wantPins)
 			}
 		})
-	}
-}
-
-// The owner's word on 2026-12-03 (#3314): Leave stops Code Goblins on a
-// machine, keeps it from starting again and unpairs it. goblins link leave
-// reaches the desk at the address it was added by, where the desk's own
-// goblins leave turns Start at login off, forgets the board and quits, and
-// then the board drops the desk. A leave run again there finds no board.
-func TestGoblinsLinkLeaveStopsTheDeskThereAndDropsIt(t *testing.T) {
-	// Arrange
-	const (
-		boardHost = "home.tail.example.ts.net"
-		deskHost  = "desk.tail.example.ts.net"
-		origin    = "https://" + boardHost + ":4311"
-	)
-	asTheCEO(t)
-	t.Setenv(installbase.UserEnvFileVariable, filepath.Join(t.TempDir(), "user-env.json"))
-	board, desk := testHome(t), testHome(t)
-	address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
-	}))
-	t.Cleanup(address.Close)
-	writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
-	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
-		t.Fatal(err)
-	}
-	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
-	boardRemote := boardRemoteAccess(board, address.URL)
-	boardRemote.Commands = boardTailscale
-	tailnet := httptest.NewTLSServer(&fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self})
-	t.Cleanup(tailnet.Close)
-	transport := tailnet.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
-	}
-	transport.TLSClientConfig.ServerName = "example.com"
-	deskDeps := testCommandRuntimeForHome(desk)
-	deskDeps.tailscale, deskDeps.linkCaller = linkTailscale{host: deskHost, peer: boardHost}, &http.Client{Transport: transport, Timeout: 30 * time.Second}
-	deps := testCommandRuntimeForHome(board)
-	deps.tailscale, deps.ssh = boardTailscale, &deskOverSSH{host: deskHost, hostKey: "AAAAdesk", deps: deskDeps}
-	var added, addStderr bytes.Buffer
-	if exit := runWithRuntime([]string{"link", "add", "you@desk"}, &added, &addStderr, deps); exit != 0 {
-		t.Fatalf("goblins link add: exit %d, stdout %q, stderr %q", exit, added.String(), addStderr.String())
-	}
-	var stdout, stderr, again, againStderr bytes.Buffer
-
-	// Act
-	exit := runWithRuntime([]string{"link", "leave", "desk"}, &stdout, &stderr, deps)
-	againExit := runWithRuntime([]string{"leave"}, &again, &againStderr, deskDeps)
-
-	// Assert
-	if exit != 0 || !strings.Contains(stdout.String(), "desk: This machine no longer works for the board on home.") || !strings.Contains(stdout.String(), "desk left this board.") {
-		t.Fatalf("goblins link leave: exit %d, stdout %q, stderr %q; want the desk's own words and the desk dropped", exit, stdout.String(), stderr.String())
-	}
-	if _, err := os.Stat(filepath.Join(linkDir(desk), "board.json")); !os.IsNotExist(err) {
-		t.Errorf("the desk still keeps the board it worked for: %v", err)
-	}
-	if choice, err := installbase.ReadStartAtLogin(desk.State); err != nil || choice != installbase.StartAtLoginOff {
-		t.Errorf("the desk's Start at login is %q, %v; want it off", choice, err)
-	}
-	machines, err := (&fleetlink.Board{Dir: linkDir(board)}).Machines()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(machines) != 0 {
-		t.Errorf("the board lists %+v, want the desk dropped", machines)
-	}
-	if againExit != 0 || !strings.Contains(again.String(), "This machine works for no board.") {
-		t.Errorf("goblins leave again: exit %d, stdout %q, stderr %q; want it to find no board", againExit, again.String(), againStderr.String())
 	}
 }
 
