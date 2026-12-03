@@ -26,8 +26,8 @@ import (
 // unless the user's GOBLINS_HOME names a home a fleet lives in, which it keeps;
 // a GOBLINS_HOME naming a folder with no fleet does not decide it.
 func TestInstallTargetIsThePerUserHomeWhereverItRunsUnlessAHomeIsInUse(t *testing.T) {
-	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	environment := filepath.Join(t.TempDir(), "user-env.json")
 	t.Setenv(installbase.UserEnvFileVariable, environment)
 	stale := t.TempDir()
@@ -35,7 +35,10 @@ func TestInstallTargetIsThePerUserHomeWhereverItRunsUnlessAHomeIsInUse(t *testin
 		t.Fatal(err)
 	}
 	checkout := fakeSourceCheckout(t)
-	want := filepath.Join(local, "CodeGoblins")
+	want, err := home.DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, dir := range map[string]string{"a checkout": checkout, "a folder inside a checkout": filepath.Join(checkout, "cmd"), "any other folder": t.TempDir()} {
 		t.Chdir(dir)
 		target, err := installTarget()
@@ -54,9 +57,11 @@ func TestInstallTargetIsThePerUserHomeWhereverItRunsUnlessAHomeIsInUse(t *testin
 		t.Errorf("with GOBLINS_HOME at a checkout holding a fleet: installTarget = %+v, %v; want that checkout kept", target, err)
 	}
 
-	t.Setenv("LOCALAPPDATA", "")
+	for _, name := range []string{"LOCALAPPDATA", "XDG_DATA_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
 	if target, err := installTarget(); err == nil {
-		t.Errorf("installTarget without LOCALAPPDATA = %+v, want a refusal", target)
+		t.Errorf("installTarget with no per-user folder = %+v, want a refusal", target)
 	}
 }
 
@@ -166,11 +171,17 @@ func scratchMachine(t *testing.T, dir string) (root, profile, envFile string) {
 	t.Setenv("APPDATA", filepath.Join(profile, "AppData", "Roaming"))
 	t.Setenv("USERPROFILE", profile)
 	t.Setenv("HOME", profile)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(profile, ".local", "share"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(profile, ".config"))
 	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "GOBLINS_HOME", "GOBLINS_STATE_OVERRIDE", "GOBLINS_PROJECTS_ROOT"} {
 		t.Setenv(name, "")
 	}
 	t.Chdir(dir)
-	return filepath.Join(local, "CodeGoblins"), profile, envFile
+	root, err := home.DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root, profile, envFile
 }
 
 // Every install, an update's included, sets up the crawler connector every
@@ -198,8 +209,8 @@ func TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("goblins install exited %d, want 0:\n%s%s", code, stdout.String(), stderr.String())
 			}
-			if _, err := os.Stat(filepath.Join(root, "bin", "goblins.exe")); err != nil {
-				t.Errorf("the install left no bin\\goblins.exe: %v", err)
+			if _, err := os.Stat(filepath.Join(root, "bin", home.Program)); err != nil {
+				t.Errorf("the install left no %s in bin: %v", home.Program, err)
 			}
 			if state, err := crawler.Check(root, codegoblins.Crawler); state != test.want || err != nil || npm.runs != 1 {
 				t.Errorf("the crawler after the install is %v, %v after %d npm runs, want %v after one", state, err, npm.runs, test.want)
@@ -260,8 +271,8 @@ func TestInstallRefusesABuildWithoutItsBoard(t *testing.T) {
 	// Arrange
 	boardBuilt = func() bool { return false }
 	t.Cleanup(func() { boardBuilt = func() bool { return true } })
-	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv(installbase.UserEnvFileVariable, filepath.Join(t.TempDir(), "user-env.json"))
 
 	// Act
@@ -277,7 +288,11 @@ func TestInstallRefusesABuildWithoutItsBoard(t *testing.T) {
 			t.Errorf("the refusal does not say %q:\n%s", want, stderr.String())
 		}
 	}
-	if _, err := os.Stat(filepath.Join(local, "CodeGoblins")); !os.IsNotExist(err) {
+	root, err := home.DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("the refused install made the home anyway: %v", err)
 	}
 	installOnAScratchMachine(t, t.TempDir(), "--uninstall", "--yes")
@@ -349,17 +364,22 @@ func TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome(t *testin
 	if len(differ) > 0 {
 		t.Errorf("the two homes differ in %v", differ)
 	}
-	for _, want := range []string{"bin/goblins.exe", "AGENTS.md", ".ceo-home", "state/harnesses.json", "config/pipeline.json", "data/routing.json"} {
+	for _, want := range []string{"bin/" + home.Program, "AGENTS.md", ".ceo-home", "state/harnesses.json", "config/pipeline.json", "data/routing.json"} {
 		if _, ok := fromCheckout[want]; !ok {
 			t.Errorf("the home has no %s", want)
 		}
 	}
 	for path := range fromCheckout {
-		if strings.HasPrefix(path, ".agents/") || strings.HasPrefix(path, ".claude/") || path == "goblins.exe" {
+		if strings.HasPrefix(path, ".agents/") || strings.HasPrefix(path, ".claude/") || path == home.Program {
 			t.Errorf("the home holds %s, which belongs in bin or the shared skills folder", path)
 		}
 	}
-	if checkoutEnv["Path"] != installerEnv["Path"] || checkoutEnv["GOBLINS_HOME"] != installerEnv["GOBLINS_HOME"] || !strings.HasSuffix(checkoutEnv["Path"], `CodeGoblins\\bin"`) {
+	root, err := home.DefaultRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := strings.ReplaceAll(filepath.Join(filepath.Base(root), home.BinDir), `\`, `\\`) + `"`
+	if checkoutEnv["Path"] != installerEnv["Path"] || checkoutEnv["GOBLINS_HOME"] != installerEnv["GOBLINS_HOME"] || !strings.HasSuffix(checkoutEnv["Path"], bin) {
 		t.Errorf("user environment from a checkout %v, from the installer %v; want both the same with the home's bin on PATH", checkoutEnv, installerEnv)
 	}
 	status, err := exec.Command("git", "-C", checkout, "status", "--porcelain", "--untracked-files=all", "--ignored").CombinedOutput()

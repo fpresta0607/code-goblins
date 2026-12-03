@@ -157,18 +157,18 @@ func (u Unit) Exists() (bool, error) {
 
 // Enable writes the unit, has the user's manager read it and enables it, so
 // it starts at the next sign-in, or at boot with lingering. It does not start
-// it now, since a serve already running for the home would hold it. changed
+// it now, since a serve already running for the home would hold it. isChanged
 // is false where the unit was already written as it is. Where systemctl
 // fails, as on a machine with no user manager, the unit's file is put back as
 // it was, so no unit reads as starting the home that nothing enabled.
-func (u Unit) Enable(ctx context.Context) (changed bool, err error) {
+func (u Unit) Enable(ctx context.Context) (isChanged bool, err error) {
 	before, err := fsx.ReadFile(u.File())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("userunit: read %s: %w", u.File(), err)
 	}
-	hadFile := err == nil
-	changed = !bytes.Equal(before, []byte(u.Text())) || !hadFile
-	if changed {
+	hasFile := err == nil
+	isChanged = !bytes.Equal(before, []byte(u.Text())) || !hasFile
+	if isChanged {
 		if err := os.MkdirAll(filepath.Dir(u.File()), 0o755); err != nil {
 			return false, fmt.Errorf("userunit: make the folder of the user's units: %w", err)
 		}
@@ -180,20 +180,20 @@ func (u Unit) Enable(ctx context.Context) (changed bool, err error) {
 	if err == nil {
 		err = u.systemctl(ctx, "enable", Name)
 	}
-	if err == nil || !changed {
-		return changed, err
+	if err == nil || !isChanged {
+		return isChanged, err
 	}
-	if hadFile {
+	if hasFile {
 		return false, errors.Join(err, fsx.AtomicWriteFile(u.File(), before))
 	}
 	return false, errors.Join(err, os.Remove(u.File()))
 }
 
-// Remove disables the unit and removes its file. removed is false where
+// Remove disables the unit and removes its file. isRemoved is false where
 // there was none. The file goes even where systemctl fails, as on a machine
 // with no user manager, which then has no unit to start; err then says what
-// systemd was not told, with removed still true.
-func (u Unit) Remove(ctx context.Context) (removed bool, err error) {
+// systemd was not told, with isRemoved still true.
+func (u Unit) Remove(ctx context.Context) (isRemoved bool, err error) {
 	exists, err := u.Exists()
 	if err != nil || !exists {
 		return false, err
@@ -206,25 +206,31 @@ func (u Unit) Remove(ctx context.Context) (removed bool, err error) {
 }
 
 // TurnOnLinger turns lingering on for this user unless it is on, and keeps a
-// mark in the home that it did. turnedOn is false where it was on already.
-func (u Unit) TurnOnLinger(ctx context.Context) (turnedOn bool, err error) {
+// mark in the home that it did. The mark is written first, so lingering is
+// never on without it for the uninstall to find, and goes again where logind
+// refuses. isTurnedOn is false where it was on already.
+func (u Unit) TurnOnLinger(ctx context.Context) (isTurnedOn bool, err error) {
 	isOn, err := u.isLingering(ctx)
 	if err != nil || isOn {
 		return false, err
 	}
-	if err := u.run(ctx, "loginctl", "enable-linger"); err != nil {
-		return false, err
+	mark := filepath.Join(u.State, lingerMark)
+	if err := fsx.AtomicWriteFile(mark, []byte("on\n")); err != nil {
+		return false, fmt.Errorf("userunit: keep that install turns lingering on: %w", err)
 	}
-	if err := fsx.AtomicWriteFile(filepath.Join(u.State, lingerMark), []byte("on\n")); err != nil {
-		return true, fmt.Errorf("userunit: keep that install turned lingering on: %w", err)
+	if err := u.run(ctx, "loginctl", "enable-linger"); err != nil {
+		if removeErr := os.Remove(mark); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+		return false, err
 	}
 	return true, nil
 }
 
 // TurnOffLinger turns lingering off where TurnOnLinger turned it on, and
-// leaves it as it is where the user had turned it on. turnedOff is false
+// leaves it as it is where the user had turned it on. isTurnedOff is false
 // where it was left.
-func (u Unit) TurnOffLinger(ctx context.Context) (turnedOff bool, err error) {
+func (u Unit) TurnOffLinger(ctx context.Context) (isTurnedOff bool, err error) {
 	mark := filepath.Join(u.State, lingerMark)
 	if _, err := os.Stat(mark); errors.Is(err, fs.ErrNotExist) {
 		return false, nil

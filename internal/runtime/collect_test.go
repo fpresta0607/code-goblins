@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,7 +37,7 @@ type stubSystem struct {
 }
 
 func (s stubSystem) Listeners(context.Context) ([]Listener, error) { return s.listeners, s.err }
-func (s stubSystem) Machine(context.Context, string) (Machine, error) {
+func (s stubSystem) Machine(context.Context) (Machine, error) {
 	return s.machine, s.err
 }
 
@@ -321,5 +322,31 @@ func TestCollectReadsWhatTheNextStartNeedsOrWhyItCouldNot(t *testing.T) {
 				t.Errorf("DispatchNeedUnread = %q, want one naming %q", unread, c.wantUnreadPart)
 			}
 		})
+	}
+}
+
+// A start reads the less free of the home's drive and its Dev Drive, and a
+// Dev Drive that cannot be read, as after a restart leaves it detached,
+// refuses every start, so the Dispatch line must not read the home's drive
+// alone and call the machine ready (issue #2240).
+func TestCollectHoldsTheDispatchWhileTheDevDriveCannotBeRead(t *testing.T) {
+	// Arrange
+	h := collectorHome(t)
+	h.DevDrive = filepath.Join(t.TempDir(), "detached")
+	roomy := Machine{MemoryAvailable: 16 << 30, CommitAvailable: 16 << 30}
+	collector := Collector{Home: h, Docker: stubDocker{}, System: stubSystem{machine: roomy}, DispatchNeed: func() (uint64, error) { return 5 << 30, nil }}
+
+	// Act
+	inv, err := collector.Collect(context.Background())
+
+	// Assert
+	if err != nil {
+		t.Fatalf("Collect: %v", err)
+	}
+	if dispatch := inv.Machine.Dispatch(); dispatch.Ready || !strings.Contains(dispatch.Line, "free disk cannot be read") {
+		t.Errorf("Dispatch = %+v, want a wait saying free disk cannot be read", dispatch)
+	}
+	if !slices.ContainsFunc(inv.Notes, func(note string) bool { return strings.HasPrefix(note, "DISK UNREADABLE: ") }) {
+		t.Errorf("Notes = %q, want one saying the disk is unreadable", inv.Notes)
 	}
 }

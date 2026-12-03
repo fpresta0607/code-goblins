@@ -84,7 +84,7 @@
     },
     {
       "paths": ["data/routing.json"],
-      "packages": ["internal/routing", "cmd/goblins"],
+      "packages": ["internal/routing", "internal/spawn", "cmd/goblins"],
       "why": "the lane tests read the shipped table"
     },
     {

@@ -249,7 +249,7 @@ func (b runningBoard) restart(h home.Home, stdout io.Writer) {
 		fmt.Fprintf(stdout, "%s The board keeps running its earlier build until Code Goblins next starts it: %v.\n", notePrefix, err)
 		return
 	}
-	started, err := startSupervisor(h, filepath.Join(h.Bin(), "goblins.exe"), b.address)
+	started, err := startSupervisor(h, filepath.Join(h.Bin(), home.Program), b.address)
 	if err == nil {
 		if err = awaitSupervisor(h.State, started, true); err != nil && processIs(started) {
 			_ = endSupervisor(h, started)
@@ -328,7 +328,7 @@ func installService(root string) (install.Service, error) {
 	}, nil
 }
 
-// startAtLoginKey is where this machine keeps what Windows starts at login,
+// startAtLoginKey is where this machine keeps what it starts at login,
 // or nothing where the user environment is a file standing in for this
 // machine's, so an install there never makes the real machine start it.
 func startAtLoginKey() string {
@@ -356,13 +356,9 @@ func appsEntryKey() string {
 // an install run from a code-goblins checkout sets up the same home the
 // desktop installer does.
 func installTarget() (installbase.Target, error) {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
-		return installbase.Target{}, fmt.Errorf("goblins install: LOCALAPPDATA is not set, so there is no per-user folder for a CEO home")
-	}
-	standard, err := fsx.AbsClean(filepath.Join(local, "CodeGoblins"))
+	standard, err := home.DefaultRoot()
 	if err != nil {
-		return installbase.Target{}, fmt.Errorf("goblins install: resolve the per-user home: %w", err)
+		return installbase.Target{}, fmt.Errorf("goblins install: %w", err)
 	}
 	return installbase.FindTarget(homesetting.Settings{EnvStore: installbase.NewEnvStore(execx.OSRunner{})}, standard)
 }

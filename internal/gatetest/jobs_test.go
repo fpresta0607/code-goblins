@@ -176,7 +176,7 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 		"the README the root and goblins tests read":    {[]string{"README.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)", "go (cmd-goblins-3)"}, []string{"frontend", "browser", "go (conpty)"}},
 		"a document the binary embeds":                  {[]string{"AGENTS.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)"}, []string{"frontend", "browser"}},
 		"a file a browser spec reads":                   {[]string{"cmd/goblins-window/notes.go"}, []string{"browser", "go (rest)"}, []string{"go (conpty)"}},
-		"the page served where no board is built":       {[]string{"internal/boardweb/dist/index.html"}, []string{"browser", "frontend", "go (rest)"}, nil},
+		"the page served where no board is built":       {[]string{"internal/boardweb/dist/index.html"}, []string{"browser", "frontend", "go (cmd-goblins-1)", "go (supervisor-1)"}, nil},
 		"the licence notices":                           {[]string{"THIRD_PARTY_NOTICES"}, []string{"frontend"}, append([]string{"browser"}, goJobs...)},
 		"the licence check's own code":                  {[]string{"tools/notices/main.go"}, []string{"frontend", "go (rest)"}, []string{"browser"}},
 		"a board change and a Go change together":       {[]string{"frontend/src/App.tsx", "internal/train/engine.go"}, []string{"frontend", "browser", "go (rest)"}, nil},

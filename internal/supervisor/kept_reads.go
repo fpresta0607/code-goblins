@@ -22,8 +22,10 @@ import (
 // since the one before, and on 2026-10-02 opening a file cost the fleet's
 // machine 20 to 80 ms in bursts, while asking for its size and time cost
 // little: one build took 3 to 13 seconds. Every file kept this way is written
-// whole and renamed into place, or appended to and closed, so a change always
-// shows in its size or its time.
+// whole and renamed into place, or appended to and closed, so a change shows
+// in its size or its time, except a same-size rewrite within one tick of the
+// file system's clock, which keeps both (#3000): a file written as late as
+// keptTick before its read is read again by the next build.
 type keptReads struct {
 	mu    sync.Mutex
 	reads map[string]keptRead
@@ -54,9 +56,31 @@ type fileSign struct {
 
 type keptRead struct {
 	signs []fileSign
-	value any
-	err   error
+	// readAt is when read was called, before it opened anything, and
+	// generation the build it was called in, zero outside one.
+	readAt     time.Time
+	generation uint64
+	value      any
+	err        error
 }
+
+// isSettled reports whether every file of the read was last written at least
+// keptTick before it, so any later write stamps the file with a later time.
+// A file written as late as that may since have been rewritten at its size
+// within the same tick, which leaves its size and time as they were.
+func (read keptRead) isSettled() bool {
+	return !slices.ContainsFunc(read.signs, func(sign fileSign) bool {
+		return !sign.gone && !sign.mod.Before(read.readAt.Add(-keptTick))
+	})
+}
+
+// keptTick is more than the longest a file system's clock lags the clock
+// time.Now reads, the time a write stamps a file with. Linux stamps a file
+// from a coarse kernel clock that ticks every 1 to 10 ms: in WSL Ubuntu, six
+// same-size writes in a row got one time. Windows' clock ticks every 15.6 ms
+// by default. A home on a file system with coarser times, such as FAT's two
+// seconds, is not covered.
+const keptTick = 100 * time.Millisecond
 
 // keptLimit bounds what is remembered; past it everything is read again.
 const keptLimit = 4096
@@ -156,13 +180,24 @@ func kept[T any](k *keptReads, kind string, paths []string, read func() (T, erro
 
 // keptWritten is kept for files the caller has just written during a build,
 // which the build last saw as they were before the write: it asks the disk
-// itself, so the next build finds them as they are now and opens none.
+// itself, so the rest of the build finds them as they are now, and the next
+// build reads them once more, since they were just written. A read earlier
+// in the build is kept only once its files had settled, since the write may
+// have kept their size and time.
 func keptWritten[T any](k *keptReads, kind string, paths []string, read func() (T, error)) (T, error) {
-	return keptAsking(k, os.Stat, kind, paths, read)
+	return keptLooking(k, os.Stat, false, kind, paths, read)
 }
 
-// keptAsking is kept, asking look what the disk says of each path.
+// keptAsking is kept, asking look what the disk says of each path. A read
+// taken earlier in the same build is kept whenever its files look as they
+// did, since the build asks the disk about each path once.
 func keptAsking[T any](k *keptReads, look func(path string) (fs.FileInfo, error), kind string, paths []string, read func() (T, error)) (T, error) {
+	return keptLooking(k, look, true, kind, paths, read)
+}
+
+// keptLooking is keptAsking, keeping a read taken earlier in the same build
+// whatever its files' times only when isBuildsView.
+func keptLooking[T any](k *keptReads, look func(path string) (fs.FileInfo, error), isBuildsView bool, kind string, paths []string, read func() (T, error)) (T, error) {
 	signs := make([]fileSign, len(paths))
 	for i, path := range paths {
 		info, err := look(path)
@@ -178,19 +213,25 @@ func keptAsking[T any](k *keptReads, look func(path string) (fs.FileInfo, error)
 	key := kind + "\x00" + strings.Join(paths, "\x00")
 	k.mu.Lock()
 	prior, found := k.reads[key]
+	var generation uint64
+	if k.builds > 0 {
+		generation = k.generation
+	}
 	k.mu.Unlock()
-	if found && slices.EqualFunc(prior.signs, signs, func(a, b fileSign) bool { return a.gone == b.gone && a.size == b.size && a.mod.Equal(b.mod) }) {
+	isThisBuild := isBuildsView && generation != 0 && prior.generation == generation
+	if found && (isThisBuild || prior.isSettled()) && slices.EqualFunc(prior.signs, signs, func(a, b fileSign) bool { return a.gone == b.gone && a.size == b.size && a.mod.Equal(b.mod) }) {
 		if value, ok := prior.value.(T); ok {
 			return value, prior.err
 		}
 	}
+	readAt := time.Now()
 	value, err := read()
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		k.mu.Lock()
 		if k.reads == nil || len(k.reads) >= keptLimit {
 			k.reads = map[string]keptRead{}
 		}
-		k.reads[key] = keptRead{signs, value, err}
+		k.reads[key] = keptRead{signs, readAt, generation, value, err}
 		k.mu.Unlock()
 	}
 	return value, err
