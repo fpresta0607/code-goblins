@@ -409,6 +409,9 @@ type Service struct {
 	runRequests sync.Mutex
 	// pushMu guards the app badge's push keys and apps (pushFile).
 	pushMu sync.Mutex
+	// remoteCards keeps one reading of the cards that tasks on other
+	// machines raised from overwriting a newer one (ingestRemoteCards).
+	remoteCards sync.Mutex
 	// ordering saves one list order at a time.
 	ordering sync.Mutex
 	// allowanceRenewed carries, without blocking its sender, that an allowance
@@ -993,7 +996,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 	reconcileErr := errors.Join(ingestErr, followErr, s.Store.wakeForAFillingInbox(), s.Store.ingestQuestions())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestAnswers())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestActivity())
-	reconcileErr = errors.Join(reconcileErr, s.Store.ingestReviews())
+	reconcileErr = errors.Join(reconcileErr, s.Store.ingestReviews(), s.ingestRemoteCards())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestGoblinRuns())
 	reconcileErr = errors.Join(reconcileErr, s.Store.ingestHookFailures())
 	reconcileErr = errors.Join(reconcileErr, s.ingestCredentialRequests())
