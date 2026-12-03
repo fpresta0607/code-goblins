@@ -3621,7 +3621,7 @@ npm run lint
 npm test
 npx playwright install chromium --only-shell
 npx playwright install webkit
-npm run test:browser
+npm run test:browser -- tests/afk.spec.ts
 npm run build
 cd ..
 go build -o goblins.exe ./cmd/goblins
@@ -3630,7 +3630,8 @@ go build -o goblins.exe ./cmd/goblins
 Vite generates `internal/boardweb/dist/board`, which git ignores; do not edit or commit it.
 `goblins.exe` embeds it, and a checkout that has not built it embeds instead the one committed file under `internal/boardweb/dist`, a placeholder page that says the board was not built and names the commands that build it, so `go build` and `go test` need Go alone.
 See [Development](https://github.com/fpresta0607/code-goblins/blob/main/README.md#development) for the requirements before installing a source build.
-`npm run test:browser` first builds the board and every page under `frontend/tests/fixtures`, bundled as the shipped board is, into a folder of that run's own under the system's temporary folder, and the browser tests read those files, answering each request themselves.
+Outside CI a browser run names the spec files a change touches: `playwright.config.ts` refuses the whole suite, and a run filtered only by project, grep or last failure, since CI runs the whole suite on a pull request that reaches the board and on every merge train; `--list` runs nothing and is allowed.
+A browser run first builds the board and every page under `frontend/tests/fixtures`, bundled as the shipped board is, into a folder of that run's own under the system's temporary folder, and the browser tests read those files, answering each request themselves.
 No web server runs behind them: the pages are given the origin `http://127.0.0.1:1`, this machine as the board is really served, on a port the browser refuses to connect to, so no test waits on a port or opens a connection the machine can refuse, and a request a test does not answer itself fails at once.
 `tests/iphone-terminal.spec.ts` runs in WebKit, the engine of every browser on an iPhone, at an iPhone's size and under the private board's https address, since WebKit refuses port 1 even to a page a test answers; it takes the idle callback away itself, counts the WebGL contexts the page asks for, and fails on any error the page throws, so an API Safari lacks that the terminal's path reaches, and that Playwright's WebKit lacks too, shows there before it blanks the Overlord's phone.
 Outside CI every browser test waits, before it starts, while less than 5 GB of memory is free, and fails saying so after a minute: Windows takes about half a minute to release a test's browser process after the test ends, each still holding about 150 MB, so a fast run holds gigabytes on a machine the fleet shares; on a machine short of memory, run one spec at a time.
