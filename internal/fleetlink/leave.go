@@ -11,11 +11,42 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
-// Leaving is how Leave reaches a machine: his SSH, and where it says each
-// step it takes.
-type Leaving struct {
+// Reaching is how the board reaches a machine to leave or restart: his SSH,
+// and where it says each step it takes.
+type Reaching struct {
 	SSH SSH
 	Say func(string)
+}
+
+// errNoAddress is a machine paired by a link, which left this board no
+// address to reach it by.
+var errNoAddress = errors.New("this board has no address to reach it by")
+
+// runThere runs the goblins command words on the paired machine named name,
+// over his SSH at the address it was added by, and returns what it printed.
+// A machine that is not paired returns errNotPaired and one paired by a link
+// errNoAddress, before anything runs.
+func (b *Board) runThere(ctx context.Context, name, words string, ssh SSH) (string, error) {
+	record, err := b.machine(name)
+	if err != nil {
+		return "", err
+	}
+	if record.Address == "" {
+		return "", errNoAddress
+	}
+	self, err := b.Self(ctx)
+	if err != nil {
+		return "", fmt.Errorf("this PC's Tailscale is not ready: %w", err)
+	}
+	address, err := ParseAddress(record.Address, self)
+	if err != nil {
+		return "", err
+	}
+	isWindows, err := ssh.isWindows(ctx, address)
+	if err != nil {
+		return "", err
+	}
+	return ssh.Run(ctx, address, shell(isWindows, words))
 }
 
 // Leave makes a paired machine leave this board, as Leave on its row asks:
@@ -24,31 +55,14 @@ type Leaving struct {
 // Code Goblins stops there, and then the board drops it. Only a machine
 // added by its address left the board one to reach it by. One that does
 // not leave stays paired, and the error says how to cut it off instead.
-func (b *Board) Leave(ctx context.Context, name string, leaving Leaving) error {
-	record, err := b.machine(name)
-	if errors.Is(err, errNotPaired) {
+func (b *Board) Leave(ctx context.Context, name string, leaving Reaching) error {
+	said, err := b.runThere(ctx, name, "goblins leave", leaving.SSH)
+	switch {
+	case errors.Is(err, errNotPaired):
 		return fmt.Errorf("no machine named %q is paired with this board", name)
-	}
-	if err != nil {
-		return err
-	}
-	if record.Address == "" {
-		return fmt.Errorf("%s was paired by a link, so this board has no address to reach it by: run goblins leave on %s, then goblins link remove %s here", name, name, name)
-	}
-	self, err := b.Self(ctx)
-	if err != nil {
-		return fmt.Errorf("this PC's Tailscale is not ready: %w", err)
-	}
-	address, err := ParseAddress(record.Address, self)
-	if err != nil {
-		return notLeft(name, err)
-	}
-	isWindows, err := leaving.SSH.isWindows(ctx, address)
-	if err != nil {
-		return notLeft(name, err)
-	}
-	said, err := leaving.SSH.Run(ctx, address, shell(isWindows, "goblins leave"))
-	if err != nil {
+	case errors.Is(err, errNoAddress):
+		return fmt.Errorf("%s was paired by a link, so %w: run goblins leave on %s, then goblins link remove %s here", name, err, name, name)
+	case err != nil:
 		return notLeft(name, err)
 	}
 	sayEach(leaving.Say, name, said)

@@ -72,7 +72,7 @@ func pairingRefused(command string, stderr io.Writer) bool {
 }
 
 // linkUsage is how goblins link is used.
-const linkUsage = "usage: goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>"
+const linkUsage = "usage: goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link restart <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>"
 
 func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	isValid := len(args) == 0
@@ -80,7 +80,7 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		switch args[0] {
 		case "add":
 			isValid = len(args) == 2 || len(args) == 3 && args[2] == "--new-host-key"
-		case "leave", "remove", "cancel":
+		case "leave", "restart", "remove", "cancel":
 			isValid = len(args) == 2
 		case "runs-on":
 			isValid = len(args) == 2 || len(args) == 3
@@ -99,8 +99,8 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		return 1
 	}
 	board := &fleetlink.Board{Dir: linkDir(h)}
-	if len(args) > 0 && args[0] == "leave" {
-		return runLinkLeave(h, board, args[1], stdout, stderr, runtime)
+	if len(args) > 0 && (args[0] == "leave" || args[0] == "restart") {
+		return runLinkThere(h, board, args[0], args[1], stdout, stderr, runtime)
 	}
 	isAdd := len(args) > 0 && args[0] == "add"
 	if len(args) > 0 && !isAdd {
@@ -169,18 +169,25 @@ func runLinkAdd(ctx context.Context, board *fleetlink.Board, origin, address str
 	return 0
 }
 
-// runLinkLeave makes the machine named name leave board, over his own SSH
-// at the address it was added by: its own goblins leave turns its Start at
-// login off, forgets the board and quits, and then the board drops it.
-// Remote access need not be on, since the board makes the call. It waits
-// a minute past the longest that leave's quit waits there.
-func runLinkLeave(h home.Home, board *fleetlink.Board, name string, stdout, stderr io.Writer, runtime commandRuntime) int {
-	ctx, cancel := context.WithTimeout(context.Background(), quitWait+time.Minute)
+// runLinkThere runs the machine named name's own goblins leave or goblins
+// restart, as action names, over his own SSH at the address it was added
+// by. Its leave turns its Start at login off, forgets the board and quits,
+// and then the board drops it. Its restart saves each working goblin's place
+// and starts Code Goblins there again, and it stays paired. Remote access
+// need not be on, since the board makes the call. It waits a minute past the
+// longest that the leave's quit waits there, and for a restart past its save,
+// its end of what is stuck and its minute for Code Goblins to start again.
+func runLinkThere(h home.Home, board *fleetlink.Board, action, name string, stdout, stderr io.Writer, runtime commandRuntime) int {
+	within, there := quitWait+time.Minute, board.Leave
+	if action == "restart" {
+		within, there = restartSaveWait+restartEndWait+2*time.Minute, board.Restart
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
 	remote := boardRemoteAccess(h, "")
 	remote.Commands = runtime.tailscale
 	board.Self = remote.Self
-	if err := board.Leave(ctx, name, fleetlink.Leaving{SSH: linkSSH(board, runtime), Say: func(line string) { fmt.Fprintln(stdout, line) }}); err != nil {
+	if err := there(ctx, name, fleetlink.Reaching{SSH: linkSSH(board, runtime), Say: func(line string) { fmt.Fprintln(stdout, line) }}); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

@@ -1,6 +1,6 @@
 # goblins link
 
-`goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>`
+`goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link restart <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>`
 
 Pairs another machine of the owner's with this board, so it works for this board.
 `link` prints a one-use link that pairs one machine within ten minutes, for `goblins join` on that machine.
@@ -14,10 +14,12 @@ The first call pins the machine's SSH host key in this home, and once the machin
 On a Windows machine that runs another build of Code Goblins, or none, it copies this home's build there and runs that build's install, which starts Code Goblins there at sign-in, then takes the copy away.
 It tells builds apart by the SHA-256 of the program, which `goblins version --sha256` prints there, since every source build prints one version.
 A Linux machine is added only once it runs this home's build, until Code Goblins for Linux has its installer.
-The board keeps the address a machine was added by, which is how `link leave` reaches it again.
+The board keeps the address a machine was added by, which is how `link leave` and `link restart` reach it again.
 `link leave <machine>` makes a machine added by its address leave, over the same SSH: its own [goblins leave](leave.md) turns Start at login off there, forgets the board and quits, saving each goblin's place, and then the board drops it.
 A machine paired by a link left the board no address, so it leaves by `goblins leave` there, then `link remove` here.
 A machine that does not leave, such as one out of reach, stays paired, and `link remove` cuts it off without it.
+`link restart <machine>` restarts Code Goblins on a Windows machine added by its address, over the same SSH: its own [goblins restart](restart.md) saves each goblin's place for at most a minute, ends what is stuck by its pid, and starts Code Goblins again in his signed-in session there, and the machine stays paired.
+A machine paired by a link restarts by `goblins restart` there.
 `link remove <machine>` cuts a paired machine off: the board refuses its next call.
 The board's Settings lists each paired machine under Devices, connected, with its goblins and free memory, or out of reach.
 On the board on this PC, the Add field under that list runs `link add` with the address typed there, in a terminal of its own under the field.
