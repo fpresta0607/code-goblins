@@ -41,10 +41,10 @@ export const HARNESS_HOLDS = "Its session takes it at its next tool call, or as 
 // session's record shows it and his own row takes its place (the Overlord,
 // 2026-10-29: "the user can't really tell what's been sent and what's getting
 // sent", and 2026-10-30: "id ratehr it just say qeued"). What
-// it waits on is its description for a screen reader, which a held one in the
-// conversation also says in a quiet line under its Queued, so a message held
-// reads as held rather than stalled (#3188), and nothing about it is
-// drawn as a warning. Every message the board still holds offers Send now
+// it waits on is its description for a screen reader alone, so a message held
+// reads as held rather than stalled (#3188) with Queued alone under it (the
+// Overlord, 2026-12-03, of the line #3188 drew there: "why is this here",
+// #3339), and nothing about it is drawn as a warning. Every message the board still holds offers Send now
 // (the Overlord, 2026-10-28: "send now should be an option with all queued
 // messages"): one that cannot go now says why over the box when pressed, as
 // whatever else a press could not do does, and a press that comes after the
@@ -143,10 +143,9 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
     {variant === "pane" && <PastedTexts pastes={pasted.pastes} source={keptFile} />}
     {variant === "pane" && kept.text && <div className={"message-bubble queued-bubble" + (isHeld && !isSentNow ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
     {variant === "pane" && <p className="queued-state">{state}</p>}
-    {heldWhy && <p className="queued-why" id={why}>{heldWhy}</p>}
     {variant === "queue" && <span className="composer-sent-text" aria-describedby={why}>{linkedText(action.text)}</span>}
     {variant === "queue" && <p className="queued-line"><strong>{state}</strong></p>}
-    {!heldWhy && <p className="sr-only" id={why}>{reason || state}</p>}
+    <p className="sr-only" id={why}>{heldWhy || reason || state}</p>
     {isHeld && <div className="queued-actions">
       <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} aria-disabled={!canSendNow}
         onClick={() => {

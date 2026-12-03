@@ -1041,9 +1041,9 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
             return action
               ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />
               : <div key={"waiting-" + prompt.id} className={"queued-message pane " + prompt.source} data-queued={prompt.id}>
-                <div className={"message-bubble queued-bubble" + (prompt.sending ? "" : " waiting")}>{linkedText(prompt.text)}</div>
+                <div className={"message-bubble queued-bubble" + (prompt.sending ? "" : " waiting")} aria-describedby={prompt.sending ? undefined : "waiting-why-" + prompt.id}>{linkedText(prompt.text)}</div>
                 <p className="queued-state">{prompt.sending ? "Sending" : "Queued"}</p>
-                {!prompt.sending && <p className="queued-why">{HARNESS_HOLDS}</p>}
+                {!prompt.sending && <p className="sr-only" id={"waiting-why-" + prompt.id}>{HARNESS_HOLDS}</p>}
               </div>;
           })}
           {queued.map((action) => <QueuedMessage key={"queued-" + action.id} action={action} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />)}

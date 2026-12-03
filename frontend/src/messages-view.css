@@ -230,8 +230,6 @@ button.message-baby:focus-visible { outline: var(--focus-ring); outline-offset: 
 .queued-bubble.waiting { opacity: .55; }
 .queued-message.pane > :is(.message-pictures, .queued-bubble) { grid-column: 1 / -1; }
 .queued-message.pane > .message-pictures { justify-content: flex-end; }
-/* Why a held message waits, under its Queued (#3188). */
-.queued-why { justify-self: end; margin: 0; color: var(--muted); font-size: .75em; text-align: end; }
 
 .queued-message.pane .queued-actions { justify-content: flex-end; }
 .queued-line { display: flex; flex-wrap: wrap; gap: .25em .6em; margin: 0; color: var(--muted); font-size: .8125em; }
