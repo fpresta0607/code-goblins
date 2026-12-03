@@ -146,6 +146,33 @@ func TestTheBinaryCarriesTheStepCardSkillForBrowserWork(t *testing.T) {
 	}
 }
 
+// A worker on any harness audits its own diff before it pushes, the review a
+// change gets in place of a gate run, so the skill is offered by its header
+// and reads the same for every harness.
+func TestTheBinaryCarriesTheSelfReviewSkillForEveryHarness(t *testing.T) {
+	// Act
+	skill := shipped(t, "self-review")
+
+	// Assert
+	header, _, isClosed := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	if !strings.HasPrefix(skill, "---\n") || !isClosed || !strings.Contains(header, "name: self-review\n") {
+		t.Fatalf("the self-review skill has no header naming it:\n%s", header)
+	}
+	if !regexp.MustCompile(`(?m)^description: Use before you push .{80,}$`).MatchString(header) {
+		t.Errorf("the header has no description saying when to use the skill:\n%s", header)
+	}
+	for _, want := range []string{"against your brief's words", "own code-review skill", "Correctness", "Security", "Regressions", "concrete failure", "fails without the fix", "3 times in a row with no retry", "never hold the push", "starts no gate run"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the skill does not say %q", want)
+		}
+	}
+	for number, line := range strings.Split(skill, "\n") {
+		if found := oneHarnessOnly.FindString(line); found != "" {
+			t.Errorf("line %d names %q, which belongs to one harness: %s", number+1, found, line)
+		}
+	}
+}
+
 // Issue #2017: a goblin asked to rebuild or document an existing site is
 // offered the reverse-engineer-site skill, which a harness lists by the name
 // and description it reads from the skill's YAML header.

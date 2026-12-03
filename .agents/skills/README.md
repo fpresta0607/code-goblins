@@ -5,6 +5,8 @@ This directory holds the skills Code Goblins itself provides, each tracked once,
 - `lavish` - the CEO's review surface over the third-party `lavish-axi` CLI.
   It is owned here because it carries the CEO's presentation-only rules; edit it here.
 - `stow` - captures session knowledge and open work, curates the shared warm/cold memory map, preserves per-item pinned authority and reports budget and capture exceptions.
+- `self-review` - the audit a worker runs on its own diff before each push, the same text on every harness: read the diff against the brief, hunt and prove correctness, security and regression defects, fix the real ones with a test each.
+  Where a harness has its own code-review skill, the skill runs it for the hunt.
 - `step-card` - what a goblin does when its browser or computer-use work reaches a step only the Supreme Overlord can take: one Command Center card with the exact page and only his inputs, waited on so it goes on the moment the card closes.
 - `project-check` - assesses what the home knows about one project and brings it up to date: its project record, its verification gate, its configs and its connectors.
   The checks live in `goblins project check`, so the skill is the same text for every harness and names no tool of one.
