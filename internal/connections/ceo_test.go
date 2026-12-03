@@ -95,6 +95,95 @@ func TestCEOListsItsServersByTheNamesItsConfigGives(t *testing.T) {
 	}
 }
 
+// A plugin's server switches by the name Claude Code's config gives it,
+// plugin:<plugin>:<server>, read for names only from the plugins under
+// ~/.claude/plugins, wherever its plugin declares it: in a file or each file of
+// a list its manifest names, in its manifest itself or in its own .mcp.json,
+// whether Claude Code installed it from a marketplace or synced it from the
+// account's claude.ai (#3344).
+func TestCEOPluginServerSwitchesByTheNameItsPluginGivesIt(t *testing.T) {
+	cases := []struct {
+		name     string
+		isSynced bool
+		// files are the plugin's own, by their paths in its folder.
+		files      map[string]string
+		tool, want string
+	}{
+		{"installed, in a file its manifest names", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex","mcpServers":"./mcp.json"}`,
+			"mcp.json":                   `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, in each file of a list its manifest names", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex","mcpServers":["./search.json","./db.json"]}`,
+			"search.json":                `{"mcpServers":{"search":{"command":"globex-search"}}}`,
+			"db.json":                    `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, in its manifest", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex","mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, in its own .mcp.json", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex"}`,
+			".mcp.json":                  `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"synced from the account's claude.ai, waiting for a sign-in", true, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex"}`,
+			".mcp.json":                  `{"mcpServers":{"db":{"type":"http","url":"https://db.example.test/mcp"}}}`,
+		}, "mcp__plugin_globex_db__authenticate", "sign_in:plugin:globex:db needs_sign_in unauthorized disable"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newCEOFixture(t)
+			plugins := filepath.Join(f.UserHome, ".claude", "plugins")
+			folder := filepath.Join(plugins, "cache", "market", "globex", "1.0.0")
+			if test.isSynced {
+				folder = filepath.Join(plugins, "synced", "org-1_account-1", "plugin-1")
+			} else {
+				writeFile(t, filepath.Join(plugins, "installed_plugins.json"), asJSON(t, map[string]any{"version": 2, "plugins": map[string]any{
+					"globex@market": []map[string]string{{"scope": "user", "installPath": folder}},
+				}}))
+			}
+			for path, text := range test.files {
+				writeFile(t, filepath.Join(folder, filepath.FromSlash(path)), text)
+			}
+			f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{test.tool}}))
+
+			// Act
+			ceo, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
+
+			// Assert
+			if got := rows(ceo.Items); !slices.Equal(got, []string{test.want}) || ceo.Error != "" {
+				t.Errorf("items = %v, error %q, want %v with nothing to say", got, ceo.Error, test.want)
+			}
+		})
+	}
+}
+
+// A plugin the board cannot read is said, and the servers of the others still
+// switch by their names (#3344).
+func TestCEOPluginItCannotReadIsSaidAndTheOthersStillSwitch(t *testing.T) {
+	// Arrange
+	f := newCEOFixture(t)
+	plugins := filepath.Join(f.UserHome, ".claude", "plugins")
+	globex, initech := filepath.Join(plugins, "cache", "market", "globex", "1.0.0"), filepath.Join(plugins, "cache", "market", "initech", "1.0.0")
+	writeFile(t, filepath.Join(plugins, "installed_plugins.json"), asJSON(t, map[string]any{"version": 2, "plugins": map[string]any{
+		"globex@market":  []map[string]string{{"scope": "user", "installPath": globex}},
+		"initech@market": []map[string]string{{"scope": "user", "installPath": initech}},
+	}}))
+	writeFile(t, filepath.Join(globex, ".claude-plugin", "plugin.json"), `{"name":"globex","mcpServers":{"db":{"command":"globex-db"}}}`)
+	writeFile(t, filepath.Join(initech, ".claude-plugin", "plugin.json"), `{"name":"initech","mcpServers":`)
+	f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex_db__query", "mcp__plugin_initech_search__find"}}))
+
+	// Act
+	ceo, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
+
+	// Assert
+	want := []string{"loaded:plugin:globex:db loaded verified disable", "loaded:plugin_initech_search loaded verified "}
+	if got := rows(ceo.Items); !slices.Equal(got, want) || ceo.Error != "Claude Code's plugins could not be read." {
+		t.Errorf("items =\n%s\nerror %q, want\n%s\nand the plugins said", strings.Join(got, "\n"), ceo.Error, strings.Join(want, "\n"))
+	}
+}
+
 // A server the CEO's Claude Code turned off reads Off at once, though its
 // record still lists the tools it had, since its record says so only from its
 // next turn.
@@ -152,15 +241,15 @@ func TestCEOServerTurnedOnStaysListedUntilItsRecordNamesIt(t *testing.T) {
 
 // A server turned on again stays listed only while its config names it, since
 // only then does its record name it by that name from its next turn: one
-// taken out of its config leaves, and one no config names, as a plugin's
-// server, is listed once, by its tools, from its next turn.
+// taken out of its config leaves, and one no config the board reads names is
+// listed once, by its tools, from its next turn.
 func TestCEOServerTurnedOnStaysListedOnlyWhileItsConfigNamesIt(t *testing.T) {
 	cases := []struct {
 		name, server, user, userAfter, tool string
 		want                                []string
 	}{
 		{"taken out of its config", "stripe", `"mcpServers":{"stripe":{"command":"stripe-mcp"}},`, ``, "", nil},
-		{"named by no config, as a plugin's server", "plugin:globex:db", ``, ``, "mcp__plugin_globex_db__query", []string{"loaded:plugin_globex_db loaded verified "}},
+		{"named by no config the board reads", "plugin:globex:db", ``, ``, "mcp__plugin_globex_db__query", []string{"loaded:plugin_globex_db loaded verified "}},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

@@ -1667,7 +1667,9 @@ The plug shows how many servers the session has on once the session's record has
 Each row is the Connectors tab's own, the whole row one switch, under sections that say where each server comes from, with a search above them once they are more than eight, and the list draws no scroll bar.
 A goblin's switch gives it a server or takes it back, as `goblins auth grant` and `goblins auth revoke` do, which its harness takes up at its next terminal, and the list says so.
 The CEO's switch types Claude Code's own `/mcp disable` or `/mcp enable` into the CEO's terminal while it runs and is idle, so the change lands at once, in Claude Code's own settings for the CEO's home: never in a checked-in file, and no server is ever removed.
-The row then waits for the session's record to say the server moved, and a server whose config name the board cannot tell, as one a plugin brings, has no switch.
+The row then waits for the session's record to say the server moved.
+A server a plugin brings switches by the name Claude Code's config gives it, `plugin:<plugin>:<server>` (the Overlord, 2026-12-03: "i cant toggle them off anymore", #3344).
+A server whose config name the board cannot tell has no switch, and its row says why.
 A server reads On only while the session's own record says it loaded.
 A failed server reads Failed with its reason whole on the line under it, and its Reconnect types Claude Code's own `/mcp reconnect` for it while the terminal is idle; one that waits for a sign-in says its terminal's own `/mcp` starts it.
 Add connectors opens Settings at the Connectors tab's Discover, and Manage connectors at the tab's start.
@@ -1714,9 +1716,9 @@ A record shorter than the offset was replaced, and is read again from the start.
 A goblin whose session has not recorded its servers yet, or whose harness does not record them, says so in its note instead of listing servers.
 
 The CEO's own session is read as a goblin's is, for its chat's list, once a CEO is registered and running (`internal/connections/ceo.go`).
-For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json` and the home's `.mcp.json`, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
+For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json`, the home's `.mcp.json` and the plugins under `~/.claude/plugins`, those `installed_plugins.json` records and those synced from a claude.ai account, whether each is on or not, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
 A server turned on again stays listed, starting, while its config names it, until its record names it from its next turn.
-Settings or a record it cannot read leave what the list showed of them as it was, and settings it cannot read are said.
+Settings or a record it cannot read leave what the list showed of them as it was, and settings or plugins it cannot read are said.
 A CEO on Codex or pi has a note in place of servers.
 
 The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json`, `goblins/<task>.json` and `ceo.json`, each written whole in one step and holding names, states and times and never a value.
