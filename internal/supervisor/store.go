@@ -373,6 +373,13 @@ func (s *Store) Snapshot() Database {
 	return cloneDatabase(s.committed)
 }
 
+// revision is the revision of what the store last saved.
+func (s *Store) revision() uint64 {
+	s.readers.RLock()
+	defer s.readers.RUnlock()
+	return s.committed.Revision
+}
+
 // taskActions are the newest 20 actions of task id, oldest first, which its
 // Details lists when it opens.
 func (s *Store) taskActions(id string) []Action {

@@ -198,6 +198,8 @@ or terminal access. Its existing artifact sandbox headers and WebSockets are
 preserved. Turning Tailscale off, and uninstall, revoke and remove both owned
 routes.
 
+A review whose session has ended opens from the phone as its last version, read-only and sandboxed, which the board reads from the Scrawl server on this PC.
+
 ## Staying connected
 
 Turning Tailscale on also turns on Code Goblins' existing **Start at login**

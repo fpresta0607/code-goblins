@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AppBadgeSetting } from "./app-badge-setting";
 import { CeoSettings } from "./ceo-settings";
 import { ChatStyleSetting } from "./chat-style-setting";
+import type { Place } from "./connector-place";
 import { ConnectorsPage } from "./connectors-page";
 import { Icon } from "./Icon";
 import { MachineAdd } from "./machine-add";
@@ -24,8 +25,10 @@ export type SettingsTab = "General" | "Connectors" | "CEO" | "Devices";
 // it closes it, and the keyboard goes back to what opened it. A question a tab
 // asks, as Connectors' Add, is a dialog over it whose Escape React hands up to
 // Settings too, so Settings closes only on its own.
-export function SettingsPanel({ snapshot, connected, canTour, tab, onTab, onClose, onTour, onRepair }: {
-  snapshot: Snapshot; connected: boolean; canTour: boolean; tab: SettingsTab; onTab: (tab: SettingsTab) => void;
+export function SettingsPanel({ snapshot, connected, canTour, tab, connectorsStart, onTab, onClose, onTour, onRepair }: {
+  snapshot: Snapshot; connected: boolean; canTour: boolean; tab: SettingsTab;
+  // connectorsStart is the place the Connectors tab opens at.
+  connectorsStart: Place; onTab: (tab: SettingsTab) => void;
   onClose: () => void; onTour: () => void; onRepair: (key: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,7 +66,7 @@ export function SettingsPanel({ snapshot, connected, canTour, tab, onTab, onClos
           {canTour && <button className="labelled-button" onClick={onTour}><Icon name="question" />Replay the tour</button>}
           <ChatStyleSetting />
           {!snapshot.example && <AppBadgeSetting instance={snapshot.instance} />}
-        </> : each === "Connectors" ? <ConnectorsPage snapshot={snapshot} onRepair={onRepair} />
+        </> : each === "Connectors" ? <ConnectorsPage snapshot={snapshot} start={connectorsStart} onRepair={onRepair} />
         : each === "CEO" ? <CeoSettings snapshot={snapshot} />
         : <>
           <RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />

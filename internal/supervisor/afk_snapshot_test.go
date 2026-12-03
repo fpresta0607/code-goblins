@@ -35,6 +35,7 @@ func TestASnapshotWithItemsHeldForGoblinsOpensNoStatusLogAgain(t *testing.T) {
 	if err := s.holdForOverlord(now); err != nil {
 		t.Fatal(err)
 	}
+	settle()
 	first, err := s.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +97,7 @@ func TestAReaderReadsTheLogAgainOnlyWhenItHasChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := filepath.Join(h.State, "afk.audit")
+	settle()
 
 	// Act
 	first, err := s.afkView(store.Snapshot())
