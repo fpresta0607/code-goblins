@@ -767,6 +767,35 @@ func TestNativeEnvNamesTheGateHomeOnce(t *testing.T) {
 	}
 }
 
+// Every gate call the fleet makes gives a daemon it starts 15 minutes to
+// answer, whatever the caller's environment says. no-mistakes' own budget is
+// 45 seconds without startup progress, and on 2026-12-02 one startup phase
+// alone took 230 seconds after a restart, so two daemons that goblins'
+// commands started were ended partway (#3206).
+func TestNativeEnvGivesTheDaemonStartItsBudgetOnce(t *testing.T) {
+	for _, inherited := range []string{"", "45s"} {
+		t.Run("inherited "+inherited, func(t *testing.T) {
+			// Arrange
+			t.Setenv("NM_TEST_DAEMON_START_TIMEOUT", inherited)
+			t.Setenv("nm_test_daemon_start_timeout", inherited)
+
+			// Act
+			env := NativeEnv(`D:\CodeGoblins\no-mistakes`)
+
+			// Assert
+			var values []string
+			for _, entry := range env {
+				if name, value, _ := strings.Cut(entry, "="); strings.EqualFold(name, "NM_TEST_DAEMON_START_TIMEOUT") {
+					values = append(values, value)
+				}
+			}
+			if !slices.Equal(values, []string{"15m0s"}) {
+				t.Errorf("NM_TEST_DAEMON_START_TIMEOUT entries = %q, want only 15m0s", values)
+			}
+		})
+	}
+}
+
 // Every gate call the fleet makes runs with no-mistakes' own update check
 // off, whatever the caller's environment says, since its background program
 // rewrites update-check.json in the gate's home, which failed a move's proof
