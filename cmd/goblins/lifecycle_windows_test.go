@@ -309,6 +309,19 @@ func TestEachRefusalOfAResumesRelaunchLeavesTheTaskPausedAsItWas(t *testing.T) {
 		{name: "a relaunch its switch refuses", goblin: claudeGoblin, arrange: func(_ *testing.T, f *refused) {
 			f.commands, f.switched = &resumedGateRunner{}, errors.New("switch: validate harness claude: claude is not installed")
 		}, want: "claude is not installed", isSwitched: true},
+		// #3237: a paused task's worktree was removed while it was paused, and
+		// its resume said only that it could not read the task's branch.
+		{name: "a worktree that is gone, under a paused validation run", goblin: claudeGoblin, arrange: func(t *testing.T, f *refused) {
+			if err := os.RemoveAll(f.meta.Worktree); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "is gone; recreate it at that path from the task's branch, or from its archive/ tag where a removal kept unlanded work: git -C"},
+		{name: "a worktree that is gone, with no validation run", goblin: claudeGoblin, arrange: func(t *testing.T, f *refused) {
+			f.paused.GateRun, f.paused.GateIntent, f.paused.GateHead = "", "", ""
+			if err := os.RemoveAll(f.meta.Worktree); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "is gone; recreate it at that path from the task's branch, or from its archive/ tag where a removal kept unlanded work: git -C"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

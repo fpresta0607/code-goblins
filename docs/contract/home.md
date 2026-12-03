@@ -67,6 +67,8 @@ Keeping `data/` in a private repository of your own, as a backup, is an opt-in a
 The watcher runs the janitor in the background at most once an hour and keeps its record in `state\janitor.json`, which `goblins runtime`, the session digest and the board read.
 When free disk on the home's drive or its Dev Drive falls under the clean mark, `disk_clean_gb` or `disk_floor_gb` when that is higher, since the last pass read it at or above, the watcher runs the janitor at once, and every pass under the mark frees what is safe sooner, as the bullets below say.
 Every check that decides a removal refuses when it cannot read what it checks, and it never touches Docker volumes, the Overlord's checkouts, caches outside the home, or uncommitted work; work not on a project's default branch is kept as a local tag, `archive/<branch>`, before its worktree goes.
+Only an installed home's janitor that reads its own `state` folder sweeps at all, since it judges what is a task's by that state's records while it finds what it sweeps from the home's root, its Dev Drive folder and the machine; any other run sweeps nothing and says so in its record.
+A run under the home with `GOBLINS_STATE_OVERRIDE` naming another state, or a home that is not installed on the same Dev Drive folder, has none of the records of the tasks those folders hold, and on 2026-12-02 one such run removed two paused tasks' worktrees (#3237).
 
 - A worktree in the home's `worktrees` folder that no task records goes once its work is safe: clean and on the default branch, or clean with commits of its own, first kept as an archive tag.
   One holding uncommitted work is never touched and is reported.
