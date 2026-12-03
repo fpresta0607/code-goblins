@@ -22,8 +22,9 @@ const key = (code: string, changes: Partial<{ ctrlKey: boolean; altKey: boolean;
 
 test("a slot with no terminal shows an empty state that belongs to no backend", () => {
   const cases: [string, DeckView, string][] = [
-    ["no CEO runs", ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: false, ceo_closed: false }), "No CEO is running."],
-    ["the CEO was closed", ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: false, ceo_closed: true }), "The CEO is closed."],
+    ["no CEO runs", ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: false, ceo_closed: false, ceo_opening: false }), "No CEO is running."],
+    ["the CEO was closed", ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: false, ceo_closed: true, ceo_opening: false }), "The CEO is closed."],
+    ["a start brings the closed CEO back", ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: false, ceo_closed: true, ceo_opening: true }), "The CEO is starting."],
     ["a queued task", idleView(task("queued", { generation: "" }), undefined, "Queued"), "Queued"],
     ["a child of a task", idleView(task("alpha"), { id: "child" } as Session), "This child has no separate terminal."],
     ["a child with no task", idleView(undefined, { id: "child" } as Session), "This child has no separate terminal."],
@@ -33,9 +34,9 @@ test("a slot with no terminal shows an empty state that belongs to no backend", 
 });
 
 test("a CEO or goblin still in Herdr keeps Herdr's view, and a native one shows from its host", () => {
-  assert.deepEqual(ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: true, ceo_closed: false }), { kind: "herdr" });
+  assert.deepEqual(ceoView({ ceo_terminal: "", ceo_terminal_since: "", ceo_runs: true, ceo_closed: false, ceo_opening: false }), { kind: "herdr" });
   assert.deepEqual(goblinView(task("alpha")), { kind: "herdr" });
-  assert.deepEqual(ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "", ceo_runs: true, ceo_closed: false }), { kind: "host", query: "ceo=ceo" });
+  assert.deepEqual(ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "", ceo_runs: true, ceo_closed: false, ceo_opening: false }), { kind: "host", query: "ceo=ceo" });
   assert.deepEqual(goblinView(task("alpha", { backend: "native" })), { kind: "host", query: "task=alpha&generation=g1" });
 });
 
@@ -43,8 +44,8 @@ test("a CEO or goblin still in Herdr keeps Herdr's view, and a native one shows 
 // view names when that host started, as a goblin's names its generation: a
 // new host is a new view, never the old host's ended screen.
 test("the CEO's view names when its terminal's host started, so a restarted CEO is viewed afresh", () => {
-  const before = ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "2026-10-05T09:00:00Z", ceo_runs: true, ceo_closed: false });
-  const after = ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "2026-10-05T09:05:00Z", ceo_runs: true, ceo_closed: false });
+  const before = ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "2026-10-05T09:00:00Z", ceo_runs: true, ceo_closed: false, ceo_opening: false });
+  const after = ceoView({ ceo_terminal: "ceo", ceo_terminal_since: "2026-10-05T09:05:00Z", ceo_runs: true, ceo_closed: false, ceo_opening: false });
   assert.deepEqual(before, { kind: "host", query: "ceo=ceo&since=2026-10-05T09%3A00%3A00Z" });
   assert.notDeepEqual(after, before);
 });

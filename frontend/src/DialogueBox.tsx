@@ -5,20 +5,15 @@ import type { Persona } from "./workflow";
 // A goblin, or the CEO, coming up to the Overlord with something to say, drawn
 // as a game dialogue box: the speaker's portrait, the speaker's name on a tab
 // in lantern, what it says, and what he can do about it. A box whose words
-// already name the speaker, such as an alert, has no tab. A portrait with an
-// action is a button.
-export function DialogueBox({ persona, speaker, label, portrait, actions, children }: {
+// already name the speaker, such as an alert, has no tab.
+export function DialogueBox({ persona, speaker, label, actions, children }: {
   persona: Persona; speaker?: string; label: string;
-  portrait?: { label: string; onClick: (source: HTMLElement) => void };
   actions: ReactNode; children: ReactNode;
 }) {
-  const face = portrait
-    ? <button className="dialogue-portrait" aria-label={portrait.label} data-tip={portrait.label} onClick={(event) => portrait.onClick(event.currentTarget)}><Avatar persona={persona} /></button>
-    : <span className="dialogue-portrait"><Avatar persona={persona} /></span>;
   return <div className="dialogue" role="group" aria-label={label}>
     {speaker && <span className="dialogue-tab" aria-hidden="true">{speaker}</span>}
     <div className="dialogue-box">
-      {face}
+      <span className="dialogue-portrait"><Avatar persona={persona} /></span>
       <div className="dialogue-text">{children}</div>
       <div className="dialogue-actions">{actions}</div>
     </div>

@@ -45,10 +45,10 @@ export type DeckView = { kind: "host"; query: string } | { kind: "herdr" } | { k
 // A registered CEO with no native terminal is the live CEO still in Herdr.
 // A view of a native CEO names when its terminal's host started, so a host
 // that replaced it, as a restart does, is viewed afresh.
-export function ceoView(snapshot: Pick<Snapshot, "ceo_terminal" | "ceo_terminal_since" | "ceo_runs" | "ceo_closed">): DeckView {
+export function ceoView(snapshot: Pick<Snapshot, "ceo_terminal" | "ceo_terminal_since" | "ceo_runs" | "ceo_closed" | "ceo_opening">): DeckView {
   if (snapshot.ceo_terminal) return { kind: "host", query: new URLSearchParams({ ceo: snapshot.ceo_terminal, ...(snapshot.ceo_terminal_since ? { since: snapshot.ceo_terminal_since } : {}) }).toString() };
   if (snapshot.ceo_runs) return { kind: "herdr" };
-  return { kind: "empty", text: snapshot.ceo_closed ? "The CEO is closed." : "No CEO is running." };
+  return { kind: "empty", text: snapshot.ceo_opening ? "The CEO is starting." : snapshot.ceo_closed ? "The CEO is closed." : "No CEO is running." };
 }
 
 // A goblin the comeback after a restart could not bring back has no

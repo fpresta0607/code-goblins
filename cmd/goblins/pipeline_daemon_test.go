@@ -87,6 +87,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 		wantSleeps   int
 		wantErr      string
 		wantSaid     string
+		wantRecord   string
 	}{
 		{
 			name:         "a missed health reply waits its turn and starts",
@@ -148,6 +149,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			branchRun:    pendingRun,
 			wantLaunches: 1,
 			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. Run " + pendingBranchID + " already holds feat/policy, so repeating this command in a few minutes reattaches to it and starts no second run",
+			wantRecord:   "pipeline-check-size: branch=feat/policy run=" + pendingBranchID + " size=full rule=unsized why=",
 		},
 		{
 			name:         "a lost start reply with no run on the branch yet says the start may still land",
@@ -177,6 +179,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			branchRun:    pendingRun,
 			wantLaunches: 1,
 			wantErr:      "Run " + pendingBranchID + " already holds feat/policy, so repeating this command in a few minutes reattaches to it and starts no second run",
+			wantRecord:   "pipeline-check-size: branch=feat/policy run=" + pendingBranchID + " size=full rule=unsized why=",
 		},
 		{
 			name:         "a successful run that quotes the health miss in its document is not repeated",
@@ -299,6 +302,16 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			}
 			if scenario.wantSleeps > 0 && strings.Count(out.String(), "no-mistakes daemon start") > 1 {
 				t.Fatalf("each waited turn repeated native's hint to start a live daemon:\n%s", out.String())
+			}
+			if scenario.command == "run" && scenario.wantErr != "" {
+				lines, err := state.TailStatus(h.State, "task", 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				records := slices.DeleteFunc(lines, func(line string) bool { return !strings.Contains(line, "pipeline-check-size") })
+				if scenario.wantRecord == "" && len(records) != 0 || scenario.wantRecord != "" && (len(records) != 1 || !strings.Contains(records[0], scenario.wantRecord)) {
+					t.Fatalf("size records %q, want %q alone, or none when it is empty", records, scenario.wantRecord)
+				}
 			}
 		})
 	}
