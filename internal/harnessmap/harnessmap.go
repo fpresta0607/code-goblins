@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -125,8 +126,12 @@ const ownerText = "Code Goblins installed this skill and keeps it up to date; a 
 type Linker func(link, target string) error
 
 // Junction links a directory through cmd's mklink /J, which needs no
-// privilege where a symbolic link would.
+// privilege where a symbolic link would. Off Windows it is a symbolic link,
+// which needs none there.
 func Junction(commands execx.Runner) Linker {
+	if runtime.GOOS != "windows" {
+		return func(link, target string) error { return os.Symlink(target, link) }
+	}
 	return func(link, target string) error {
 		result, err := commands.Run(context.Background(), execx.Request{Name: "cmd", Args: []string{"/c", "mklink", "/J", link, target}})
 		if err != nil {
