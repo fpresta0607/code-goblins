@@ -884,11 +884,7 @@ func (c *CEOConnection) sendNative(ctx context.Context, identity, line string, s
 	// than judged, and one at its end leaves the delivery as unproven as
 	// words that never left; and words that all still show on the prompt line
 	// have not left it, whatever shows beside them.
-	isTorn := func(screen []string) bool {
-		_, isRead := screens.Draft(screen)
-		_, isDialog := screens.Dialog(screen)
-		return !isRead && !isDialog && !screens.IsOpen(screen)
-	}
+	isTorn := screens.IsTorn
 	isOnPromptLine := func(screen []string) bool {
 		return screens.ComposerHoldsPartOf(screen, instruction) || screens.ComposerHoldsAllOf(screen, instruction)
 	}
