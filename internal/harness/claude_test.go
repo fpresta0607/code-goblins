@@ -102,3 +102,38 @@ func TestOnlyAClaudeGoblinStartsWithTheGoblinHookSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyAClaudeGoblinIsHandedItsConnectorsBesideTheProjectServers(t *testing.T) {
+	registry := DefaultRegistry()
+	spec := LaunchSpec{BriefPath: testBriefPath, TaskTmp: testTaskTmp, Scratch: testScratch, MCPConfig: `C:\tmp\task\mcp.json`, ConnectorConfig: `C:\tmp\task\connectors.json`}
+	for _, kind := range []Kind{Claude, Codex} {
+		t.Run(string(kind), func(t *testing.T) {
+			// Arrange
+			adapter, err := registry.Get(kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			launch, err := adapter.Build(spec)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			var configs []string
+			for index, arg := range launch.Args {
+				if arg == "--mcp-config" && index+1 < len(launch.Args) {
+					configs = append(configs, launch.Args[index+1])
+				}
+			}
+			want := []string(nil)
+			if kind == Claude {
+				want = []string{spec.MCPConfig, spec.ConnectorConfig}
+			}
+			if !equalStrings(configs, want) {
+				t.Fatalf("--mcp-config files = %q, want %q", configs, want)
+			}
+		})
+	}
+}
