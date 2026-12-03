@@ -748,10 +748,29 @@ test("a prompt its harness holds reads Queued from the moment it waits, until it
   await expect(waiting).toHaveCount(0);
 });
 
+// The words a message on its way draws for the eye outside its bubble, where
+// what a screen reader alone hears is not drawn (#3339).
+function drawnWords(row: Locator): Promise<string[]> {
+  return row.evaluate((element) => {
+    const words: string[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim() ?? "";
+      if (text && !node.parentElement?.closest(".queued-bubble, .sr-only")) words.push(text);
+    }
+    return words;
+  });
+}
+
 // #3188: a message he typed while the session worked sat as a bare Queued,
-// and nothing told him it was held rather than stalled. Each held message
-// says under its Queued why it waits, until it is on its way.
-test("a prompt its harness holds says under Queued why it waits, until its harness hands it over", async ({ page }) => {
+// and nothing told him it was held rather than stalled, so a held message
+// said under its Queued why it waits; and the Overlord, 2026-12-03, of that
+// line: "dont ened this extra text look at how queud chat message funciton
+// and look in mobbin for better ui this is gugly with words" (#3339). A held
+// message shows its state as a chat app shows a message on its way, a clock
+// and its word at its bubble's corner with no line under it, why it waits
+// only what a screen reader hears, until it is on its way.
+test("a prompt its harness holds shows a clock and Queued and no line why it waits, only its description, until its harness hands it over", async ({ page }) => {
   // Arrange
   await open(page);
   await openGoblin(page);
@@ -762,21 +781,25 @@ test("a prompt its harness holds says under Queued why it waits, until its harne
 
   // Assert
   await expect(waiting.locator(".queued-state")).toHaveText("Queued");
-  await expect(waiting.locator(".queued-why")).toHaveText("Its session takes it at its next tool call, or as its turn ends.");
+  await expect(waiting.locator(".queued-state .icon")).toBeVisible();
+  await expect(waiting.locator(".queued-bubble")).toHaveAccessibleDescription("Its session takes it at its next tool call, or as its turn ends.");
+  await expect.poll(() => drawnWords(waiting), "its state alone under it").toEqual(["Queued"]);
 
   // Act
   await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ id: "q1", at, source: "overlord", text: "also check the iPad", sending: true }] });
 
   // Assert
   await expect(waiting.locator(".queued-state")).toHaveText("Sending");
-  await expect(waiting.locator(".queued-why")).toHaveCount(0);
+  await expect(waiting.locator(".queued-state .icon")).toBeVisible();
+  await expect(waiting.locator(".queued-bubble")).toHaveAccessibleDescription("");
+  await expect.poll(() => drawnWords(waiting), "its state alone under it").toEqual(["Sending"]);
 });
 
 for (const { where, why, fields } of [
   { where: "behind its goblin's gate", why: "Queued for cg-touch. Its gate holds the branch, so it is delivered once the gate lets go, however long that takes.", fields: { status: "queued" } },
   { where: "typed into its goblin's turn", why: "Queued in the goblin's session. The goblin takes it at its next tool call, or as its current turn ends.", fields: { status: "running", awaiting: { task: "cg-touch", since: at, is_held: true } } },
 ]) {
-  test(`a message held ${where} says under Queued the supervisor's reason, which is its description too`, async ({ page }) => {
+  test(`a message held ${where} shows a clock and Queued and no line for the supervisor's reason, only its description`, async ({ page }) => {
     // Arrange
     await open(page);
     await openGoblin(page);
@@ -787,16 +810,35 @@ for (const { where, why, fields } of [
 
     // Assert
     await expect(held.locator(".queued-state")).toHaveText("Queued");
-    await expect(held.locator(".queued-why")).toHaveText(why);
+    await expect(held.locator(".queued-state .icon")).toBeVisible();
     await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(why);
+    await expect.poll(() => drawnWords(held), "its state alone under it").toEqual(["Queued"]);
   });
 }
 
+// #3339: a message typed into its session, out of his hands, shows it is sent
+// as a chat app does, a tick beside its Sent.
+test("a message typed into its session shows a tick beside its Sent", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openGoblin(page);
+  const typed = list(page, "Zeke - Touch Wrangler").locator(".queued-message.pane").filter({ hasText: "also check the iPad" });
+
+  // Act
+  await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: [{ id: "a1", kind: "message", task_id: "cg-touch", text: "also check the iPad", status: "running", awaiting: { task: "cg-touch", since: at }, message: "Typed into the terminal.", created_at: at, updated_at: at }] });
+
+  // Assert
+  await expect(typed.locator(".queued-state")).toHaveText("Sent");
+  await expect(typed.locator(".queued-state .icon")).toBeVisible();
+  await expect.poll(() => drawnWords(typed), "its state alone under it").toEqual(["Sent"]);
+});
+
 // #3188: a message the board typed into a turn, once its harness's record
 // lists the prompt that names it, is that message's one row, held by the
-// session itself: it says under its Queued what its session does with it,
-// which is its description too, never the board's own word on the message.
-test("a message its harness holds says under Queued that its session takes it at its next tool call, which is its description too", async ({ page }) => {
+// session itself: its description says what its session does with it, never
+// the board's own word on the message, and it shows a clock and Queued with
+// no line under it (#3339).
+test("a message its harness holds shows a clock and Queued and no line why, that its session takes it at its next tool call only its description", async ({ page }) => {
   // Arrange
   await open(page);
   await openGoblin(page);
@@ -811,8 +853,9 @@ test("a message its harness holds says under Queued that its session takes it at
   // Assert
   await expect(held).toHaveCount(1);
   await expect(held.locator(".queued-state")).toHaveText("Queued");
-  await expect(held.locator(".queued-why")).toHaveText(holds);
+  await expect(held.locator(".queued-state .icon")).toBeVisible();
   await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(holds);
+  await expect.poll(() => drawnWords(held), "its state alone under it").toEqual(["Queued"]);
 });
 
 test("a stream's first page shows what the harness already holds, the CEO's words as the CEO's, in a conversation with no message yet", async ({ page }) => {
