@@ -1292,9 +1292,9 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .card-clock .icon { width: 14px; height: 14px; }
 /* The CEO's Task view lists the queue below its workspace. */
 .ceo-queue { display: grid; gap: 12px; margin-top: 20px; padding-top: 24px; border-top: 1px solid var(--border); }
-/* Free memory at the head of Tasks, on a bar spanning twice the mark at which
-   the next task starts, marked with it and the floor, whose tip says what the
-   marks mean. Every line is body size, and none sits under a bar. */
+/* Free memory at the head of Tasks, on a bar spanning the machine's memory,
+   marked with the mark at which the next task starts and the floor, whose tip
+   says what the marks mean. Every line is body size, and none sits under a bar. */
 .memory { display: grid; gap: 6px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--field-bg); }
 .memory-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 1rem; }
 .memory-line strong { flex: none; font-variant-numeric: tabular-nums; }
