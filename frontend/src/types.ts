@@ -722,6 +722,9 @@ export interface Run {
   // remote_fix is the row of the Remote access setting whose mending command
   // the Overlord ran from it, which draws its terminal.
   remote_fix: string;
+  // machine_add is the address of the machine the Devices tab's Add adds,
+  // which draws its terminal.
+  machine_add: string;
   // task is the goblin whose own command this is, empty for the CEO's;
   // terminal is whether the item's terminal runs, which its card draws.
   task: string; terminal: boolean;
@@ -1011,7 +1014,7 @@ function itemLists(v: Record<string, unknown>) {
       return { id: string(r.id), identity: string(r.identity), title: string(r.title), shell: string(r.shell), admin: r.admin === undefined ? false : boolean(r.admin),
         command: string(r.command), cwd: string(r.cwd), state: string(r.state), exit_code: r.exit_code === undefined || r.exit_code === null ? null : number(r.exit_code),
         output: string(r.output), reason: string(r.reason), created_at: string(r.created_at), expires_at: string(r.expires_at), ran_at: string(r.ran_at), finished_at: string(r.finished_at),
-        credential_request: string(r.credential_request), credential_names: strings(r.credential_names), remote_fix: string(r.remote_fix),
+        credential_request: string(r.credential_request), credential_names: strings(r.credential_names), remote_fix: string(r.remote_fix), machine_add: string(r.machine_add),
         task: string(r.task), terminal: r.terminal === undefined ? false : boolean(r.terminal), ceo_unwoken: r.ceo_unwoken === undefined ? 0 : number(r.ceo_unwoken), ceo_stopped: r.ceo_stopped === undefined ? false : boolean(r.ceo_stopped),
         update: r.update == null ? null : (({ from, to, page, published, notes, signing, publisher, sum }) => ({ from: string(from), to: string(to), page: string(page), published: string(published),
           notes: strings(notes), signing: string(signing), publisher: string(publisher), sum: string(sum) }))(object(r.update)), mail: parseMail(r.mail) };

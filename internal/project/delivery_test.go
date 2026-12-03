@@ -205,3 +205,48 @@ func TestDeliverySelectionDoesNotDowngradeAKnownHighRiskAsk(t *testing.T) {
 		t.Fatalf("selection=%+v", selection)
 	}
 }
+
+// Careful work gets its read-only review on another provider in place of a
+// gate run, so it is delivered direct-PR wherever the gate would run, unless
+// the brief asks for the gate, the project has no checks or opens no pull
+// request, or the declaration is malformed (#3269).
+func TestDeliverySelectionGivesCarefulWorkItsReviewInPlaceOfTheGateRun(t *testing.T) {
+	for _, test := range []struct {
+		name, posture, delivery, requested, want string
+		hasNoChecks                              bool
+	}{
+		{name: "careful high-risk work", posture: "direct-PR", delivery: "risk: credentials\ncareful: yes\n", want: "direct-PR"},
+		{name: "high-risk work that is not careful", posture: "direct-PR", delivery: "risk: credentials\ncareful: no\n", want: "no-mistakes"},
+		{name: "careful work of a gated project", posture: "no-mistakes", delivery: "risk: low\ncareful: yes\n", want: "direct-PR"},
+		{name: "careful work that asks for the gate", posture: "direct-PR", delivery: "risk: credentials\ncareful: yes\n", requested: "no-mistakes", want: "no-mistakes"},
+		{name: "careful work of a project with no checks", posture: "direct-PR", delivery: "risk: credentials\ncareful: yes\n", hasNoChecks: true, want: "no-mistakes"},
+		{name: "careful work of a local-only project", posture: "local-only", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
+		{name: "careful low-risk work of a local-only project", posture: "local-only", delivery: "risk: low\ncareful: yes\n", want: "local-only"},
+		{name: "a careful line given twice", posture: "direct-PR", delivery: "risk: credentials\ncareful: yes\ncareful: yes\n", want: "no-mistakes"},
+		{name: "careful work of a project with no posture", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
+		{name: "careful work of a project with a posture that is none", posture: "sometimes", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			manifest := Manifest{Delivery: DeliveryPolicy{Posture: test.posture}, Verification: Verification{Fast: []Command{{"go", "test", "./..."}}}}
+			if test.hasNoChecks {
+				manifest.Verification = Verification{}
+			}
+			brief := "## Delivery\nsurface: internal\nreason: changes the approved report output\n" + test.delivery
+
+			// Act
+			selection := SelectDelivery(manifest, brief, test.requested, "")
+
+			// Assert
+			if selection.Mode != test.want {
+				t.Fatalf("selection = %+v, want mode %s", selection, test.want)
+			}
+			if isCarefulReason := strings.HasPrefix(selection.Reason, "careful work"); isCarefulReason != (test.want == "direct-PR") {
+				t.Errorf("reason = %q, want it to name careful work only when the review replaces the gate run", selection.Reason)
+			}
+			if isCareful := strings.Contains(test.delivery, "careful: yes"); selection.Careful != isCareful {
+				t.Errorf("selection records careful %t, want %t", selection.Careful, isCareful)
+			}
+		})
+	}
+}

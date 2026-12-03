@@ -17,6 +17,7 @@ import (
 type interruptionRunner struct {
 	run          InterruptedRun
 	commands     []string
+	dirs         []string
 	failMerge    bool
 	pins         map[string]string
 	gateHead     string
@@ -29,6 +30,7 @@ type interruptionRunner struct {
 func (runner *interruptionRunner) Run(_ context.Context, request execx.Request) (execx.Result, error) {
 	command := request.Name + " " + strings.Join(request.Args, " ")
 	runner.commands = append(runner.commands, command)
+	runner.dirs = append(runner.dirs, request.Dir)
 	if strings.Contains(command, "axi abort --run") {
 		runner.run.Status = "cancelled"
 		runner.abortEnv = request.Env
@@ -319,6 +321,50 @@ func TestInterruptPinsAndImportsGateCommitsBeforeAbortingOnlyItsRun(t *testing.T
 				}
 			}
 		})
+	}
+}
+
+// A task whose worktree is gone or no longer a Git worktree names no branch,
+// so its stop interrupts the run its pause saved by that run's id: the head is
+// pinned in the gate repository and fetched into the project checkout, the
+// abort runs there, and nothing reads or merges into the task's worktree
+// (#2246).
+func TestInterruptOfARunFoundByItsIdPinsItsHeadWithoutTheTaskWorktree(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "state.sqlite"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	project, worktree := t.TempDir(), filepath.Join(t.TempDir(), "gone")
+	run := InterruptedRun{ID: "run-1", RepoID: "repo-1", Branch: "feat/task", Status: "running", Head: strings.Repeat("a", 40)}
+	runner := &interruptionRunner{run: run}
+
+	// Act
+	stopped, err := (Reader{Root: root, Commands: runner}).Interrupt(context.Background(), project, worktree, "", run.ID)
+
+	// Assert
+	if err != nil || stopped.ID != run.ID || stopped.Status != "cancelled" {
+		t.Fatalf("interrupt = %+v, %v, want the saved run aborted", stopped, err)
+	}
+	joined := strings.Join(runner.commands, "\n")
+	pin := strings.Index(joined, "update-ref --no-deref refs/heads/archive/pause-run-1-")
+	fetch := strings.Index(joined, "fetch --no-tags")
+	abort := strings.Index(joined, "axi abort --run run-1")
+	if pin < 0 || fetch < pin || abort < fetch {
+		t.Fatalf("unsafe sequence:\n%s", joined)
+	}
+	if !strings.Contains(joined, "runs.id='run-1'") {
+		t.Errorf("the run was not read by its id:\n%s", joined)
+	}
+	for i, command := range runner.commands {
+		if strings.Contains(command, "symbolic-ref --short HEAD") || strings.Contains(command, "merge") || runner.dirs[i] == worktree {
+			t.Errorf("%q ran in %q, want nothing read from or merged into the task's worktree", command, runner.dirs[i])
+		}
+		if strings.HasPrefix(command, "no-mistakes ") || strings.HasPrefix(command, "git fetch") {
+			if runner.dirs[i] != project {
+				t.Errorf("%q ran in %q, want the project checkout %q", command, runner.dirs[i], project)
+			}
+		}
 	}
 }
 

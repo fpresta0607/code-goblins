@@ -52,7 +52,7 @@ import { QuickTourDialog } from "./quick-tour-dialog";
 import { VOICE_HINT_KEY } from "./voice";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { TrainPanel } from "./train-panel";
-import { SMALL_SCREEN } from "./small-screen";
+import { SMALL_SCREEN, TOUCH_SCREEN } from "./small-screen";
 import { useVisualViewport } from "./use-visual-viewport";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { Composer } from "./composer";
@@ -704,6 +704,13 @@ export function App() {
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;
+  // On a touch screen the panel's name lists every terminal, the CEO's first,
+  // and a pick shows it without opening the phone's keyboard (#3353).
+  const terminals = snapshot && matchMedia(TOUCH_SCREEN).matches ? {
+    entries: switchOrder(snapshot.tasks).map((entry) => ({ key: entry.key, name: entry.task ? goblinName(entry.task) : "CEO" })),
+    current: terminalKey,
+    onPick: (key: string) => switchTo(key, false),
+  } : undefined;
   // Open in Windows Terminal is in the panel's row wherever a session shows,
   // except on a phone, which has no Windows Terminal to open it in (#2222).
   const controls: PanelControl[] = [];
@@ -725,7 +732,7 @@ export function App() {
     <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
       {phoneHome && snapshot ? <>
         <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
-        <HomeCeo snapshot={snapshot} isFlat onBack={selected ? () => choose("Home") : undefined} />
+        <HomeCeo snapshot={snapshot} afkToggle={afkToggle} isFlat onBack={selected ? () => choose("Home") : undefined} />
       </> : <>
         {/* The brand opens Home in this page, and on a phone, whose bar
             has no room for a third view beside the cog, it is the way to Home. */}
@@ -758,7 +765,9 @@ export function App() {
             not live, in the desktop window and in a browser alike (the
             Overlord, 2026-10-28: "dont need live status pill in top right
             corner of desktop", and his mobile corrections of 2026-11-04). */}
-        {!connected && <Notice tone="warning">{connection}</Notice>}
+        {/* Before the first snapshot the words are the one pill centered
+            on the screen (#3360). */}
+        {!connected && snapshot && <Notice tone="warning">{connection}</Notice>}
         {phoneHome && snapshot && <PanelMore name="Add" icon="plus" controls={[...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))]
           .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) }))} />}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
@@ -770,6 +779,11 @@ export function App() {
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}
     <LinkFallback />
+    {/* With no snapshot yet, no Home view or board stands behind the
+        connection, so its pill is all the screen shows, small and centered on
+        it (the Overlord, 2026-12-03, on his phone: "make sure its minimal and
+        small and centered in screen", #3360). */}
+    {!snapshot && <Notice tone="warning" className="connection-wait">{connection}</Notice>}
     {snapshot && <ComebackBanner comeback={snapshot.comeback} />}
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
@@ -777,8 +791,9 @@ export function App() {
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
-      <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
-        {!snapshot || !cardStart ? <LoadingLine text="Connecting to the supervisor" isCentered />
+      <main ref={canvas} className="canvas-region" aria-label={view} hidden={!snapshot || panelWide || fillsPhone || isHomeShown}>
+        {!snapshot ? null
+          : !cardStart ? <LoadingLine text="Connecting to the supervisor" isCentered />
           : isHome ? null
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
             : <Suspense fallback={<LoadingLine text="Loading Orchestration" isCentered />}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
@@ -788,9 +803,9 @@ export function App() {
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
-      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
+      <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} afkToggle={afkToggle} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
@@ -799,7 +814,7 @@ export function App() {
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>

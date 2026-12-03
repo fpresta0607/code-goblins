@@ -601,9 +601,11 @@ func TestWorkflowsRunInTheMergeQueue(t *testing.T) {
 // for every other job and must run whatever became of them: a job test does
 // not need could fail unseen, and a test that is skipped counts as a pass.
 // It skips only a run of a pull request that is a draft, which cannot merge,
-// and one whose event saw a draft and that was cancelled, which only a newer
-// push whose event also saw a draft, or a person, cancels, since such runs
-// have a concurrency group of their own
+// and a run that was cancelled: a newer push cancels its pull request's
+// older run, whose head no longer counts, and the newer run waits in their
+// concurrency group until the older one ends, which a test job waiting for a
+// runner held as long as the queue for runners. A run that saw a draft has a
+// concurrency group of its own, so it never cancels a ready run
 // (TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady).
 func TestGoWorkflowsRequiredCheckWaitsForEveryJob(t *testing.T) {
 	// Arrange
@@ -626,12 +628,19 @@ func TestGoWorkflowsRequiredCheckWaitsForEveryJob(t *testing.T) {
 	}
 	for name, run := range map[string]pullRequestRun{
 		"every job failed in a run whose event saw no draft":              {draft: "skipped", others: "failure"},
-		"a run whose event saw no draft was cancelled":                    {draft: "skipped", others: "cancelled", isCancelled: true},
 		"every job failed once the draft job read the pull request ready": {isDraftSeen: true, draft: "success", read: "false", others: "failure"},
 		"every job failed once the draft job could not read":              {isDraftSeen: true, draft: "failure", others: "failure"},
 	} {
 		if !jobStarts(t, readWorkflowJobs(t, "go.yml"), "test", run) {
 			t.Errorf("test runs if %q, so it is skipped when %s, and a skipped check passes", check.If, name)
+		}
+	}
+	for name, run := range map[string]pullRequestRun{
+		"a newer push cancelled a run whose event saw no draft": {draft: "skipped", others: "cancelled", isCancelled: true},
+		"a newer push cancelled a run whose event saw a draft":  {isDraftSeen: true, draft: "success", read: "false", others: "cancelled", isCancelled: true},
+	} {
+		if jobStarts(t, readWorkflowJobs(t, "go.yml"), "test", run) {
+			t.Errorf("test runs if %q, so it waits for a runner when %s, and the newer run waits for it", check.If, name)
 		}
 	}
 }
@@ -760,6 +769,110 @@ func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 	}
 }
 
+// gitBash is Git's own bash, which runs a workflow's bash step here, never
+// the one Windows may have on its path for WSL. It skips the test without it.
+func gitBash(t *testing.T) string {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("the step runs in Git's bash, and git is not installed")
+	}
+	// git.exe is in Git's cmd, bin or mingw64\bin folder.
+	for dir := filepath.Dir(git); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "bin", "bash.exe")); err == nil {
+			return filepath.Join(dir, "bin", "bash.exe")
+		}
+	}
+	t.Skipf("the step runs in Git's bash, which is not in a folder above %s", git)
+	return ""
+}
+
+// The Linux and macOS jobs hand tools/citest the packages as go list prints
+// them, which is how it reads each package's result: the ones a pull
+// request's own plan names, written ./dir, or every package outside the
+// job's exceptions when the plan names none. A plan that names an empty list
+// tests nothing, and never the root package go list names when given no
+// package at all.
+func TestTheLinuxAndMacOSJobsHandCitestThePackagesAsGoListNamesThem(t *testing.T) {
+	bash := gitBash(t)
+	jq, err := exec.LookPath("jq")
+	if err != nil {
+		t.Skip("the step reads the plan's list with jq, which is not installed")
+	}
+	stubs := t.TempDir()
+	// The runners' jq writes LF, and the Windows one CRLF unless told not to.
+	stubJq := "#!/bin/sh\nexec \"" + filepath.ToSlash(jq) + "\" --binary \"$@\"\n"
+	// go list names each package below the module, and go build writes a
+	// citest that records what it was handed.
+	stubGo := `#!/bin/sh
+echo "go $*" >> "$STUB_CALLS"
+case "$1" in
+list)
+  shift
+  [ $# -eq 0 ] && echo example.com/m
+  for dir in "$@"; do
+    case "$dir" in
+    ./...) printf 'example.com/m\nexample.com/m/internal/a\nexample.com/m/internal/b\n' ;;
+    *) echo "example.com/m/${dir#./}" ;;
+    esac
+  done ;;
+build) printf '#!/bin/sh\necho "citest $*" >> "$STUB_CALLS"\n' > "$3" ;;
+esac
+`
+	for name, stub := range map[string]string{"jq": stubJq, "go": stubGo} {
+		if err := os.WriteFile(filepath.Join(stubs, name), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, job := range []struct{ name, except string }{{"linux", "LINUX_EXCEPT"}, {"macos", "MACOS_EXCEPT"}} {
+		step := workflowStep(t, filepath.Join(".github", "workflows", "go.yml"), job.name, "Run Go tests with isolated CEO state")
+		for _, test := range []struct {
+			name, tests string
+			want        []string
+		}{
+			{"the plan names two packages", `["./internal/a","./tools/b"]`, []string{"example.com/m/internal/a", "example.com/m/tools/b"}},
+			{"the plan names none", `[]`, nil},
+			{"the run tests every package", ``, []string{"example.com/m", "example.com/m/internal/b"}},
+		} {
+			t.Run(job.name+"/"+test.name, func(t *testing.T) {
+				// Arrange
+				dir := t.TempDir()
+				script, calls := filepath.Join(dir, "step.sh"), filepath.Join(dir, "calls")
+				if err := os.WriteFile(script, []byte(step), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.Command(bash, "--noprofile", "--norc", "-eo", "pipefail", script)
+				cmd.Env = append(os.Environ(), "PATH="+stubs+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_CALLS="+filepath.ToSlash(calls),
+					"RUNNER_TEMP="+filepath.ToSlash(dir), "TESTS="+test.tests, job.except+"=./internal/a", "PORT_LAYER_SKIPS=# why\nTestSkipped\n")
+
+				// Act
+				out, err := cmd.CombinedOutput()
+
+				// Assert
+				if err != nil {
+					t.Fatalf("the step failed: %v\n%s", err, out)
+				}
+				recorded, _ := os.ReadFile(calls)
+				var handed []string
+				for line := range strings.Lines(string(recorded)) {
+					if line == "go list\n" {
+						t.Errorf("the step ran go list with no package, which names the root package\n%s", recorded)
+					}
+					// The packages follow the flags, which end with -timeout's.
+					if fields := strings.Fields(line); fields[0] == "citest" {
+						if timeout := slices.Index(fields, "-timeout"); timeout >= 0 {
+							handed = fields[timeout+2:]
+						}
+					}
+				}
+				if !slices.Equal(handed, test.want) {
+					t.Errorf("the step handed citest %q, want %q\n%s\n%s", handed, test.want, recorded, out)
+				}
+			})
+		}
+	}
+}
+
 // runDraftStep runs a draft job's step as GitHub Actions runs a bash step,
 // with a stand-in gh that says the pull request is or is not a draft, or
 // fails: the step gives the job its draft output from what gh read, and a
@@ -767,21 +880,7 @@ func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 // other job runs.
 func runDraftStep(t *testing.T, script string) {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("the step runs in Git's bash, and git is not installed")
-	}
-	// Git's own bash, never the one Windows may have on its path for WSL.
-	// git.exe is in Git's cmd, bin or mingw64\bin folder.
-	bash := ""
-	for dir := filepath.Dir(git); bash == "" && dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if _, err := os.Stat(filepath.Join(dir, "bin", "bash.exe")); err == nil {
-			bash = filepath.Join(dir, "bin", "bash.exe")
-		}
-	}
-	if bash == "" {
-		t.Skipf("the step runs in Git's bash, which is not in a folder above %s", git)
-	}
+	bash := gitBash(t)
 	stubs := t.TempDir()
 	stub := "#!/bin/sh\necho \"$*\" >> \"$STUB_GH_CALLS\"\ncase \"$STUB_GH\" in\nfail) echo 'gh: HTTP 502' >&2; exit 1 ;;\n*) echo \"$STUB_GH\" ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(stubs, "gh"), []byte(stub), 0o755); err != nil {
@@ -842,11 +941,32 @@ func TestGoWorkflowsRequiredCheckPassesOnlyWhenEveryJobSucceeded(t *testing.T) {
 	step := workflowStep(t, filepath.Join(".github", "workflows", "go.yml"), "test", "Require every job to have passed")
 	// needs is the needs context as GitHub hands it to the step: the plan
 	// with what it said, and each other job's result.
-	// The Linux and macOS builds start when the go jobs do, so they end as
-	// they did unless a case says otherwise (withBuild).
+	// The plan says the Linux and macOS jobs start when it starts go jobs,
+	// and they end as the go jobs did, unless a case says otherwise
+	// (withSaid, withBuild).
 	needs := func(plan, frontend, browser, goJobs, saidFrontend, saidBrowser, saidGo string) string {
-		outputs, _ := json.Marshal(map[string]string{"frontend": saidFrontend, "browser": saidBrowser, "go": saidGo})
+		saidBuilds := "true"
+		switch saidGo {
+		case "[]":
+			saidBuilds = "false"
+		case "":
+			saidBuilds = ""
+		}
+		outputs, _ := json.Marshal(map[string]string{"frontend": saidFrontend, "browser": saidBrowser, "go": saidGo, "linux": saidBuilds, "macos": saidBuilds})
 		return fmt.Sprintf(`{"plan":{"result":%q,"outputs":%s},"frontend":{"result":%q,"outputs":{}},"browser":{"result":%q,"outputs":{}},"go":{"result":%q,"outputs":{}},"linux":{"result":%q,"outputs":{}},"macos":{"result":%q,"outputs":{}}}`, plan, outputs, frontend, browser, goJobs, goJobs, goJobs)
+	}
+	// withSaid has the plan say value for output.
+	withSaid := func(output, value, results string) string {
+		var parsed map[string]map[string]any
+		if err := json.Unmarshal([]byte(results), &parsed); err != nil {
+			t.Fatal(err)
+		}
+		parsed["plan"]["outputs"].(map[string]any)[output] = value
+		changed, err := json.Marshal(parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(changed)
 	}
 	// withBuild gives the build job of results its own result.
 	withBuild := func(job, result, results string) string {
@@ -922,6 +1042,11 @@ func TestGoWorkflowsRequiredCheckPassesOnlyWhenEveryJobSucceeded(t *testing.T) {
 		"the macOS build was skipped while the go jobs ran":      {withBuild("macos", "skipped", needs("success", "success", "success", "success", "true", "true", all)), true, false},
 		"the macOS build was left out with the go jobs":          {withBuild("macos", "skipped", needs("success", "success", "success", "skipped", "true", "true", "[]")), true, true},
 		"the macOS build was left out of a train's run":          {withBuild("macos", "skipped", needs("success", "success", "success", "success", "true", "true", all)), false, false},
+		"the Linux job tested what no Windows go job had to":     {withBuild("macos", "skipped", withSaid("macos", "false", withBuild("linux", "success", withSaid("linux", "true", needs("success", "skipped", "skipped", "skipped", "false", "false", "[]"))))), true, true},
+		"the plan left the Linux and macOS jobs out":             {withBuild("linux", "skipped", withSaid("linux", "false", withBuild("macos", "skipped", withSaid("macos", "false", needs("success", "success", "success", "success", "true", "true", all))))), true, true},
+		"the macOS job the plan left out failed all the same":    {withBuild("macos", "failure", withSaid("macos", "false", needs("success", "success", "success", "success", "true", "true", all))), true, false},
+		"the plan said nothing of the Linux job":                 {withBuild("linux", "skipped", withSaid("linux", "", needs("success", "success", "success", "success", "true", "true", all))), true, false},
+		"the plan said nothing of the macOS job":                 {withSaid("macos", "", needs("success", "success", "success", "success", "true", "true", all)), true, false},
 		"the specs the plan named passed in their own job":       {withNamed("tests/afk.spec.ts", "success", needs("success", "success", "skipped", "success", "true", "true", all)), true, true},
 		"the specs the plan named failed":                        {withNamed("tests/afk.spec.ts", "failure", needs("success", "success", "skipped", "success", "true", "true", all)), true, false},
 		"the named job was skipped though the plan named specs":  {withNamed("tests/afk.spec.ts", "skipped", needs("success", "success", "skipped", "success", "true", "true", all)), true, false},
@@ -1132,7 +1257,7 @@ func TestGoWorkflowsRequiredCheckPassesAPushWhoseTreeAPullRequestRunPassed(t *te
 	}
 	step := workflowStep(t, filepath.Join(".github", "workflows", "go.yml"), "test", "Require every job to have passed")
 	reused := func(plan, run string) string {
-		outputs, _ := json.Marshal(map[string]string{"frontend": "false", "browser": "false", "go": "[]", "everything": "false", "reused": run})
+		outputs, _ := json.Marshal(map[string]string{"frontend": "false", "browser": "false", "go": "[]", "linux": "false", "macos": "false", "everything": "false", "reused": run})
 		return fmt.Sprintf(`{"plan":{"result":%q,"outputs":%s},"frontend":{"result":"skipped","outputs":{}},"browser":{"result":"skipped","outputs":{}},"go":{"result":"skipped","outputs":{}},"linux":{"result":"skipped","outputs":{}},"macos":{"result":"skipped","outputs":{}}}`, plan, outputs)
 	}
 	for name, test := range map[string]struct {
