@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -50,20 +51,10 @@ func (r *afkMergeRunner) Run(_ context.Context, request execx.Request) (execx.Re
 	}
 	r.events = append(r.events, "gh "+strings.Join(request.Args[:2], " "))
 	switch {
-	case request.Args[0] == "pr" && request.Args[1] == "view":
-		author := r.author
-		if author == "" {
-			author = "fpresta0607"
-		}
-		rollup := r.rollup
-		if rollup == "" {
-			rollup = `{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}`
-		}
-		return execx.Result{Stdout: []byte(fmt.Sprintf(`{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefOid":"%s","statusCheckRollup":[%s],"author":{"login":"%s"},"baseRefName":"main","isCrossRepository":%t}`, prMergeHeadOID, rollup, author, r.cross))}, nil
 	case request.Args[0] == "api" && r.host == "":
 		return execx.Result{}, errors.New("gh started for a read GitHub's API answers: gh " + strings.Join(request.Args, " "))
 	case request.Args[0] == "api" && request.Args[1] == "graphql":
-		return execx.Result{Stdout: []byte(mergeQueueAnswer(r.queue, false))}, nil
+		return execx.Result{Stdout: []byte(r.graphQLAnswer())}, nil
 	case request.Args[0] == "api" && request.Args[1] == "user":
 		return execx.Result{Stdout: []byte(r.login() + "\n")}, nil
 	case request.Args[0] == "api" && request.Args[1] == afkMergeComparison:
@@ -89,7 +80,7 @@ func (r *afkMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request)
 	case r.host != "":
 		githubtest.Refuse(w, http.StatusInternalServerError, "GitHub's API was asked of a pull request on "+r.host)
 	case request.Method == http.MethodPost && path == "graphql":
-		_, _ = w.Write([]byte(mergeQueueAnswer(r.queue, false)))
+		_, _ = w.Write([]byte(r.graphQLAnswer()))
 	case request.Method == http.MethodGet && path == "user":
 		githubtest.Write(w, http.StatusOK, map[string]string{"login": r.login()})
 	case request.Method == http.MethodGet && path == afkMergeComparison:
@@ -97,6 +88,25 @@ func (r *afkMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request)
 	default:
 		githubtest.Refuse(w, http.StatusNotFound, "Not Found")
 	}
+}
+
+// graphQLAnswer is GitHub's answer to the production gate's read of the pull
+// request and to the merge queue's, one pull request that holds the fields of
+// both.
+func (r *afkMergeRunner) graphQLAnswer() string {
+	author := cmp.Or(r.author, "fpresta0607")
+	rollup := cmp.Or(r.rollup, `{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}`)
+	var view map[string]any
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefOid":"%s","statusCheckRollup":[%s],"author":{"login":"%s"},"baseRefName":"main","isCrossRepository":%t}`, prMergeHeadOID, rollup, author, r.cross)), &view); err != nil {
+		panic(err)
+	}
+	pullRequest := githubtest.PullRequestNode(view)
+	pullRequest["isMergeQueueEnabled"], pullRequest["isInMergeQueue"] = r.queue, false
+	answer, err := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": pullRequest}}})
+	if err != nil {
+		panic(err)
+	}
+	return string(answer)
 }
 
 // login is the account gh is signed in as.
@@ -266,18 +276,18 @@ func TestAMergeWhileAFKModeIsOffReadsAndLogsNothingMore(t *testing.T) {
 	}
 }
 
-// An AFK merge reads the account, the merge queue and the comparison of a
-// pull request on github.com through GitHub's API, and starts gh for none of
-// them; gh reads them for a pull request on another host, which the API
-// client does not reach.
+// An AFK merge reads the pull request's checks, the account, the merge queue
+// and the comparison of a pull request on github.com through GitHub's API, and
+// starts gh for none of them; gh reads them for a pull request on another host,
+// which the API client does not reach.
 func TestAnAFKMergeReadsGitHubThroughItsAPIAndAnotherHostThroughGh(t *testing.T) {
 	for _, row := range []struct {
 		name  string
 		host  string
 		reads []string
 	}{
-		{"a pull request on github.com", "", []string{"POST graphql", "GET user", "GET " + afkMergeComparison}},
-		{"a pull request on another host", "github.example.com", []string{"gh api graphql", "gh api user", "gh api " + afkMergeComparison}},
+		{"a pull request on github.com", "", []string{"POST graphql", "POST graphql", "GET user", "GET " + afkMergeComparison}},
+		{"a pull request on another host", "github.example.com", []string{"gh api graphql", "gh api graphql", "gh api user", "gh api " + afkMergeComparison}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			// Arrange

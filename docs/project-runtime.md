@@ -68,6 +68,15 @@ The selected repository must still belong to the fleet and have issues enabled, 
 This setting grants no credentials, moves no existing issues and leaves code repository operations and test identities unchanged.
 New issues carry an opaque source identity so projects sharing one issue repository remain distinct; existing issues without that identity belong to the repository that holds them.
 
+### Risk paths
+
+The optional `risk_paths` field adds the project's own paths whose change keeps a gate run's checks on the strongest model however small it is, by rule, for example `"risk_paths": {"production": ["services/api/"], "schema": ["*.sql"]}`.
+A rule name every project has, which is credentials, merging, money or production, gains the paths, and any other name is a rule of its own.
+Each rule name is one word with at least one path, and a path pattern that cannot be read is refused when the record loads.
+So is a pattern with `**`, which is not read: a name with no slash already matches at any depth, as `k8s/` matches every `k8s` folder.
+So is a pattern with a `\`, since a path is written with `/`, as git writes it.
+[Checks sized by risk](pipeline.md#checks-sized-by-risk) says how a run is sized and how the patterns match.
+
 ### Execution routing
 
 Board starts and automatic starts pass only the engine settings explicitly named by the backlog row or brief, with the row winning separately for each field.
@@ -137,7 +146,7 @@ These same-user records save a local run and approve no GitHub check.
 A record whose `verification.ci_runs_every_test` is true says the project's CI runs every test, its browser suite too, on each pull request.
 Each no-mistakes goblin of that project is then told at spawn, and again when a switch starts it in a new conversation, to run the named tests of its change, which need no turn, and never `goblins gate test`, a whole package tree or the browser suite by hand, since CI runs them and its pipeline's Test step runs the baseline before the push (#3066).
 `goblins gate turn` tells such a goblin so once when its own run starts `goblins gate test` or a whole browser suite, as [its page](commands/gate/turn.md) says.
-A direct-PR goblin still runs `goblins verify` before each push, and a local-only one has no CI, so neither is told.
+A direct-PR worker runs the tests its change touches by name before each push, and a local-only one has no CI, so neither is told.
 A helper is told as its parent is, since its work reaches CI on its parent's pull request.
 A spawn or a switch into a project whose record cannot be read is refused, as routing refuses it, and a switch so refused leaves the goblin running as it was.
 

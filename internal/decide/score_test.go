@@ -3,6 +3,7 @@ package decide
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,7 @@ func scoring(server *httptest.Server, record string, budget float64) Scoring {
 	return Scoring{
 		Client:    Client{Settings: Settings{Model: "test/model", KeyEnv: "K", BaseURL: server.URL}, Getenv: func(string) string { return testKey }},
 		Question:  testQuestion,
-		State:     strings.ToLower,
+		State:     lowerState,
 		Record:    record,
 		BudgetUSD: budget,
 		WorstUSD:  0.25,
@@ -230,7 +231,7 @@ func TestPercentileIsTheNearestRank(t *testing.T) {
 
 func TestScoringRefusesARunWithNoBudget(t *testing.T) {
 	// Arrange
-	run := Scoring{Question: testQuestion, State: strings.ToLower, Record: filepath.Join(t.TempDir(), "calls.jsonl"), WorstUSD: 0.25}
+	run := Scoring{Question: testQuestion, State: lowerState, Record: filepath.Join(t.TempDir(), "calls.jsonl"), WorstUSD: 0.25}
 
 	// Act
 	_, err := run.Run(context.Background(), []Item{{ID: "a", Input: "one", Label: "debug"}})
@@ -238,5 +239,27 @@ func TestScoringRefusesARunWithNoBudget(t *testing.T) {
 	// Assert
 	if err == nil {
 		t.Error("a run with no budget ran")
+	}
+}
+
+func lowerState(input string) (string, error) { return strings.ToLower(input), nil }
+
+func TestScoringRefusesASetWithAnInputItCannotAskAboutBeforeAnyCall(t *testing.T) {
+	// Arrange
+	server, calls := scoringStub(t, map[string]string{"one": chatReply("debug", 0.9)})
+	run := scoring(server, filepath.Join(t.TempDir(), "calls.jsonl"), 5)
+	run.State = func(input string) (string, error) {
+		if input == "bad" {
+			return "", errors.New("not a case")
+		}
+		return input, nil
+	}
+
+	// Act
+	_, err := run.Run(context.Background(), []Item{{ID: "a", Input: "one", Label: "debug"}, {ID: "b", Input: "bad", Label: "debug"}})
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "item b: not a case") || *calls != 0 {
+		t.Errorf("err = %v after %d calls, want item b refused before any call", err, *calls)
 	}
 }

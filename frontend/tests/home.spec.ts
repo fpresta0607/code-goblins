@@ -64,6 +64,34 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
 });
 
+// #3188: while the CEO is away from its terminal, as between two of its
+// processes, Home says so on its line under the crew, as the CEO's panel says
+// it in its header, and once the CEO is back says for a moment, as a note
+// rather than trouble, that its chat picked the CEO's session up again.
+test("Home says while the CEO is away, and once it is back that its chat picked its session up again", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, board());
+  await expect(conversation(page)).toContainText("Read the brief");
+  const chatState = home(page).locator(".panel-chat-state");
+  const away = "The CEO is not running in its terminal now. The chat picks its session up again once it is back.";
+  const sayAway = (why: string) => page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "away", data } })), why);
+
+  // Act: its process ends.
+  await sayAway(away);
+
+  // Assert
+  await expect(chatState).toHaveText(away);
+  await expect(chatState).not.toHaveClass(/is-note/);
+
+  // Act: the next takes its session.
+  await sayAway("");
+
+  // Assert
+  await expect(chatState).toHaveText("Picked up the session again.");
+  await expect(chatState).toHaveClass(/is-note/);
+});
+
 // The goblin's picture says what the word under it says, so two states that
 // read the same word show the same picture.
 for (const [state, picture, word] of [["started", "thinking", "Starting"], ["idle", "idle", "Waiting for input"], ["done", "done", "Turn finished"], ["stale", "failed", "No fresh evidence"], ["unavailable", "failed", "No fresh evidence"]]) {
@@ -213,7 +241,7 @@ test.describe("under the Classic chat style", () => {
     await expect(field(page, "CEO")).toBeFocused();
   });
 
-  test("a CEO that starts again while its terminal behind Home holds his typing opens on the Board with that terminal holding the keyboard", async ({ page }) => {
+  test("a CEO that starts again while its terminal behind Home holds his typing opens on the Board with the keyboard in the box the hold keeps under that terminal", async ({ page }) => {
     // Arrange: Home with the CEO's turn under way, then its terminal behind
     // the conversation holds his typing, so the box's Stop goes.
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -233,7 +261,10 @@ test.describe("under the Classic chat style", () => {
     // Assert
     await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("#panel-title")).toHaveText("CEO");
-    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+    // A hold keeps Classic's box, which queues his words until it lets go
+    // (#3202).
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeVisible();
+    await expect(field(page, "CEO")).toBeFocused();
   });
 });
 

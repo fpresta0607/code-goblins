@@ -106,7 +106,7 @@ test("a retry is one icon in the title row that turns only while the read runs",
   expect(await turning()).toBe("none");
   await retry.click();
   await expect(retry).toHaveAttribute("aria-busy", "true");
-  expect(await turning()).toBe("terminal-spin");
+  expect(await turning()).toBe("loading-spin");
   await expect(panel).not.toContainText("Checking billing");
   await expect(panel).not.toContainText("Reading GitHub billing");
   await panel.screenshot({ path: testInfo.outputPath("actions-retry-running.png") });

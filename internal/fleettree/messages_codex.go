@@ -227,9 +227,9 @@ func (l *codexMessageLog) response(entry codexEntry, id string, offset int64) {
 	payload := entry.Payload
 	switch payload.Type {
 	case "custom_tool_call":
-		l.block(entry.Timestamp, id, Block{Kind: BlockCall, CallID: payload.CallID, Tool: payload.Name, Subject: payload.Name, Input: bounded(payload.Input, messageTextLimit), State: CallRunning})
+		l.block(entry.Timestamp, id, Block{Kind: BlockCall, CallID: payload.CallID, Tool: payload.Name, Subject: payload.Name, Input: bounded(payload.Input, messageTextLimit), State: CallRunning, Started: entry.Timestamp})
 	case "function_call":
-		l.block(entry.Timestamp, id, Block{Kind: BlockCall, CallID: payload.CallID, Tool: payload.Name, Subject: bounded(callSubject(payload.Arguments, ""), agentLineLimit), State: CallRunning, Plan: callPlan(payload.Name, payload.Arguments)})
+		l.block(entry.Timestamp, id, Block{Kind: BlockCall, CallID: payload.CallID, Tool: payload.Name, Subject: bounded(callSubject(payload.Arguments, ""), agentLineLimit), State: CallRunning, Started: entry.Timestamp, Plan: callPlan(payload.Name, payload.Arguments)})
 	case "function_call_output", "custom_tool_call_output":
 		l.outcome(payload.CallID, payload.Output, offset)
 	case "agent_message":

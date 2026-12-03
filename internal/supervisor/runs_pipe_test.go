@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -31,6 +32,72 @@ func runPipe(t *testing.T, s *Service) {
 	})
 }
 
+// goblins notify hangs up as soon as its report is sent, and macOS then no
+// longer names the process at the other end of the connection, so the
+// supervisor could not tell who reported and looked at nothing (#3170). A
+// look changes nothing and anyone may ask for one, so it is taken all the
+// same.
+func TestAReportFromAProcessThatCannotBeToldStillHasTheSupervisorLook(t *testing.T) {
+	// Arrange
+	store, _ := testStore(t)
+	looks := make(chan chan struct{})
+	s := &Service{Store: store, looks: looks}
+	isLooked := make(chan bool, 1)
+	go func() {
+		select {
+		case looked := <-looks:
+			isLooked <- true
+			close(looked)
+		case <-t.Context().Done():
+		}
+	}()
+
+	// Act
+	reply := s.answerRunRequest(t.Context(), 0, errors.New("socket is not connected"), time.Now(), []byte(`{"kind":"reported"}`+"\n"), nil)
+
+	// Assert
+	if reply.Error != "" {
+		t.Fatalf("a report whose sender cannot be told = %q, want it taken", reply.Error)
+	}
+	select {
+	case <-isLooked:
+	default:
+		t.Fatal("the supervisor's loop was not asked to look after a report whose sender cannot be told")
+	}
+}
+
+// Only a report is taken without its sender told: every other kind acts for
+// someone, and a report that cannot be read is refused before its kind is.
+func TestARequestFromAProcessThatCannotBeToldIsRefusedUnlessItIsAReport(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		line    string
+		readErr error
+		want    string
+	}{
+		{"a run", `{"command":"echo"}`, nil, "the supervisor could not tell which process sent the request: socket is not connected"},
+		{"a quit", `{"kind":"quit"}`, nil, "the supervisor could not tell which process sent the request: socket is not connected"},
+		{"an afk switch", `{"kind":"afk-on"}`, nil, "the supervisor could not tell which process sent the request: socket is not connected"},
+		{"a recall", `{"kind":"recall"}`, nil, "the supervisor could not tell which process sent the request: socket is not connected"},
+		{"a report that is not JSON", `{"kind":"reported"`, nil, "the run request is not valid JSON, and the supervisor could not tell which process sent it: socket is not connected"},
+		{"a report cut short", `{"kind":"reported"}`, errors.New("unexpected EOF"), "the run request was incomplete or over its size limit, and the supervisor could not tell which process sent it: socket is not connected"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			s := &Service{Store: store}
+
+			// Act
+			reply := s.answerRunRequest(t.Context(), 0, errors.New("socket is not connected"), time.Now(), []byte(test.line+"\n"), test.readErr)
+
+			// Assert
+			if reply.Error != test.want {
+				t.Errorf("answerRunRequest = %q, want it refused with %q", reply.Error, test.want)
+			}
+		})
+	}
+}
+
 // shorten sets *wait to length for the test.
 func shorten(t *testing.T, wait *time.Duration, length time.Duration) {
 	t.Helper()
@@ -38,4 +105,3 @@ func shorten(t *testing.T, wait *time.Duration, length time.Duration) {
 	*wait = length
 	t.Cleanup(func() { *wait = previous })
 }
-

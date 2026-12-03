@@ -104,7 +104,7 @@ func TestAPiSessionReadsAlongItsActiveBranchOnly(t *testing.T) {
 		{ID: "a1", Seq: 1, Kind: MessageReply, At: at, Model: "acme/thinker-1", Blocks: []Block{
 			{Kind: BlockThinking, Text: "It names a file."},
 			{Kind: BlockText, Text: "Reading b.go."},
-			{Kind: BlockCall, CallID: "call-1", Tool: "read", Subject: "b.go", State: "done", Result: "package b"},
+			{Kind: BlockCall, CallID: "call-1", Tool: "read", Subject: "b.go", State: "done", Started: at, Result: "package b"},
 		}},
 		{ID: "a2", Seq: 2, Kind: MessageReply, At: at, Model: "acme/thinker-1", Blocks: []Block{{Kind: BlockText, Text: "Done."}}},
 		{ID: "c1", Seq: 3, Kind: MessageCompaction, At: at, Trigger: "auto", Text: "Earlier work, in short."},

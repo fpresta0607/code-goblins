@@ -294,3 +294,34 @@ func TestSettingsCheckRefusesWhatNoQuestionCouldBeAskedWith(t *testing.T) {
 		})
 	}
 }
+
+func TestAskTakesTheHigherOfTheSettingsFloorAndTheQuestionsOwn(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		settingsFloor float64
+		questionFloor float64
+		wantOutcome   Outcome
+		wantReason    string
+	}{
+		{name: "the question's floor over the default", questionFloor: 0.8, wantOutcome: Abstained, wantReason: "below 0.80"},
+		{name: "the settings' floor over the question's", settingsFloor: 0.9, questionFloor: 0.8, wantOutcome: Abstained, wantReason: "below 0.90"},
+		{name: "the default over a lower question floor", questionFloor: 0.5, wantOutcome: Answered},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			server := newStub(t, http.StatusOK, chatReply("scout", 0.75))
+			client := server.client(APIChat)
+			client.Settings.Floor = test.settingsFloor
+			question := testQuestion
+			question.Floor = test.questionFloor
+
+			// Act
+			answer := client.Ask(context.Background(), question, "audit the gate")
+
+			// Assert
+			if answer.Outcome != test.wantOutcome || answer.Reason != test.wantReason {
+				t.Errorf("answer = %+v, want %s with reason %q", answer, test.wantOutcome, test.wantReason)
+			}
+		})
+	}
+}
