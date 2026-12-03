@@ -660,8 +660,8 @@ jobs:
             ./internal/watch
           # The tests of a package off EXCEPT that still wait on a later
           # layer, by name, one group a layer: each layer's pull request
-          # deletes its group as it lands.
-          SKIP: |
+          # deletes its group as it lands. The macos job skips the same names.
+          SKIP: &port-layer-skips |
             # Layer 6, watching and readings: the browser sign-in, the memory
             # readings, the process listing and what it reads of a process, and
             # when a folder was made.
@@ -816,17 +816,17 @@ jobs:
         run: |
           except=$(go list $EXCEPT)
           packages=$(go list ./... | grep -vxF "$except")
+          # macOS's paste reads standard input only when it is named.
+          skip="^($(grep -v '^#' <<< "$SKIP" | paste -sd '|' -))\$"
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
-          "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" -timeout 20m $packages
+          "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
         env:
           # The packages whose tests wait on a later layer of the port, as
-          # the linux job's do, and cmd/goblins and internal/supervisor, which
-          # come off it as they came off the linux job's, after spawn
-          # launching a terminal on macOS, each with the tests that wait on a
-          # later layer skipped by name.
+          # the linux job's do, and internal/supervisor, which comes off it as
+          # it came off the linux job's, with the tests that wait on a later
+          # layer skipped by name.
           EXCEPT: >-
-            ./cmd/goblins
             ./internal/cleanup
             ./internal/connections
             ./internal/digest
@@ -846,6 +846,8 @@ jobs:
             ./internal/update
             ./internal/voice
             ./internal/watch
+          # The linux job's tests that wait on a later layer, by name.
+          SKIP: *port-layer-skips
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
