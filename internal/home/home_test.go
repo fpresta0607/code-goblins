@@ -475,10 +475,10 @@ func TestProgramsIsWhereTheHomeKeepsItsBuild(t *testing.T) {
 		files []string
 		want  string
 	}{
-		{"a home set up with bin", []string{filepath.Join(BinDir, "goblins.exe")}, BinDir},
-		{"a home set up before bin", []string{`goblins.exe`}, "."},
-		{"a home before bin whose bin holds only the window", []string{`goblins.exe`, filepath.Join(BinDir, "goblins-window.exe")}, "."},
-		{"a home an install laid out over one before bin", []string{`goblins.exe`, filepath.Join(BinDir, "goblins.exe")}, BinDir},
+		{"a home set up with bin", []string{filepath.Join(BinDir, Program)}, BinDir},
+		{"a home set up before bin", []string{Program}, "."},
+		{"a home before bin whose bin holds only the window", []string{Program, filepath.Join(BinDir, "goblins-window.exe")}, "."},
+		{"a home an install laid out over one before bin", []string{Program, filepath.Join(BinDir, Program)}, BinDir},
 		{"a home with no build yet", nil, BinDir},
 	} {
 		t.Run(test.name, func(t *testing.T) {

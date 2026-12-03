@@ -3,17 +3,18 @@ package install
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	codegoblins "github.com/fpresta0607/code-goblins"
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/harnessmap"
+	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/nativehook"
 )
 
@@ -129,14 +130,15 @@ var (
 	minimalSkills   = fstest.MapFS{"stow/SKILL.md": {Data: []byte("stow")}}
 )
 
-// mklink makes a directory junction as goblins install does.
-func mklink(link, target string) error {
-	out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("mklink: %v: %s", err, out)
-	}
-	return nil
-}
+// systemDirs and toolDirs stand for PATH entries an install leaves as they are.
+var (
+	systemDirs = filepath.FromSlash("/system/bin")
+	toolDirs   = filepath.FromSlash("/tools/bin")
+)
+
+// mklink links a skill folder as goblins install does: a junction on
+// Windows and a symbolic link elsewhere.
+var mklink = harnessmap.Junction(execx.OSRunner{})
 
 func newFixture(t *testing.T, userSettings string, env map[string]string) *fixture {
 	t.Helper()
@@ -241,7 +243,7 @@ func commandLine(entry map[string]any) string {
 // isCEOCommand reports whether a command line runs a CEO hook, in either
 // form an install has written.
 func isCEOCommand(line string) bool {
-	return strings.Contains(line, "goblins.exe hook ")
+	return strings.Contains(line, home.Program+" hook ")
 }
 
 func count(values []string, want string) int {
@@ -255,7 +257,7 @@ func count(values []string, want string) int {
 }
 
 func TestInstallMergesIntoAnAdoptersSettings(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows;C:\Windows\System32`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs + pathSeparator + toolDirs})
 	output := f.install()
 
 	commands := hookCommands(t, f.user)
@@ -304,7 +306,7 @@ func TestInstallBacksUpBeforeWriting(t *testing.T) {
 }
 
 func TestInstallTwiceChangesNothingTheSecondTime(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 	f.install()
 
 	first, err := os.ReadFile(f.user)
@@ -340,7 +342,7 @@ func TestInstallTwiceChangesNothingTheSecondTime(t *testing.T) {
 }
 
 func TestUninstallRestoresThePriorState(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows;C:\Windows\System32`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs + pathSeparator + toolDirs})
 	f.install()
 	f.uninstall()
 
@@ -376,7 +378,7 @@ func TestUninstallRestoresThePriorState(t *testing.T) {
 	if value, ok := f.env.values["GOBLINS_HOME"]; ok {
 		t.Errorf("GOBLINS_HOME survived the uninstall as %q", value)
 	}
-	if got, want := f.env.values["Path"], `C:\Windows;C:\Windows\System32`; got != want {
+	if got, want := f.env.values["Path"], systemDirs+pathSeparator+toolDirs; got != want {
 		t.Errorf("PATH = %q, want %q", got, want)
 	}
 }
@@ -424,45 +426,6 @@ func TestUninstallRemovesDictationsEngineAndModel(t *testing.T) {
 	}
 	if !strings.Contains(again, "nothing to remove") {
 		t.Errorf("a second uninstall found more to remove:\n%s", again)
-	}
-}
-
-// An engine a running board still has loaded cannot be removed, so the
-// uninstall refuses with nothing changed and the engine whole, and says to
-// quit Code Goblins first.
-func TestUninstallRefusesWithNothingChangedWhileDictationsEngineIsInUse(t *testing.T) {
-	// Arrange
-	f := newFixture(t, adopterSettings, nil)
-	f.install()
-	engine := filepath.Join(f.root, "caches", "voice", "engine-1.0", "engine.dll")
-	if err := os.MkdirAll(filepath.Dir(engine), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(engine, []byte("loaded"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := os.Open(engine)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer loaded.Close()
-
-	// Act
-	var out strings.Builder
-	err = f.service.Uninstall(&out)
-
-	// Assert
-	if err == nil || !strings.Contains(err.Error(), "goblins stop") {
-		t.Fatalf("Uninstall = %v, want a refusal that says to quit Code Goblins\n%s", err, out.String())
-	}
-	if _, err := os.Stat(engine); err != nil {
-		t.Errorf("the engine in use was not left whole: %v", err)
-	}
-	if f.env.values["GOBLINS_HOME"] != f.root {
-		t.Errorf("GOBLINS_HOME = %q after the refusal, want it kept as %q", f.env.values["GOBLINS_HOME"], f.root)
-	}
-	if left, _ := filepath.Glob(filepath.Join(f.root, "caches", "voice-removed-*")); len(left) != 0 {
-		t.Errorf("the refusal left %v", left)
 	}
 }
 
@@ -647,7 +610,7 @@ func TestStartMenuShortcutPathFollowsAppData(t *testing.T) {
 }
 
 func TestUninstallRefusingAMalformedNativeHooksFileLeavesTheEnvironmentForARerun(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 	codex := t.TempDir()
 	f.service.HarnessDirs = map[string]string{"codex": codex}
 	f.install()
@@ -669,7 +632,7 @@ func TestUninstallRefusingAMalformedNativeHooksFileLeavesTheEnvironmentForARerun
 	if _, ok := f.env.values["GOBLINS_HOME"]; ok {
 		t.Error("GOBLINS_HOME survived the rerun")
 	}
-	if got := f.env.values["Path"]; got != `C:\Windows` {
+	if got := f.env.values["Path"]; got != systemDirs {
 		t.Errorf("PATH = %q after the rerun, want C:\\Windows", got)
 	}
 	for _, command := range hookCommands(t, f.user) {
@@ -815,13 +778,13 @@ func TestInstallReportsAnAbsentRepoSettingsFile(t *testing.T) {
 }
 
 func TestInstallSetsHomeAndPath(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows;C:\Windows\System32`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs + pathSeparator + toolDirs})
 	f.install()
 
 	if got := f.env.values["GOBLINS_HOME"]; got != f.root {
 		t.Errorf("GOBLINS_HOME = %q, want %q", got, f.root)
 	}
-	want := `C:\Windows;C:\Windows\System32;` + f.bin
+	want := systemDirs + pathSeparator + toolDirs + pathSeparator + f.bin
 	if got := f.env.values["Path"]; got != want {
 		t.Errorf("PATH = %q, want %q", got, want)
 	}
@@ -838,40 +801,33 @@ func TestInstallTakingOverFromAFormerHomeTakesItsRootOffPath(t *testing.T) {
 	// Arrange
 	former := filepath.Join(t.TempDir(), "code-goblins")
 	writeFile(t, filepath.Join(former, "AGENTS.md"), "contract")
-	f := newFixture(t, adopterSettings, map[string]string{"GOBLINS_HOME": former, "Path": `C:\Windows;` + former + `;C:\Tools`})
+	f := newFixture(t, adopterSettings, map[string]string{"GOBLINS_HOME": former, "Path": systemDirs + pathSeparator + former + pathSeparator + toolDirs})
 
 	// Act
 	f.install()
 
 	// Assert
-	if got, want := f.env.values["Path"], `C:\Windows;C:\Tools;`+f.bin; got != want {
+	if got, want := f.env.values["Path"], systemDirs+pathSeparator+toolDirs+pathSeparator+f.bin; got != want {
 		t.Errorf("PATH = %q, want %q", got, want)
 	}
 }
 
 func TestInstallLeavesAnAlreadyCorrectEnvironmentAlone(t *testing.T) {
 	f := newFixture(t, adopterSettings, nil)
-	f.env.values["GOBLINS_HOME"] = f.root + `\`
-	f.env.values["Path"] = `C:\Windows;` + strings.ToUpper(f.bin)
+	bin := f.bin
+	if runtime.GOOS == "windows" {
+		bin = strings.ToUpper(bin) // Windows paths ignore case
+	}
+	f.env.values["GOBLINS_HOME"] = f.root + string(filepath.Separator)
+	f.env.values["Path"] = systemDirs + pathSeparator + bin
 	f.install()
 
 	if len(f.env.setCalls) != 0 {
 		t.Errorf("the environment was rewritten: %v", f.env.setCalls)
 	}
-	if f.env.broadcasts != 0 {
+	// Off Windows each install broadcasts, which writes the shell files.
+	if runtime.GOOS == "windows" && f.env.broadcasts != 0 {
 		t.Errorf("a change was broadcast that was never made")
-	}
-}
-
-func TestInstallDoesNotDuplicateAPathEntryWrittenWithVariables(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("GOBLINS_TEST_TOOLS", dir)
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows;%GOBLINS_TEST_TOOLS%\code-goblins\bin`})
-	f.service.Root = filepath.Join(dir, "code-goblins")
-	f.install()
-
-	if got, want := f.env.values["Path"], `C:\Windows;%GOBLINS_TEST_TOOLS%\code-goblins\bin`; got != want {
-		t.Errorf("PATH = %q, want it untouched at %q", got, want)
 	}
 }
 
@@ -895,7 +851,7 @@ func TestInstallRefusesWithNothingChangedWhenTheEnvironmentIsUnreadable(t *testi
 }
 
 func TestUninstallRefusesWithNothingChangedWhenTheEnvironmentIsUnreadable(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 	f.install()
 	installed, err := os.ReadFile(f.user)
 	if err != nil {

@@ -61,8 +61,8 @@ func (h Home) Bin() string { return filepath.Join(h.Root, BinDir) }
 // lays the home out with bin. A home with no build yet gets bin, where an
 // install puts one.
 func (h Home) Programs() string {
-	if _, err := os.Stat(filepath.Join(h.Bin(), "goblins.exe")); err != nil {
-		if _, err := os.Stat(filepath.Join(h.Root, "goblins.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(h.Bin(), Program)); err != nil {
+		if _, err := os.Stat(filepath.Join(h.Root, Program)); err == nil {
 			return h.Root
 		}
 	}
