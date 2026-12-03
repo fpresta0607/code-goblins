@@ -91,6 +91,8 @@ func Join(ctx context.Context, dir, link string, self remoteaccess.Self, caller 
 // and whose record StateDir holds. Report, given tasks it started for the
 // board that the board follows, with when each was placed, says how each
 // stands here, by id, leaving out one it cannot say yet.
+// Reply takes the Overlord's reply, given on the board, to a card one of
+// those tasks raised here, as this home's own board takes his press.
 type Worker struct {
 	Dir      string
 	DataDir  string
@@ -99,10 +101,12 @@ type Worker struct {
 	Admit    func() (string, error)
 	Spawn    func(ctx context.Context, args []string) (string, error)
 	Report   func(started map[string]time.Time) (map[string]Report, error)
+	Reply    func(task string, action json.RawMessage) error
 	Now      func() time.Time
 	Caller   *http.Client
 	mu       sync.Mutex
 	answer   beatAnswer
+	replied  []Replied
 	running  string
 	// board is the fingerprint of the board this home works for now: a
 	// task it took for another board is not this one's.
@@ -112,6 +116,11 @@ type Worker struct {
 // errUntold marks what kept this machine, once the board heard its beat,
 // from telling the board how the tasks it started for it stand.
 var errUntold = errors.New("this machine could not say how its tasks stand")
+
+// ErrNotYet marks a reply this machine cannot take for a moment, such as
+// one its own board failed to save, which the board sends again at the
+// next beat rather than keep as refused.
+var ErrNotYet = errors.New("this machine cannot take the reply yet")
 
 // Run beats now and every beatEvery until ctx ends, while this home works
 // for a board, so it joins without a restart. It says each new failure
@@ -145,8 +154,9 @@ func (w *Worker) Run(ctx context.Context, say func(string)) {
 
 // Beat tells the board this home works for how it stands, takes the next
 // task waiting for it once it starts no other, and starts the task it took.
-// A home that works for no board does nothing. A report or record of this
-// home that fails once the board heard the beat is said as errUntold.
+// A home that works for no board does nothing. A report, record or reply
+// of this home that fails once the board heard the beat is said as
+// errUntold.
 func (w *Worker) Beat(ctx context.Context) error {
 	data, err := fsx.ReadFile(filepath.Join(w.Dir, boardFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -188,13 +198,54 @@ func (w *Worker) Beat(ctx context.Context) error {
 			return fmt.Errorf("the board's answer names %q, which is not a task's name", id)
 		}
 	}
+	for _, reply := range answer.Replies {
+		if state.ValidTaskID(reply.Task) != nil || reply.ID == "" || len(reply.ID) > 128 {
+			return fmt.Errorf("the board's answer holds a reply %q to %q, which this machine cannot take", bounded(reply.ID), reply.Task)
+		}
+	}
+	// The board heard what this home did with the replies it last sent, so
+	// what it does with these is what the next beat says.
+	replied, replyErr := w.reply(answer.Replies)
 	w.mu.Lock()
-	w.answer = answer
+	w.answer, w.replied = answer, replied
 	w.mu.Unlock()
-	if err := errors.Join(w.startTaken(), reportErr); err != nil {
+	if err := errors.Join(w.startTaken(), reportErr, replyErr); err != nil {
 		return fmt.Errorf("%w: %w", errUntold, err)
 	}
 	return nil
+}
+
+// reply takes each of replies, the Overlord's replies to the cards the
+// tasks this home started for the board raised here, and says how each
+// went. One that cannot be checked now is left for the board to send again.
+func (w *Worker) reply(replies []Reply) ([]Replied, error) {
+	results := []Replied{}
+	var errs []error
+	for _, reply := range replies {
+		record, err := w.record(reply.Task)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		result := Replied{ID: reply.ID}
+		switch {
+		case record == nil || !record.IsDone || record.Error != "":
+			result.Error = "this machine did not start " + reply.Task + " for the board"
+		case w.Reply == nil:
+			result.Error = "this machine takes no replies"
+		default:
+			err := w.Reply(reply.Task, reply.Action)
+			if errors.Is(err, ErrNotYet) {
+				errs = append(errs, err)
+				continue
+			}
+			if err != nil {
+				result.Error = bounded(err.Error())
+			}
+		}
+		results = append(results, result)
+	}
+	return results, errors.Join(errs...)
 }
 
 // beatCall is how this home stands, the waiting task it takes when it
@@ -224,13 +275,15 @@ func (w *Worker) beatCall() (call beatCall, reportErr error, err error) {
 }
 
 // standing adds to call how the starts of the tasks the board last said
-// this home took went, and the waiting task it takes when it starts no
-// other and its start check finds room, and returns when each task it
-// started that the board follows was placed. A record that cannot be read
-// leaves its task out, and is said as unread.
+// this home took went, the waiting task it takes when it starts no other
+// and its start check finds room, and what it did with the replies the
+// board last sent, and returns when each task it started that the board
+// follows was placed. A record that cannot be read leaves its task out, and
+// is said as unread.
 func (w *Worker) standing(call *beatCall) (started map[string]time.Time, unread error, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	call.Replied = slices.Clone(w.replied)
 	isBusy := w.running != ""
 	for _, placement := range w.answer.Taken {
 		record, err := w.took(placement)
