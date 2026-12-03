@@ -44,9 +44,9 @@ func TestAConnectingBoardIsSentTheNewestSnapshotBuiltWithoutWaitingForABuild(t *
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Act: the build under way finishes after 10 seconds if the board is
-	// still waiting for it.
-	late := time.AfterFunc(10*time.Second, release)
+	// Act: the build under way finishes after 30 seconds if the board is
+	// still waiting for it, longer than a stall of the machine.
+	late := time.AfterFunc(30*time.Second, release)
 	events := openBoard(t, ctx, server.URL)
 	opened := nextEvent(t, events, "the first snapshot")
 
