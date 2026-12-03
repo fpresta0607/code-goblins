@@ -58,10 +58,11 @@ func (h Home) Bin() string { return filepath.Join(h.Root, BinDir) }
 // Programs is the folder holding the build the home runs: bin, or, in a home
 // a build before bin set up, such as a checkout an older build made the home,
 // its root, where that build keeps goblins.exe until an install
-// lays the home out with bin. A home with no build yet gets bin, where an
-// install puts one.
+// lays the home out with bin. Only Windows builds came before bin, so the
+// root's build is goblins.exe on every system. A home with no build yet gets
+// bin, where an install puts one.
 func (h Home) Programs() string {
-	if _, err := os.Stat(filepath.Join(h.Bin(), "goblins.exe")); err != nil {
+	if _, err := os.Stat(filepath.Join(h.Bin(), Program)); err != nil {
 		if _, err := os.Stat(filepath.Join(h.Root, "goblins.exe")); err == nil {
 			return h.Root
 		}

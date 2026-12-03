@@ -248,3 +248,79 @@ func TestInstallLeavesAnEarlierWindowThatIsStillOpen(t *testing.T) {
 		t.Errorf("the earlier copy's folder is still there once the window is closed: %v", err)
 	}
 }
+
+func TestInstallDoesNotDuplicateAPathEntryWrittenWithVariables(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOBLINS_TEST_TOOLS", dir)
+	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows;%GOBLINS_TEST_TOOLS%\code-goblins\bin`})
+	f.service.Root = filepath.Join(dir, "code-goblins")
+	f.install()
+
+	if got, want := f.env.values["Path"], `C:\Windows;%GOBLINS_TEST_TOOLS%\code-goblins\bin`; got != want {
+		t.Errorf("PATH = %q, want it untouched at %q", got, want)
+	}
+}
+
+// An engine a running board still has loaded cannot be removed, so the
+// uninstall refuses with nothing changed and the engine whole, and says to
+// quit Code Goblins first.
+func TestUninstallRefusesWithNothingChangedWhileDictationsEngineIsInUse(t *testing.T) {
+	// Arrange
+	f := newFixture(t, adopterSettings, nil)
+	f.install()
+	engine := filepath.Join(f.root, "caches", "voice", "engine-1.0", "engine.dll")
+	if err := os.MkdirAll(filepath.Dir(engine), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(engine, []byte("loaded"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := os.Open(engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Close()
+
+	// Act
+	var out strings.Builder
+	err = f.service.Uninstall(&out)
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "goblins stop") {
+		t.Fatalf("Uninstall = %v, want a refusal that says to quit Code Goblins\n%s", err, out.String())
+	}
+	if _, err := os.Stat(engine); err != nil {
+		t.Errorf("the engine in use was not left whole: %v", err)
+	}
+	if f.env.values["GOBLINS_HOME"] != f.root {
+		t.Errorf("GOBLINS_HOME = %q after the refusal, want it kept as %q", f.env.values["GOBLINS_HOME"], f.root)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.root, "caches", "voice-removed-*")); len(left) != 0 {
+		t.Errorf("the refusal left %v", left)
+	}
+}
+
+// A record that cannot be written stops the install before the settings
+// change, so no rule is ever added that the uninstall would not find.
+func TestInstallThatCannotRecordTheRulesAddsNone(t *testing.T) {
+	// Arrange: a record the install reads but cannot replace.
+	f := newFixture(t, adopterSettings, nil)
+	record := f.user + rulesRecordSuffix
+	writeFile(t, record, "[]")
+	if err := os.Chmod(record, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(record, 0o644) })
+
+	// Act
+	var out strings.Builder
+	err := f.service.Install(&out)
+
+	// Assert
+	if err == nil {
+		t.Fatalf("install succeeded with nowhere to record the rules it adds:\n%s", out.String())
+	}
+	if got := readFile(t, f.user); got != adopterSettings {
+		t.Errorf("the settings changed although the rules could not be recorded:\n%s", got)
+	}
+}

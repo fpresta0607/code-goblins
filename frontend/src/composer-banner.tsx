@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
-// How long a notice over the box shows before it fades, and how long the fade
-// takes, as composer.css draws it.
+// How long each line of a notice over the box shows before it fades, so a
+// notice of numbered steps stays long enough to follow (#3322), and how long
+// the fade takes, as composer.css draws it.
 const SHOWN_MS = 4000;
 const FADE_MS = 400;
 
@@ -18,8 +19,9 @@ export function ComposerBanner({ text, isRefusal }: { text: string; isRefusal: b
   const [stage, setStage] = useState<"shown" | "leaving" | "gone">("shown");
   useEffect(() => {
     if (!text) return;
-    const leave = setTimeout(() => setStage("leaving"), SHOWN_MS);
-    const gone = setTimeout(() => setStage("gone"), SHOWN_MS + FADE_MS);
+    const shown = SHOWN_MS * text.split("\n").length;
+    const leave = setTimeout(() => setStage("leaving"), shown);
+    const gone = setTimeout(() => setStage("gone"), shown + FADE_MS);
     return () => { clearTimeout(leave); clearTimeout(gone); };
   }, [text]);
   if (!text || stage === "gone") return null;

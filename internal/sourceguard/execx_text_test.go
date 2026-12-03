@@ -1,4 +1,4 @@
-package execx
+package sourceguard
 
 import (
 	"go/ast"

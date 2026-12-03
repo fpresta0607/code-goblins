@@ -14,6 +14,8 @@ The one check branch protection requires, `test`, passes only when the plan and 
 A test that fails runs once more in its own job: a Go test by its name once the job's other tests have ended, and a browser test at once in a fresh browser.
 One that passes on its second try leaves the run green and is named, with its job and its package or spec file, as a warning titled Failed once on the `test` check and in the run's summary, so a failure by chance neither fails a pull request nor passes unseen: `gh run view <run>` prints each one.
 One that fails twice fails its job, and so does a failure no test names in full, such as a package that does not compile or a panic or timeout that cut the tests short, since running the named test again would pass over the tests it never reached.
+A Go job whose every failure is a named test that failed twice keeps their names, and a rerun of that job, as the merge train makes, runs only those tests, three rounds on its fresh machine, in place of the job's share: when every round passes, each is named Failed once and the job passes, and the first round that does not pass fails it.
+A rerun of a job that failed any other way runs its whole share again.
 A run takes as long as its slowest job, about 8 minutes on GitHub's runners as measured on 2026-10-10, where it took 20 while the browser tests ran as one job.
 A pull request's own run waits for the plan first and is then as long as the slowest job it starts, so it is shorter when its change reaches few jobs.
 A pull request reaches the default branch after its own run and then its train's, which is under 20 minutes from its push when nothing waits for a runner.

@@ -29,7 +29,7 @@ var forkReleases = map[string]string{
 // release notes give them.
 var reviewedDigests = map[string]string{
 	"chrome-devtools-axi": "74ba3a616b598b931527e306753bfceb672a0d17f8f40693deab69d88842d57f",
-	"lavish-axi":          "afeada08e260f0ef38792d28b65b8a5d79b200c9c89f9bcd916837345679e714",
+	"lavish-axi":          "81767c78e6d7c11705187225de7d253e8e24b17e3ee7a88abb4ce70a8075c37d",
 }
 
 // releasePin finds the SHA256 install.ps1 pins for tool's release file.
@@ -283,7 +283,8 @@ func TestOneLineInstallReplacesAForkToolThatIsNotItsReleaseOrLater(t *testing.T)
 		{name: "a later build of the fork's with a suffix after its build number", tool: "chrome-devtools-axi", version: "0.1.40-codegoblins.5-dirty"},
 		{name: "an older build of the fork's with a suffix after its build number", tool: "chrome-devtools-axi", version: "0.1.40-codegoblins.3-dirty", isReplaced: true},
 		{name: "a Scrawl build before the release", tool: "lavish-axi", version: "0.1.79-codegoblins.17", isReplaced: true},
-		{name: "the Scrawl release's build", tool: "lavish-axi", version: "0.1.79-codegoblins.19"},
+		{name: "a Scrawl build before in-line choices", tool: "lavish-axi", version: "0.1.79-codegoblins.21", isReplaced: true},
+		{name: "the Scrawl release's build", tool: "lavish-axi", version: "0.1.79-codegoblins.22"},
 	} {
 		t.Run(tc.tool+" "+tc.name, func(t *testing.T) {
 			// Arrange
