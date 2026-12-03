@@ -350,7 +350,7 @@ test("the chosen model and effort wear their check alone, and the row the pointe
   await control.click();
   const marks = (row: Locator) => row.evaluate((choice) => {
     const look = getComputedStyle(choice);
-    return { isChecked: !!choice.querySelector("svg, .icon"), isLit: look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.boxShadow !== "none" };
+    return { isChecked: !!choice.querySelector("svg, .icon"), isLit: look.backgroundImage !== "none" || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.boxShadow !== "none" };
   });
   const opus = pane.getByRole("menuitemradio", { name: "Opus 5.5", exact: true });
   const sonnet = pane.getByRole("menuitemradio", { name: "Sonnet 5.5", exact: true });
