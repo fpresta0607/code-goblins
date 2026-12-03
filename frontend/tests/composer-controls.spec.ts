@@ -5,8 +5,8 @@ import { box, field, GOBLIN, NAME, open, openGoblin, PAGE, pasted, pickStyle, pr
 // A fake microphone, so the box can dictate.
 test.use({ permissions: ["microphone"], launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] } });
 
-// The box keeps no choice of style: Speech history beside its + opens at a
-// press, Clear message follows it on a phone alone, and the microphone stays
+// The box keeps no choice of style: Speech history after its + and
+// Connectors opens at a press, Clear message follows it on a phone alone, and the microphone stays
 // after the model at the row's end. What he writes, the caret and the
 // placeholder start at the top of the box (the Overlord, 2026-11-03: "why
 // input cursor and text not at top of chat input box??"). The session's
@@ -59,11 +59,12 @@ for (const who of ["CEO", "goblin"] as const) {
       expect(uploads).toEqual([{ task: who === "CEO" ? "" : GOBLIN.id, name: "example.txt", text: "read this attachment" }]);
       expect(typed(relay)).toBe("");
 
-      // Assert: the row leads with Add files and Speech history, then Clear
-      // message on a phone alone, and the microphone follows the model.
+      // Assert: the row leads with Add files, Connectors and Speech history,
+      // then Clear message on a phone alone, and the microphone follows the
+      // model.
       const isPhone = width === 390;
       const row = await composer.locator(".composer-row button").evaluateAll((buttons) => buttons.filter((each) => each.checkVisibility()).map((each) => each.getAttribute("aria-label")));
-      expect(row.slice(0, 3)).toEqual(isPhone ? ["Add files", "Speech history", "Clear message"] : ["Add files", "Speech history", "Change model"]);
+      expect(row.slice(0, 4)).toEqual(isPhone ? ["Add files", "Connectors", "Speech history", "Clear message"] : ["Add files", "Connectors", "Speech history", "Change model"]);
       expect(row.indexOf("Hold to dictate"), "the microphone follows the model").toBe(row.indexOf("Change model") + 1);
       const clear = composer.getByRole("button", { name: "Clear message", exact: true });
       if (isPhone) await expect(clear).toBeVisible();
@@ -181,7 +182,7 @@ test.describe("while he dictates", () => {
           // end in an ellipsis.
           await expect.poll(async () => (await row()).outside, "every control, pie and bar inside the box's border").toEqual([]);
           const shown = await row();
-          expect(shown.names).toEqual(["Add files", "Speech history", ...isTouch ? ["Clear message", "Change model", "Stop dictating"] : ["Change model", "Listening", "Usage"]]);
+          expect(shown.names).toEqual(["Add files", "Connectors", "Speech history", ...isTouch ? ["Clear message", "Change model", "Stop dictating"] : ["Change model", "Listening", "Usage"]]);
           expect(shown.cut, "no control's words cut").toEqual([]);
           expect(shown.rows, "one row").toBe(1);
           expect(shown.isRowScrolled, "the row never scrolls sideways").toBe(false);

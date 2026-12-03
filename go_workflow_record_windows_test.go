@@ -65,6 +65,12 @@ func TestGoWorkflowKeepsAndFetchesTheRecordOfEachTestThatFailedOnce(t *testing.T
 			},
 			artifact: "failed-once-browser-${{ matrix.shard }}",
 		},
+		"browser-named": {
+			writes: func(step recordStep) bool {
+				return strings.Contains(step.Run, "npm run test:browser") && step.Env["FAILED_ONCE_RECORD"] == record && step.Env["FAILED_ONCE_JOB"] != ""
+			},
+			artifact: "failed-once-browser-named",
+		},
 		// The jobs of no matrix.
 		"linux": {
 			writes: func(step recordStep) bool {

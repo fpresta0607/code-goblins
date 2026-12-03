@@ -7,12 +7,15 @@ No memory service, external model call, new board, scheduler or hook-trust chang
 
 ### Owners and startup
 
+The CEO's memory lives in the home, never only in a harness, so a CEO in Claude Code, Codex or Pi reads and writes the same memory.
 `data/overlord.md` records dated rulings verbatim.
 `data/memory/MEMORY.md` indexes facts, one link and relevance cue per fact.
+Each of its lines is a markdown link to the fact's file followed by ` - ` and a few words on when it matters.
 A fact file starts with frontmatter `name`, `description` and `metadata.type`, where type is `user`, `feedback`, `project` or `reference`, followed by the fact and, for feedback or project facts, **Why:** and **How to apply:**.
 `data/projects.md` is the project map, `data/backlog.md` is the tasks-axi-owned work record, and `data/memory-archive.md` is recoverable cold history.
 Do not copy history into task briefs or duplicate facts already owned by a project or conditional procedure.
 Keep private preferences and fleet delivery posture out of public project memory.
+The `stow` skill's receipt accounts for knowledge, open work, remaining decisions and reset safety; no history move happens before a lossless `goblins memory migration-plan` dry run.
 
 `data/memory/startup.json` is a versioned map of exact source ranges, derived from the memory files by `goblins memory sync` and curated by `goblins memory scope` or by hand.
 It never replaces the original ruling bytes with a summary.

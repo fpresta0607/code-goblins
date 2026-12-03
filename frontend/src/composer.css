@@ -73,6 +73,8 @@
 .composer-control::before, .composer-input .voice-bubble::before { content: none; }
 .composer-control:hover, .composer-input .voice-bubble:hover { color: var(--bone); background: transparent; }
 .composer-control .icon, .composer-input .voice-bubble .icon { width: 18px; height: 18px; }
+/* The plug's count of the servers its session has on (#3200). */
+.composer-count { font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .composer-input .voice-bubble.recording { color: var(--amber); }
 .composer-file-input { display: none; }
 .composer-add-popover { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; display: grid; gap: 4px; min-width: 13rem; padding: 6px; border: 1px solid var(--glass-border-hover); border-radius: var(--radius); background: var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
@@ -112,10 +114,14 @@
 /* Clear message is a phone's alone, beside Speech history (the Overlord,
    2026-11-03: "trash button only needed on mobile"; #1987). Its target is
    44 px, and it takes no more of the row's height than the controls beside
-   it. */
+   it. With it a phone's row holds +, the plug (#3200), Speech history and
+   Clear message, which leave no room for the model's name, in Home's wider
+   box as in a goblin's, so the model's button draws the harness's mark and
+   the effort rather than a cut name, and the model pane names the model. */
 .composer-clear { display: none; }
 @media (max-width: 40rem) {
   .composer-row .composer-clear { display: inline-flex; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin-block: -4px; }
+  .composer-row .engine-control:has(> .mark) > .engine-control-model { display: none; }
 }
 /* A narrow chat, a phone's or a narrow side panel's, gives the box the room
    its edge would take, so the whole row fits inside its border. */
@@ -123,10 +129,17 @@
   .composer-dock { padding-inline: 8px; }
 }
 
-/* A row narrower still draws its icon buttons a little tighter, so a long
-   model name stays whole. */
+/* A row narrower still draws its icon buttons a little tighter, and beside
+   the plug (#3200) has no room for the model's name on any screen, so its
+   button draws the harness's mark and the effort, as a phone's does. */
 @container (max-width: 340px) {
   .composer-row .composer-control, .composer-row .voice-bubble { min-width: 32px; padding-inline: 4px; }
+  .composer-row .engine-control:has(> .mark) > .engine-control-model { display: none; }
+}
+/* On the narrowest phones the plug's count gives way too, its number still in
+   the plug's name, so the effort stays whole. */
+@container (max-width: 300px) {
+  .composer-row .composer-count { display: none; }
 }
 
 /* The model's button leads with the mark of the session's harness, drawn
@@ -136,11 +149,11 @@
 /* While he dictates the microphone is its red dot and level bars, wider than
    the microphone (dictation-button.tsx), at the box's own size rather than
    the terminal's wider bubble (styles.css). Where the row then has no room,
-   as on a 360 px phone even before he dictates, the model's button gives
-   way, its name first and then its effort, each ending in an ellipsis, and
-   the row stays inside the box's border with the harness's mark, the usage
-   pies, the recording control and every other button whole (the Overlord,
-   2026-11-03: "Whenever I start the dictation, it gets clipped"; #1987). */
+   the model's button gives way, its name first and then its effort, each
+   ending in an ellipsis, and the row stays inside the box's border with the
+   harness's mark, the usage pies, the recording control and every other
+   button whole (the Overlord, 2026-11-03: "Whenever I start the dictation,
+   it gets clipped"; #1987). */
 .composer-input .voice-bubble.recording { min-width: 36px; }
 .composer-row .engine-control { flex: 0 1 auto; min-width: 0; }
 .engine-control > .mark { flex: none; }

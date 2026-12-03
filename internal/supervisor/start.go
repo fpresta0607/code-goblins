@@ -71,9 +71,9 @@ type Dispatch struct {
 	// nothing waits on it.
 	HeavyLine func(Memory) (LineRoom, error)
 	// LineStall says how the machine's heavy line stands still at the given
-	// reading of memory, a turn free, runs waiting and memory enough for the
-	// one at its head, as MachineLineStall says it, or "" when it does not;
-	// nil reads none.
+	// reading of memory, a turn free with runs waiting and memory enough for
+	// the one at its head, or its lock held long, as MachineLineStall says it,
+	// or "" when it does not; nil reads none.
 	LineStall func(Memory) (string, error)
 	// LongTurnWaits reads the goblins' own turns that have waited in the
 	// machine's heavy line longTurnWait or longer at the given moment, as
