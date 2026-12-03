@@ -7,7 +7,7 @@ import { Avatar } from "./Avatar";
 import { Chevron } from "./Chevron";
 import { Icon } from "./Icon";
 import { rowAge } from "./presentation";
-import { answerMark, answerReason, answeredElsewhere, answeredHere, asItems, canChange, closedAt, closedElsewhere, holdsUnsent, isOpen, itemFor, nextOpenKey, notSent, questionPage, sendState, settledIcon, reviewLine, settledItems, settledLabel, waitingItems, withClosed, type Item } from "./commandQueue";
+import { answerMark, answerReason, answeredElsewhere, answeredHere, asItems, canChange, closedAt, closedElsewhere, doneLine, holdsUnsent, isOpen, itemFor, nextOpenKey, notSent, questionPage, sendState, settledIcon, reviewLine, settledItems, settledLabel, waitingItems, withClosed, type Item } from "./commandQueue";
 import { publicationKey, publishedAt, type Sent } from "./item-state";
 import { RunCard } from "./RunCard";
 import { UpdateCard } from "./update-card";
@@ -33,6 +33,7 @@ import { HistoryStoredCard } from "./history-stored-card";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { ChangeCard } from "./ChangeCard";
 import { goblinName } from "./task-words";
+import { LoadingLine } from "./loading-line";
 
 // A sent item's check shows this long before the next item.
 const DONE_MS = 750;
@@ -474,7 +475,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         {(settled.length > 0 || snapshot.history_count > 0) && <Disclosure kind="inbox-history" open={isHistoryOpen} onOpenChange={setHistoryOpen}
           title={<>History <span className="column-count">{Math.max(settled.length, snapshot.history_count)}</span></>}>
           {history.error ? <button className="icon-button raised retry-read" aria-label="Retry" onClick={history.reload}><Icon name="refresh" /></button>
-            : !history.data && <p className="loading" role="status">Loading History…</p>}
+            : !history.data && <LoadingLine text="Loading History" />}
           <ul className="inbox-list">{settled.map((candidate) => {
             const mark = settledIcon(candidate, snapshot.actions);
             const who = candidate.kind === "question" ? answerMark(candidate.question) : "";
@@ -565,9 +566,9 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               ? <ChangeCard key={"change:" + revisited.id} question={revisited} snapshot={snapshot} connected={connected} now={now} draft={changeDraft(revisited)}
                 onDraft={(changes) => update(changeKey(revisited), changes)} onChange={() => change(revisited)} onClose={close} pager={pager} />
               : elsewhere
-              ? <DoneCard key={shownKey} heading={closedBy || "Answered"} label={settledLabel(item, snapshot.actions)} pager={pager} />
+              ? <DoneCard key={shownKey} heading={closedBy || "Answered"} label={doneLine(item, snapshot.actions)} pager={pager} />
               : runEnded
-              ? <DoneCard key={shownKey} heading={runMark(item.run).label} label={item.run.state === "failed" ? runNext(item.run) : item.run.state === "stopped" ? "" : item.run.reason} pager={pager} />
+              ? <DoneCard key={shownKey} heading={runMark(item.run).label} label={item.run.state === "failed" ? runNext(item.run) : item.run.state === "stopped" || item.run.state === "succeeded" ? "" : runMark(item.run).label === "Answered" ? "Complete" : item.run.reason} pager={pager} />
               : item.kind === "credential" && credentialEnd
               ? <DoneCard key={shownKey} heading={credentialEnd.heading} label={credentialEnd.label} pager={pager} />
               : item.kind === "browser-signin" && item.signin.state === "signed_in"

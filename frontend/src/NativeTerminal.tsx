@@ -21,6 +21,7 @@ import { useDictation } from "./useDictation";
 import { VoiceBubble } from "./VoiceBubble";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { terminalOf } from "./task-words";
+import { LoadingLine } from "./loading-line";
 
 const FALLBACK_FONT = '"Cascadia Mono", Consolas, monospace';
 // A panel that changes size asks for its new grid at once, and while it keeps
@@ -692,7 +693,7 @@ export function NativeTerminal({ task, node, harness, instance, visible, shown, 
         it: he types into that box while it connects, and the loader must sit
         outside it (the Overlord, 2026-10-27: "the connecting loader overlays
         and looks improper on box"). */}
-    {!live && status === "Connecting" && <p className="terminal-connecting" role="status"><span className="terminal-spinner" aria-hidden="true" />Connecting to the terminal</p>}
+    {!live && status === "Connecting" && <LoadingLine text="Connecting to the terminal" className="terminal-connecting" />}
     <div className="terminal-overlay">
       {/* A live pane shows nothing over the screen; only a change of state or
           a copy needs saying, and the cover says it is connecting. */}
