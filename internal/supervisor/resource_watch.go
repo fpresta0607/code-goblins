@@ -140,6 +140,16 @@ type ResourceRecord struct {
 	Measures     []ResourceMeasure  `json:"measures"`
 	Samples      []ResourceSample   `json:"samples"`
 	Crossings    []ResourceCrossing `json:"crossings,omitempty"`
+	// Wakes are the wakes the samples raised that the writer has yet to
+	// write, so a restart still raises each.
+	Wakes []ResourceWake `json:"wakes,omitempty"`
+}
+
+// ResourceWake is a wake the watch raised and has yet to write: its measure's
+// key and what it says.
+type ResourceWake struct {
+	Key    string `json:"key"`
+	Detail string `json:"detail"`
 }
 
 // ResourceRecordPath is the record's file in stateDir.
@@ -184,24 +194,33 @@ type resourceWake struct {
 }
 
 // resourceTurn is where one measure stands against its line: how many
-// samples in a row read it past its line and how many back on its side,
-// whether it crossed, since when, and the worst it read since.
+// samples in a row read it past its line, how many back on its side and how
+// many could not read it, whether it crossed, since when, and the worst it
+// read since.
 type resourceTurn struct {
-	past, back int
-	isOver     bool
-	since      time.Time
-	worst      float64
+	past, back, unread int
+	isOver             bool
+	since              time.Time
+	worst              float64
 }
 
 // take moves the turn by one sample at now that read value, past its line
 // when isPast, and says whether the measure crossed its line at this sample
 // (1), cleared it (-1) or neither (0). A sample that could not read the
-// measure is no evidence either way, so the next two decide.
+// measure is no evidence of its reading either way, so it starts the count
+// of samples past or back again, but a crossed measure that goes unread on
+// resourceTurnSamples samples in a row no longer counts as past its line, so
+// what it held up is not held up by a reader that fails.
 func (t *resourceTurn) take(isRead, isPast, isFloor bool, value float64, now time.Time) int {
 	if !isRead {
-		t.past, t.back = 0, 0
+		t.past, t.back, t.unread = 0, 0, t.unread+1
+		if t.isOver && t.unread >= resourceTurnSamples {
+			t.isOver = false
+			return -1
+		}
 		return 0
 	}
+	t.unread = 0
 	if isPast {
 		t.past, t.back = t.past+1, 0
 	} else {
@@ -306,7 +325,8 @@ func (w *resourceWatch) latest() *ResourceWatch {
 // keepResourceWatch samples the machine every `every` until ctx ends, after
 // it has read the fleet's lines and the record of the hour before, so a
 // restart neither repeats a crossing's wake nor loses its clearing. Its
-// writer writes what the samples leave, on a goroutine of its own.
+// writer writes what the samples leave, on a goroutine of its own, and it
+// returns once the writer has, so a stop waits for a write in progress.
 func (s *Service) keepResourceWatch(ctx context.Context, every time.Duration) {
 	s.restoreResourceWatch(time.Now().UTC())
 	kick := make(chan struct{}, 1)
@@ -361,6 +381,9 @@ func (s *Service) restoreResourceWatch(now time.Time) {
 			if crossing.Cleared.IsZero() || now.Sub(crossing.Cleared) < resourceHistory {
 				w.crossings = append(w.crossings, crossing)
 			}
+		}
+		for _, pending := range record.Wakes {
+			w.wakes = append(w.wakes, resourceWake{key: pending.Key, detail: pending.Detail})
 		}
 	}
 	w.mu.Unlock()
@@ -429,6 +452,21 @@ func (s *Service) sampleResources(ctx context.Context, now time.Time, watch *Mac
 			measure.Holds = ""
 		}
 	}
+	// A crossing of a measure the watch no longer samples would stay open
+	// for good, so it closes here with its wake.
+	for key, turn := range w.turns {
+		if slices.ContainsFunc(measures, func(measure ResourceMeasure) bool { return measure.Key == key }) {
+			continue
+		}
+		delete(w.turns, key)
+		open := slices.IndexFunc(w.crossings, func(crossing ResourceCrossing) bool { return crossing.Key == key && crossing.Cleared.IsZero() })
+		if !turn.isOver || open < 0 {
+			continue
+		}
+		isTurned = true
+		w.crossings[open].Cleared, w.crossings[open].Worst = now, turn.worst
+		w.wakes = append(w.wakes, resourceWake{key: key, detail: goneDetail(w.crossings[open], now)})
+	}
 	w.samples = append(w.samples, sample)
 	w.samples = slices.DeleteFunc(w.samples, func(kept ResourceSample) bool { return now.Sub(kept.At) >= resourceHistory })
 	w.crossings = slices.DeleteFunc(w.crossings, func(kept ResourceCrossing) bool {
@@ -490,6 +528,8 @@ func (s *Service) readResourceMeasures(ctx context.Context, now time.Time, watch
 			return roundTo(wait.Longest.Minutes(), 1), lineWaitHolds(wait), err
 		})
 		switch {
+		case reading.out >= resourceWatchEvery:
+			measure.Unread = fmt.Sprintf("its look at the line has been out %s", reading.out.Round(time.Second))
 		case !reading.hasLooked:
 			measure.Unread = "the first look is under way"
 		case reading.err != nil:
@@ -587,10 +627,22 @@ func crossedDetail(measure ResourceMeasure) string {
 		measure.Name, ResourceValue(measure.Value, measure.Unit), ResourceValue(measure.Line, measure.Unit), resourceTurnSamples, measure.Holds)
 }
 
-// clearedDetail is the wake for a measure back on its side of its line.
+// clearedDetail is the wake for a measure back on its side of its line, or
+// one that could not be read on the samples that cleared it.
 func clearedDetail(measure ResourceMeasure, since time.Time, worst float64, now time.Time) string {
-	return fmt.Sprintf("machine_clear: %s reads %s, back within its %s line on %d samples in a row, after %s past it, at worst %s.",
-		measure.Name, ResourceValue(measure.Value, measure.Unit), ResourceValue(measure.Line, measure.Unit), resourceTurnSamples, now.Sub(since).Round(time.Second), ResourceValue(worst, measure.Unit))
+	reading := fmt.Sprintf("reads %s, back within its %s line", ResourceValue(measure.Value, measure.Unit), ResourceValue(measure.Line, measure.Unit))
+	if measure.Unread != "" {
+		reading = fmt.Sprintf("could not be read (%s), so it no longer counts as past its %s line", measure.Unread, ResourceValue(measure.Line, measure.Unit))
+	}
+	return fmt.Sprintf("machine_clear: %s %s on %d samples in a row, after %s past it, at worst %s.",
+		measure.Name, reading, resourceTurnSamples, now.Sub(since).Round(time.Second), ResourceValue(worst, measure.Unit))
+}
+
+// goneDetail is the wake for a crossed measure the watch no longer samples,
+// such as the file access of a drive the fleet no longer writes to.
+func goneDetail(crossing ResourceCrossing, now time.Time) string {
+	return fmt.Sprintf("machine_clear: %s is no longer watched, after %s past its %s line, at worst %s.",
+		crossing.Name, now.Sub(crossing.At).Round(time.Second), ResourceValue(crossing.Line, crossing.Unit), ResourceValue(crossing.Worst, crossing.Unit))
 }
 
 // fileAccessStall says how file access on the home's drive stalls, while it
@@ -619,7 +671,8 @@ func (s *Service) fileAccessStall() string {
 // wake, oldest first, at each kick, then the record goblins doctor reads, at
 // a kick that took a wake off the queue, so a restart finds each crossing and
 // clearing its CEO heard of, and every resourceKeepEvery, when it also reads
-// the lines again. A write a stalled drive holds holds only this goroutine.
+// the lines again. A write a stalled drive holds holds only this goroutine,
+// and a stop of the supervisor, which waits for it.
 func (s *Service) keepResourceRecord(ctx context.Context, kick <-chan struct{}) {
 	var kept time.Time
 	for {
@@ -687,6 +740,9 @@ func (s *Service) writeResourceRecord() error {
 	record := ResourceRecord{Schema: resourceRecordSchema, EverySeconds: resourceWatchEvery.Seconds(), Samples: slices.Clone(w.samples), Crossings: slices.Clone(w.crossings)}
 	if w.view != nil {
 		record.Measures = slices.Clone(w.view.Measures)
+	}
+	for _, pending := range w.wakes {
+		record.Wakes = append(record.Wakes, ResourceWake{Key: pending.key, Detail: pending.detail})
 	}
 	w.mu.Unlock()
 	data, err := json.Marshal(record)

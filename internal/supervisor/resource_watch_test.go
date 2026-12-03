@@ -19,10 +19,11 @@ import (
 )
 
 // stalledHome stands in for file access whose looks at the home's folder
-// stall until it is released, while looks at any other folder pass at once.
-// held counts the looks it holds now.
+// stall until it is released and then fail with err, nil by default, while
+// looks at any other folder pass at once. held counts the looks it holds now.
 type stalledHome struct {
 	root     string
+	err      error
 	release  chan struct{}
 	released sync.Once
 	held     atomic.Int32
@@ -40,6 +41,7 @@ func (s *stalledHome) look(folder string) error {
 		s.held.Add(1)
 		defer s.held.Add(-1)
 		<-s.release
+		return s.err
 	}
 	return nil
 }
@@ -366,6 +368,122 @@ func TestARestartKeepsAnOpenCrossingAndWakesOnlyForItsClearing(t *testing.T) {
 	}
 	if all := machineWakes(t, h.State); len(all) != 2 || !strings.HasPrefix(all[1].Detail, "machine_clear: ") {
 		t.Fatalf("wakes = %+v, want the clearing's after the crossing's", all)
+	}
+}
+
+// A measure past its line whose reader then fails clears on two samples in a
+// row it cannot read, with a wake that says why, so the home's drive holds
+// the scheduler no longer than the watch can read it.
+func TestACrossedMeasureThatCannotBeReadClearsAndHoldsNothing(t *testing.T) {
+	// Arrange
+	handler, h := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	service := handler.Service
+	stall := newStalledHome(t, h)
+	stall.err = errors.New("the device is not ready")
+	watch := &MachineWatch{FileAccess: stall.look}
+	start := time.Now().UTC()
+	service.restoreResourceWatch(start)
+	homeKey := fileAccessMeasure + homeDriveOf(service).name
+	crossedAt := sampleEvery(t, service, stall, watch, start, 3)
+	held := service.fileAccessStall()
+	stall.end()
+	awaitEveryLook(t, service)
+
+	// Act
+	sampleEvery(t, service, stall, watch, crossedAt.Add(resourceWatchEvery), 2)
+	service.writeResourceWakes()
+
+	// Assert
+	if held == "" || service.fileAccessStall() != "" {
+		t.Fatalf("the scheduler was held by %q while the stall lasted and is held by %q after its reader failed, want held only while it lasted", held, service.fileAccessStall())
+	}
+	if shown := measureOf(t, service, homeKey); shown.IsOver || shown.Unread != "the device is not ready" {
+		t.Fatalf("the board shows %+v, want it unread and no longer past its line", shown)
+	}
+	if wakes := machineWakes(t, h.State); len(wakes) != 2 || !strings.Contains(wakes[1].Detail, " could not be read (the device is not ready), so it no longer counts as past its 1.0 s line on 2 samples in a row") {
+		t.Fatalf("wakes = %+v, want the crossing's and a clearing that says it could not be read", wakes)
+	}
+}
+
+// A crossing of a measure the watch no longer samples, such as the file
+// access of a drive the fleet no longer writes to, closes at the next sample
+// with a wake that says so, and the record keeps it cleared.
+func TestACrossingOfAMeasureNoLongerWatchedClosesWithAWake(t *testing.T) {
+	// Arrange
+	handler, h := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	service := handler.Service
+	stall := newStalledHome(t, h)
+	start := time.Now().UTC()
+	service.restoreResourceWatch(start)
+	drive := homeDriveOf(service)
+	crossedAt := sampleEvery(t, service, stall, &MachineWatch{FileAccess: stall.look}, start, 3)
+	stall.end()
+	awaitEveryLook(t, service)
+
+	// Act
+	service.sampleResources(t.Context(), crossedAt.Add(resourceWatchEvery), &MachineWatch{})
+	service.writeResourceWakes()
+	err := service.writeResourceRecord()
+	record, readErr := ReadResourceRecord(h.State)
+
+	// Assert
+	if err := errors.Join(err, readErr); err != nil {
+		t.Fatal(err)
+	}
+	if wakes := machineWakes(t, h.State); len(wakes) != 2 || !strings.HasPrefix(wakes[1].Detail, "machine_clear: File access on "+drive.name+" is no longer watched, after 15s past its 1.0 s line") {
+		t.Fatalf("wakes = %+v, want the crossing's and one that says it is no longer watched", wakes)
+	}
+	if len(record.Crossings) != 1 || !record.Crossings[0].Cleared.Equal(crossedAt.Add(resourceWatchEvery)) {
+		t.Fatalf("crossings = %+v, want the drive's closed at the sample that no longer watched it", record.Crossings)
+	}
+}
+
+// A record written before the writer raised a crossing's wake keeps the wake,
+// so a supervisor that restarts before raising it still raises it once.
+func TestARestartRaisesTheWakeTheRecordKeptUnraised(t *testing.T) {
+	// Arrange
+	handler, h := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	before := handler.Service
+	stall := newStalledHome(t, h)
+	start := time.Now().UTC()
+	before.restoreResourceWatch(start)
+	sampleEvery(t, before, stall, &MachineWatch{FileAccess: stall.look}, start, 3)
+	if err := before.writeResourceRecord(); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	after.Service.Store.Home = h
+
+	// Act
+	after.Service.restoreResourceWatch(start.Add(3 * resourceWatchEvery))
+	after.Service.writeResourceWakes()
+
+	// Assert
+	if wakes := machineWakes(t, h.State); len(wakes) != 1 || !strings.HasPrefix(wakes[0].Detail, "machine_over: File access on ") {
+		t.Fatalf("wakes after the restart = %+v, want the crossing's, raised once", wakes)
+	}
+}
+
+// A look at the heavy line still out after a whole interval leaves the line's
+// wait unread and says for how long, rather than its last reading as if
+// current.
+func TestALookAtTheLineStillOutLeavesItsWaitUnread(t *testing.T) {
+	// Arrange
+	handler, _ := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	service := handler.Service
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	watch := &MachineWatch{LineWait: func(time.Time) (LineWait, error) { <-release; return LineWait{}, nil }}
+	start := time.Now().UTC()
+	service.restoreResourceWatch(start)
+
+	// Act
+	service.sampleResources(t.Context(), start, watch)
+	service.sampleResources(t.Context(), start.Add(resourceWatchEvery), watch)
+
+	// Assert
+	if shown := measureOf(t, service, lineWaitMeasure); shown.Unread != "its look at the line has been out 15s" {
+		t.Fatalf("the line's wait shows %+v, want it unread, out 15s", shown)
 	}
 }
 

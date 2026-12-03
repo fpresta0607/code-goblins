@@ -37,7 +37,7 @@ async function board(page: Page, machine: object) {
   await expect(page.locator(".board-column").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const column = page.getByRole("region", { name: "Tasks", exact: true });
-  await expect(column.getByRole("group", { name: "Memory" })).toBeVisible();
+  await expect(column.getByRole("group", { name: "Disk" })).toBeVisible();
   return column;
 }
 
@@ -158,6 +158,15 @@ test.describe("the watch of the machine, in British time at UTC", () => {
     await expect(column.getByRole("group", { name: "Disk" })).toBeVisible();
     await expect(column.getByRole("group", { name: "File access on C:" })).toHaveCount(0);
     await expect(column.getByRole("group", { name: "Free memory and commit" })).toHaveCount(0);
+  });
+
+  test("a measure past its line still shows beside the disk meter while the board has no memory reading", async ({ page }) => {
+    // Act
+    const column = await board(page, { memory: null, resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, stalled] } });
+
+    // Assert
+    await expect(column.getByRole("group", { name: "Memory", exact: true })).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "File access on C:" }).locator(".memory-line")).toHaveText("File access on C:2m10s");
   });
 });
 
