@@ -264,6 +264,8 @@ func TestVerifyPRReadyJudgesOnlyEachCheckNewestRun(t *testing.T) {
 	}{
 		{"a newer pull_request run's success supersedes an older one's failure", ownHead, reopened, ""},
 		{"a newer pull_request run's failure is not hidden by an older one's success", ownHead, check("go", job, "pull_request", 100, "SUCCESS") + "," + check("go", job, "pull_request", 200, "FAILURE"), job + " concluded FAILURE"},
+		{"a newer pull_request run that skipped the job does not hide an older one's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SKIPPED") + "," + check("go", "lint", "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
+		{"a newer pull_request run whose job was neutral does not hide an older one's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "NEUTRAL") + "," + check("go", "lint", "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
 		{"a newer push run's success does not hide an older pull_request run's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "push", 200, "SUCCESS"), job + " concluded FAILURE"},
 		{"a newer workflow_dispatch run's success does not hide an older pull_request run's failure", ownHead, check("go", job, "pull_request", 100, "FAILURE") + "," + check("go", job, "workflow_dispatch", 200, "SUCCESS"), job + " concluded FAILURE"},
 		{"an older push run's failure is not hidden by a newer pull_request run's success", ownHead, check("go", job, "push", 100, "FAILURE") + "," + check("go", job, "pull_request", 200, "SUCCESS"), job + " concluded FAILURE"},
@@ -327,6 +329,76 @@ func TestVerifyPRReadyRefusesAnIncompleteRollup(t *testing.T) {
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), "production gate: the PR's check rollup is incomplete") {
 				t.Fatalf("err=%v, want a refusal of the incomplete rollup", err)
+			}
+		})
+	}
+}
+
+// A head whose rollup fills more than one page, as a reopened pull request's
+// superseded runs can, is judged whole: every later page is read, of the same
+// head, before any check is judged.
+func TestVerifyPRReadyReadsEveryPageOfTheRollup(t *testing.T) {
+	// Arrange
+	run := func(id int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test","workflowName":"go","workflowId":10,"workflowRunId":%d,"event":"pull_request","branch":"fix/x","status":"COMPLETED","conclusion":%q}`, id, conclusion)
+	}
+	const ownHead = `"headRefName":"fix/x","associatedPullRequests":[1],`
+	contexts := func(answer map[string]any) map[string]any {
+		pull := answer["repository"].(map[string]any)["pullRequest"].(map[string]any)
+		commit := pull["commits"].(map[string]any)["nodes"].([]any)[0].(map[string]any)["commit"].(map[string]any)
+		return commit["statusCheckRollup"].(map[string]any)["contexts"].(map[string]any)
+	}
+	cases := []struct {
+		name      string
+		first     string
+		second    string
+		secondOID string
+		isLast    bool
+		want      string
+	}{
+		{"a failure on the second page refuses", run(100, "SUCCESS"), `{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE"}`, "abc123", true, "lint concluded FAILURE"},
+		{"a newer green run on the second page supersedes an older failure on the first", run(100, "FAILURE"), run(200, "SUCCESS"), "abc123", true, ""},
+		{"a second page of another head refuses", run(100, "SUCCESS"), run(200, "SUCCESS"), "def456", true, "head moved while its checks were read"},
+		{"a second page that names no next page although more follow refuses", run(100, "SUCCESS"), run(200, "SUCCESS"), "abc123", false, "check rollup is incomplete"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var afters []string
+			handler := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				var asked struct {
+					Variables map[string]any `json:"variables"`
+				}
+				if err := json.NewDecoder(request.Body).Decode(&asked); err != nil {
+					t.Fatal(err)
+				}
+				after, _ := asked.Variables["after"].(string)
+				afters = append(afters, after)
+				if after == "" {
+					answer := proofPullRequest{stdout: strings.Replace(readyPRView(tc.first), `"number":1,`, `"number":1,`+ownHead, 1)}.answer()
+					contexts(answer)["pageInfo"] = map[string]any{"hasNextPage": true, "endCursor": "page-2"}
+					githubtest.Answer(w, answer)
+					return
+				}
+				answer := proofPullRequest{stdout: strings.Replace(readyPRView(tc.second), `"headRefOid":"abc123"`, `"headRefOid":"`+tc.secondOID+`"`, 1)}.answer()
+				contexts(answer)["pageInfo"] = map[string]any{"hasNextPage": !tc.isLast}
+				githubtest.Answer(w, answer)
+			})
+
+			// Act
+			proof, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(handler))
+
+			// Assert
+			if !slices.Equal(afters, []string{"", "page-2"}) {
+				t.Fatalf("pages asked after %q, want the first page and then the one after page-2", afters)
+			}
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err=%v, want %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil || proof.Checks != 1 {
+				t.Fatalf("proof=%+v err=%v, want the head proved by the newest run on the second page", proof, err)
 			}
 		})
 	}

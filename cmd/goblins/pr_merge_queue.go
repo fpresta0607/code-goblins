@@ -52,7 +52,7 @@ func readMergeQueue(ctx context.Context, pullRequest string, commands execx.Runn
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	if err := queryPullRequest(ctx, pullRequest, mergeQueueQuery, commands, github, &data); err != nil {
+	if err := queryPullRequest(ctx, pullRequest, mergeQueueQuery, "", commands, github, &data); err != nil {
 		return mergeQueue{}, fmt.Errorf("GitHub did not say whether %s's base requires a merge queue: %w", pullRequest, err)
 	}
 	found := data.Repository.PullRequest
@@ -62,11 +62,12 @@ func readMergeQueue(ctx context.Context, pullRequest string, commands execx.Runn
 	return mergeQueue{IsRequired: found.IsMergeQueueEnabled, IsQueued: found.IsInMergeQueue, HasCarriedHold: found.PullRequest().HasCarriedHold}, nil
 }
 
-// queryPullRequest asks query, which takes $owner, $name and $number, of the
-// pull request at pullRequest and decodes the answer's data into data. github
-// asks it, and gh does, of the pull request's host, while it is nil, as apiFor
-// leaves it for a pull request on another host.
-func queryPullRequest(ctx context.Context, pullRequest, query string, commands execx.Runner, github *githubapi.Client, data any) error {
+// queryPullRequest asks query, which takes $owner, $name and $number, and
+// $after when after is not empty, of the pull request at pullRequest and
+// decodes the answer's data into data. github asks it, and gh does, of the pull
+// request's host, while it is nil, as apiFor leaves it for a pull request on
+// another host.
+func queryPullRequest(ctx context.Context, pullRequest, query, after string, commands execx.Runner, github *githubapi.Client, data any) error {
 	repository, err := pullRequestRepository(pullRequest)
 	if err != nil {
 		return err
@@ -81,9 +82,17 @@ func queryPullRequest(ctx context.Context, pullRequest, query string, commands e
 		return fmt.Errorf("%s is not a pull request's URL, so its number cannot be read", pullRequest)
 	}
 	if github != nil {
-		return github.GraphQL(ctx, query, map[string]any{"owner": owner, "name": name, "number": number}, data)
+		variables := map[string]any{"owner": owner, "name": name, "number": number}
+		if after != "" {
+			variables["after"] = after
+		}
+		return github.GraphQL(ctx, query, variables, data)
 	}
-	answer, err := ghText(ctx, commands, "api", "graphql", "--hostname", parsed.Host, "-f", "query="+query, "-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
+	args := []string{"api", "graphql", "--hostname", parsed.Host, "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name, "-F", "number=" + strconv.Itoa(number)}
+	if after != "" {
+		args = append(args, "-f", "after="+after)
+	}
+	answer, err := ghText(ctx, commands, args...)
 	if err != nil {
 		return err
 	}

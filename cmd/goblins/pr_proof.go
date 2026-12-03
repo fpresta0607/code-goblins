@@ -73,13 +73,17 @@ func prProofChecks(view train.GraphPullRequest) []train.GraphCheck {
 // head branch, which is empty when it cannot be told apart from another pull
 // request's; a suite of no branch or another one is neither superseded nor
 // superseding. Run ids grow in creation order, so a strictly higher one is a
-// later run.
+// later run. A later run that skipped the job, or concluded it neutral, tested
+// nothing, so it hides no failure; a pending one still supersedes, since the
+// gate refuses it.
 func isSupersededBy(check, other train.GraphCheck, branch string) bool {
 	run, otherRun := check.CheckSuite.WorkflowRun, other.CheckSuite.WorkflowRun
 	if check.Kind != "CheckRun" || other.Kind != "CheckRun" || run == nil || otherRun == nil {
 		return false
 	}
-	return run.Event == "pull_request" && otherRun.Event == "pull_request" &&
+	conclusion := strings.ToUpper(other.Conclusion)
+	return conclusion != "SKIPPED" && conclusion != "NEUTRAL" &&
+		run.Event == "pull_request" && otherRun.Event == "pull_request" &&
 		run.Workflow.DatabaseID != 0 && run.Workflow.DatabaseID == otherRun.Workflow.DatabaseID &&
 		check.Name == other.Name && otherRun.DatabaseID > run.DatabaseID &&
 		ranFor(check, branch) && ranFor(other, branch)
@@ -110,12 +114,15 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner, githu
 			PullRequest *train.GraphPullRequest `json:"pullRequest"`
 		} `json:"repository"`
 	}
-	if err := queryPullRequest(ctx, url, train.ViewPullRequestQuery, commands, github, &data); err != nil {
+	if err := queryPullRequest(ctx, url, train.ViewPullRequestQuery, "", commands, github, &data); err != nil {
 		return prProof{}, fmt.Errorf("production gate: inspect PR: %w", err)
 	}
 	view := data.Repository.PullRequest
 	if view == nil {
 		return prProof{}, errors.New("production gate: GitHub did not find the PR")
+	}
+	if err := readRollupPages(ctx, url, view, commands, github); err != nil {
+		return prProof{}, err
 	}
 	if view.State != "OPEN" {
 		return prProof{}, fmt.Errorf("production gate: PR state is %s, want OPEN", emptyAs(view.State, "unknown"))
@@ -186,6 +193,41 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner, githu
 	}
 
 	return prProof{HeadRefOID: view.HeadRefOid, Checks: len(checks) - len(rateLimited), RateLimited: rateLimited, Author: view.Author.Login, BaseRefName: view.BaseRefName, CrossRepository: view.IsCrossRepository}, nil
+}
+
+// maxRollupPages bounds how many pages of a head's check rollup the gate
+// reads, 100 entries each: a rollup longer than that stays incomplete, so the
+// gate refuses it.
+const maxRollupPages = 10
+
+// readRollupPages adds to view every later page of its head's check rollup,
+// up to maxRollupPages in all, so a reopened pull request whose superseded
+// runs fill more than one page is judged whole. A page read of another head
+// refuses, since a push between the reads mixes two heads' checks.
+func readRollupPages(ctx context.Context, url string, view *train.GraphPullRequest, commands execx.Runner, github *githubapi.Client) error {
+	for pages := 1; pages < maxRollupPages; pages++ {
+		after, hasNext := view.NextRollupPage()
+		if !hasNext {
+			return nil
+		}
+		var data struct {
+			Repository struct {
+				PullRequest *train.GraphPullRequest `json:"pullRequest"`
+			} `json:"repository"`
+		}
+		if err := queryPullRequest(ctx, url, train.RollupPageQuery, after, commands, github, &data); err != nil {
+			return fmt.Errorf("production gate: inspect PR checks: %w", err)
+		}
+		page := data.Repository.PullRequest
+		if page == nil || page.HeadRefOid != view.HeadRefOid {
+			return errors.New("production gate: the PR's head moved while its checks were read; refusing an unverified merge")
+		}
+		view.AddRollupPage(*page)
+		if next, _ := view.NextRollupPage(); next == after {
+			return nil
+		}
+	}
+	return nil
 }
 
 func normalizePRCheck(check train.GraphCheck) (prProofCheck, error) {
