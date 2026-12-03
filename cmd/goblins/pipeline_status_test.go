@@ -17,14 +17,17 @@ import (
 
 // A run's state reads from what the gate recorded, by the run or by the
 // task's branch, while a command on that run holds the task's pipeline lock:
-// it takes no lock and asks no daemon (#3216).
+// it takes no lock and asks no daemon (#3216). A run of a branch none of the
+// task's worktrees has checked out is not the task's, and is refused.
 func TestPipelineStatusReadsTheRunTheGateRecordedWhileItsLockIsHeld(t *testing.T) {
 	for _, test := range []struct {
-		name string
-		args []string
+		name      string
+		args      []string
+		isRefused bool
 	}{
-		{"by the run", []string{"--run", "run-2"}},
-		{"by the task's branch", nil},
+		{"by the run", []string{"--run", "run-2"}, false},
+		{"by the task's branch", nil, false},
+		{"a run of another task's branch", []string{"--run", "run-3"}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -50,7 +53,7 @@ func TestPipelineStatusReadsTheRunTheGateRecordedWhileItsLockIsHeld(t *testing.T
 			_, err = database.Exec(`CREATE TABLE repos(id TEXT,working_path TEXT);
 CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,last_pushed_sha TEXT,created_at INTEGER,submitted_head_sha TEXT,custody_returned_at INTEGER,review_approved_head_sha TEXT,pr_url TEXT,pr_state TEXT,ci_ready_at INTEGER,terminal_head_verified_at INTEGER);
 CREATE TABLE step_results(run_id TEXT,step_name TEXT,step_order INTEGER,status TEXT,findings_json TEXT,started_at INTEGER,round_started_at INTEGER,last_activity_at INTEGER,last_activity TEXT,agent_pid INTEGER);
-INSERT INTO runs(id,repo_id,branch,status,head_sha,created_at) VALUES('run-1','repo-1','fix/status','cancelled','aaa',1),('run-2','repo-1','fix/status','running','bbb',2);
+INSERT INTO runs(id,repo_id,branch,status,head_sha,created_at) VALUES('run-1','repo-1','fix/status','cancelled','aaa',1),('run-2','repo-1','fix/status','running','bbb',2),('run-3','repo-1','fix/other','running','ccc',3);
 INSERT INTO step_results VALUES('run-1','review',1,'awaiting_approval','{"findings":[{"id":"older","action":"ask-user"}]}',1,1,1,'',0);
 INSERT INTO step_results VALUES('run-2','rebase',0,'completed','{"findings":[{"id":"settled","action":"auto-fix"}]}',1,1,1,'',0);`)
 			if err == nil {
@@ -71,6 +74,12 @@ a decision',0)`, `{"findings":[{"id":"cache-race","action":"ask-user","severity"
 			exit := runWithRuntime(append([]string{"pipeline", "status", "cg-task"}, test.args...), &stdout, &stderr, testCommandRuntimeForHome(h))
 
 			// Assert
+			if test.isRefused {
+				if exit == 0 || !strings.Contains(stderr.String(), "branch fix/other is checked out in none of task cg-task's worktrees") || stdout.Len() != 0 {
+					t.Fatalf("goblins pipeline status of another branch's run exited %d, printed %q and said %q; want it refused", exit, stdout.String(), stderr.String())
+				}
+				return
+			}
 			if took := time.Since(started); exit != 0 || took > 2*time.Second {
 				t.Fatalf("goblins pipeline status exited %d after %s, want 0 within 2s; stderr: %s", exit, took, stderr.String())
 			}

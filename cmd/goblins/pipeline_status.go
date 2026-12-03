@@ -34,19 +34,26 @@ func pipelineStatus(ctx context.Context, h home.Home, reader pipeline.Reader, co
 	if flags.NArg() != 0 {
 		return errors.New("pipeline: unexpected arguments")
 	}
+	meta, err := state.ReadTaskMeta(h.State, id)
+	if err != nil {
+		return err
+	}
+	// A run is the task's when its branch is checked out in one of the
+	// task's worktrees, as for every pipeline command that takes --run.
+	wantBranch := ""
+	if *run != "" {
+		if wantBranch, err = reader.RunBranch(ctx, meta.Project, *run); err != nil {
+			return err
+		}
+	}
+	_, branch, err := taskWorktree(ctx, commands, meta, wantBranch)
+	if err != nil {
+		return err
+	}
 	var progress pipeline.Progress
-	var err error
 	if *run != "" {
 		progress, err = reader.RunProgress(ctx, *run)
 	} else {
-		meta, metaErr := state.ReadTaskMeta(h.State, id)
-		if metaErr != nil {
-			return metaErr
-		}
-		_, branch, branchErr := taskWorktree(ctx, commands, meta, "")
-		if branchErr != nil {
-			return branchErr
-		}
 		progress, err = reader.Progress(ctx, meta.Project, branch)
 	}
 	if err != nil {

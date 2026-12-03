@@ -14,6 +14,11 @@ test("a running job says its command, how long it has run and how to end it", ()
   assert.deepEqual(ceoJobWords(job({}), NOW), { command: "goblins pr train code-goblins", age: "Running for 10m 0s", stop: "goblins job stop 20261202T232000Z-abcdef" });
 });
 
+test("a job's command quotes an argument that is empty or holds a space or a quote", () => {
+  const args = ["pipeline", "respond", "T", "--instructions", "drop the retry loop", "--reason", "", "say \"no\""];
+  assert.equal(ceoJobWords(job({ args }), NOW).command, "goblins pipeline respond T --instructions \"drop the retry loop\" --reason \"\" \"say \\\"no\\\"\"");
+});
+
 test("an ended job says how and when it ended and offers no end", () => {
   const cases: [string, Partial<CeoJob>, string][] = [
     ["with its exit", { state: "ended", ended: "2026-12-02T23:25:00Z", exit: 0 }, "Ended with exit 0, 5 minutes ago"],

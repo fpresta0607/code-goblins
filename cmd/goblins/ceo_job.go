@@ -104,6 +104,9 @@ func startCEOJob(args []string, limit time.Duration, subject string, stdout, std
 // suspended, so a runner that ends at once is still known by its pid and
 // start.
 func launchCEOJob(self []string, h home.Home, job ceojob.Job) (lock.Info, error) {
+	if self[0] == "" {
+		return lock.Info{}, errors.New("goblins could not name its own program, so it starts no job's runner")
+	}
 	hostname, err := os.Hostname()
 	if err != nil {
 		return lock.Info{}, err
@@ -160,10 +163,13 @@ func runJob(args []string, stdout, stderr io.Writer, runtime commandRuntime) int
 }
 
 // jobOutcomeLines is how many of the last lines a job's command wrote its
-// end tells the CEO, and jobOutcomeReach how much of them.
+// end tells the CEO, and jobOutcomeReach how much of them. jobFinishWithin
+// bounds a runner's tries to record its job's end while a start, a stop or the
+// supervisor holds the jobs' lock to end another runner.
 const (
 	jobOutcomeLines = 3
 	jobOutcomeReach = 600
+	jobFinishWithin = time.Minute
 )
 
 // runCEOJobRunner runs job id's command, goblins with the job's arguments in
@@ -187,22 +193,33 @@ func runCEOJobRunner(h home.Home, id string, stdout, stderr io.Writer, runtime c
 	ctx, cancel := context.WithTimeout(context.Background(), job.Limit())
 	defer cancel()
 	request := execx.Request{Dir: job.Dir, Env: append(os.Environ(), ceojob.Variable+"="+job.ID), Name: runtime.jobSelf[0], Args: append(slices.Clone(runtime.jobSelf[1:]), job.Args...), KillTree: true}
-	exit, runErr := execx.OSRunner{}.Stream(ctx, request, io.MultiWriter(stdout, &output), io.MultiWriter(stderr, &output))
+	// One writer takes both streams, so one copy at a time writes to output.
+	both := io.MultiWriter(stdout, &output)
+	exit, runErr := execx.OSRunner{}.Stream(ctx, request, both, both)
 	outcome := lastLines(output.String())
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		exit = exitExecutionLimit
 		outcome = fmt.Sprintf("it ran past its limit of %s, so it was ended with everything it started. %s", job.Limit(), outcome)
-	case runErr != nil:
+	case runErr != nil && exit < 0:
 		exit = exitNotStarted
 		outcome = "its command could not run: " + oneLine(runErr)
+	case runErr != nil:
+		// The command ended with exit, and only the tree it ran in could not
+		// be let go of after.
+		outcome += " Its process tree could not be let go of after it ended: " + oneLine(runErr)
 	}
 	fmt.Fprintf(stderr, "goblins job: job %s ended with exit %d\n", job.ID, exit)
-	if _, err := ceojob.Finish(h.State, job.ID, exit, outcome, time.Now()); err != nil {
-		fmt.Fprintln(stderr, "goblins job: "+err.Error())
-		return 1
+	for deadline := time.Now().Add(jobFinishWithin); ; time.Sleep(time.Second) {
+		_, err := ceojob.Finish(h.State, job.ID, exit, outcome, time.Now())
+		if err == nil {
+			return exit
+		}
+		if time.Now().After(deadline) {
+			fmt.Fprintln(stderr, "goblins job: "+err.Error())
+			return 1
+		}
 	}
-	return exit
 }
 
 // lastLines is the last jobOutcomeLines lines of output that hold anything,

@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/lock"
+	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -83,9 +85,17 @@ func (j Job) Limit() time.Duration {
 	return time.Duration(j.LimitSeconds) * time.Second
 }
 
-// Command is the job's command as the CEO typed it.
+// Command is the job's command as the CEO typed it, an argument that is empty
+// or holds a space or a quote quoted, so each reads as the one it is.
 func (j Job) Command() string {
-	return "goblins " + strings.Join(j.Args, " ")
+	words := []string{"goblins"}
+	for _, arg := range j.Args {
+		if arg == "" || strings.ContainsAny(arg, " \t\n\"") {
+			arg = strconv.Quote(arg)
+		}
+		words = append(words, arg)
+	}
+	return strings.Join(words, " ")
 }
 
 // StopCommand is the command that ends the job.
@@ -159,8 +169,13 @@ func Start(stateDir string, job Job, now time.Time, launch func(Job) (lock.Info,
 			return errors.Join(fmt.Errorf("ceojob: the job's runner could not be started: %w", err), os.Remove(recordPath(stateDir, job.ID)))
 		}
 		job.Runner = runner
+		if err := write(stateDir, job); err != nil {
+			// A runner its record does not name would run unseen, so it is
+			// ended before the start is refused.
+			return errors.Join(fmt.Errorf("ceojob: the job's runner could not be recorded, so it was ended: %w", err), proc.TerminateVerified(runner.PID, runner.Start, func([]string) error { return nil }), os.Remove(recordPath(stateDir, job.ID)))
+		}
 		started, isNew = job, true
-		return write(stateDir, job)
+		return nil
 	})
 	return started, isNew, err
 }
@@ -309,6 +324,10 @@ func list(stateDir string) ([]Job, error) {
 			continue
 		}
 		job, err := read(stateDir, id)
+		// A record forgotten since the folder was read is no job.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			failures = append(failures, err)
 			continue

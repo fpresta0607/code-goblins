@@ -227,16 +227,16 @@ export interface LocalChecks { commit: string; level: string; required_level: st
 // deployed, failed or cancelled, workflows names them, and link is the page
 // of the run that failed or was cancelled, else of the newest one.
 export interface Deployment { commit: string; state: string; workflows: string[]; link: string; at: string }
+// CeoJob is a long command the CEO ran, running as a job of its own outside
+// its session: its goblins arguments, the task it acts on, if any, its limit,
+// when it started and, once it ended, when, with what exit and its last words.
+export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 // MergeTrain is a merge train: green pull requests merged onto base on a
 // branch of its own, which its pull request lets CI test together once.
 // state is testing, landed, stopped or failed, runs counts its CI runs and
 // history keeps each, and note says what happened last. earlier are the
 // trains before it that landed nothing and whose pull requests it took on,
 // oldest first, so the board shows each batch once.
-// CeoJob is a long command the CEO ran, running as a job of its own outside
-// its session: its goblins arguments, the task it acts on, if any, its limit,
-// when it started and, once it ended, when, with what exit and its last words.
-export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 export interface MergeTrain { id: string; repository: string; base: string; pr: string; state: string; runs: number; started: string; finished: string; note: string; cars: TrainCar[]; history: TrainRun[]; earlier: MergeTrain[]; deploy_hold?: { workflow: string; status: string; conclusion: string; url: string } }
 // TrainRun is one CI run of a train: its number among the train's runs, the
 // pull requests it tested by number, its base and head commits, when it was

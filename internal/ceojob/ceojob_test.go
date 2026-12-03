@@ -2,14 +2,17 @@ package ceojob
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/proc"
+	"github.com/fpresta0607/code-goblins/internal/standin"
 	"github.com/fpresta0607/code-goblins/internal/wake"
 )
 
@@ -235,5 +238,78 @@ func TestReadRefusesAnIDNoJobCouldHave(t *testing.T) {
 		if _, err := Read(stateDir, id); err == nil {
 			t.Errorf("Read(%q) gave no error", id)
 		}
+	}
+}
+
+// A job's command reads as the one the CEO typed: an argument that is empty
+// or holds a space or a quote is quoted, so it reads as the one argument it
+// is.
+func TestAJobsCommandQuotesAnArgumentThatHoldsASpaceOrAQuote(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"plain arguments", []string{"pr", "train", "code-goblins"}, "goblins pr train code-goblins"},
+		{"an argument with spaces", []string{"pipeline", "respond", "T", "--instructions", "drop the retry loop"}, `goblins pipeline respond T --instructions "drop the retry loop"`},
+		{"an empty argument", []string{"pipeline", "respond", "T", "--reason", ""}, `goblins pipeline respond T --reason ""`},
+		{"an argument with a quote", []string{"memory", "lesson", "accept", `say "no"`}, `goblins memory lesson accept "say \"no\""`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			command := Job{Args: test.args}.Command()
+
+			// Assert
+			if command != test.want {
+				t.Errorf("Command() = %s, want %s", command, test.want)
+			}
+		})
+	}
+}
+
+// A runner that started but that its record could not then name would run a
+// command nobody sees, so it is ended, the start is refused and no job is
+// kept.
+func TestARunnerItsRecordCannotNameIsEndedAndNoJobIsKept(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	bin := t.TempDir()
+	standin.RemoveAtCleanup(t, bin)
+	program := filepath.Join(bin, "runner"+filepath.Ext(standin.Program(t)))
+	standin.Put(t, program)
+	runner := execx.Command(program)
+	runner.Env = append(os.Environ(), standin.Env("", standin.Rule{Any: true, Hold: true})...)
+	launch := func(job Job) (lock.Info, error) {
+		if err := runner.Start(); err != nil {
+			return lock.Info{}, err
+		}
+		t.Cleanup(func() { _ = runner.Process.Kill() })
+		entries, err := proc.Ancestry(runner.Process.Pid, 1)
+		if err != nil || len(entries) != 1 {
+			return lock.Info{}, fmt.Errorf("the runner's start cannot be read: %v", err)
+		}
+		// A folder in its place keeps the record from naming its runner.
+		if err := errors.Join(os.Remove(recordPath(stateDir, job.ID)), os.Mkdir(recordPath(stateDir, job.ID), 0o700)); err != nil {
+			return lock.Info{}, err
+		}
+		return lock.Info{PID: runner.Process.Pid, OwnerPID: runner.Process.Pid, Start: entries[0].Start}, nil
+	}
+
+	// Act
+	_, isNew, err := Start(stateDir, Job{Args: []string{"pr", "train", "code-goblins"}, LimitSeconds: 60}, time.Now(), launch)
+
+	// Assert
+	if err == nil || isNew {
+		t.Fatalf("Start = new %t, %v; want a refusal", isNew, err)
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- runner.Wait() }()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runner its record could not name still runs")
+	}
+	if jobs, err := List(stateDir); err != nil || len(jobs) != 0 {
+		t.Fatalf("List = %+v, %v; want no job kept", jobs, err)
 	}
 }
