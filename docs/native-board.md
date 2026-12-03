@@ -1028,7 +1028,12 @@ A view opened while keys wait is told so first and shows the note once it is who
 A host tells a viewer of it only when the viewer's handshake asks, so `goblins attach` and a relay from before hosts told it are told nothing, and a host from before tells nothing.
 `TestOnlyAViewerThatAskedIsToldOfAKeyABusyProgramLeavesUnread`, `TestANativeViewIsToldOfAKeyABusyProgramLeavesUnreadUntilItIsRead` and `frontend/tests/terminal-keys.spec.ts` cover it.
 Gate custody and the task's generation are checked when the view opens and on every five-second tick.
-While custody holds typing, as a review gate that owns the goblin's work does, the view stays open and its screen live: the relay tells it `{"type":"held","reason":"..."}` when it opens and whenever that changes, and an empty reason once typing is free, and the view says it on a plain line under its screen as Typing is paused. A session's message box, once shown, replaces that line with its queue note, in its banner over the box. The screen stays live.
+While custody holds typing, as a review gate that owns the goblin's work does, the view stays open and its screen live: the relay tells it `{"type":"held","reason":"..."}` when it opens and whenever that changes, and an empty reason once typing is free.
+A held view says what holds its keys on a plain line under its screen, a review gate's hold as The review gate holds this branch, so the terminal takes no keys until it lets go, and any other hold by its reason, never a bare Typing is paused (#3202).
+Under a review gate's hold, a message box shown under Classic's terminal takes that line's place with one steady line over the box: The review gate holds this branch, so the terminal takes no keys. What you send waits for it and goes once it lets go.
+Any other hold keeps its line under the screen beside the box, and a detached HEAD's hold also shows its queue note in the banner over the box.
+A key the box could not press while held, Shift+Tab or Ctrl+C, is refused in the same words as the plain line, after Not sent.
+The screen stays live.
 A key or a paste sent under custody is dropped and never typed, and a resize is ignored, so the terminal keeps its size until a resize arrives after custody ends.
 A new no-mistakes task's worktree starts on a detached HEAD, before its goblin makes a branch, so it has no branch for custody to be read on.
 Typing into it and board messages for it go through once the gate proves no run of its own works in that worktree and HEAD has not moved since git made it, its HEAD history being that one record (#1987, `TestTypingIntoANewTasksDetachedWorktreeReachesItsTerminalOnlyOnceProvedFresh`).
@@ -1852,10 +1857,13 @@ The CEO's own panel shows the indicator at its reply's end while it works, as a 
 
 A Claude Code, Codex or pi session's panel offers Modern messages and the Classic native terminal in the same conversation area.
 Modern is what a browser that saved no choice draws, for the CEO and every goblin (the Overlord, 2026-10-29: "Modern chat looks better", and on 2026-12-01 to making it the default: "Yes, build it"; #3036); a saved choice of either is kept in this browser as `ceo-chat-style` (`frontend/src/chat-style.ts`), so a browser that chose Classic keeps it.
-Classic draws the session's terminal alone, as the board drew it before Modern Chat: no message box under it, while it is held, busy or reconnecting included, and no Copy terminal text beside it, so a held terminal says Typing is paused and the terminal's own microphone shows.
+Classic draws the session's terminal alone, as the board drew it before Modern Chat: no message box under it, even while it is busy or reconnecting, and no Copy terminal text beside it, and the terminal's own microphone shows.
+A hold keeps the box under Classic's terminal, since a gate hold delays delivery only, never composing or queueing (the Overlord, 2026-10-24): his words go to the board's queue until the gate lets go, as Modern's do, and the terminal's own keys stay held (#3202).
+A hold that starts while the terminal has the keyboard hands it to the box, so no key goes unheard into a terminal that takes none.
+A box a hold kept under the terminal stays while it holds the words he wrote there, so a hold that lets go while he writes takes neither his draft nor his keyboard away, while a box its own work kept still goes once that work ends.
 A box with work of its own stays under Classic's terminal as [The message box](#the-message-box) describes.
 The session's picture in the panel's header opens the choice of style, Modern chat or Terminal, with the style shown checked (#1987).
-Modern chat saves Modern and shows the conversation with the keyboard in its box; Terminal saves Classic and hands the keyboard to the terminal, or to the box while work of its own keeps it under the terminal; the style already shown changes nothing.
+Modern chat saves Modern and shows the conversation with the keyboard in its box; Terminal saves Classic and hands the keyboard to the terminal, or to the box while a hold or work of its own keeps it under the terminal; the style already shown changes nothing.
 The box itself keeps no choice of style.
 A choice of style, in the header's menu or the Workspace setting, redraws the open panel at once, the CEO's included: it ends a read back out of Classic.
 That menu is the one switch of style between the conversation and the terminal (2026-11-04).
