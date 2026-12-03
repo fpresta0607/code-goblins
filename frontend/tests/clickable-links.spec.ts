@@ -83,7 +83,7 @@ for (const [device, width, height] of [["phone", 390, 844], ["desktop", 1440, 10
       const links = talk.locator("a.message-link");
 
       // Assert
-      for (const [name, address] of [["board PR #412", PR], ["board issue #2360", ISSUE], ["board CI run 99", RUN], ["Review page", REVIEW], [PAGE_ADDRESS, PAGE_ADDRESS], ["the fix", PR], [LONG, LONG]] as const) {
+      for (const [name, address] of [["board PR #412", PR], ["board issue #2360", ISSUE], ["board CI run 99", RUN], ["Review page", "/api/scrawl-link?url=" + encodeURIComponent(REVIEW)], [PAGE_ADDRESS, PAGE_ADDRESS], ["the fix", PR], [LONG, LONG]] as const) {
         const link = links.getByText(name, { exact: true });
         await expect(link).toHaveCount(1);
         await expect(link).toHaveAttribute("href", address);

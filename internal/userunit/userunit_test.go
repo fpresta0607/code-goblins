@@ -122,11 +122,11 @@ func TestEnableWritesTheUnitAndEnablesItWithoutStartingIt(t *testing.T) {
 	unit := testUnit(t, runner)
 
 	// Act
-	changed, err := unit.Enable(t.Context())
+	isChanged, err := unit.Enable(t.Context())
 
 	// Assert
-	if err != nil || !changed {
-		t.Fatalf("Enable = %t, %v; want a change", changed, err)
+	if err != nil || !isChanged {
+		t.Fatalf("Enable = %t, %v; want a change", isChanged, err)
 	}
 	if !written(t, unit) {
 		t.Fatal("after Enable the unit is not written")
@@ -147,11 +147,11 @@ func TestEnablingAgainChangesNothingButStillEnablesIt(t *testing.T) {
 	runner.ran = nil
 
 	// Act
-	changed, err := unit.Enable(t.Context())
+	isChanged, err := unit.Enable(t.Context())
 
 	// Assert
-	if err != nil || changed {
-		t.Fatalf("a second Enable = %t, %v; want no change", changed, err)
+	if err != nil || isChanged {
+		t.Fatalf("a second Enable = %t, %v; want no change", isChanged, err)
 	}
 	if !slices.Contains(runner.ran, "systemctl --user enable "+Name) {
 		t.Errorf("a second Enable ran %q, want the unit enabled again, in case it was disabled by hand", runner.ran)
@@ -169,11 +169,11 @@ func TestEnableRewritesAUnitWrittenForAnotherHome(t *testing.T) {
 	}
 
 	// Act
-	changed, err := unit.Enable(t.Context())
+	isChanged, err := unit.Enable(t.Context())
 
 	// Assert
-	if err != nil || !changed {
-		t.Fatalf("Enable over another home's unit = %t, %v; want a change", changed, err)
+	if err != nil || !isChanged {
+		t.Fatalf("Enable over another home's unit = %t, %v; want a change", isChanged, err)
 	}
 	if !written(t, unit) {
 		t.Error("the unit still names the other home")
@@ -206,11 +206,11 @@ func TestEnableThatSystemctlRefusesLeavesTheUnitAsItWas(t *testing.T) {
 			}}
 
 			// Act
-			changed, err := unit.Enable(t.Context())
+			isChanged, err := unit.Enable(t.Context())
 
 			// Assert
-			if err == nil || changed || !strings.Contains(err.Error(), "Failed to connect to bus") {
-				t.Fatalf("Enable = %t, %v; want systemctl's refusal and no change", changed, err)
+			if err == nil || isChanged || !strings.Contains(err.Error(), "Failed to connect to bus") {
+				t.Fatalf("Enable = %t, %v; want systemctl's refusal and no change", isChanged, err)
 			}
 			if written(t, before) != test.hadUnit {
 				t.Errorf("the other home's unit is kept: %t, want %t", written(t, before), test.hadUnit)
@@ -232,11 +232,11 @@ func TestRemoveDisablesTheUnitAndRemovesItsFile(t *testing.T) {
 	runner.ran = nil
 
 	// Act
-	removed, err := unit.Remove(t.Context())
+	isRemoved, err := unit.Remove(t.Context())
 
 	// Assert
-	if err != nil || !removed {
-		t.Fatalf("Remove = %t, %v; want it removed", removed, err)
+	if err != nil || !isRemoved {
+		t.Fatalf("Remove = %t, %v; want it removed", isRemoved, err)
 	}
 	if _, err := os.Stat(unit.File()); !os.IsNotExist(err) {
 		t.Errorf("the unit's file is still there: %v", err)
@@ -260,11 +260,11 @@ func TestRemoveThatSystemctlRefusesStillRemovesTheFile(t *testing.T) {
 	}}
 
 	// Act
-	removed, err := unit.Remove(t.Context())
+	isRemoved, err := unit.Remove(t.Context())
 
 	// Assert
-	if !removed || err == nil || !strings.Contains(err.Error(), "Failed to connect to bus") {
-		t.Fatalf("Remove = %t, %v; want it removed with systemctl's refusal", removed, err)
+	if !isRemoved || err == nil || !strings.Contains(err.Error(), "Failed to connect to bus") {
+		t.Fatalf("Remove = %t, %v; want it removed with systemctl's refusal", isRemoved, err)
 	}
 	if _, err := os.Stat(unit.File()); !os.IsNotExist(err) {
 		t.Errorf("the unit's file is still there: %v", err)
@@ -277,11 +277,11 @@ func TestRemovingNoUnitRunsNothing(t *testing.T) {
 	unit := testUnit(t, runner)
 
 	// Act
-	removed, err := unit.Remove(t.Context())
+	isRemoved, err := unit.Remove(t.Context())
 
 	// Assert
-	if err != nil || removed || len(runner.ran) != 0 {
-		t.Fatalf("Remove of no unit = %t, %v, having run %q; want nothing", removed, err, runner.ran)
+	if err != nil || isRemoved || len(runner.ran) != 0 {
+		t.Fatalf("Remove of no unit = %t, %v, having run %q; want nothing", isRemoved, err, runner.ran)
 	}
 }
 
@@ -305,15 +305,15 @@ func TestLingeringIsTurnedOffOnlyWhereInstallTurnedItOn(t *testing.T) {
 			unit := testUnit(t, runner)
 
 			// Act
-			turnedOn, onErr := unit.TurnOnLinger(t.Context())
-			turnedOff, offErr := unit.TurnOffLinger(t.Context())
+			isTurnedOn, onErr := unit.TurnOnLinger(t.Context())
+			isTurnedOff, offErr := unit.TurnOffLinger(t.Context())
 
 			// Assert
 			if onErr != nil || offErr != nil {
 				t.Fatalf("TurnOnLinger = %v, TurnOffLinger = %v", onErr, offErr)
 			}
-			if turnedOn != test.wantTurnedOn || turnedOff != test.wantTurnedOff {
-				t.Errorf("lingering turned on %t and off %t, want %t and %t; ran %q", turnedOn, turnedOff, test.wantTurnedOn, test.wantTurnedOff, runner.ran)
+			if isTurnedOn != test.wantTurnedOn || isTurnedOff != test.wantTurnedOff {
+				t.Errorf("lingering turned on %t and off %t, want %t and %t; ran %q", isTurnedOn, isTurnedOff, test.wantTurnedOn, test.wantTurnedOff, runner.ran)
 			}
 			if slices.Contains(runner.ran, "loginctl enable-linger") != test.wantTurnedOn || slices.Contains(runner.ran, "loginctl disable-linger") != test.wantTurnedOff {
 				t.Errorf("ran %q", runner.ran)
@@ -333,13 +333,38 @@ func TestALingerLogindRefusesKeepsNoMark(t *testing.T) {
 	unit := testUnit(t, runner)
 
 	// Act
-	turnedOn, err := unit.TurnOnLinger(t.Context())
+	isTurnedOn, err := unit.TurnOnLinger(t.Context())
 
 	// Assert
-	if err == nil || turnedOn || !strings.Contains(err.Error(), "Access denied") {
-		t.Fatalf("TurnOnLinger = %t, %v; want logind's refusal", turnedOn, err)
+	if err == nil || isTurnedOn || !strings.Contains(err.Error(), "Access denied") {
+		t.Fatalf("TurnOnLinger = %t, %v; want logind's refusal", isTurnedOn, err)
 	}
 	if _, err := os.Stat(filepath.Join(unit.State, lingerMark)); !os.IsNotExist(err) {
 		t.Errorf("a mark was kept for lingering logind refused: %v", err)
+	}
+}
+
+// A home whose state takes no mark, as on a full disk, has lingering left
+// off, since the uninstall would never find it to turn off again.
+func TestALingerThatCannotBeMarkedIsNotTurnedOn(t *testing.T) {
+	// Arrange
+	runner := &commands{answers: map[string]execx.Result{
+		"loginctl show-user --property=Linger --value": {Stdout: []byte("no\n")},
+	}}
+	unit := testUnit(t, runner)
+	unit.State = filepath.Join(unit.State, "a file")
+	if err := os.WriteFile(unit.State, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	isTurnedOn, err := unit.TurnOnLinger(t.Context())
+
+	// Assert
+	if err == nil || isTurnedOn {
+		t.Errorf("TurnOnLinger = %t, %v; want the mark's failure", isTurnedOn, err)
+	}
+	if slices.Contains(runner.ran, "loginctl enable-linger") {
+		t.Errorf("lingering was turned on with no mark: ran %v", runner.ran)
 	}
 }

@@ -60,7 +60,7 @@ func TestEveryFleetClaudeSessionCarriesItsNativeSessionHooks(t *testing.T) {
 					continue
 				}
 				want := []string{"native-hook", "claude", "--home", root, "--state", stateDir}
-				if hook.Command != filepath.Join(root, home.BinDir, "goblins.exe") || !slices.Equal(hook.Args, want) || hook.Shell || hook.Matcher != "" {
+				if hook.Command != filepath.Join(root, home.BinDir, home.Program) || !slices.Equal(hook.Args, want) || hook.Shell || hook.Matcher != "" {
 					t.Errorf("native hook = %+v, want the home's goblins.exe run with %q and no shell for every tool", hook, want)
 				}
 				events = append(events, hook.Event)
@@ -104,7 +104,7 @@ func TestInstallBringsTheBoardsPiExtensionUpToItsBuild(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			current, err := nativehook.Install(nativehook.InstallConfig{Harness: "pi", ConfigDir: t.TempDir(), Executable: filepath.Join(f.bin, "goblins.exe"), Home: f.root, State: filepath.Join(f.root, "state")})
+			current, err := nativehook.Install(nativehook.InstallConfig{Harness: "pi", ConfigDir: t.TempDir(), Executable: filepath.Join(f.bin, home.Program), Home: f.root, State: filepath.Join(f.root, "state")})
 			if err != nil {
 				t.Fatal(err)
 			}

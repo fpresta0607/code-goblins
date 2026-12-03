@@ -391,15 +391,40 @@ func (m *Manager) serveScrawl(w http.ResponseWriter, r *http.Request, c Config) 
 // ScrawlLink maps only known session URLs, including reviews opened before
 // remote access was enabled. Other websites never pass through this proxy.
 func (m *Manager) ScrawlLink(ctx context.Context, raw string) (string, error) {
+	u, c, err := m.scrawlSession(ctx, raw)
+	if err != nil {
+		return "", err
+	}
+	remote, _ := url.Parse(c.scrawlRoute().Origin)
+	u.Scheme, u.Host = remote.Scheme, remote.Host
+	return u.String(), nil
+}
+
+// LocalScrawlLink maps a known session URL to the Scrawl server on this PC,
+// where the board reads a closed review's export.
+func (m *Manager) LocalScrawlLink(ctx context.Context, raw string) (string, error) {
+	u, c, err := m.scrawlSession(ctx, raw)
+	if err != nil {
+		return "", err
+	}
+	local, _ := url.Parse(c.ScrawlTarget)
+	u.Scheme, u.Host = local.Scheme, local.Host
+	return u.String(), nil
+}
+
+// scrawlSession checks that raw names a review session on this PC's Scrawl
+// server, by its loopback, tailnet or board address, and returns it with the
+// remote access settings.
+func (m *Manager) scrawlSession(ctx context.Context, raw string) (*url.URL, Config, error) {
 	c, err := Read(m.State)
 	if err != nil || !c.Enabled || !c.Scrawl {
-		return "", errors.New("turn Scrawl reviews on under Remote access in Settings' Devices tab on this PC first")
+		return nil, Config{}, errors.New("turn Scrawl reviews on under Remote access in Settings' Devices tab on this PC first")
 	}
 	u, err := url.Parse(raw)
 	target, _ := url.Parse(c.ScrawlTarget)
 	board, _ := url.Parse(c.Origin)
 	if err != nil || u.User != nil || u.Scheme != "http" || u.Port() != target.Port() || !strings.HasPrefix(u.Path, "/session/") || strings.TrimPrefix(u.Path, "/session/") == "" {
-		return "", errors.New("this review uses an older or unconfigured address; reopen the review on this PC to refresh its link, then open it from the phone board")
+		return nil, Config{}, errors.New("this review uses an older or unconfigured address; reopen the review on this PC to refresh its link, then open it from the phone board")
 	}
 	ip := net.ParseIP(u.Hostname())
 	known := u.Hostname() == "localhost" || ip != nil && ip.IsLoopback() || u.Hostname() == board.Hostname()
@@ -422,11 +447,9 @@ func (m *Manager) ScrawlLink(ctx context.Context, raw string) (string, error) {
 		}
 	}
 	if !known {
-		return "", errors.New("this review is not on the configured Scrawl PC; reopen the review on this PC to refresh its link")
+		return nil, Config{}, errors.New("this review is not on the configured Scrawl PC; reopen the review on this PC to refresh its link")
 	}
-	remote, _ := url.Parse(c.scrawlRoute().Origin)
-	u.Scheme, u.Host = remote.Scheme, remote.Host
-	return u.String(), nil
+	return u, c, nil
 }
 
 // directScrawlRoute finds a Serve route straight to Scrawl, which would

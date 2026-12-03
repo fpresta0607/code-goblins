@@ -176,9 +176,9 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 		"the README the root and goblins tests read":    {[]string{"README.md"}, []string{"linux"}, []string{"frontend", "browser", "go (conpty)", "go (rest)", "go (cmd-goblins-1)"}},
 		"a document the binary embeds":                  {[]string{"AGENTS.md"}, []string{"go (rest)", "linux"}, []string{"frontend", "browser", "go (cmd-goblins-1)"}},
 		"a file a browser spec reads":                   {[]string{"cmd/goblins-window/notes.go"}, []string{"browser", "go (rest)"}, []string{"go (conpty)"}},
-		"the page served where no board is built":       {[]string{"internal/boardweb/dist/index.html"}, []string{"browser", "frontend", "go (rest)"}, nil},
+		"the page served where no board is built":       {[]string{"internal/boardweb/dist/index.html"}, []string{"browser", "frontend", "go (cmd-goblins-1)", "go (supervisor-1)"}, nil},
 		"the licence notices":                           {[]string{"THIRD_PARTY_NOTICES"}, []string{"frontend"}, append([]string{"browser"}, goJobs...)},
-		"the licence check's own code":                  {[]string{"tools/notices/main.go"}, []string{"frontend", "go (rest)"}, []string{"browser"}},
+		"the licence check's own code":                  {[]string{"tools/notices/main.go"}, []string{"frontend", "linux"}, []string{"browser", "go (rest)"}},
 		"a board change and a Go change together":       {[]string{"frontend/src/App.tsx", "internal/train/engine.go"}, []string{"frontend", "browser", "go (rest)"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -410,7 +410,7 @@ func TestAPullRequestsRunTestsWhatItsChangeReachesOnTheSystemsThatNeedIt(t *test
 	}{
 		"a document":                   {"CONTRIBUTING.md", nil, true, nil},
 		"the board":                    {"frontend/src/App.tsx", []string{"frontend", "browser"}, true, nil},
-		"a program nothing imports":    {"tools/pushreuse/main.go", []string{"go (rest)", "linux"}, true, []string{"./tools/pushreuse"}},
+		"a program nothing imports":    {"tools/pushreuse/main.go", []string{"linux"}, true, []string{"./tools/pushreuse"}},
 		"a package many others import": {"internal/decide/chat.go", nil, false, []string{"./internal/decide"}},
 	} {
 		t.Run(name, func(t *testing.T) {

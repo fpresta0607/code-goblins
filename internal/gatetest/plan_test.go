@@ -218,6 +218,25 @@ func TestReadChoosesTheTestImporterOfADeletedPackage(t *testing.T) {
 	}
 }
 
+// A change to a package's tests alone changes no other package's build, so
+// the plan tests that package and none of its importers.
+func TestReadChoosesOnlyAPackageWhoseTestsAloneChanged(t *testing.T) {
+	// Arrange
+	dir := newModule(t)
+	write(t, filepath.Join(dir, "a", "a_test.go"), "package a\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A() }\n")
+
+	// Act
+	plan, err := Read(context.Background(), execx.OSRunner{}, dir, "")
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Choice{{ImportPath: "example.com/m/a"}}; plan.Everything || !slices.Equal(plan.Choices, want) {
+		t.Errorf("Read = %v, everything %v; want %v", plan.Choices, plan.Everything, want)
+	}
+}
+
 // A branch that changed no Go package has nothing to test.
 func TestReadChoosesNothingWhenNoPackageChanged(t *testing.T) {
 	// Arrange
@@ -327,11 +346,16 @@ func TestReadRecordsTheCommitTheUncommittedFilesAndTheToolchain(t *testing.T) {
 	}
 }
 
+// A change to a package's code reaches the packages that import it from
+// their code, transitively, and those whose tests import any of them, but
+// not the importers of a package only its tests reached: that package's
+// build did not change, so neither did theirs.
 func TestReadReachesProductionAndExternalTestImportersTransitively(t *testing.T) {
 	// Arrange
 	dir := newModule(t)
-	write(t, filepath.Join(dir, "d", "d.go"), "package d\n\nimport _ \"example.com/m/b\"\n\nfunc D() int { return 1 }\n")
+	write(t, filepath.Join(dir, "d", "d.go"), "package d\n\nimport _ \"example.com/m/a\"\n\nfunc D() int { return 1 }\n")
 	write(t, filepath.Join(dir, "e", "e.go"), "package e\n")
+	write(t, filepath.Join(dir, "g", "g.go"), "package g\n\nimport _ \"example.com/m/b\"\n")
 	write(t, filepath.Join(dir, "e", "e_test.go"), "package e_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/d\"\n)\n\nfunc TestE(t *testing.T) { _ = d.D() }\n")
 	commitToMain(t, dir)
 	write(t, filepath.Join(dir, "a", "a.go"), "package a\n\nfunc A() int { return 2 }\n")
@@ -346,7 +370,7 @@ func TestReadReachesProductionAndExternalTestImportersTransitively(t *testing.T)
 	wantChoices := []Choice{
 		{ImportPath: "example.com/m/a"},
 		{ImportPath: "example.com/m/b", Imports: "example.com/m/a"},
-		{ImportPath: "example.com/m/d", Imports: "example.com/m/b"},
+		{ImportPath: "example.com/m/d", Imports: "example.com/m/a"},
 		{ImportPath: "example.com/m/e", Imports: "example.com/m/d"},
 	}
 	wantPackages := []string{"example.com/m/a", "example.com/m/b", "example.com/m/d", "example.com/m/e"}

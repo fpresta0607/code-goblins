@@ -30,9 +30,9 @@ test("what was heard is typed as one line of plain words", () => {
 
 test("a refused microphone says where to allow it: Windows in the desktop app, the browser in a tab", () => {
   for (const name of ["NotAllowedError", "SecurityError"]) {
-    assert.match(microphoneProblem(name, true, "denied"), /^The microphone is blocked for Code Goblins by Windows\. .*Windows Settings > Privacy & security > Microphone/);
-    assert.doesNotMatch(microphoneProblem(name, true, "denied"), /browser/);
+    assert.equal(microphoneProblem(name, true, "denied"), "The microphone is blocked for Code Goblins by Windows.\n1. Open Windows Settings > Privacy & security > Microphone.\n2. Turn on Microphone access and Let desktop apps access your microphone.\n3. Hold Ctrl+Shift+Space again.");
     assert.equal(microphoneProblem(name, false, "denied"), dictationProblem("not-allowed"));
+    assert.equal(microphoneProblem(name, false, "prompt"), "The browser's question about the microphone closed before it was answered.\n1. Hold Ctrl+Shift+Space again.\n2. Choose Allow when the browser asks.");
   }
   for (const app of [true, false]) {
     assert.match(microphoneProblem("NotFoundError", app, "granted"), /No microphone/);
@@ -41,9 +41,33 @@ test("a refused microphone says where to allow it: Windows in the desktop app, t
   assert.equal(inDesktopApp(), false, "the unit tests run with no window");
 });
 
+// The Overlord, 2026-12-03, with a picture of his phone's message box: "Mobile
+// tap to speak won't work in chat!! FYI make sure command cards with
+// [instructions] come in steps not block of text always!" (#3322). He works
+// the board as the app his iPhone added to its Home Screen, which has no
+// address bar, and an iPhone says prompt of every site left on Ask, so the
+// refusal was read as a question closed unanswered and told him to hold keys
+// a phone does not have.
+const PHONE_NOTES = {
+  "phone app": "The phone did not let the Code Goblins app use the microphone.\n1. Open the phone's app switcher.\n2. Swipe Code Goblins away to close it.\n3. Open Code Goblins again from your Home Screen.\n4. Tap the microphone, then choose Allow when the phone asks.",
+  "phone browser": "The microphone is blocked for the board.\n1. Open the browser's settings for this website.\n2. Set Microphone to Allow.\n3. Tap the microphone again.",
+} as const;
+for (const [where, expected] of Object.entries(PHONE_NOTES) as [keyof typeof PHONE_NOTES, string][]) {
+  for (const permission of ["prompt", "granted", "denied"] as const) {
+    test(`a microphone refused in a ${where} whose browser says ${permission} says, in numbered steps, how to allow it there`, () => {
+      // Act
+      const note = microphoneProblem("NotAllowedError", false, permission, where);
+
+      // Assert
+      assert.equal(note, expected);
+      assert.doesNotMatch(note, /Ctrl|Shift|Space|[Cc]lick|Windows|address bar/);
+    });
+  }
+}
+
 test("a recognition failure is explained in plain words, and a deliberate stop says nothing", () => {
-  assert.match(dictationProblem("not-allowed"), /microphone is blocked/);
-  assert.match(dictationProblem("service-not-allowed"), /microphone is blocked/);
+  assert.equal(dictationProblem("not-allowed"), "The microphone is blocked for the board.\n1. Click the site icon at the left of the address bar.\n2. Set Microphone to Allow.\n3. Hold Ctrl+Shift+Space again.");
+  assert.equal(dictationProblem("service-not-allowed"), dictationProblem("not-allowed"));
   assert.match(dictationProblem("audio-capture"), /No microphone/);
   assert.match(dictationProblem("network"), /network/);
   assert.match(dictationProblem("no-speech"), /Nothing was heard/);
@@ -539,9 +563,9 @@ test("a microphone the browser refuses is explained and nothing listens", async 
 // a permission the browser itself denies is a block in its site settings.
 test("a refused microphone is called blocked only when the browser denies it, and says what to do otherwise", async () => {
   for (const [permission, says] of [
-    ["denied", /^The microphone is blocked for the board\. To allow it, click the site icon at the left of the address bar, set Microphone to Allow/],
-    ["prompt", /^The browser's question about the microphone closed before it was answered\. Hold Ctrl\+Shift\+Space again and choose Allow/],
-    ["granted", /^Windows keeps the browser from the microphone\. Turn on Microphone access and Let desktop apps access your microphone in Windows Settings/],
+    ["denied", /^The microphone is blocked for the board\.\n1\. Click the site icon at the left of the address bar\.\n2\. Set Microphone to Allow\./],
+    ["prompt", /^The browser's question about the microphone closed before it was answered\.\n1\. Hold Ctrl\+Shift\+Space again\.\n2\. Choose Allow/],
+    ["granted", /^Windows keeps the browser from the microphone\.\n1\. Open Windows Settings > Privacy & security > Microphone\./],
   ] as const) {
     // Arrange: what the browser says of the page's microphone.
     Object.defineProperty(navigator, "permissions", { configurable: true, value: { query: async ({ name }: { name: string }) => ({ name, state: permission }) } });

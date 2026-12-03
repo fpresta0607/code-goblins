@@ -63,7 +63,7 @@ func TestAGoblinsHooksRunTheHookProgramOnlyWhileItIsCeosBuild(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The stand-in program is a Go program with its build information.
-			standin.Put(t, filepath.Join(bin, "goblins.exe"))
+			standin.Put(t, filepath.Join(bin, home.Program))
 			test.hook(t, filepath.Join(bin, HookProgram))
 
 			// Act
@@ -73,7 +73,7 @@ func TestAGoblinsHooksRunTheHookProgramOnlyWhileItIsCeosBuild(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := filepath.Join(bin, "goblins.exe")
+			want := filepath.Join(bin, home.Program)
 			if test.wantHook {
 				want = filepath.Join(bin, HookProgram)
 			}

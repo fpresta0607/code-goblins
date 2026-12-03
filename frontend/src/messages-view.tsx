@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { flushSync } from "react-dom";
 import { message as errorText, reportToCeo, request } from "./api";
 import { conversationPictures } from "./conversation-pictures";
+import { HomeStarts } from "./home-starts";
 import { Icon } from "./Icon";
 import { keptFileAddress } from "./kept-files";
 import { MessageRow } from "./message-row";
@@ -25,6 +26,7 @@ import { harnessInk } from "./harness-ink";
 import { HARNESS_HOLDS, QueuedMessage } from "./queued-message";
 import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
+import { sessionEnd } from "./session-end";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
 import { LoadingLine } from "./loading-line";
@@ -38,8 +40,6 @@ const AT_END_PX = 24;
 // His scroll rests once this long passes with no scroll and nothing held
 // down on the list.
 const REST_MS = 250;
-// How far Copied stands from the line of the selection it says it copied.
-const COPIED_GAP = 6;
 // The page of messages before the first one held is read once he reads up
 // this close to the list's top, so it is there before he reaches it.
 const OLDER_WITHIN_PX = 600;
@@ -87,8 +87,12 @@ export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "", note:
 // What a view says once it picked its session up again, and for how long.
 const PICKED_UP = "Picked up the session again.";
 const PICKED_UP_MS = 8000;
-export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
+  // home says the view is Home's on a desktop or a phone (#3203): its empty
+  // chat says what it is for, with the quick starts under the box, or under
+  // that line on a phone.
+  home?: "desktop" | "phone";
   pages: Map<string, MessagePage>;
   sent: Action[]; pending: Action[];
   subscriptions?: SubscriptionUsage[]; spend?: KeySpend[];
@@ -142,12 +146,16 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // so what he reads up keeps still. A compaction is the session's own state
   // rather than a turn, and draws the one indicator too once the view is
   // live.
+  // A goblin whose session ended, as a paused one's did, is never at work,
+  // whatever the stream last heard: a session paused mid-turn never wrote its
+  // turn's end, and the stream still says that turn runs (#3235).
+  const hasEndedSession = !!task && !!sessionEnd(task);
   const standing = viewStanding(report, conversationHead(held), received);
-  const isAtWork = standing.isWorking || phase === "live" && isCompacting;
+  const isAtWork = !hasEndedSession && (standing.isWorking || phase === "live" && isCompacting);
   // The box's Stop reads the same word of the stream, as the session is now
   // however far up he reads, so no Stop shows for a turn that ended, whatever
   // ended it (#2292).
-  const isTurnRunning = report?.state === "running" || phase === "live" && isCompacting;
+  const isTurnRunning = !hasEndedSession && (report?.state === "running" || phase === "live" && isCompacting);
   // A turn the box no longer shows running holds no Stop, so one that ended
   // while he was at another goblin, where no box saw it end, gives Stop back
   // with the stream's first word as he comes back (stopping-turns.ts), while
@@ -167,11 +175,10 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const [attempt, setAttempt] = useState(0);
   const [font, setFont] = useState(storedMessageFont);
   // A selection he settles with a mouse or a key copies itself, and says
-  // Copied right under where it ends, as a button says it on itself, never in
-  // a notice over the conversation's top (#2438): copiedAt is where the
-  // selection's last line lay, and copied the Copied placed by it.
-  const [copiedAt, setCopiedAt] = useState<DOMRect | null>(null);
-  const copied = useRef<HTMLDivElement>(null);
+  // Copied centered above the message box, wherever the selection was, so he
+  // finds it in one place, never by the pointer or where the selection ends
+  // (#3329, which replaced #2438's place there).
+  const [isCopied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const fontValue = useRef(font);
   const shownValue = useRef(shown);
@@ -814,11 +821,10 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     const text = selection.toString();
     const range = selection.getRangeAt(0);
     if ((!text.trim() && !picturesIn(range).length) || !box.contains(range.commonAncestorContainer)) return;
-    const end = [...range.getClientRects()].at(-1) ?? range.getBoundingClientRect();
     copySelected(range, text).then(() => {
       clearTimeout(copiedTimer.current);
-      setCopiedAt(end);
-      copiedTimer.current = setTimeout(() => setCopiedAt(null), 1400);
+      setCopied(true);
+      copiedTimer.current = setTimeout(() => setCopied(false), 1400);
     }, () => {});
   }, []);
   // The browser's own copy of a selection that takes in a picture, as Ctrl+C
@@ -837,18 +843,6 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (html) event.clipboardData.setData("text/html", html);
     copySelection();
   };
-  // Copied ends where the selection does, under its last line, or over it
-  // where the frame has no room below, and inside the frame.
-  useLayoutEffect(() => {
-    const said = copied.current;
-    const frame = said?.offsetParent;
-    if (!said || !frame || !copiedAt) return;
-    const room = frame.getBoundingClientRect();
-    const under = copiedAt.bottom - room.top + COPIED_GAP;
-    const top = under + said.offsetHeight <= room.height ? under : copiedAt.top - room.top - COPIED_GAP - said.offsetHeight;
-    said.style.top = Math.min(Math.max(0, top), room.height - said.offsetHeight) + "px";
-    said.style.left = Math.max(0, Math.min(copiedAt.right - room.left, room.width) - said.offsetWidth) + "px";
-  }, [copiedAt]);
   useEffect(() => {
     let frame = 0;
     const settled = () => {
@@ -990,6 +984,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (row >= 0) harnessActions.set(prompt.id, queued.splice(row, 1)[0]);
   }
   const queuedIDs = [...held.waiting, ...queued].map((each) => each.id).join("\0");
+  const isEmpty = phase === "live" && !conversation.length && !queued.length && !held.waiting.length;
   useLayoutEffect(() => {
     const observer = new ResizeObserver(settle);
     for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > [data-queued], :scope > .conversation-ask") ?? []) observer.observe(row);
@@ -1053,14 +1048,20 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
           {onAskSlot && <div ref={onAskSlot} className="conversation-ask" />}
         </div>
       </div>
-      {phase === "live" && !conversation.length && !queued.length && !held.waiting.length && <p className="messages-empty" role="status">No messages yet</p>}
-      {/* A touch that stops the conversation gliding after a flick is one
-          the browser gives no click, and the button shows the moment he
-          leaves the end, while it glides, so a touch's lift takes him there
-          as a click does (the Overlord, 2026-10-28, from his phone: "Jump to
-          latest button mobile doesn't work"). */}
-      {!isAtEnd && <button type="button" className="message-jump" onClick={jump} onPointerUp={(event) => { if (event.pointerType === "touch") jump(); }}><Icon name="arrow-down" />Jump to latest</button>}
-      {copiedAt && <div ref={copied} className="selection-copied"><Notice>Copied</Notice></div>}
+      {isEmpty && (home ? <div className="messages-empty home-greeting"><p role="status">What should the goblins take on?</p>{home === "phone" && <HomeStarts />}</div>
+        : <p className="messages-empty" role="status">No messages yet</p>)}
+      {/* Copied and Jump to latest stand centered at the conversation's foot,
+          right above the box, Copied over Jump to latest while both show
+          (#3329). */}
+      <div className="above-box">
+        {isCopied && <Notice>Copied</Notice>}
+        {/* A touch that stops the conversation gliding after a flick is one
+            the browser gives no click, and the button shows the moment he
+            leaves the end, while it glides, so a touch's lift takes him there
+            as a click does (the Overlord, 2026-10-28, from his phone: "Jump to
+            latest button mobile doesn't work"). */}
+        {!isAtEnd && <button type="button" className="message-jump" onClick={jump} onPointerUp={(event) => { if (event.pointerType === "touch") jump(); }}><Icon name="arrow-down" />Jump to latest</button>}
+      </div>
       {phase === "closed" && <Notice form="box" icon="comment" className="terminal-foot"
         actions={<button className="primary" disabled={!visible} onClick={() => { setPhase(held.messages.length ? "live" : "connecting"); setReconnecting(held.messages.length > 0); setAttempt((prior) => prior + 1); }}>Reconnect</button>}>{closedWhy}</Notice>}
     </div>
@@ -1072,6 +1073,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
           while it connects ("connecting screens don't need to display the
           dither or usage unavailable"). */}
       {box?.(model, composing.history, effort, phase === "live" && <UsageBar readings={readings} />, sentFromBox, isTurnRunning, composing.handedOver)}
+      {isEmpty && home === "desktop" && <HomeStarts />}
     </div>}
     {viewed !== null && <PictureViewer sources={pictureSources} source={viewed} onSource={setViewed} onClose={() => setViewed(null)} />}
     {pasteShown && <PastedTextWindow name={pasteShown.name} source={pasteShown.source} onClose={() => setPasteShown(null)} />}

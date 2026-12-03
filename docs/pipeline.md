@@ -276,6 +276,7 @@ Resume reads the saved run identity without recovering branch custody, starting 
 A different current run, unreadable state or a run without a saved pause identity refuses the resume instead of adopting another run.
 The one newer run it takes is one that has ended and whose chain of validation admissions reaches the saved run, since that is the same validation; the task's lifecycle then records that run, its intent and head as the task's run (issue 2462).
 A newer run still running, pending or parked, or one outside that chain, refuses the resume as before.
+A task whose recorded worktree is gone is refused before any of that, with the worktree's path and the way back: drop git's record of it with `git -C <project> worktree prune`, recreate it on the task's branch with `git -C <project> worktree add <path> <branch>`, or, where that branch is gone too, from the `archive/<branch>` tag a removal keeps of unlanded work with `git -C <project> worktree add -b <branch> <path> archive/<branch>`, then resume it again (#3237).
 While a task's current generation is pausing or paused, `validate-authored` and `validate-terminal` refuse it and admit nothing, since its lifecycle keeps the run its pause saved and no goblin is there to carry a new run on; resume it with `goblins resume <id>`, then admit the run.
 A direct-PR task whose current branch has no gate can resume even when its saved pause names an earlier branch's run.
 A still-live original run is named in the contributor's resume instruction, so it continues that run without starting another beside it.
@@ -589,7 +590,8 @@ An optional `goos` restricts the guard to that operating system; other platforms
 It omits a guard's separate run only for a quick package the change itself reaches, which runs whole with the guard among its tests.
 A slow package, or one the change reaches through an import, runs its guard first and its own tests later, so the cheap guard runs before slow packages.
 
-A change reaches the packages that own a changed file, the packages that import one of those directly or transitively from their code or tests, and the packages a contract of the policy names for a changed file.
+A change reaches the packages that own a changed file, the packages whose code imports one whose code may have changed, directly or transitively, the packages whose tests import any of those, and the packages a contract of the policy names for a changed file.
+A change to a package's `_test.go` files alone alters no other package's build, so it reaches no importer, and neither does a package only its tests reach.
 A package owns Go build inputs (`.go`, `.s`, `.c`, `.h` or `.syso`) directly in its directory, the files under its `testdata` folder and the files its embed patterns cover, even deleted files, so a doc the binary embeds selects the package that embeds it and a doc nothing embeds selects none.
 A changed Go build input gone from a directory with no package names a deleted or moved package, which is not tested, but every package that still imports it directly or transitively is.
 One still in the checkout there, such as a file every build on this system excludes, is one the policy does not account for unless `outside` lists it (#2644).

@@ -71,6 +71,7 @@ Write the skills its task type loads on the brief's Delivery `skills:` line, sep
 | Python service | `python-testing` only when the task writes new fixtures | |
 | Rust | `rust-testing` only when the task writes new tests | |
 | iOS | None | |
+| Front-end design, web or iOS | `design-method`, which loads the skills each of its steps names | `frontend-design`, which its steps replace |
 | Scout | `lavish` for its page, `reverse-engineer-site` for a site inventory | Every coding and testing skill |
 
 Name each skill as its harness lists it.
