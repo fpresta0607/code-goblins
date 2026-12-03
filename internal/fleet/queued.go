@@ -55,7 +55,12 @@ func BriefVerification(id, mode string) string {
 			" From the review's second round, while cycles remain, you may accept findings that are no defects with the same command and --accept-reason <why>, and the CEO is told of it too." +
 			" An error finding, one raised as a correctness, security or regression problem, or one with a failing input still needs the CEO then."
 	}
-	return "Before each push run `goblins verify " + id + "`. It runs the check this project's record names for a change, the one the CEO runs, and when the check fails it prints the line that says what failed and the file that holds the rest. Fix that before you push. Do not pick tests to run by name in its place: what the check leaves to CI it says, and CI is the check of that."
+	checks := "Merge origin/main into your branch first. Run the tests your change touches, each test you add or edit 3 times in a row with no retry, and watch each test you add fail once against the code without your change. Read your whole diff once against the brief, audit it with the code-review skill and fix every real problem it finds. Update in the same commit the docs your change makes stale."
+	rules := " Start no gate run and no gate turn, and wait in no line. Keep every test that was there before your change, never use --yes, treat a red check as not done, and merge nothing yourself."
+	if mode == "local-only" {
+		return checks + " Then commit it on your branch, which is landed locally and never pushed." + rules
+	}
+	return checks + " Then push and open the pull request yourself, its body saying why, what changed, before and after with a picture of each view a UI change touches, and what you checked: GitHub's checks judge it once." + rules
 }
 
 // BriefProcesses is what the Constraints section of every brief says of the

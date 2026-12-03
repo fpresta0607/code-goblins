@@ -31,6 +31,39 @@ func TestGeneratedVerificationLeavesAnOrdinaryBriefOrdinary(t *testing.T) {
 	}
 }
 
+// A task that delivers without a gate checks its own change, as Infinitary's
+// workers do: the tests it touched, each edited test 3 times and each new
+// one seen failing without the change, its own audit with the code-review
+// skill, and the docs in the same commit. A direct-PR task then opens its
+// pull request for GitHub's checks, and a local-only one is landed locally.
+func TestUngatedVerificationIsTheWorkersOwnCheckAndNoGate(t *testing.T) {
+	for _, test := range []struct {
+		mode    string
+		want    []string
+		notWant []string
+	}{
+		{mode: "direct-PR", want: []string{"open the pull request yourself", "GitHub's checks judge it once"}, notWant: []string{"landed locally"}},
+		{mode: "local-only", want: []string{"landed locally and never pushed"}, notWant: []string{"pull request"}},
+	} {
+		t.Run(test.mode, func(t *testing.T) {
+			// Act
+			verification := BriefVerification("task", test.mode)
+
+			// Assert
+			for _, want := range append([]string{"Merge origin/main", "3 times in a row with no retry", "fail once against the code without your change", "code-review skill", "docs your change makes stale", "Start no gate run and no gate turn", "Keep every test that was there before your change", "never use --yes"}, test.want...) {
+				if !strings.Contains(verification, want) {
+					t.Errorf("verification lacks %q: %s", want, verification)
+				}
+			}
+			for _, notWant := range append([]string{"goblins verify", "goblins pipeline run"}, test.notWant...) {
+				if strings.Contains(verification, notWant) {
+					t.Errorf("verification names %q: %s", notWant, verification)
+				}
+			}
+		})
+	}
+}
+
 func TestPipelineVerificationReusesTheProjectEnvironmentAndReportsMissingFixtures(t *testing.T) {
 	// Act
 	verification := BriefVerification("task", "no-mistakes")
