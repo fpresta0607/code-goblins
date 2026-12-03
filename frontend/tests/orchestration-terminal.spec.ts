@@ -1,4 +1,4 @@
-import { expect, openTaskList, test, type Page } from "./site";
+import { CEO_DOOR, expect, openTaskList, test, type Page } from "./site";
 import { box, card, field, GOBLIN, open, openGoblin, OTHER, pasted, pickStyle, snapshot, typed } from "./session-board";
 
 // watchTerminals records each terminal connection the page opens from now on
@@ -274,7 +274,7 @@ for (const view of ["Board", "Orchestration"] as const) {
     await expect(page.locator(".host-terminal")).toHaveCount(0);
 
     // Act
-    await page.getByRole("button", { name: "Open CEO", exact: true }).click();
+    await page.getByRole("button", { name: CEO_DOOR }).click();
 
     // Assert
     await expect.poll(liveTerminals).toEqual([CEO_TERMINAL]);

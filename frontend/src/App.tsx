@@ -651,7 +651,10 @@ export function App() {
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
-        {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
+        {/* The CEO opens from its bar on the Board and its card on the
+            canvas, its one way to open there, so the top bar opens only
+            the details of what is selected (#3207). */}
+        {!paneOpen && !compact && !!selected && <button onClick={() => setPaneOpen(true)}>Open details</button>}
       </div>
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}

@@ -159,7 +159,9 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
       test.slow();
       await open(page);
       const { shown, faults } = await walk(page.locator(".canvas-region"));
-      expect(shown).toBeGreaterThanOrEqual(10);
+      // The CEO's portrait is a picture with no tip, its bar's button the one
+      // way to open it (#3207).
+      expect(shown).toBeGreaterThanOrEqual(9);
       expect(faults).toEqual([]);
     });
 
