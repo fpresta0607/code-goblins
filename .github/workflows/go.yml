@@ -160,6 +160,7 @@ jobs:
       frontend: ${{ steps.plan.outputs.frontend }}
       browser: ${{ steps.plan.outputs.browser }}
       everything: ${{ steps.plan.outputs.everything }}
+      browser_specs: ${{ steps.plan.outputs.browser_specs }}
       reused: ${{ steps.plan.outputs.run }}
     env:
       # A pull request's own run, which may leave a job out. A merge train
@@ -308,9 +309,13 @@ jobs:
   # 2026-10-22 while every shard paid it, and it has a step limit of its own so
   # a stalled install fails this job rather than spending its whole budget
   # (#1406).
+  #
+  # A pull request's own run whose plan names the specs that cover its change
+  # runs those in the browser-named job instead, and every other run that
+  # starts the browser tests runs them all here.
   browser:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs == '' }}
     name: browser (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: windows-latest
     # A shard that hangs must fail rather than run to GitHub's six-hour job
@@ -411,6 +416,75 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-results-${{ matrix.shard }}
+          path: |
+            frontend/test-results
+            !frontend/test-results/.last-run.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A pull request's own run runs only the browser specs its plan names: the
+  # ones that cover its change and the critical path (tools/ciplan). The merge
+  # train runs every spec in the browser job before anything lands, so a
+  # pull request waits for one job of its own specs, not five of all of them.
+  browser-named:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs != '' }}
+    name: browser (named)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      # A spec can build its fixture with go test, as afk.spec.ts does.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.13.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the browser the named specs run in
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install WebKit for a named iPhone spec
+        if: contains(needs.plan.outputs.browser_specs, 'iphone-')
+        timeout-minutes: 10
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          Install-WindowsFeature Server-Media-Foundation | Out-Null
+          npx playwright install webkit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # Each named spec runs in every project it belongs to: the board, the
+      # stepped-in stage and, for an iPhone spec, WebKit.
+      - name: Run the named browser specs
+        working-directory: frontend
+        shell: pwsh
+        run: |
+          npm run test:browser -- @($env:BROWSER_SPECS -split ' ')
+        env:
+          BROWSER_SPECS: ${{ needs.plan.outputs.browser_specs }}
+          FAILED_ONCE_JOB: browser (named)
+          FAILED_ONCE_RECORD: ${{ runner.temp }}/failed-once.jsonl
+      - name: Keep the record of each test that failed once
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-once-browser-named
+          path: ${{ runner.temp }}/failed-once.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the browser tests' failure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-named
           path: |
             frontend/test-results
             !frontend/test-results/.last-run.json
@@ -877,7 +951,7 @@ jobs:
   # tree on the same main, which leaves every job out.
   test:
     if: ${{ always() && needs.draft.outputs.draft != 'true' && (needs.draft.result == 'skipped' || !cancelled()) }}
-    needs: [draft, plan, frontend, browser, go, linux, macos]
+    needs: [draft, plan, frontend, browser, browser-named, go, linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -911,6 +985,13 @@ jobs:
             # The Linux and macOS builds start when the go jobs do.
             if ($said.go -eq '[]') { $leftOut += 'go', 'linux', 'macos' }
             "left out by the plan: $($leftOut -join ', ')"
+          }
+          # One browser job runs the specs a pull request's own run names,
+          # and the sharded one runs every spec on every other run.
+          if ($env:OWN_RUN -eq 'true' -and $plan.result -eq 'success' -and "$($plan.outputs.browser_specs)" -ne '') {
+            $leftOut += 'browser'
+          } else {
+            $leftOut += 'browser-named'
           }
           $notPassed = @($jobs | Where-Object { $_.Value.result -ne 'success' -and -not ($_.Value.result -eq 'skipped' -and $leftOut -contains $_.Name) })
           if ($jobs.Count -eq 0 -or $notPassed.Count -gt 0) {
