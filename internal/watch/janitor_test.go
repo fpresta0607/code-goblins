@@ -402,6 +402,20 @@ func TestTheJanitorPassSweepsTheHarnessesConversationsOfTheFleet(t *testing.T) {
 		}
 		conversations = append(conversations, conversation)
 	}
+	// A conversation held in the gate's home outside its worktrees, as in its
+	// tmp, is no run's checkout, so it is not the fleet's to sweep.
+	notARun := filepath.Join(claude, "projects", fleettree.ClaudeProjectFolder(filepath.Join(gate, "tmp", "a1", "scratch")))
+	if err := os.MkdirAll(notARun, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notARun, "0b7a1c2d-0000-4000-8000-000000000014.jsonl"), []byte(`{"type":"user"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(notARun, "0b7a1c2d-0000-4000-8000-000000000014.jsonl"), notARun} {
+		if err := os.Chtimes(path, written, written); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// Act
 	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
@@ -418,6 +432,12 @@ func TestTheJanitorPassSweepsTheHarnessesConversationsOfTheFleet(t *testing.T) {
 		if !slices.ContainsFunc(swept.Removed, func(item janitor.Item) bool { return item.Kind == "conversation" && item.Path == conversation }) {
 			t.Errorf("removed %+v, want %s recorded", swept.Removed, conversation)
 		}
+	}
+	if _, err := os.Stat(notARun); err != nil {
+		t.Errorf("the conversation held in the gate's tmp went (%v); removed %+v", err, swept.Removed)
+	}
+	if slices.ContainsFunc(swept.Removed, func(item janitor.Item) bool { return item.Path == notARun }) {
+		t.Errorf("removed %+v, want the conversation held in the gate's tmp not recorded as removed", swept.Removed)
 	}
 	if measured := swept.Buckets.Harnesses["claude"]; measured.Folder != claude {
 		t.Errorf("claude = %+v, want its data folder %s measured", measured, claude)
