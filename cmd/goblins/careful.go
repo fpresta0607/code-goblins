@@ -10,9 +10,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/careful"
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
-	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -27,8 +25,9 @@ const carefulWithin = 30 * time.Minute
 // runCareful runs the one read-only review a task the Overlord marks careful
 // gets before its pull request, on the routing table's careful lane, or with
 // --reread its one reread of only what changed since (#3269). It refuses
-// work that is not careful, a table with no careful lane and an OpenRouter
-// lane the cap closes, before anything spends.
+// work its frozen delivery does not give the review, a table with no careful
+// lane, a careful lane whose model the goblin's own maker makes and an
+// OpenRouter lane the cap closes, before anything spends.
 func runCareful(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		fmt.Fprintln(stderr, carefulUsage)
@@ -53,13 +52,13 @@ func runCareful(args []string, stdout, stderr io.Writer, runtime commandRuntime)
 		fmt.Fprintf(stderr, "goblins careful: %v\n", err)
 		return 1
 	}
-	brief, err := fsx.ReadFile(meta.Brief)
+	delivery, err := state.ReadTaskDelivery(meta)
 	if err != nil {
-		fmt.Fprintf(stderr, "goblins careful: read the brief: %v\n", err)
+		fmt.Fprintf(stderr, "goblins careful: read the frozen delivery: %v\n", err)
 		return 1
 	}
-	if !fleet.IsCareful(brief) {
-		fmt.Fprintf(stderr, "goblins careful: %s is not careful work: only a task whose brief says careful: yes, as the Overlord asks, gets a review on another provider\n", id)
+	if delivery == nil || !delivery.Careful || delivery.Mode != "direct-PR" {
+		fmt.Fprintf(stderr, "goblins careful: %s is not careful work delivered direct-PR: only a task whose brief said careful: yes when it started, as the Overlord asks, and that takes no gate run gets a review on another provider\n", id)
 		return 1
 	}
 	policy, err := routing.Load(h.Data)
@@ -77,6 +76,10 @@ func runCareful(args []string, stdout, stderr io.Writer, runtime commandRuntime)
 		return 1
 	}
 	lane := table.Lanes[policy.CarefulLane]
+	if maker := modelMaker(meta.Harness, meta.Model); maker == modelMaker(lane.Harness, lane.Model) {
+		fmt.Fprintf(stderr, "goblins careful: the careful lane %s runs a model %s makes, as %s's own is: name a careful_lane on another provider in %s\n", policy.CarefulLane, maker, id, policy.Path)
+		return 1
+	}
 	if harness.ModelProvider(lane.Model) == "openrouter" {
 		settings, err := fleetconfig.Read(h.Root)
 		if err != nil {
@@ -97,4 +100,18 @@ func runCareful(args []string, stdout, stderr io.Writer, runtime commandRuntime)
 	}
 	fmt.Fprintln(stdout, findings)
 	return 0
+}
+
+// modelMaker is who makes the model a goblin or a lane runs: Anthropic for
+// Claude, OpenAI for Codex, and for Pi the maker its model names, as
+// deepseek in openrouter/deepseek/deepseek-v4.
+func modelMaker(harnessName, model string) string {
+	switch harnessName {
+	case "claude":
+		return "anthropic"
+	case "codex":
+		return "openai"
+	}
+	maker, _, _ := strings.Cut(strings.TrimPrefix(model, "openrouter/"), "/")
+	return maker
 }

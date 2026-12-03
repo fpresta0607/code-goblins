@@ -223,6 +223,8 @@ func TestDeliverySelectionGivesCarefulWorkItsReviewInPlaceOfTheGateRun(t *testin
 		{name: "careful work of a local-only project", posture: "local-only", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
 		{name: "careful low-risk work of a local-only project", posture: "local-only", delivery: "risk: low\ncareful: yes\n", want: "local-only"},
 		{name: "a careful line given twice", posture: "direct-PR", delivery: "risk: credentials\ncareful: yes\ncareful: yes\n", want: "no-mistakes"},
+		{name: "careful work of a project with no posture", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
+		{name: "careful work of a project with a posture that is none", posture: "sometimes", delivery: "risk: credentials\ncareful: yes\n", want: "no-mistakes"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
@@ -241,6 +243,9 @@ func TestDeliverySelectionGivesCarefulWorkItsReviewInPlaceOfTheGateRun(t *testin
 			}
 			if isCarefulReason := strings.HasPrefix(selection.Reason, "careful work"); isCarefulReason != (test.want == "direct-PR") {
 				t.Errorf("reason = %q, want it to name careful work only when the review replaces the gate run", selection.Reason)
+			}
+			if isCareful := strings.Contains(test.delivery, "careful: yes"); selection.Careful != isCareful {
+				t.Errorf("selection records careful %t, want %t", selection.Careful, isCareful)
 			}
 		})
 	}

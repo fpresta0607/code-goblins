@@ -21,8 +21,8 @@ import (
 // commit each pass read, so each pass runs once on a branch.
 const recordName = "careful.json"
 
-// readOnlyTools are the only Pi tools the reviewer gets: it reads and
-// searches the worktree and changes nothing.
+// readOnlyTools are the only Pi tools the reviewer gets, with no MCP server
+// either: it reads and searches the worktree and changes nothing.
 const readOnlyTools = "read,grep,find,ls"
 
 // reviewPrompt and rereadPrompt are what Pi is asked beside the files it is
@@ -44,9 +44,11 @@ type Request struct {
 	IsReread bool
 }
 
-// pass is what one branch's passes read: the commit of its review and the
-// commit of its reread.
+// pass is what one branch's passes read: where the branch left the default
+// branch at its review, the commit of its review and the commit of its
+// reread.
 type pass struct {
+	Base     string `json:"base,omitempty"`
 	Reviewed string `json:"reviewed,omitempty"`
 	Reread   string `json:"reread,omitempty"`
 }
@@ -54,8 +56,9 @@ type pass struct {
 // Run runs one pass with Pi, read-only, and returns what it found. The review
 // reads the branch's whole change since it left the default branch, and the
 // reread only what changed since the review, beside the review's findings.
-// Each pass is recorded before Pi starts, so one that fails is spent too and
-// a branch costs at most one review and one reread.
+// Only committed work is read, so a worktree with changes of any other kind
+// is refused. Each pass is recorded before Pi starts, so one that fails is
+// spent too and a branch costs at most one review and one reread.
 func Run(ctx context.Context, runner execx.Runner, request Request) (string, error) {
 	branch, err := git(ctx, runner, request.Worktree, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
@@ -65,6 +68,17 @@ func Run(ctx context.Context, runner execx.Runner, request Request) (string, err
 		return "", errors.New("careful: the worktree is on no branch, so there is no change to review")
 	}
 	head, err := git(ctx, runner, request.Worktree, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	status, err := git(ctx, runner, request.Worktree, "status", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	if status != "" {
+		return "", errors.New("careful: the worktree has changes that are not committed, which a pass would not read: commit your whole change first")
+	}
+	base, err := defaultBranchBase(ctx, runner, request.Worktree)
 	if err != nil {
 		return "", err
 	}
@@ -81,7 +95,7 @@ func Run(ctx context.Context, runner execx.Runner, request Request) (string, err
 	}
 	done := record[branch]
 	reviewFindings := filepath.Join(request.Dir, "careful-review.md")
-	step, from := "review", ""
+	step, diffArgs := "review", []string{"diff", base, head}
 	if request.IsReread {
 		switch {
 		case done.Reviewed == "":
@@ -94,22 +108,25 @@ func Run(ctx context.Context, runner execx.Runner, request Request) (string, err
 		if _, err := os.Stat(reviewFindings); err != nil {
 			return "", fmt.Errorf("careful: the review of branch %s left no findings to reread against: %w", branch, err)
 		}
-		step, from, done.Reread = "reread", done.Reviewed, head
+		step, diffArgs, done.Reread = "reread", []string{"diff", done.Reviewed, head}, head
+		// A branch that took in the default branch since its review compares
+		// its own commits then and now, so the reread reads none of the
+		// default branch's changes.
+		if base != done.Base {
+			diffArgs = []string{"range-diff", "--no-color", done.Base + ".." + done.Reviewed, base + ".." + head}
+		}
 	} else {
 		if done.Reviewed != "" {
 			return "", fmt.Errorf("careful: branch %s was reviewed at %s already, and a branch gets one review: after your fixes run goblins careful --reread", branch, done.Reviewed)
 		}
-		if from, err = defaultBranchBase(ctx, runner, request.Worktree); err != nil {
-			return "", err
-		}
-		done.Reviewed = head
+		done.Base, done.Reviewed = base, head
 	}
-	diff, err := git(ctx, runner, request.Worktree, "diff", from, head)
+	diff, err := git(ctx, runner, request.Worktree, diffArgs...)
 	if err != nil {
 		return "", err
 	}
 	if diff == "" {
-		return "", fmt.Errorf("careful: branch %s changes nothing since %s", branch, from)
+		return "", fmt.Errorf("careful: branch %s has no change to %s", branch, step)
 	}
 	diffPath := filepath.Join(request.Dir, "careful-"+step+".diff")
 	if err := fsx.AtomicWriteFile(diffPath, []byte(diff+"\n")); err != nil {
@@ -123,7 +140,7 @@ func Run(ctx context.Context, runner execx.Runner, request Request) (string, err
 	if err := fsx.AtomicWriteFile(recordPath, data); err != nil {
 		return "", fmt.Errorf("careful: %w", err)
 	}
-	args := []string{"--print", "--no-session", "--no-approve", "--tools", readOnlyTools, "--model", request.Model}
+	args := []string{"--print", "--no-session", "--no-approve", "--no-mcp", "--tools", readOnlyTools, "--model", request.Model}
 	if request.Effort != "" {
 		args = append(args, "--thinking", request.Effort)
 	}

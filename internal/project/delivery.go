@@ -35,6 +35,9 @@ type DeliverySelection struct {
 	Risk         string       `json:"risk"`
 	Reason       string       `json:"reason"`
 	Verification Verification `json:"verification"`
+	// Careful says the brief marked the work careful: yes, which goblins
+	// careful reads from the frozen selection (#3269).
+	Careful bool `json:"careful,omitempty"`
 }
 
 // SelectDelivery resolves intake once. Surface and risk describe the actual
@@ -141,8 +144,11 @@ func assessDelivery(manifest Manifest, brief string) (DeliverySelection, string,
 	}
 	// Careful work, which the Overlord marks careful: yes, gets one read-only
 	// review on another provider in place of a gate run (#3269), where the
-	// project's checks can run before its pull request and it opens one.
-	if fields["careful"] == "yes" && selection.Mode == "no-mistakes" && !isMalformed && hasChecks && manifest.Delivery.Posture != "local-only" {
+	// project's delivery is configured, its checks can run before its pull
+	// request and it opens one.
+	selection.Careful = fields["careful"] == "yes"
+	isConfigured := manifest.Delivery.Validate() == nil && manifest.Delivery.Posture != "" && manifest.Delivery.Posture != "local-only"
+	if selection.Careful && selection.Mode == "no-mistakes" && !isMalformed && hasChecks && isConfigured {
 		selection.Mode, selection.Reason = "direct-PR", "careful work, whose one read-only review on another provider replaces the gate run: "+selection.Reason
 	}
 	return selection, fields["mode"], hasChecks
