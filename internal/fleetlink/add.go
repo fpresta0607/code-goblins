@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/fpresta0607/code-goblins/internal/update"
 )
 
-// Build is this home's own build: the program, and what its goblins
-// version prints.
+// Build is this home's own build: the program, whose SHA-256 tells it
+// from every other build, and what its goblins version prints, which Add
+// says.
 type Build struct {
 	Path    string
 	Version string
@@ -48,6 +51,10 @@ func (b *Board) Add(ctx context.Context, text string, addition Addition) (string
 	if err != nil {
 		return "", err
 	}
+	digest, err := update.HashFile(addition.Build.Path)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(addition.SSH.KnownHosts), 0o700); err != nil {
 		return "", err
 	}
@@ -66,12 +73,12 @@ func (b *Board) Add(ctx context.Context, text string, addition Addition) (string
 	if err != nil {
 		return "", err
 	}
-	if running != addition.Build.Version {
+	if running != digest {
 		if !isWindows {
 			return "", fmt.Errorf("Install Code Goblins on %s first, as %s, the build this home runs: %s runs %s, and the board puts its build only on Windows until Code Goblins for Linux has its installer", name, addition.Build.Version, name, runningOrNone(running))
 		}
 		addition.Say(fmt.Sprintf("%s runs %s, so this home's build goes there first.", name, runningOrNone(running)))
-		if err := addition.install(ctx, address); err != nil {
+		if err := addition.install(ctx, address, digest); err != nil {
 			return "", err
 		}
 		addition.Say(fmt.Sprintf("Installed %s on %s.", addition.Build.Version, name))
@@ -111,10 +118,12 @@ func (a Addition) isWindows(ctx context.Context, address Address) (bool, error) 
 	return false, fmt.Errorf("%s runs neither Windows nor Linux, where Code Goblins works", address.Name())
 }
 
-// running reads the build of Code Goblins the machine at a runs, "" when
-// it has none its shell finds.
+// running reads the SHA-256 of the Code Goblins the machine at a runs, as
+// its goblins version --sha256 prints it, "" when its shell finds none. A
+// build from before that flag prints its version instead, which is another
+// build all the same.
 func (a Addition) running(ctx context.Context, address Address, isWindows bool) (string, error) {
-	said, err := a.SSH.Run(ctx, address, shell(isWindows, "goblins version"))
+	said, err := a.SSH.Run(ctx, address, shell(isWindows, "goblins version --sha256"))
 	var remote *RemoteError
 	if errors.As(err, &remote) {
 		return "", nil
@@ -122,10 +131,10 @@ func (a Addition) running(ctx context.Context, address Address, isWindows bool) 
 	return strings.TrimSpace(said), err
 }
 
-// install puts this home's build on the Windows machine at a through that
-// build's own install, then takes the copy away whether it installed or
-// not, and checks the machine then runs it.
-func (a Addition) install(ctx context.Context, address Address) error {
+// install puts this home's build, whose SHA-256 is digest, on the Windows
+// machine at a through that build's own install, then takes the copy away
+// whether it installed or not, and checks the machine then runs it.
+func (a Addition) install(ctx context.Context, address Address, digest string) error {
 	name := address.Name()
 	if err := a.SSH.Copy(ctx, address, a.Build.Path, stagedBuild); err != nil {
 		return fmt.Errorf("this home's build did not reach %s: %w", name, err)
@@ -141,7 +150,7 @@ func (a Addition) install(ctx context.Context, address Address) error {
 	if err != nil {
 		return err
 	}
-	if running != a.Build.Version {
+	if running != digest {
 		return fmt.Errorf("after its install %s runs %s, not %s, the build this home runs", name, runningOrNone(running), a.Build.Version)
 	}
 	return nil
@@ -157,9 +166,11 @@ func shell(isWindows bool, command string) string {
 	return "sh -lc '" + command + "'"
 }
 
-func runningOrNone(build string) string {
-	if build == "" {
+// runningOrNone says what a machine runs by the SHA-256 it gave: no Code
+// Goblins where its shell found none, and otherwise another build.
+func runningOrNone(digest string) string {
+	if digest == "" {
 		return "no Code Goblins"
 	}
-	return build
+	return "another build"
 }

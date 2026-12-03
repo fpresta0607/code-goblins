@@ -2,6 +2,8 @@ package fleetlink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +12,13 @@ import (
 	"testing"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+)
+
+// thisVersion is what this home's goblins version prints, as every source
+// build prints it, and thisProgram is the program this home runs.
+const (
+	thisVersion = "goblins dev"
+	thisProgram = "this home's goblins program"
 )
 
 // standIn is one of his machines as this PC's own OpenSSH client reaches
@@ -22,8 +31,14 @@ type standIn struct {
 	dir string
 	// system is "windows" or "linux".
 	system string
-	// build is what its goblins version prints, "" while it has none.
-	build string
+	// version is what its goblins version prints.
+	version string
+	// program is the program its Code Goblins runs, "" while it has none,
+	// whose SHA-256 its goblins version --sha256 prints.
+	program string
+	// isOlder is a build from before goblins version took --sha256, which
+	// prints its version for it.
+	isOlder bool
 	// refusal, when set, is how ssh and scp end on every call, as when
 	// its host key changed or it does not let his key in.
 	refusal *execx.Result
@@ -36,8 +51,8 @@ type standIn struct {
 	commands []string
 }
 
-func newStandIn(f *fleet, t *testing.T, system, build string) *standIn {
-	return &standIn{f: f, dir: t.TempDir(), system: system, build: build, copied: map[string][]byte{}}
+func newStandIn(f *fleet, t *testing.T, system, version, program string) *standIn {
+	return &standIn{f: f, dir: t.TempDir(), system: system, version: version, program: program, copied: map[string][]byte{}}
 }
 
 func (s *standIn) Run(ctx context.Context, req execx.Request) (execx.Result, error) {
@@ -107,15 +122,18 @@ func (s *standIn) answer(ctx context.Context, command string) execx.Result {
 	}
 	words := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(command, shell), "'"))
 	switch {
-	case slices.Equal(words, []string{"goblins", "version"}) && s.build != "":
-		return execx.Result{Stdout: []byte(s.build + "\n")}
+	case slices.Equal(words, []string{"goblins", "version", "--sha256"}) && s.program != "" && !s.isOlder:
+		sum := sha256.Sum256([]byte(s.program))
+		return execx.Result{Stdout: []byte(hex.EncodeToString(sum[:]) + "\n")}
+	case len(words) >= 2 && words[0] == "goblins" && words[1] == "version" && s.program != "":
+		return execx.Result{Stdout: []byte(s.version + "\n")}
 	case slices.Equal(words, []string{"goblins-setup.exe", "install"}) && s.copied["goblins-setup.exe"] != nil:
-		s.build = string(s.copied["goblins-setup.exe"])
+		s.version, s.program, s.isOlder = thisVersion, string(s.copied["goblins-setup.exe"]), false
 		return execx.Result{Stdout: []byte("goblins install: Code Goblins is installed\r\n")}
 	case slices.Equal(words, []string{"del", "goblins-setup.exe"}):
 		delete(s.copied, "goblins-setup.exe")
 		return execx.Result{}
-	case len(words) == 3 && words[0] == "goblins" && words[1] == "join" && s.build != "":
+	case len(words) == 3 && words[0] == "goblins" && words[1] == "join" && s.program != "":
 		paired, err := Join(ctx, s.dir, words[2], machine(deskHost), s.f.caller)
 		if err != nil {
 			return execx.Result{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}
@@ -127,23 +145,23 @@ func (s *standIn) answer(ctx context.Context, command string) execx.Result {
 
 // addDesk adds his desk to the board by its address, as goblins link add
 // does, with this home's build in a file of its own.
-func addDesk(t *testing.T, f *fleet, desk *standIn, build string) (string, []string, error) {
+func addDesk(t *testing.T, f *fleet, desk *standIn) (string, []string, error) {
 	t.Helper()
-	return addDeskAccepting(t, f, desk, build, false)
+	return addDeskAccepting(t, f, desk, false)
 }
 
 // addDeskAccepting adds his desk as addDesk does, having him accept the
 // desk's new host key when isNewHostKey.
-func addDeskAccepting(t *testing.T, f *fleet, desk *standIn, build string, isNewHostKey bool) (string, []string, error) {
+func addDeskAccepting(t *testing.T, f *fleet, desk *standIn, isNewHostKey bool) (string, []string, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "goblins.exe")
-	if err := os.WriteFile(path, []byte(build), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(thisProgram), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var said []string
 	machine, err := f.board.Add(context.Background(), "you@desk", Addition{
 		Origin:       boardOrigin,
-		Build:        Build{Path: path, Version: build},
+		Build:        Build{Path: path, Version: thisVersion},
 		SSH:          SSH{Runner: desk, Dir: "ssh-dir", KnownHosts: filepath.Join(f.board.Dir, "known_hosts")},
 		IsNewHostKey: isNewHostKey,
 		Say:          func(line string) { said = append(said, line) },
@@ -158,10 +176,10 @@ func addDeskAccepting(t *testing.T, f *fleet, desk *standIn, build string, isNew
 func TestAddingAWindowsMachinePutsThisBuildThereAndPairsItWithNoLinkToCarry(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
-	desk := newStandIn(f, t, "windows", "")
+	desk := newStandIn(f, t, "windows", "", "")
 
 	// Act
-	name, said, err := addDesk(t, f, desk, "goblins main-new")
+	name, said, err := addDesk(t, f, desk)
 
 	// Assert
 	if err != nil {
@@ -170,11 +188,14 @@ func TestAddingAWindowsMachinePutsThisBuildThereAndPairsItWithNoLinkToCarry(t *t
 	if name != "desk" {
 		t.Errorf("Add named %q, want desk", name)
 	}
-	if desk.build != "goblins main-new" {
-		t.Errorf("the desk runs %q, want this home's build", desk.build)
+	if desk.program != thisProgram {
+		t.Errorf("the desk runs %q, want this home's build", desk.program)
 	}
 	if len(desk.copied) != 0 {
 		t.Errorf("the desk keeps %v, want the copied build removed once installed", desk.copied)
+	}
+	if !slices.Contains(said, "desk runs no Code Goblins, so this home's build goes there first.") {
+		t.Errorf("Add said %q, want it to say the desk runs no Code Goblins", said)
 	}
 	if listed := f.machines(t); !slices.Equal(listed, []MachineState{{Name: "desk", State: "out_of_reach"}}) {
 		t.Errorf("the board lists %+v, want the desk paired", listed)
@@ -190,24 +211,31 @@ func TestAddingAWindowsMachinePutsThisBuildThereAndPairsItWithNoLinkToCarry(t *t
 }
 
 // A machine that runs this home's build already is paired as it is, and
-// one that runs another build gets this home's first.
+// one that runs another build gets this home's first. A build is its
+// program's own bytes, since every source build prints one version, and a
+// build from before goblins version took --sha256 is another.
 func TestAddingAMachinePutsThisBuildThereOnlyWhenItRunsAnother(t *testing.T) {
 	tests := []struct {
 		name       string
-		build      string
+		version    string
+		program    string
+		isOlder    bool
 		wantCopied bool
 	}{
-		{"this build", "goblins main-new", false},
-		{"another build", "goblins main-old", true},
+		{"this build", thisVersion, thisProgram, false, false},
+		{"another build", "goblins v1.4.0", "an older goblins program", false, true},
+		{"another build that prints this version", thisVersion, "an older goblins program", false, true},
+		{"a build from before goblins version took --sha256", thisVersion, "an older goblins program", true, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			f := newFleet(t)
-			desk := newStandIn(f, t, "windows", test.build)
+			desk := newStandIn(f, t, "windows", test.version, test.program)
+			desk.isOlder = test.isOlder
 
 			// Act
-			_, _, err := addDesk(t, f, desk, "goblins main-new")
+			_, said, err := addDesk(t, f, desk)
 
 			// Assert
 			if err != nil {
@@ -217,8 +245,11 @@ func TestAddingAMachinePutsThisBuildThereOnlyWhenItRunsAnother(t *testing.T) {
 			if isCopied != test.wantCopied {
 				t.Errorf("copied the build: %v, want %v", isCopied, test.wantCopied)
 			}
-			if desk.build != "goblins main-new" {
-				t.Errorf("the desk runs %q, want this home's build", desk.build)
+			if isSaid := slices.Contains(said, "desk runs another build, so this home's build goes there first."); isSaid != test.wantCopied {
+				t.Errorf("Add said %q, want it to say the desk runs another build: %v", said, test.wantCopied)
+			}
+			if desk.program != thisProgram {
+				t.Errorf("the desk runs %q, want this home's build", desk.program)
 			}
 			if listed := f.machines(t); len(listed) != 1 {
 				t.Errorf("the board lists %+v, want the desk paired", listed)
@@ -233,21 +264,25 @@ func TestAddingAMachinePutsThisBuildThereOnlyWhenItRunsAnother(t *testing.T) {
 func TestAddingALinuxMachinePairsOnlyOneThatRunsThisBuild(t *testing.T) {
 	tests := []struct {
 		name      string
-		build     string
+		version   string
+		program   string
+		isOlder   bool
 		wantError string
 	}{
-		{"this build", "goblins main-new", ""},
-		{"no Code Goblins", "", "Install Code Goblins on desk first"},
-		{"another build", "goblins main-old", "Install Code Goblins on desk first"},
+		{"this build", thisVersion, thisProgram, false, ""},
+		{"no Code Goblins", "", "", false, "Install Code Goblins on desk first, as goblins dev, the build this home runs: desk runs no Code Goblins"},
+		{"another build that prints this version", thisVersion, "an older goblins program", false, "Install Code Goblins on desk first, as goblins dev, the build this home runs: desk runs another build"},
+		{"a build from before goblins version took --sha256", thisVersion, "an older goblins program", true, "Install Code Goblins on desk first, as goblins dev, the build this home runs: desk runs another build"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			f := newFleet(t)
-			desk := newStandIn(f, t, "linux", test.build)
+			desk := newStandIn(f, t, "linux", test.version, test.program)
+			desk.isOlder = test.isOlder
 
 			// Act
-			_, _, err := addDesk(t, f, desk, "goblins main-new")
+			_, _, err := addDesk(t, f, desk)
 
 			// Assert
 			listed := f.machines(t)
@@ -260,8 +295,8 @@ func TestAddingALinuxMachinePairsOnlyOneThatRunsThisBuild(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), test.wantError) {
 				t.Errorf("Add: %v, want it to say %q", err, test.wantError)
 			}
-			if len(listed) != 0 || len(desk.copied) != 0 || desk.build != test.build {
-				t.Errorf("listed %+v, copied %v, build %q, want the desk left as it was", listed, desk.copied, desk.build)
+			if len(listed) != 0 || len(desk.copied) != 0 || desk.program != test.program {
+				t.Errorf("listed %+v, copied %v, program %q, want the desk left as it was", listed, desk.copied, desk.program)
 			}
 		})
 	}
@@ -285,11 +320,11 @@ func TestAddingStopsAtWhatHisSSHRefuses(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
 			f := newFleet(t)
-			desk := newStandIn(f, t, "windows", "")
+			desk := newStandIn(f, t, "windows", "", "")
 			desk.refusal = &execx.Result{ExitCode: 255, Stderr: []byte(test.stderr)}
 
 			// Act
-			_, _, err := addDesk(t, f, desk, "goblins main-new")
+			_, _, err := addDesk(t, f, desk)
 
 			// Assert
 			if err == nil || !strings.Contains(err.Error(), test.wantSay) {
@@ -314,18 +349,18 @@ func TestAddingStopsAtWhatHisSSHRefuses(t *testing.T) {
 func TestAChangedHostKeyStopsAddingUntilHeAcceptsTheNewOne(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
-	desk := newStandIn(f, t, "windows", "goblins main-new")
+	desk := newStandIn(f, t, "windows", thisVersion, thisProgram)
 	desk.hostKey = "AAAAfirst"
-	if _, _, err := addDesk(t, f, desk, "goblins main-new"); err != nil {
+	if _, _, err := addDesk(t, f, desk); err != nil {
 		t.Fatal(err)
 	}
 	desk.hostKey = "AAAAsecond"
 	desk.commands = nil
 
 	// Act
-	_, _, changedErr := addDesk(t, f, desk, "goblins main-new")
+	_, _, changedErr := addDesk(t, f, desk)
 	ranWhileChanged := len(desk.commands)
-	_, said, acceptedErr := addDeskAccepting(t, f, desk, "goblins main-new", true)
+	_, said, acceptedErr := addDeskAccepting(t, f, desk, true)
 
 	// Assert
 	if !errors.Is(changedErr, ErrHostKeyChanged) {
@@ -354,15 +389,15 @@ func TestAChangedHostKeyStopsAddingUntilHeAcceptsTheNewOne(t *testing.T) {
 func TestAFailedInstallPairsNothingAndTakesTheCopyAway(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
-	desk := newStandIn(f, t, "windows", "")
+	desk := newStandIn(f, t, "windows", "", "")
 	broken := &installFails{standIn: desk, stderr: "goblins install: the gate's install.ps1 failed: no network\r\n"}
 
 	// Act
 	path := filepath.Join(t.TempDir(), "goblins.exe")
-	if err := os.WriteFile(path, []byte("goblins main-new"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(thisProgram), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.board.Add(context.Background(), "you@desk", Addition{Origin: boardOrigin, Build: Build{Path: path, Version: "goblins main-new"}, SSH: SSH{Runner: broken, KnownHosts: filepath.Join(f.board.Dir, "known_hosts")}, Say: func(string) {}})
+	_, err := f.board.Add(context.Background(), "you@desk", Addition{Origin: boardOrigin, Build: Build{Path: path, Version: thisVersion}, SSH: SSH{Runner: broken, KnownHosts: filepath.Join(f.board.Dir, "known_hosts")}, Say: func(string) {}})
 
 	// Assert
 	if err == nil || !strings.Contains(err.Error(), "no network") {
@@ -445,7 +480,7 @@ func TestAnAddressNamesOneOfHisOwnMachinesOnHisTailnet(t *testing.T) {
 func TestSSHUsesHisOwnKeyAndPinsTheHostKeyInThisHome(t *testing.T) {
 	// Arrange
 	f := newFleet(t)
-	desk := newStandIn(f, t, "linux", "")
+	desk := newStandIn(f, t, "linux", "", "")
 	knownHosts := filepath.Join(f.board.Dir, "known hosts")
 	ssh := SSH{Runner: desk, Dir: "ssh-dir", KnownHosts: knownHosts}
 	address := Address{User: "you", Host: deskHost}

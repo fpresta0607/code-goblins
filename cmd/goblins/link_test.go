@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -224,23 +227,50 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 }
 
 // deskOverSSH stands in for his own OpenSSH client reaching his Windows
-// desk, which runs build: it answers as the desk's shell would, and runs
-// the desk's own goblins join, in the desk's home, with the link it gets.
+// desk, which runs no Code Goblins until the board puts its build there: it
+// answers as the desk's shell would, keeps the SHA-256 of what scp copies,
+// pins the desk's host key as accept-new does in the known hosts file each
+// call names, and runs the desk's own goblins join, in the desk's home,
+// with the link it gets.
 type deskOverSSH struct {
-	build    string
-	deps     commandRuntime
-	requests []execx.Request
+	host, hostKey string
+	deps          commandRuntime
+	// copied and runs are the SHA-256 of the program scp copied there and
+	// of the one its Code Goblins runs, "" while there is none.
+	copied, runs string
+	requests     []execx.Request
 }
 
 func (d *deskOverSSH) Run(_ context.Context, r execx.Request) (execx.Result, error) {
 	d.requests = append(d.requests, r)
+	if refusal := d.checkHostKey(r); refusal != nil {
+		return *refusal, nil
+	}
 	command := r.Args[len(r.Args)-1]
 	switch {
+	case strings.TrimSuffix(filepath.Base(r.Name), ".exe") == "scp":
+		file, err := os.Open(r.Args[len(r.Args)-2])
+		if err != nil {
+			return execx.Result{}, err
+		}
+		defer file.Close()
+		sum := sha256.New()
+		if _, err := io.Copy(sum, file); err != nil {
+			return execx.Result{}, err
+		}
+		d.copied = hex.EncodeToString(sum.Sum(nil))
+		return execx.Result{}, nil
 	case command == "cmd /c ver":
 		return execx.Result{Stdout: []byte("\r\nMicrosoft Windows [Version 10.0.26100.4652]\r\n")}, nil
-	case command == "cmd /c goblins version":
-		return execx.Result{Stdout: []byte(d.build + "\r\n")}, nil
-	case strings.HasPrefix(command, "cmd /c goblins join "):
+	case command == "cmd /c goblins version --sha256" && d.runs != "":
+		return execx.Result{Stdout: []byte(d.runs + "\r\n")}, nil
+	case command == "cmd /c goblins-setup.exe install" && d.copied != "":
+		d.runs = d.copied
+		return execx.Result{Stdout: []byte("goblins install: Code Goblins is installed\r\n")}, nil
+	case command == "cmd /c del goblins-setup.exe":
+		d.copied = ""
+		return execx.Result{}, nil
+	case strings.HasPrefix(command, "cmd /c goblins join ") && d.runs != "":
 		var stdout, stderr bytes.Buffer
 		exit := runWithRuntime([]string{"join", strings.TrimPrefix(command, "cmd /c goblins join ")}, &stdout, &stderr, d.deps)
 		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
@@ -248,66 +278,165 @@ func (d *deskOverSSH) Run(_ context.Context, r execx.Request) (execx.Result, err
 	return execx.Result{ExitCode: 9009, Stderr: []byte("'" + command + "' is not recognized as an internal or external command\r\n")}, nil
 }
 
+// checkHostKey pins the desk's host key in the known hosts file the call
+// names the first time, and refuses the call once another key is pinned
+// there for the desk.
+func (d *deskOverSSH) checkHostKey(r execx.Request) *execx.Result {
+	var knownHosts string
+	for _, arg := range r.Args {
+		if file, ok := strings.CutPrefix(arg, "UserKnownHostsFile="); ok {
+			knownHosts = strings.Trim(file, `"`)
+		}
+	}
+	pins, _ := os.ReadFile(knownHosts)
+	for _, line := range strings.Split(string(pins), "\n") {
+		if fields := strings.Fields(line); len(fields) == 3 && fields[0] == d.host {
+			if fields[2] == d.hostKey {
+				return nil
+			}
+			return &execx.Result{ExitCode: 255, Stderr: []byte("@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r\nHost key verification failed.\r\n")}
+		}
+	}
+	pins = append(pins, []byte(d.host+" ssh-ed25519 "+d.hostKey+"\n")...)
+	if err := os.WriteFile(knownHosts, pins, 0o600); err != nil {
+		return &execx.Result{ExitCode: 255, Stderr: []byte(err.Error())}
+	}
+	return nil
+}
+
 // The owner's word on 2026-12-03 (#3314): goblins link add pairs one of his
 // machines by the address he reaches it with over SSH, with no visit there
-// and no link to carry: the board makes the link, the desk's own goblins
-// join takes it over his SSH, and the board lists the desk. The host key it
-// pins stays in the board's own home.
+// and no link to carry: the board puts its build on the desk, makes the
+// link, the desk's own goblins join takes it over his SSH, and the board
+// lists the desk. Every call runs this PC's own OpenSSH client, Windows' own
+// on Windows, and the host key it pins stays in the board's own home, where
+// --new-host-key takes the desk's new key in place of the one pinned before.
 func TestGoblinsLinkAddPairsAMachineByItsAddressWithNoLinkToCarry(t *testing.T) {
-	// Arrange
-	asTheCEO(t)
 	const (
 		boardHost = "home.tail.example.ts.net"
 		deskHost  = "desk.tail.example.ts.net"
 		origin    = "https://" + boardHost + ":4311"
+		laptopPin = "laptop.tail.example.ts.net ssh-ed25519 AAAAlaptop\n"
+		deskPin   = deskHost + " ssh-ed25519 AAAAdesk\n"
 	)
-	board, desk := testHome(t), testHome(t)
-	address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
-	}))
-	t.Cleanup(address.Close)
-	writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
-	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
-		t.Fatal(err)
-	}
-	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
-	boardRemote := boardRemoteAccess(board, address.URL)
-	boardRemote.Commands = boardTailscale
-	tailnet := httptest.NewTLSServer(&fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self})
-	t.Cleanup(tailnet.Close)
-	transport := tailnet.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
-	}
-	transport.TLSClientConfig.ServerName = "example.com"
-	deskDeps := testCommandRuntimeForHome(desk)
-	deskDeps.tailscale, deskDeps.linkCaller = linkTailscale{host: deskHost, peer: boardHost}, &http.Client{Transport: transport, Timeout: 10 * time.Second}
-	ssh := &deskOverSSH{build: "goblins " + version, deps: deskDeps}
-	deps := testCommandRuntimeForHome(board)
-	deps.tailscale, deps.ssh = boardTailscale, ssh
-	var stdout, stderr bytes.Buffer
+	for name, c := range map[string]struct {
+		args     []string
+		pinned   string
+		wantPins string
+	}{
+		"a desk it meets first":                 {[]string{"link", "add", "you@desk"}, "", deskPin},
+		"a desk whose new host key he accepted": {[]string{"link", "add", "you@desk", "--new-host-key"}, laptopPin + deskHost + " ssh-ed25519 AAAAold\n", laptopPin + deskPin},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			board, desk := testHome(t), testHome(t)
+			address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
+			}))
+			t.Cleanup(address.Close)
+			writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
+			if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
+				t.Fatal(err)
+			}
+			knownHosts := filepath.Join(linkDir(board), "known_hosts")
+			if c.pinned != "" {
+				writeTestFile(t, knownHosts, c.pinned)
+			}
+			boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
+			boardRemote := boardRemoteAccess(board, address.URL)
+			boardRemote.Commands = boardTailscale
+			tailnet := httptest.NewTLSServer(&fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self})
+			t.Cleanup(tailnet.Close)
+			transport := tailnet.Client().Transport.(*http.Transport).Clone()
+			transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
+			}
+			transport.TLSClientConfig.ServerName = "example.com"
+			deskDeps := testCommandRuntimeForHome(desk)
+			deskDeps.tailscale, deskDeps.linkCaller = linkTailscale{host: deskHost, peer: boardHost}, &http.Client{Transport: transport, Timeout: 30 * time.Second}
+			ssh := &deskOverSSH{host: deskHost, hostKey: "AAAAdesk", deps: deskDeps}
+			deps := testCommandRuntimeForHome(board)
+			deps.tailscale, deps.ssh = boardTailscale, ssh
+			wantSSH, wantSCP := "ssh", "scp"
+			if goruntime.GOOS == "windows" {
+				openSSH := filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH")
+				wantSSH, wantSCP = filepath.Join(openSSH, "ssh"), filepath.Join(openSSH, "scp")
+			}
+			var stdout, stderr bytes.Buffer
 
-	// Act
-	exit := runWithRuntime([]string{"link", "add", "you@desk"}, &stdout, &stderr, deps)
+			// Act
+			exit := runWithRuntime(c.args, &stdout, &stderr, deps)
 
-	// Assert
-	if exit != 0 || !strings.Contains(stdout.String(), "desk works for this board now") {
-		t.Fatalf("goblins link add: exit %d, stdout %q, stderr %q; want the desk added", exit, stdout.String(), stderr.String())
+			// Assert
+			if exit != 0 || !strings.Contains(stdout.String(), "desk works for this board now") {
+				t.Fatalf("goblins link add: exit %d, stdout %q, stderr %q; want the desk added", exit, stdout.String(), stderr.String())
+			}
+			if strings.Contains(stdout.String()+stderr.String(), "join#") {
+				t.Errorf("goblins link add said %q %q, want the link kept from him", stdout.String(), stderr.String())
+			}
+			machines, err := (&fleetlink.Board{Dir: linkDir(board)}).Machines()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(machines) != 1 || machines[0].Name != "desk" {
+				t.Errorf("the board lists %+v, want the desk", machines)
+			}
+			pinned := `UserKnownHostsFile="` + filepath.ToSlash(knownHosts) + `"`
+			copies := 0
+			for _, r := range ssh.requests {
+				target := "you@" + deskHost
+				switch r.Name {
+				case wantSCP:
+					copies++
+					target += ":goblins-setup.exe"
+				case wantSSH:
+				default:
+					t.Errorf("ran %s, want %s or %s, this PC's own OpenSSH client", r.Name, wantSSH, wantSCP)
+				}
+				if !slices.Contains(r.Args, pinned) || !slices.Contains(r.Args, target) {
+					t.Errorf("%s %q, want his desk reached at its tailnet name with its host key pinned in the board's home", r.Name, r.Args)
+				}
+			}
+			if copies != 1 {
+				t.Errorf("copied this build to the desk %d times, want once", copies)
+			}
+			pins, err := os.ReadFile(knownHosts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(pins) != c.wantPins {
+				t.Errorf("known hosts = %q, want %q", pins, c.wantPins)
+			}
+		})
 	}
-	if strings.Contains(stdout.String()+stderr.String(), "join#") {
-		t.Errorf("goblins link add said %q %q, want the link kept from him", stdout.String(), stderr.String())
-	}
-	machines, err := (&fleetlink.Board{Dir: linkDir(board)}).Machines()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(machines) != 1 || machines[0].Name != "desk" {
-		t.Errorf("the board lists %+v, want the desk", machines)
-	}
-	pinned := `UserKnownHostsFile="` + filepath.ToSlash(filepath.Join(linkDir(board), "known_hosts")) + `"`
-	for _, r := range ssh.requests {
-		if !slices.Contains(r.Args, pinned) || !slices.Contains(r.Args, "you@"+deskHost) {
-			t.Errorf("ssh %q, want his desk reached at its tailnet name with its host key pinned in the board's home", r.Args)
-		}
+}
+
+// goblins link add takes the address and, after it, only --new-host-key,
+// and refuses anything else before it touches the home.
+func TestGoblinsLinkAddRefusesAnyOtherWords(t *testing.T) {
+	for name, args := range map[string][]string{
+		"no address":                  {"link", "add"},
+		"another word after it":       {"link", "add", "you@desk", "--other"},
+		"a word after --new-host-key": {"link", "add", "you@desk", "--new-host-key", "again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			h := testHome(t)
+			deps := testCommandRuntimeForHome(h)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime(args, &stdout, &stderr, deps)
+
+			// Assert
+			if exit != 2 || !strings.Contains(stderr.String(), "usage: goblins link | goblins link add <address> [--new-host-key] |") {
+				t.Errorf("%q: exit %d, stderr %q; want the usage", args, exit, stderr.String())
+			}
+			if _, err := os.Stat(h.State); !os.IsNotExist(err) {
+				t.Errorf("a refused goblins link add touched the home's state: %v", err)
+			}
+		})
 	}
 }

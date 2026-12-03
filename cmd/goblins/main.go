@@ -73,7 +73,7 @@ Run as goblins with no command, from any folder, it is the quick start: one Ente
 commands:
   help      [<command> [<subcommand>] | contract <topic>]: read only the requested embedded command or procedure contract; with no topic, list available references
   memory    retrieve [--project <name>] [--task <id>] [--topic <topic>] [--search <words> --limit <n>] [--seen <file>] [--cold] | retrieve --id <id> | sync | scope --project <name> [--ids <file>] [<id>...] | scope --fleet [--ids <file>] [<id>...] | scope --expiry <id>="<words>"... | scope --list | recall "<question>" [--project <name>] [--repo <name>] [--history] [--limit <n>] | recall --eval <file> | lesson accept <id> [--incident] [--supersedes <fact-id>] | lesson reject <id> --reason "<why>" | routes | budget [--packages <file>] | migration-plan | retention-plan --manifest <file>; exact source-backed memory and read-only recovery planning
-  version   print the goblins version
+  version   [--sha256]: print the goblins version, or the SHA-256 of this program, which tells apart builds that print one version
   serve     run the persistent native supervisor and embedded browser board on loopback
   remote    on|status|off: private phone access to the board and CEO terminal over your Tailscale account
   host      run one goblin terminal in a process of its own; goblins starts it, not you
@@ -811,8 +811,7 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 	case "hooks":
 		return runNativeSetup(args[1:], stdout, stderr, runtime)
 	case "version":
-		fmt.Fprintf(stdout, "goblins %s\n", version)
-		return 0
+		return runVersion(args[1:], stdout, stderr)
 	case "install":
 		return runInstall(args[1:], stdout, stderr, runtime)
 	case "uninstall":

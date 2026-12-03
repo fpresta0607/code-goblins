@@ -12,6 +12,7 @@ The address must name one of his own machines online on his tailnet, untagged, s
 It uses this PC's own OpenSSH client with his own key or agent and never asks for a password, so the machine must let his key in.
 The first call pins the machine's SSH host key in this home, and once the machine shows another key every call stops before anything runs there, until `--new-host-key` takes the new key he accepted.
 On a Windows machine that runs another build of Code Goblins, or none, it copies this home's build there and runs that build's install, which starts Code Goblins there at sign-in, then takes the copy away.
+It tells builds apart by the SHA-256 of the program, which `goblins version --sha256` prints there, since every source build prints one version.
 A Linux machine is added only once it runs this home's build, until Code Goblins for Linux has its installer.
 `link remove <machine>` cuts a paired machine off: the board refuses its next call.
 The board's Settings lists each paired machine under Devices, connected, with its goblins and free memory, or out of reach.
