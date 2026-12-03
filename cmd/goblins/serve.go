@@ -230,8 +230,12 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	var devDrive *supervisor.DevDrive
 	// Restart PC restarts Windows itself, so an example board never can.
 	var restartWindows func() error
+	// A quit and Restart PC stop the machine's gate daemon, which an example
+	// board leaves alone.
+	var stopGate func(context.Context) (bool, error)
 	if !*example {
 		restartWindows = supervisor.RestartWindows
+		stopGate = func(ctx context.Context) (bool, error) { return stopGateDaemon(ctx, h, execx.OSRunner{}) }
 		// The board's Dev Drive setting reads this machine; an example board
 		// shows none.
 		devDrive = boardDevDrive(h, runtime, startDetached)
@@ -248,6 +252,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		comeback = &supervisor.Comeback{
 			SignedIn:   supervisor.SignInBegan,
 			FleetEnded: fleetEnded,
+			GateDaemon: func(ctx context.Context) error { return startGateDaemon(ctx, h, execx.OSRunner{}) },
 			CEO: func(ctx context.Context) error {
 				return comebackCEO(ctx, h, runtime, "the machine restarted, its Windows sign-in ended or Code Goblins ended, which ended its terminal")
 			},
@@ -360,6 +365,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		KeyPages:       keyPages,
 		RestartWindows: restartWindows,
 		EndHeavyRuns:   supervisor.EndHeavyRuns,
+		StopGateDaemon: stopGate,
 		Fleet:          fleet,
 	})
 	if err != nil {

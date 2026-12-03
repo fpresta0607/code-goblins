@@ -295,16 +295,19 @@ It refuses a press while the pools are under the line, on a board that cannot re
 Then, in order, it:
 
 1. Tells the CEO first, with a `memory` wake keyed `restart`: what the pools hold, what happens next, and to start, resume and merge nothing and end its turn.
-2. Waits up to two minutes for a start or a change of a goblin under way to end, while nothing starts, resumes, pauses at the memory floor or comes back by itself, and the Overlord's own Starts and Resumes wait their turn.
+2. Waits up to two minutes for a start or a change of a goblin under way, or the comeback's start of the gate daemon, to end, while nothing starts, resumes, pauses at the memory floor or comes back by itself, and the Overlord's own Starts and Resumes wait their turn.
 3. Pauses every working goblin at once through `goblins pause <id> --reason restart --until <when this sign-in began>`, which has each write its handoff before its terminal stops, as every pause does, and pauses a helper with its parent.
    A goblin whose latest report is `done` with a pull request, or with the issue it closed or the report it kept in place of one, and that took no prompt since, as one the CEO steers back to work takes, waits on its merge or on nothing and is not paused, so no resume brings it back after the sign-in.
    A restart pause leaves the goblin's open gate run running, as every pause does, so which run survives the restart depends on where it was.
    A run parked at a gate decision survives the Windows restart, and the resumed goblin carries on from it.
    A run whose step was executing ends failed at the restart with its head kept: the resume names it failed, its successor keeps its spent allowances, and what a gate fixer had not committed is not kept.
 4. Reads back that each is paused for the restart. One that is not stops the restart short: Windows is not restarted, a few words under Restart PC say so for a moment and it is offered again, the CEO is told why, and the goblins already paused stay paused until the PC restarts or they are resumed.
-5. Ends every run still in the machine's heavy line, holding a turn or waiting for one, each by its process id once that process proves to be a `goblins` run, whose command ends with it in its job and whose turn goes back to the line.
-6. Waits up to three minutes for the CEO's turn to end, as Update waits for it.
-7. Tells the CEO what the restart did, then restarts Windows with `InitiateShutdown`, closing no app by force, so one with unsaved work asks him first, and starting again after he signs in each app registered to be.
+5. Asks the gate daemon to stop with `no-mistakes daemon stop --force`, for up to a minute, unless no daemon runs or a move of the gate's home holds it, and the CEO is told what came of it.
+   The daemon stops its own runs: one parked at a gate decision stays parked, and one whose step was executing ends failed, as step 3 says.
+   Left running into Windows' shutdown, it started `git` while Windows ended its agents and tests, which Windows refused with an Application Error popup for each, and it failed its runs on them (#3206).
+6. Ends every run still in the machine's heavy line, holding a turn or waiting for one, each by its process id once that process proves to be a `goblins` run, whose command ends with it in its job and whose turn goes back to the line.
+7. Waits up to three minutes for the CEO's turn to end, as Update waits for it.
+8. Tells the CEO what the restart did, then restarts Windows with `InitiateShutdown`, closing no app by force, so one with unsaved work asks him first, and starting again after he signs in each app registered to be.
 
 A test binary never restarts Windows, and every test of the sequence replaces that call with a fake.
 After he signs in, the comeback brings the CEO back, on its conversation where it can, and the scheduler resumes each goblin paused for the restart, since its pause clears in any sign-in after the one it was taken in, one at a time as memory allows and in his In progress order.
@@ -2372,6 +2375,13 @@ A goblin whose task the board shows done or merged for its session, whose latest
 A failed resume whose goblin reported from the session the resume started is finished as running before the plan reads it, so that goblin is planned.
 A home with no comeback record has no sign-in before to compare with, so its first supervisor plans nothing and only records this sign-in; a supervisor that starts again in the same sign-in, as an update restarts it, carries on with what still waits.
 Each memory reading, once a minute, takes the comeback's next step: the CEO at the first reading at or above the memory floor, then the next goblin once memory and commit both read at the next-start mark twice in a row, memory and commit less the about 1 GB its session takes still meet the floor the machine's heavy line keeps for its next test run, as for a start the scheduler makes, and a launch has room as a spawn's does (`CheckLaunch`: [admission](#the-memory-floor-and-admission) for its harness and the disk; no count of goblins), one at a time.
+The plan also starts the gate daemon, which every goblin's gate needs, once, at its first step and beside the CEO, and no goblin comes back until it ends (#3206).
+It runs `no-mistakes daemon start` with the 15-minute start budget every no-mistakes the fleet starts is given ([goblins dev-drive](commands/dev-drive.md)), and waits up to 16 minutes in all for `no-mistakes daemon status` to say the daemon answers.
+A start already under way, as no-mistakes' own task at sign-in makes one under no-mistakes' own budget, is waited on rather than started again: while it holds no-mistakes' lock, `daemon start` refuses at once, and once it ended without the daemon answering, the comeback runs `daemon start` again itself.
+Any other refusal ends the start at once, in no-mistakes' own words.
+Left to each goblin's first gate command, under no-mistakes' own start budget, on 2026-12-02 two starts were ended partway through their startup and a third was needed.
+A daemon that does not start is recorded stopped with the reason in the record's `gate_daemon`, raises a `check` wake keyed `gate-daemon`, and holds no goblin back, since the first gate command that needs the daemon starts it.
+A gate's home that a move holds is not started, since the move starts its daemon.
 While anything waits to come back nothing else starts by itself: the scheduler's queued starts, paused goblins' automatic resumes and `memory_ready` wait.
 A Start or Resume the Overlord presses on the board, or a `goblins spawn` the CEO chooses, is still allowed.
 The CEO comes back as `goblins` brings back a closed one, under `.ceo-launch.lock`, by the rule Restart the CEO keeps: on its registered conversation, and on a new one where it has none to resume, its context is past 400K tokens or its resumed terminal does not hold, with its startup dialogs answered and a first instruction that says the machine restarted or Code Goblins ended, so nobody types into it.
@@ -2394,11 +2404,12 @@ Only a board or a terminal of the Overlord's own quits, proven as AFK mode's swi
 A quit is refused by a supervisor that owns no fleet, while a quit runs already and while the PC restarts.
 
 A quit runs in this order, and first tells the CEO.
-It waits up to 2 minutes for a start or a change of a goblin under way to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
+It waits up to 2 minutes for a start or a change of a goblin under way, or the comeback's start of the gate daemon, to end, and from the moment the quit began until the supervisor ends nothing starts, resumes, pauses at the memory floor or comes back by itself, the CEO included.
 Every working goblin writes its handoff and pauses with the reason `quit` until a later supervisor runs, by the rules a pause before a restart keeps.
 A helper pauses with its parent, a goblin already paused stays as it is, and a goblin whose pull request is its latest report and that took no prompt since is left unpaused, since it waits on its merge.
+The gate daemon is asked to stop, as Restart PC asks it, so it stops its own runs before the heavy line's end under it, where a gate's Test step runs, and the quit says what came of it.
 The runs in the machine's heavy line end, and then the CEO's turn, for up to 3 minutes.
-The gate daemon and every agent and run under it end, by the pid its home records and the processes under that pid, unless a move of the gate's home holds it, or the process with that pid started after its pid file was written, so it is a program Windows gave the pid to after the daemon ended.
+A gate daemon that still runs, and every agent and run under it, end by the pid its home records and the processes under that pid, unless a move of the gate's home holds it, or the process with that pid started after its pid file was written, so it is a program Windows gave the pid to after the daemon ended.
 The daemon serves every home on the machine, so the runs another home has in it end too.
 Each WSL distribution that only the fleet's own `wsl.exe` ran in, one in the fleet's job or under a goblin's host the quit ends by its record, stops with `wsl --terminate`.
 One that a program outside Code Goblins runs in too is left running.
@@ -3509,8 +3520,9 @@ What a page asked about then stays recorded, so it is not announced once he is b
 The page holds the same line by itself: while its snapshot says AFK mode is on, a claim it could not ask for hands its alerts and its Command Center nothing, where with AFK mode off it falls back on what the browser remembers.
 A page that was not looking while he was away, such as a tab the browser put to sleep, asks about what it missed when it wakes, and gets it if AFK mode is off by then: he is back, and those items wait on him.
 [The desktop window](#the-desktop-window) is silenced the same way: what its own reading of `/api/waiting` finds it claims here before it notifies, as the page does, and it is handed nothing.
-Each cycle the supervisor records every item that waits on the Overlord as held, once in a stretch: a pending question the CEO asked him before it turned on, with the choice it recommended, an open review item or wait, a run item nobody ran, and an open credential request.
+Each cycle the supervisor records every item of this board's own that waits on the Overlord as held, once in a stretch: a pending question the CEO asked him before it turned on, with the choice it recommended, an open review item or wait, a run item nobody ran, and an open credential request.
 A goblin's question waits on the CEO, which answers it, so it is never held for him, even once the CEO has left it ten minutes and his Command Center shows it (`forOverlord`).
+A card a goblin on another machine raised is neither held nor answered by the CEO ([another machine works for this board](remote-access.md#another-machine-works-for-this-board)).
 A goblin's Scrawl page filed while it is on is such a question: `goblins notify --waiting-on overlord --lavish` records its wait as `blocked: <why> (page <link>) options: <choices>` in the goblin's status and the CEO's wake queue, and `goblins review --task --lavish` puts the same notify in the queue once for each item ID, with the item's title, and writes no status line.
 Neither publishes an item for him, and the goblin's command and what it is told back are the same whether it is on or off.
 The choices are the one question the page's `data-lavish-choices` blocks declare, the recommended one marked `(Recommended)`. A page that declares none, several, or choices a question cannot offer (more than eight, one twice, an empty one, one over 500 characters, or one holding `|` or `options:`) is asked with none, and the question still reaches the board, since the page is the question.

@@ -241,7 +241,8 @@ export function answeredLabel(question: Question): string {
     // Superseded is a replaced asker; the backend's message says which.
     case "superseded": return question.message || "Superseded. The asker was replaced.";
     case "cleared": return question.message || "Closed without an answer";
-    case "failed": return "Your answer did not reach " + (question.task ? "the goblin" : "the CEO");
+    // Another machine that did not take his answer says why.
+    case "failed": return question.machine && question.message || "Your answer did not reach " + (question.task ? "the goblin" : "the CEO");
     case "uncertain": return "Not confirmed: check " + (question.task ? "the goblin's" : "the CEO's") + " terminal";
   }
   const who = question.answered_by === "ceo" ? "The CEO" : "You";
@@ -260,9 +261,10 @@ export function answeredLabel(question: Question): string {
 const ceoReason = (question: Question) => question.answered_by === "ceo" && question.answered_option && question.answer.startsWith(question.answered_option + ". ")
   ? question.answer.slice(question.answered_option.length + 2) : "";
 
-// The line under an answer in History: the CEO's reason, or the answer his
-// change replaced.
+// The line under an answer in History: why another machine did not take his
+// change, the CEO's reason, or the answer his change replaced.
 export function answerReason(question: Question): string {
+  if (question.change_refused) return question.change_refused;
   if (question.replaced_answer) return "Changed from " + question.replaced_answer;
   const reason = ceoReason(question);
   return reason ? "Reason: " + reason : "";
@@ -345,11 +347,13 @@ export function outcomeIcon(outcome: QuestionOutcome): IconName {
 // so only delivered says it arrived. An answer action that succeeded without
 // delivery was handed to the CEO because the goblin was replaced, one of a
 // goblin's items that awaits the CEO is being handed to it, and an answer
-// whose action has aged out of the snapshot is no longer recorded.
+// whose action has aged out of the snapshot is no longer recorded. An answer
+// to an item another machine raised is that machine's to record, so it is on
+// its way until that machine says its goblin has it.
 function answerOutcome(review: Review, actions: Action[]): "delivered" | "handed" | "handing" | "pending" | "failed" | "uncertain" | "unrecorded" {
   if (review.delivered) return "delivered";
   const action = actions.find((candidate) => candidate.id === review.answer_id);
-  if (!action) return "unrecorded";
+  if (!action) return review.machine ? "pending" : "unrecorded";
   if (action.status === "succeeded") return "handed";
   if (action.status === "failed" || action.status === "uncertain") return action.status;
   return review.task && action.awaiting === "the CEO" ? "handing" : "pending";
