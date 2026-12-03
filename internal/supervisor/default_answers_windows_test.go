@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/afk"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -233,6 +234,9 @@ func TestAQuestionThatMustWaitForTheCEOIsNeverTakenByDefault(t *testing.T) {
 		{"it merges", "blocked: Land the branch now? options: Merge it (Recommended) | Hold it", noRun},
 		{"it names an SSH key", "blocked: Which SSH key should the import use? options: The new one (Recommended) | The old one", noRun},
 		{"it names a signing key", "blocked: Use the existing signing key or generate a new one? options: Reuse the signing key (Recommended) | Generate one", noRun},
+		{"it force-pushes", "blocked: Send the rebased branch up? options: Force-push it (Recommended) | Leave it", noRun},
+		{"it deletes something", "blocked: Clear out the old fixtures folder? options: Delete it (Recommended) | Keep it", noRun},
+		{"it rewrites history", "blocked: Start the branch over? options: Reset it to its first commit (Recommended) | Keep it", noRun},
 		{"its gate run is parked on an error finding", storeQuestion, parkedOn("awaiting_approval", `{"findings":[{"id":"r1","severity":"error","category":"style","description":"x"}]}`)},
 		{"its gate run is parked on a correctness finding", storeQuestion, parkedOn("fix_review", `{"findings":[{"id":"r1","severity":"warning","category":"correctness","description":"x"}]}`)},
 		{"its gate run failed a step", storeQuestion, parkedOn("failed", "")},
@@ -280,6 +284,27 @@ func TestAQuestionThatCanNoLongerBeAnsweredIsPassedOverWithoutAnError(t *testing
 				t.Fatal(err)
 			}
 		}},
+		// His choice stays his even when its delivery failed: the CEO, not
+		// the supervisor, decides what replaces it.
+		{"the Overlord's answer failed", func(t *testing.T, s *Service, _ home.Home) {
+			q := s.Store.Snapshot().Questions[0]
+			if _, err := s.Store.Queue(Action{ID: "his-answer", Kind: "goblin_answer", Generation: q.Identity, QuestionID: q.ID, Text: "Postgres", AnswerKind: "option"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Store.ProcessOne(t.Context(), func(context.Context, Action) (Evaluation, error) {
+				return Evaluation{}, fmt.Errorf("the goblin's terminal is gone: %w", ErrNotSent)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if q := s.Store.Snapshot().Questions[0]; q.Status != "failed" {
+				t.Fatalf("board question = %+v, want his answer failed", q)
+			}
+		}},
+		{"its goblin reported again since it asked", func(t *testing.T, _ *Service, h home.Home) {
+			if _, err := wake.Append(h.State, "notify", "task-1", "working: settled on SQLite myself"); err != nil {
+				t.Fatal(err)
+			}
+		}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -301,6 +326,116 @@ func TestAQuestionThatCanNoLongerBeAnsweredIsPassedOverWithoutAnError(t *testing
 				t.Errorf("the CEO was told %+v, want nothing", told)
 			}
 		})
+	}
+}
+
+// A gate run parked on a defect on one of the task's extra worktrees holds
+// its question for the CEO as one on its own worktree does.
+func TestAQuestionWhoseExtraWorktreesRunIsParkedOnADefectWaitsForTheCEO(t *testing.T) {
+	// Arrange
+	s, h, record, goblin, _ := askingGoblin(t, storeQuestion, branchGate{runs: map[string]pipeline.Progress{"feat/extra": parkedOn("fix_review", `{"findings":[{"id":"r1","severity":"warning","category":"correctness","description":"x"}]}`).progress}})
+	extra := t.TempDir()
+	repository := exec.Command("git", "init", "-q", "-b", "feat/extra")
+	repository.Dir = extra
+	if out, err := repository.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	meta, err := state.ReadTaskMeta(h.State, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta.Extras = append(meta.Extras, extra)
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	readAfter(t, s, record, 10, 60)
+
+	// Assert
+	assertUntouched(t, s, h, record, goblin)
+}
+
+// A default answer whose delivery fails is never tried again, since some of
+// it may have been typed: the CEO is told once why, and the question waits
+// for the CEO.
+func TestADefaultAnswerThatFailsIsNeverTriedAgain(t *testing.T) {
+	// Arrange
+	s, h, record, goblin, _ := askingGoblin(t, storeQuestion, noRun)
+	goblin.drawsDraft(t, "claude", "half a thought")
+	failedWakes := func() []wake.Record {
+		var told []wake.Record
+		for _, queued := range fleetWakeRecords(t, h, "check") {
+			if strings.HasPrefix(queued.Detail, "default_answer_failed: ") {
+				told = append(told, queued)
+			}
+		}
+		return told
+	}
+
+	// Act
+	minute := 10
+	for deadline := time.Now().Add(3 * time.Minute); len(failedWakes()) == 0; minute++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("no failed default answer was told by minute %d", minute)
+		}
+		_ = s.checkFleet(t.Context(), record.Time.Add(time.Duration(minute)*time.Minute))
+	}
+	readAfter(t, s, record, minute, minute+1)
+
+	// Assert
+	want := fmt.Sprintf("goblins answer notify-task-1-%d --option", record.Seq)
+	if told := failedWakes(); len(told) != 1 || !strings.Contains(told[0].Detail, want) {
+		t.Errorf("the CEO was told %+v, want one wake saying it failed, with %q", told, want)
+	}
+	if typed := goblin.lines(t); len(typed) != 0 {
+		t.Errorf("the goblin was typed %q, want nothing", typed)
+	}
+	if got := questionRecord(t, h, record); got.Answered != "" {
+		t.Errorf("notify = %+v, want it left to the CEO", got)
+	}
+}
+
+// The CEO's change of a default answer still on its way to a goblin in a turn
+// is refused with nothing typed, so two deliveries never race for one
+// question.
+func TestTheCEOsChangeWaitsForTheDefaultAnswerToLand(t *testing.T) {
+	// Arrange
+	s, _, record, goblin, connection := askingGoblin(t, storeQuestion, noRun)
+	goblin.startTurn(t)
+	readUntilTaken(t, s, record, 10)
+	goblin.waitForLines(t, 1)
+	if q := s.Store.Snapshot().Questions[0]; q.Status != "running" {
+		t.Fatalf("board question = %+v, want the default answer on its way", q)
+	}
+
+	// Act
+	_, _, err := connection.AnswerGoblin(t.Context(), fmt.Sprintf("notify-task-1-%d", record.Seq), "postgres", "")
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "still on its way") {
+		t.Errorf("AnswerGoblin = %v, want the change refused until the default answer lands", err)
+	}
+	if typed := goblin.lines(t); len(typed) != 1 {
+		t.Errorf("the goblin was typed %q, want only the default answer", typed)
+	}
+}
+
+// An answer taken by default while the Overlord is away is the supervisor's,
+// so the board never marks it as the CEO's answer given while he was away.
+func TestADefaultAnswerWhileTheOverlordIsAwayIsNotMarkedAway(t *testing.T) {
+	// Arrange
+	s, h, record, _, _ := askingGoblin(t, storeQuestion, noRun)
+	if _, _, err := afk.TurnOn(h.State, "the board", nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	readUntilTaken(t, s, record, 10)
+
+	// Assert
+	if q := s.Store.Snapshot().Questions[0]; !q.AnsweredByDefault || q.AnsweredAway {
+		t.Errorf("board question = %+v, want it taken by default and not marked away", q)
 	}
 }
 
