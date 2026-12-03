@@ -95,6 +95,9 @@ var boardReads = []struct {
 	{"missing ref", func(string, string) []string {
 		return []string{"rev-parse", "--verify", "--quiet", "refs/remotes/origin/master"}
 	}},
+	{"pushed ref", func(string, string) []string {
+		return []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/main"}
+	}},
 	{"refs", func(string, string) []string {
 		return []string{"for-each-ref", "--format=%(HEAD)%09%(refname)%09%(objectname)", "refs/heads", "refs/remotes"}
 	}},
@@ -190,6 +193,23 @@ func TestAChangeToARepositoryIsSeenOnTheNextRead(t *testing.T) {
 			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD~1")
 			git(t, dir, "pack-refs", "--all")
 		}},
+		{"pushed ref moved", []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/main"}, func(t *testing.T, dir string) {
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+		}},
+		{"pushed ref packed and moved", []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/main"}, func(t *testing.T, dir string) {
+			git(t, dir, "pack-refs", "--all")
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+			git(t, dir, "pack-refs", "--all")
+		}},
+		{"branch pushed", []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/fix/other"}, func(t *testing.T, dir string) {
+			git(t, dir, "update-ref", "refs/remotes/origin/fix/other", "HEAD")
+		}},
+		{"ref git reads in a missing ref's place", []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/fix/other"}, func(t *testing.T, dir string) {
+			git(t, dir, "update-ref", "refs/heads/refs/remotes/origin/fix/other", "HEAD")
+		}},
+		{"symbolic ref's target moved", []string{"rev-parse", "--verify", "-q", "refs/remotes/origin/HEAD"}, func(t *testing.T, dir string) {
+			git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+		}},
 		{"origin's HEAD moved", []string{"symbolic-ref", "--short", "refs/remotes/origin/HEAD"}, func(t *testing.T, dir string) {
 			git(t, dir, "update-ref", "refs/remotes/origin/trunk", "HEAD")
 			git(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
@@ -253,6 +273,44 @@ func TestAChangeToARepositoryIsSeenOnTheNextRead(t *testing.T) {
 			}
 			if bytes.Equal(before.Stdout, after.Stdout) && before.ExitCode == after.ExitCode {
 				t.Fatalf("the change left git's answer %q (exit %d) as it was, so it proves nothing", after.Stdout, after.ExitCode)
+			}
+		})
+	}
+}
+
+// A read of one ref named in full is checked against the files git reads
+// for that name alone, so a ref the fleet moves elsewhere in the repository
+// starts no git: checking every ref walked each loose ref of a busy
+// repository, which took 11 to 18 seconds on a system drive slow to open
+// files (#3217).
+func TestAReadOfOneRefStartsNoGitWhenAnotherRefChanges(t *testing.T) {
+	for _, ref := range []string{"refs/remotes/origin/main", "refs/remotes/origin/fix/unpushed"} {
+		t.Run(ref, func(t *testing.T) {
+			// Arrange
+			dir := newRepository(t)
+			runner := &counter{next: execx.OSRunner{}}
+			read := Runner{Cache: settledCache(), Next: runner}
+			request := execx.Request{Dir: dir, Name: "git", Args: []string{"rev-parse", "--verify", "-q", ref}}
+			first, err := read.Run(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := runner.starts
+			git(t, dir, "update-ref", "refs/remotes/origin/fix/another-goblin", "HEAD~1")
+			git(t, dir, "branch", "fix/mine")
+
+			// Act
+			again, err := read.Run(context.Background(), request)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if runner.starts != before {
+				t.Fatalf("a change to other refs started git %d more times", runner.starts-before)
+			}
+			if !bytes.Equal(again.Stdout, first.Stdout) || again.ExitCode != first.ExitCode {
+				t.Fatalf("the kept answer is %q (exit %d), git answered %q (exit %d)", again.Stdout, again.ExitCode, first.Stdout, first.ExitCode)
 			}
 		})
 	}

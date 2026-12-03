@@ -1946,6 +1946,27 @@ func runOutput(ctx context.Context, runner execx.Runner, dir, name string, args 
 	return strings.TrimSpace(string(result.Stdout)), nil
 }
 
+// runQuery is runOutput for a git query whose exit code 1 with nothing on
+// stderr answers none, as symbolic-ref -q does for a detached HEAD and
+// rev-parse --verify -q for a ref that does not exist: that answer is empty
+// output and no error.
+func runQuery(ctx context.Context, runner execx.Runner, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, ghCallTimeout)
+	defer cancel()
+	result, err := runner.Run(ctx, execx.Request{Dir: dir, Name: "git", Args: args})
+	if err != nil {
+		return "", redactedError(err)
+	}
+	stderr := strings.TrimSpace(string(result.Stderr))
+	switch {
+	case result.ExitCode == 1 && stderr == "":
+		return "", nil
+	case result.ExitCode != 0:
+		return "", fmt.Errorf("git %s exited %d: %s", args[0], result.ExitCode, bounded(redact(stderr), 300))
+	}
+	return strings.TrimSpace(string(result.Stdout)), nil
+}
+
 // redactedError is err with every credential its text names redacted, or err
 // itself, which keeps what it wraps, when its text names none.
 func redactedError(err error) error {

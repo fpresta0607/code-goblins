@@ -7,6 +7,7 @@ import { startState } from "./firstRunStart";
 import { object, parseSetup, type DevDriveView, type SignIn } from "./types";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { linkedText } from "./messageText";
+import { LoadingLine } from "./loading-line";
 
 const AGENT_ICONS: Record<string, IconName> = { claude: "claude", codex: "codex", pi: "pi" };
 // What the page says of an installed agent's sign-in, as its own status
@@ -46,7 +47,7 @@ export function FirstRun({ instance, devDrive, onStarting, onStarted, onBoard }:
   useEffect(() => { if (problem) showFolderFeedback(problem); }, [problem, showFolderFeedback]);
   const folder = typed ?? setup.data?.projects_root ?? "";
   if (setup.error) return <section className="first-run"><button onClick={setup.reload}><Icon name="refresh" />Try again</button></section>;
-  if (!setup.data) return <section className="first-run"><p className="loading" role="status">Reading this machine…</p></section>;
+  if (!setup.data) return <section className="first-run"><LoadingLine text="Reading this machine" isCentered /></section>;
   const data = setup.data;
   if (data.ceo_runs) return <section className="first-run" aria-labelledby="first-run-title">
     <header className="first-run-head"><Avatar persona="ceo" /><div><h2 id="first-run-title">The CEO is running</h2><p className="muted">Open its terminal to talk to it.</p></div></header>

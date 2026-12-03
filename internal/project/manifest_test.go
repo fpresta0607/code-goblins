@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -231,6 +232,38 @@ func TestManifestReadsALoneRidersWaitWithinItsBounds(t *testing.T) {
 			}
 			if !c.isRefused && m.Trains.LoneRiderWaitMinutes != c.wait {
 				t.Fatalf("LoneRiderWaitMinutes = %d, want %d", m.Trains.LoneRiderWaitMinutes, c.wait)
+			}
+		})
+	}
+}
+
+func TestManifestReadsRiskPathsByRuleAndRefusesOnesNoRuleCanMatch(t *testing.T) {
+	cases := map[string]struct {
+		text      string
+		want      map[string][]string
+		isRefused bool
+	}{
+		"left out":           {text: `{"project":"p"}`},
+		"paths by rule":      {text: `{"project":"p","risk_paths":{"production":["services/api/","*.tf"],"schema":["/db/"]}}`, want: map[string][]string{"production": {"services/api/", "*.tf"}, "schema": {"/db/"}}},
+		"a blank rule name":  {text: `{"project":"p","risk_paths":{" ":["db/"]}}`, isRefused: true},
+		"a spaced rule name": {text: `{"project":"p","risk_paths":{"data store":["db/"]}}`, isRefused: true},
+		"a rule of no paths": {text: `{"project":"p","risk_paths":{"production":[]}}`, isRefused: true},
+		"a blank path":       {text: `{"project":"p","risk_paths":{"production":[" "]}}`, isRefused: true},
+		"a malformed path":   {text: `{"project":"p","risk_paths":{"production":["deploy/[a-"]}}`, isRefused: true},
+		"a path with **":     {text: `{"project":"p","risk_paths":{"production":["**/k8s/"]}}`, isRefused: true},
+		"a path with a \\":   {text: `{"project":"p","risk_paths":{"production":["services\\api"]}}`, isRefused: true},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Act
+			m, err := loadText(t, c.text)
+
+			// Assert
+			if (err != nil) != c.isRefused {
+				t.Fatalf("error = %v, want refused %v", err, c.isRefused)
+			}
+			if !c.isRefused && !reflect.DeepEqual(m.RiskPaths, c.want) {
+				t.Fatalf("risk_paths = %v, want %v", m.RiskPaths, c.want)
 			}
 		})
 	}

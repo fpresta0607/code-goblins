@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diskBlock, diskScale, diskState, freeGigabytes, freeShare, gpuFree, gpuMarks, holdersLine, isPastPoolLine, memoryBlock, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
+import { diskBlock, diskMarks, diskScale, diskState, freeGigabytes, freeShare, gpuFree, gpuMarks, holdersLine, isPastPoolLine, memoryBlock, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
 import { nodeStatus } from "./workflow.ts";
 import { parseSnapshot, type Disk, type Gpu, type Memory, type Processors, type Snapshot, type Task } from "./types.ts";
 
@@ -66,17 +66,32 @@ test("the board keeps nothing of what the scheduler said", () => {
   assert.equal("scheduling" in snapshot, false);
 });
 
-test("the memory bar spans twice the start mark, so the floor and start marks sit apart and a full bar means the next task starts", () => {
-  assert.deepEqual(meterScale(memory(4.5)), { fill: 45, floor: 40, next: 50 }, "the 4 GB floor and 5 GB next mark span a 10 GB bar");
-  assert.deepEqual(meterScale(memory(20)), { fill: 100, floor: 40, next: 50 }, "memory well past the mark fills the bar");
-  assert.deepEqual(meterScale(memory(0)), { fill: 0, floor: 40, next: 50 });
-  assert.deepEqual(meterScale({ ...memory(2), total: 5 * GB }), { fill: 40, floor: 80, next: 100 }, "a machine with less memory than that spans its own");
+// The Overlord, 2026-12-03: "memory free meters not accurate as far as dial
+// visual compared to total ... 3.8 is literally a full bar all pill should be
+// scaleld visually absed on range of resoruce".
+test("the memory bar spans the machine's memory, so its fill is the share free", () => {
+  for (const [available, fill] of [[0, 0], [3.8, 11.875], [16, 50], [32, 100]] as const) {
+    // Act
+    const scale = meterScale(memory(available, 48));
+
+    // Assert
+    assert.deepEqual(scale, { fill, floor: 12.5, next: 15.625 }, `${available} GB free of 32 GB`);
+  }
+});
+
+test("the memory bar of a machine that did not report its memory shows no fill and says why", () => {
+  // Arrange
+  const unread = { ...memory(3.8), total: 0, commit_available: 0, commit_limit: 0 };
+
+  // Act and assert
+  assert.equal(meterScale(unread), null);
+  assert.equal(memoryMarks(unread), "Total memory was not read, so the bar shows no fill.");
 });
 
 test("commit the machine does not report is unknown, not zero, so the meter shows memory", () => {
   const unreported = { ...memory(7.5), commit_available: 0, commit_limit: 0 };
   assert.deepEqual(tighter(unreported), { isCommit: false, free: 7.5 * GB, total: 32 * GB });
-  assert.deepEqual(meterScale(unreported), { fill: 75, floor: 40, next: 50 });
+  assert.deepEqual(meterScale(unreported), { fill: 23.4375, floor: 12.5, next: 15.625 });
   assert.deepEqual(meterState(unreported), { tone: "ready", text: "Enough memory for the next task" });
   assert.equal(memoryBlock(unreported), "");
   assert.equal(tighter(memory(7.5, 0)).isCommit, true, "commit that is reported and used up is still the tighter");
@@ -150,8 +165,9 @@ test("the meter shows commit instead of memory only while commit is the tighter"
   assert.deepEqual(tighter(memory(5, 5)), { isCommit: false, free: 5 * GB, total: 32 * GB }, "a tie shows memory, as the meter always has");
   assert.deepEqual(meterState(memory(16, 3.5)), { tone: "under", text: "Under the 4 GB floor: nothing starts until commit frees." });
   assert.equal(meterState(memory(16, 4.5)).tone, "waiting");
-  assert.deepEqual(meterScale(memory(16, 4.5)), { fill: 45, floor: 40, next: 50 });
-  assert.deepEqual(meterScale({ ...memory(16, 2), commit_limit: 5 * GB }), { fill: 40, floor: 80, next: 100 }, "a commit limit under the bar's span spans its own");
+  for (const [commit, fill] of [[0, 0], [24, 50], [48, 100]] as const) {
+    assert.deepEqual(meterScale({ ...memory(60, commit), total: 64 * GB }), { fill, floor: 4 / 48 * 100, next: 5 / 48 * 100 }, `commit is shown on a bar that spans the commit limit, at ${commit} GB free of 48 GB`);
+  }
 });
 
 test("the next task names commit when it is the one short, and clears once both reach 5 GB", () => {
@@ -189,7 +205,7 @@ test("the kernel's pools are past their line once both together reach it", () =>
   assert.equal(isPastPoolLine(null), false, "no reading is never past the line");
 });
 
-test("the pools' bar puts the line at its middle and its tip names each pool and the tags that grew", () => {
+test("the pools' bar spans the machine's memory and its tip names each pool and the tags that grew", () => {
   // Arrange
   const pools = { ...memory(7), paged_pool: 7.61 * GB, nonpaged_pool: 3.35 * GB, pool_growth: [{ tag: "Toke", pool: "paged", grown: 3.2 * GB, holds: 3.5 * GB }, { tag: "Mdl ", pool: "nonpaged", grown: 40 * 2 ** 20, holds: 60 * 2 ** 20 }] };
 
@@ -197,11 +213,22 @@ test("the pools' bar puts the line at its middle and its tip names each pool and
   const scale = poolScale(pools), tip = poolMarks(pools);
 
   // Assert
-  assert.deepEqual(scale, { fill: 73.06666666666666, line: 50 });
-  assert.equal(poolScale({ ...pools, paged_pool: 30 * GB }).fill, 100, "pools far past the line fill the bar");
+  assert.deepEqual(scale, { fill: 10.96 / 32 * 100, line: 7.5 / 32 * 100 });
+  for (const [held, fill] of [[0, 0], [16, 50], [32, 100], [40, 100]] as const) {
+    assert.equal(poolScale({ ...pools, paged_pool: held * GB, nonpaged_pool: 0 })?.fill, fill, `pools holding ${held} GB of 32 GB`);
+  }
   assert.equal(tip, "Paged 7.6 GB, nonpaged 3.4 GB. Red mark: 7.5 GB, past which free memory cannot hold the fleet and the CEO's panel offers Restart PC. Grew most since sign-in: Toke 3.2 GB paged, Mdl 40 MB nonpaged.");
   assert.equal(poolState(pools).text, "Windows holds 11.0 GB of memory for itself, past the 7.5 GB line: Restart PC in the CEO's panel frees it.");
   assert.doesNotMatch(poolMarks(memory(7)), /Grew most/, "nothing grew, nothing named");
+});
+
+test("the pools' bar of a machine that did not report its memory shows no fill and says why", () => {
+  // Arrange
+  const unread = { ...memory(7), total: 0, paged_pool: 7.61 * GB, nonpaged_pool: 3.35 * GB };
+
+  // Act and assert
+  assert.equal(poolScale(unread), null);
+  assert.equal(poolMarks(unread), "Total memory was not read, so the bar shows no fill. Paged 7.6 GB, nonpaged 3.4 GB.");
 });
 
 test("the snapshot's memory carries commit, the kernel pools and the apps holding the most commit", () => {
@@ -381,10 +408,20 @@ test("the disk meter says when no goblin starts and when the CEO is woken", () =
   assert.deepEqual(diskState(disk(9.9)), { tone: "under", text: "Under the 10 GB mark: the CEO is woken, and nothing starts until disk frees." });
 });
 
-test("the disk bar spans twice the floor, with the mark and the floor inside it", () => {
-  assert.deepEqual(diskScale(disk(12)), { fill: 40, wake: 10 / 30 * 100, floor: 50 });
-  assert.deepEqual(diskScale(disk(400)), { fill: 100, wake: 10 / 30 * 100, floor: 50 });
-  assert.deepEqual(diskScale({ ...disk(5), total: 20 * GB }), { fill: 25, wake: 50, floor: 75 }, "a drive smaller than that spans its own size");
+test("the disk bar spans the whole drive, so its fill is the share free", () => {
+  for (const [free, fill] of [[0, 0], [450, 50], [900, 100]] as const) {
+    assert.deepEqual(diskScale(disk(free)), { fill, wake: 10 / 900 * 100, floor: 15 / 900 * 100 }, `${free} GB free of 900 GB`);
+  }
+  assert.deepEqual(diskScale({ ...disk(5), total: 20 * GB }), { fill: 25, wake: 50, floor: 75 });
+});
+
+test("the disk bar of a drive whose size was not read shows no fill and says why", () => {
+  // Arrange
+  const unread = { ...disk(12), total: 0 };
+
+  // Act and assert
+  assert.equal(diskScale(unread), null);
+  assert.equal(diskMarks(unread), "The drive's size was not read, so the bar shows no fill.");
 });
 
 test("a start under the disk floor names the floor and the free disk", () => {
@@ -418,8 +455,9 @@ test("a free share reads rounded down, and the CPU bar holds its mark", () => {
   assert.equal(freeShare(0.2499), "24%", "a share just under the mark never reads as the mark");
   assert.equal(freeShare(1), "100%");
   assert.equal(freeShare(-0.1), "0%");
-  assert.deepEqual(processorScale(processors(0.55)), { fill: 55, next: 25 });
-  assert.deepEqual(processorScale(processors(1.2)), { fill: 100, next: 25 });
+  for (const [free, fill] of [[0, 0], [0.55, 55], [1, 100], [1.2, 100]] as const) {
+    assert.deepEqual(processorScale(processors(free)), { fill, next: 25 }, `${free} of the cores free`);
+  }
 });
 
 test("the CPU bar's tip names the cores by kind, who uses them most and the mark", () => {
@@ -434,7 +472,9 @@ test("the GPU meter shows how free the busiest adapter is, and its tip names eac
   assert.equal(freeShare(gpuFree(adapters)), "29%");
   assert.equal(gpuMarks(adapters), "Intel(R) Graphics 71% busy, most by siqshift-desktop. NVIDIA GeForce RTX 5060 Laptop GPU idle.");
   assert.equal(gpuMarks({ adapters: [{ name: "Intel(R) Graphics", busy: 0.12, busiest: "" }] }), "Intel(R) Graphics 12% busy.");
-  assert.equal(freeShare(gpuFree({ adapters: [{ name: "Intel(R) Graphics", busy: 0, busiest: "" }] })), "100%");
+  for (const [busy, shown] of [[1, "0%"], [0.5, "50%"], [0, "100%"]] as const) {
+    assert.equal(freeShare(gpuFree({ adapters: [{ name: "Intel(R) Graphics", busy, busiest: "" }] })), shown, `an adapter ${busy * 100}% busy`);
+  }
 });
 
 test("a snapshot carries the processors and the graphics adapters, and neither when the board cannot read them", () => {

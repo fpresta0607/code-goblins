@@ -8,6 +8,7 @@
 .screen-hand-back input { min-width: 0; }
 .screen-status { margin: 0; color: var(--muted); font-size: .9375rem; }
 .screen-status:empty { display: none; }
+.loading-line.screen-status { padding: 0; }
 .screen-stage { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--hero-surface); overflow: hidden; }
 /* Out of flow and centred, the canvas fits the stage whole, at the frame's
    own shape, whatever the stage's size. */

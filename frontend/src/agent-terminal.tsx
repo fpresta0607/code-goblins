@@ -6,6 +6,7 @@ import { object, strings, type Task, type TreeNode } from "./types"
 import { babyName } from "./fleet-tree"
 import { Icon } from "./Icon"
 import { Notice } from "./notice"
+import { LoadingLine } from "./loading-line"
 import { terminalDocument } from "./terminalDocument"
 import { FALLBACK_FONT, LINE_HEIGHT, PADDING, THEME } from "./terminalView"
 import { followFontSize, panelFit, storedFontSize } from "./terminalStream"
@@ -246,7 +247,7 @@ export function AgentTerminal({ task, child, visible }: { task: Task; child: Tre
       {phase === "connecting" && hasOutput && <Notice tone="warning" className="terminal-corner">Reconnecting</Notice>}
       {isReadingAbove && <button type="button" className="icon-button raised terminal-jump" aria-label="Jump to bottom" onClick={() => jump.current()}><Icon name="arrow-down" /></button>}
     </div>
-    {phase === "connecting" && !hasOutput && <p className="terminal-connecting" role="status"><span className="terminal-spinner" aria-hidden="true" />Connecting to the terminal</p>}
+    {phase === "connecting" && !hasOutput && <LoadingLine text="Connecting to the terminal" className="terminal-connecting" />}
     {phase === "live" && isEmpty && <Notice>No output yet</Notice>}
     {phase === "closed" && (hasOutput ? closed : <div className="terminal-cover">{closed}</div>)}
   </section>

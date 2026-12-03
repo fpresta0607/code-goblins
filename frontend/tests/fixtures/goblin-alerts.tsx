@@ -35,7 +35,7 @@ function Page() {
   const [snapshot, setSnapshot] = useState(quiet);
   const [focus, setFocus] = useState<CommandFocus | null>(null);
   useEffect(() => { const timer = setTimeout(() => setSnapshot(later), 50); return () => clearTimeout(timer); }, []);
-  const terminal = (source: HTMLElement) => setSaid("opened the CEO's terminal from its " + (source.className.includes("portrait") ? "portrait" : "icon"));
+  const terminal = () => setSaid("opened the CEO's terminal from its icon");
   const center = () => { setSaid("opened the Command Center"); setFocus({ key: "", at: Date.now() }); };
   return <main style={{ display: "grid", alignContent: "start", gap: 28, minHeight: "100vh", boxSizing: "border-box", padding: 24, background: "linear-gradient(#07101565, #07101565), url('/assets/goblin-workshop.webp') right bottom / cover" }}>
     <div className="canvas-region">
