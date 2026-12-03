@@ -101,8 +101,6 @@ func runRoute(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		fmt.Fprintln(stderr, e)
 		return 1
 	}
-	a := routing.Classify(brief)
-	a.Attempts = *attempts
 	// Resolved the way a spawn resolves it, or the dry run would read a
 	// different manifest than the dispatch it previews.
 	checkout, e := runtime.resolveProject(*project)
@@ -115,6 +113,8 @@ func runRoute(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		fmt.Fprintln(stderr, e)
 		return 1
 	}
+	a, classBy := classifyBrief(h, inputs.Decide, "", brief)
+	a.Attempts = *attempts
 	report, skipped := readQuota(runtime)
 	settings, e := fleetconfig.Read(h.Root)
 	if e != nil {
@@ -145,7 +145,7 @@ func runRoute(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		}
 		roles = append(roles, entry)
 	}
-	out := map[string]any{"task_class": a.Class, "risk": a.Risk, "lane": choice.ExecutionLane, "wanted": choice.Wanted, "roles": roles, "source": inputs.Table.Source}
+	out := map[string]any{"task_class": a.Class, "class_by": classBy, "risk": a.Risk, "lane": choice.ExecutionLane, "wanted": choice.Wanted, "roles": roles, "source": inputs.Table.Source}
 	if skipped != "" {
 		out["quota"] = "check skipped (" + skipped + ")"
 	} else {

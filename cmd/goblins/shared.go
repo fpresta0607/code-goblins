@@ -115,10 +115,8 @@ func sharedProbes(isExample bool, commands execx.Runner) *supervisor.SharedProbe
 			if err != nil {
 				return false
 			}
-			// daemon status only reads, and says "daemon not running" with a
-			// clean exit when the daemon gave no answer, so its words count.
-			result, err := commands.Run(ctx, execx.Request{Env: pipeline.NativeEnv(root), Name: "no-mistakes", Args: []string{"daemon", "status"}})
-			return err == nil && result.ExitCode == 0 && strings.Contains(string(result.Stdout), "daemon running")
+			isAnswering, err := gateDaemon{commands: commands}.Answers(ctx, root)
+			return err == nil && isAnswering
 		},
 		Line:   supervisor.MachineSharedLine,
 		Docker: services.CLI{Commands: commands}.EngineRunning,
