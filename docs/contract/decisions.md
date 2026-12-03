@@ -2,7 +2,7 @@
 
 - Plain chat is the default.
   A yes-or-no decision, a status answer, or a single recommendation goes in the conversation, never in an artifact.
-- When several options, trade-offs, a structured report, a plan, or a comparison need the Supreme Overlord's eyes, load the `lavish` skill (`~/.agents/skills/lavish/`), write the page, and publish it with `goblins review --id <stable-id> --title "<what to look at>" --lavish <html-file>`: the supervisor polls the page and his feedback reaches you as a `review` wake, so you never hold your turn on `lavish-axi poll`.
+- When options, a report, a plan or an architecture or flow review need the Supreme Overlord's eyes, write a brief page by the `lavish` skill (`~/.agents/skills/lavish/`) with a figure drawn from the code where parts connect, and publish it with `goblins review --id <stable-id> --title "<what to look at>" --lavish <html-file>`: his feedback arrives as a `review` wake, so never run `lavish-axi poll`.
 - `lavish-axi` is presentation-only.
   Only pages named by their files (`goblins notify --lavish` and `goblins review --lavish <html-file>`), pages found by their Scrawl links in lavish-axi's state (`goblins review --lavish <link>` and `goblins present --kind review --watch`), and the supervisor's polls of them use it, so when it is missing, below its floor, or not the Code Goblins build (the upstream package) you say visual review is unavailable once, deliver the same content as text, and keep working; a page wait or a page review is refused and asks in text instead.
   Nothing else waits on it.

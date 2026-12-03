@@ -705,6 +705,7 @@ func TestNotifyInstructionTellsAPageThatAsksHimToPickToDeclareItsChoices(t *test
 
 	// Assert
 	for _, want := range []string{
+		"Write the page by the lavish skill: brief, with a figure drawn from the code for architecture or a flow",
 		`<script type="application/json" data-lavish-choices>`,
 		"radio list",
 		"the option's exact text",

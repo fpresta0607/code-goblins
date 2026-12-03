@@ -169,3 +169,42 @@ func TestTheBinaryCarriesTheReverseEngineerSiteSkillWithItsHeader(t *testing.T) 
 		t.Errorf("the header reads as name %q and description %q, want the name reverse-engineer-site and a description", fields.Name, fields.Description)
 	}
 }
+
+// Issue #3231: the Overlord found Scrawl pages too long and architecture
+// reviews told in prose only. The skill every page is built by asks for the
+// decision first and one line per point, and for a figure drawn from the code
+// whenever a review is about how parts connect, in fewer words than the 1616
+// it used before.
+func TestTheLavishSkillAsksForBriefPagesAndFiguresDrawnFromTheCode(t *testing.T) {
+	// Act
+	skill := shipped(t, "lavish")
+
+	// Assert
+	for _, want := range []string{
+		"Title the page with the decision",
+		"One line per point",
+		"Evidence goes below the decision",
+		"A review of architecture, a flow, or how parts connect carries a figure",
+		"from the source, never from memory",
+		"Read the code or configuration first",
+		"`lavish-axi playbook diagram`",
+		"never with your own `mermaid.initialize`, `%%{init}%%` line or `classDef` colours",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the lavish skill does not say %q", want)
+		}
+	}
+	// Issue #2357: lavish-axi design prints the pattern markup, and a finding
+	// is no longer a card inside a section.
+	if strings.Contains(skill, `<div class="card">`) {
+		t.Error(`the lavish skill still teaches <div class="card"> for a finding, which lavish-axi design dropped`)
+	}
+	if words := len(strings.Fields(skill)); words >= 1616 {
+		t.Errorf("the lavish skill holds %d words, want fewer than the 1616 it held before it asked for brief pages", words)
+	}
+	for number, line := range strings.Split(skill, "\n") {
+		if found := oneHarnessOnly.FindString(line); found != "" {
+			t.Errorf("line %d names %q, which belongs to one harness: %s", number+1, found, line)
+		}
+	}
+}
