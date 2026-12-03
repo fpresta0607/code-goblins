@@ -98,6 +98,23 @@ func (s *stamper) head(repo repository) {
 	s.file(filepath.Join(repo.commonDir, "packed-refs"))
 }
 
+// namedRef adds what git reads to resolve name, a ref named in full that
+// isSharedRef: the packed refs and the loose file of each ref git tries for
+// the name, which is the name itself and then, as it looks for an ambiguous
+// one, the name below refs/, refs/tags/, refs/heads/ and refs/remotes/ and
+// that last with /HEAD added. Every other ref is left out, since walking
+// each loose ref of a busy repository took 11 to 18 seconds on a system
+// drive that was slow to open files (#3217). A tried ref that names another
+// ref, or is a folder, unsettles the sum.
+func (s *stamper) namedRef(repo repository, name string) {
+	s.file(filepath.Join(repo.commonDir, "packed-refs"))
+	for _, tried := range []string{name, "refs/" + name, "refs/tags/" + name, "refs/heads/" + name, "refs/remotes/" + name, "refs/remotes/" + name + "/HEAD"} {
+		if strings.HasPrefix(s.content(filepath.Join(repo.commonDir, filepath.FromSlash(tried))), "ref:") {
+			s.unsettle()
+		}
+	}
+}
+
 // refs adds HEAD and every ref of repo: the packed refs and each loose ref
 // file.
 func (s *stamper) refs(repo repository) {

@@ -14,10 +14,10 @@ import type { AfkToggleState } from "./useAfkToggle";
 
 // The CEO pinned above the board's columns: at rest a plain bar, a card like
 // the columns under it, that says how many goblins are at work, with its
-// chat or terminal, as he reads it, a click away on its icon button and on its
-// portrait, and its AFK switch right beside that button in either form (the
-// Overlord, 2026-11-05: "Put afk toggle in main header next to terminal
-// button"). While
+// chat or terminal, as he reads it, a click away on its icon button, the
+// board's one way to open it (#3207), and its AFK switch right beside that
+// button in either form (the Overlord, 2026-11-05: "Put afk toggle in main
+// header next to terminal button"). While
 // something waits on the Overlord it is the CEO's lantern box, its dialogue
 // box with its name on the tab, which says nothing of what waits: its lantern
 // Open Command Center carries how many wait, and that is the whole signal, as
@@ -27,7 +27,9 @@ import type { AfkToggleState } from "./useAfkToggle";
 // A CEO that was closed, however it ended, is said to be closed, with Reopen
 // to bring it back as goblins does, and the AFK switch beside it only while it
 // is not off, since no panel is left to turn it off from, or while his press
-// still has an answer to show. Restart is in the CEO's panel, off the bar.
+// still has an answer to show. While a start already brings it back, such as
+// the comeback's after a restart, the bar says it is starting and offers no
+// Reopen. Restart is in the CEO's panel, off the bar.
 // A CEO still starting has not registered yet: Claude Code registers through
 // its SessionStart hook after onboarding and sign-in, and a Codex or pi CEO
 // when its first prompt runs goblins register. While the board cannot reach the
@@ -48,7 +50,7 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
   const shouldKeepSwitch = snapshot.afk.state !== "off" || afkToggle.pending || !!afkToggle.problem;
   const date = new Date(now);
   const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-  const isClosed = snapshot.ceo_closed || snapshot.ceo_configured && !snapshot.ceo_runs;
+  const isClosed = snapshot.ceo_closed || snapshot.ceo_opening || snapshot.ceo_configured && !snapshot.ceo_runs;
   const absent = !snapshot.ceo_runs;
   const unreachable = !absent && !snapshot.ceo_starting && !!snapshot.registration;
   const shown = absent ? "No CEO is running." : snapshot.ceo_starting ? "Starting: answer anything it asks in its terminal." : unreachable ? "The board cannot reach the CEO." : line;
@@ -60,11 +62,11 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
   return <div className="ceo-pin">
     {isClosed ? <div className="ceo-rest" role="group" aria-label="CEO">
       <span className="ceo-rest-portrait"><Avatar persona="ceo" /></span>
-      <p>{snapshot.ceo_closed ? "The CEO is closed." : "The CEO is not running."}</p>
+      <p>{snapshot.ceo_opening ? "The CEO is starting." : snapshot.ceo_closed ? "The CEO is closed." : "The CEO is not running."}</p>
       <ReopenCeoButton snapshot={snapshot} />
       <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
       {shouldKeepSwitch && afkSwitch}
-    </div> : !absent && waiting > 0 && !away ? <DialogueBox persona="ceo" speaker="CEO" label="CEO" portrait={{ label: door.label, onClick: onOpen }}
+    </div> : !absent && waiting > 0 && !away ? <DialogueBox persona="ceo" speaker="CEO" label="CEO"
       actions={<>
         {dials}
         <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />
@@ -76,9 +78,7 @@ export function CeoPin({ snapshot, now, afkToggle, onOpen, onCommand, onStart }:
       </>}>
       {status}
     </DialogueBox> : <div className="ceo-rest" role="group" aria-label="CEO">
-      {absent
-        ? <span className="ceo-rest-portrait"><Avatar persona="ceo" /></span>
-        : <button className="ceo-rest-portrait" aria-label={door.label} data-tip={door.label} onClick={(event) => onOpen(event.currentTarget)}><Avatar persona="ceo" /></button>}
+      <span className="ceo-rest-portrait"><Avatar persona="ceo" /></span>
       {status}
       {dials}
       <ActionsSpendHeader usage={snapshot.actions_spend} month={month} instance={snapshot.instance} now={now} />

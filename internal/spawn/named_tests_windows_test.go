@@ -38,9 +38,9 @@ func writeProjectRecord(t *testing.T, dataDir, checkout, record string) {
 // is told to run the named tests of its change and to leave goblins gate
 // test, whole package trees and the browser suite to CI, which runs them on
 // each pull request, and so is a helper of one, whose work reaches CI on its
-// parent's pull request. A direct-PR goblin runs goblins verify before each
-// push, and a local-only one, or the helper of a direct-PR goblin, has no CI
-// of its own, so none of them is told (#3066).
+// parent's pull request. A direct-PR worker runs the tests its change touches
+// before each push, and a local-only one, or the helper of a direct-PR goblin,
+// has no CI of its own, so none of them is told (#3066).
 func TestSpawnTellsAGoblinOfAProjectWhoseCIRunsEveryTestToRunNamedTests(t *testing.T) {
 	for _, test := range []struct {
 		name       string

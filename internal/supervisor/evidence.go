@@ -546,7 +546,7 @@ func (s *Service) tellParkedRuns(snapshot Snapshot) error {
 	for _, task := range snapshot.Tasks {
 		for _, run := range task.parkedBeforeReport {
 			parkedAt := run.ParkedAt.UTC().Format(time.RFC3339)
-			detail := fmt.Sprintf("parked_run: %s (%s) has gate run %s on branch %s waiting on a decision at its %s step since %s, before the goblin's newest report, so it holds no card. Act on it with goblins pipeline respond %s --branch %s, or read it with no-mistakes axi status --run %s", cmp.Or(task.GoblinName, task.ID), task.ID, run.RunID, run.Branch, run.Step, parkedAt, task.ID, run.Branch, run.RunID)
+			detail := fmt.Sprintf("parked_run: %s (%s) has gate run %s on branch %s waiting on a decision at its %s step since %s, before the goblin's newest report, so it holds no card. Act on it with goblins pipeline respond %s --branch %s, or read it with goblins pipeline status %s --run %s", cmp.Or(task.GoblinName, task.ID), task.ID, run.RunID, run.Branch, run.Step, parkedAt, task.ID, run.Branch, task.ID, run.RunID)
 			_, isNew, err := wake.AppendFirst(s.Store.Home.State, "parked-run/"+task.ID+"/"+run.RunID+"/"+run.Step+"/"+parkedAt, "check", task.ID, detail)
 			if err != nil {
 				return err
