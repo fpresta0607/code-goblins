@@ -3,7 +3,7 @@
 `goblins rulings "<question>" | --all | --retire <ruling-id> --reason "<why>"`
 
 The shared log of the answers goblins' questions got, kept in `state/rulings` for every goblin and project.
-Every answer a goblin's question gets from the CEO, from the Overlord through `goblins answer --in`, or by default is kept as one ruling, and so is the Overlord's change of such an answer on the board: the question's first line up to its first detail line, its kind, the choice, the CEO's note as the reason, who gave it, the question it answered and when.
+Every answer a goblin's question gets from the CEO, from the Overlord through `goblins answer --in`, or by default is kept as one ruling, and so is the Overlord's change of such an answer on the board: the question's first line, its kind, the choice, the CEO's note as the reason, who gave it, the question it answered and when.
 The Overlord's own first answer to a goblin's question on the board is not kept, since only the CEO's answers are the log's.
 A changed answer replaces the ruling's choice, and an answer the supervisor took from a ruling is that ruling, never another one.
 
@@ -13,7 +13,7 @@ A ruling whose question shares no words with the goblin's own is about another c
 A ruling the CEO or the Overlord gave applies even while `default_answer_minutes` is 0, but one kept from an answer taken by default is the goblin's own recommendation, so it applies only while default answers are on.
 Only a ruling's question tells its case: a question that shares words with its choice or reason alone does not fit it.
 
-A question about a defect, a change beyond the brief, spending money or credits, or production always waits for the CEO, and so does one whose task's gate run failed or is parked on a defect.
+A question about a defect, a change beyond the brief, spending money or credits, or production or what cannot be undone, such as a merge, a push or deleting something, always waits for the CEO, and so does one whose task has a gate run, on its worktree or an extra one, that failed or is parked on a defect.
 No ruling settles one.
 A ruling's kind is read from its question's words, so a ruling kept from a question that names such a kind never matches, and `--ruling` on a question that names one is refused.
 The supervisor checks the question that names a ruling again, from its words and its own task's gate run, before it answers.
