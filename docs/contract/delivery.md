@@ -36,8 +36,10 @@ Intake never migrates, restarts or repairs a running validation.
 **One validation owner.**
 
 The selected path owns its rigor.
-Simple work runs its defined project checks and required CI through the existing direct-PR or local-only route.
-Do not attach an independent model review, serial manual clean-verdict gate or second unchanged baseline.
+Direct-PR and local-only work follows the simple rule: the worker merges the default branch, runs by name the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff for bugs, with the code-review skill where its harness has one, fixes what it finds and folds stale docs into the same commit.
+A direct-PR worker then opens the pull request itself, saying why, what changed, before and after and what it checked, and GitHub's checks judge it once, with no gate run and no line; a local-only worker, which no CI checks, runs `goblins verify` and commits for a local landing.
+That self-audit is no gate: attach no independent model review, manual clean-verdict gate or second unchanged baseline.
+Every path keeps the hard rules: existing tests stay, never `--yes`, a red check is a stop, and merging needs the Supreme Overlord's word as the prime directives set it.
 If the change needs independent validation, select no-mistakes instead of inventing another gate.
 Under no-mistakes, the same implementation worker drives `goblins pipeline run` and `respond` through every synchronous return.
 The pipeline alone owns review, repair, tests, documentation and publication; any focused independent question belongs within that contract.
@@ -45,14 +47,14 @@ The CEO still inspects the concrete change and relevant proof before delivery.
 
 Once validation starts, new product requirements normally become follow-up work.
 Corrections needed for accepted behavior, equivalent behavioral test replacements and accurate documentation remain in scope, including their smallest downstream changes.
-The worker never hand-edits, commits, pushes or starts another run while the active pipeline owns the branch.
-The one exception is a failure the task's frozen policy hands back: from pipeline policy version 7 the gate repairs no Test, Lint or CI failure, and the worker commits one correction of exactly the findings `goblins pipeline run` returns on the run's head.
+The worker never hand-edits, commits, pushes or starts another run while the active pipeline owns the branch, except the handed-back correction Finding authority describes.
 An explicit instruction invalidating the entire change uses the existing supported custody procedure under the CEO's direction, preserving history and spent allowances.
 This contract adds no native recovery procedure or authority over another task's run.
 
 **Finding authority.**
 
 Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except that from the review's second round it may accept one that is no defect with `--accept-reason <why>`, which the CEO is told of.
+A defect still needs the CEO: a finding at a severity other than info or warning, one raised in a correctness, security or regression category, or one with the failing input of a concrete failure.
 It reports the actual finding to the CEO and applies only the returned decision through the active gate.
 Once they are spent, the worker may accept that run's open review findings itself with `goblins pipeline respond <its task> --action approve --accept <ids>`, under the exact-IDs rule of the CEO's own accept.
 The task's status log records it with the task as who accepted, and the CEO is told of it in a notify nothing waits on.
@@ -92,9 +94,11 @@ When implementation is separately authorized, inventory scratch changes and disp
 There is no dedicated scout-promotion command in this build; a report or a mode edit never supplies missing ship authority.
 
 - `no-mistakes` - the goblin uses `goblins pipeline run`/`respond` under its frozen policy, so an exhausted review budget or fail-closed start refusal comes back as unresolved work rather than an automatic approval: the goblin may itself accept a spent review's open findings, which you are told of, and fixes a real defect among them in one follow-up commit on the same pull request after its first CI rather than asking you, and every other such decision is yours; follow [docs/pipeline.md](../pipeline.md), and after a completed gate relay the PR URL and wait for merge authority, then `goblins pr merge`.
-- `direct-PR` - open the PR as a draft (`gh pr create --draft`), record it with `goblins pr check`, mark it ready (`gh pr ready <url>`) once, on the head it means to merge, report it done once that run is green, and wait for merge authority before `goblins pr merge`.
+- `direct-PR` - open the PR ready (`gh pr create`, no `--draft`) once its head is final, record it with `goblins pr check`, report it done once that run is green, and wait for merge authority before `goblins pr merge`.
+  Push to it only to finish its change or fix a failing check, every fix for that run in one push; rerun a check that failed by chance with `gh run rerun <run-id> --failed`, naming the flake's issue in the PR.
+  A PR opened while fix rounds are still coming is a draft, marked ready (`gh pr ready <url>`) only after the `draft state` check on its final head has finished, or the whole workflow runs twice on that head.
 
-A pull request is a draft until its head is the one its goblin means to merge, so the fix rounds before that start no hosted CI: a repository's workflows skip a draft and run on `ready_for_review`, and each push to a ready pull request runs them again.
+A draft's fix rounds start no hosted CI: a repository's workflows skip a draft and run on `ready_for_review`, and each push to a ready pull request runs them again.
 A run whose event saw a draft first asks GitHub whether the pull request is a draft now, in one short job, and runs every other job unless it still is: an event can see the pull request as it was a moment before, and on 2026-10-15 a push seconds after a pull request was marked ready saw a draft, skipped every job and cancelled the ready run, so no run tested its last head.
 That job's check, `draft state`, tests nothing: on a draft it succeeds while every other job is skipped, so `goblins pr merge`, a merge train, the CI wakes and a card's hosted checks pass over it, whatever it concluded, as they pass over a skipped check.
 The goblin's first instruction says so for a direct-PR task.
@@ -124,6 +128,7 @@ A pull request's own run starts the jobs its change can alter, which a `plan` jo
 It starts every job when the change touches a workflow, `config/verify.json`, the plan's own code, `go.mod` or `go.sum`, or a file the policy does not account for, since what the rule cannot be sure of widens the run.
 `JOBS`, at the top of the workflow, lists each job with what can change its result, and the plan's log says for each job whether it runs and why.
 So a pull request that changes only a document nothing embeds starts no test job, one that changes only the board starts the frontend and browser jobs, and one that changes Go starts the Go jobs its change reaches.
+Its browser tests are the specs that cover its change and the critical path, which the plan names and one `browser-named` job runs in place of the shards, unless the change reaches what the browser tests read outside the board, changes a board file no spec covers, such as `package.json`, or is covered by more than one shard's share of specs: then the shards run every spec, as they do in every merge train's run.
 The one check branch protection requires, `test`, passes only when the plan and every job it started passed: a job the plan left out shows as skipped, and a skipped job is a pass only then and only in a pull request's own run.
 A test that fails runs once more in its own job: a Go test by its name once the job's other tests have ended, and a browser test at once in a fresh browser.
 One that passes on its second try leaves the run green and is named, with its job and its package or spec file, as a warning titled Failed once on the `test` check and in the run's summary, so a failure by chance neither fails a pull request nor passes unseen: `gh run view <run>` prints each one.

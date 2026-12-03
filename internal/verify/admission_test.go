@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 )
 
@@ -332,6 +333,50 @@ func TestALowPriorityRunLetsALaterRunGoFirst(t *testing.T) {
 	}
 }
 
+// The head of the line looks at who stands ahead of it before it takes its
+// turn under the line's lock. A run that joins ahead of it in between, as an
+// ordinary run joins ahead of a low-priority one, keeps its place: the head
+// takes no turn while that run waits.
+func TestAHeadTakesNoTurnFromARunThatJoinedAheadOfItAfterItLooked(t *testing.T) {
+	// Arrange
+	a := admission(t)
+	holder := within(t, take(t, a), "the holder")
+	hasLooked, resume := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	low := a
+	low.IsLowPriority = true
+	low.looked = func() { once.Do(func() { close(hasLooked); <-resume }) }
+	lowTaken := take(t, low)
+	resumeLow := sync.OnceFunc(func() { close(resume) })
+	t.Cleanup(resumeLow)
+	select {
+	case <-hasLooked:
+	case <-time.After(time.Minute):
+		t.Fatal("the low-priority run did not look at the line within a minute")
+	}
+	line := filepath.Join(a.Dir, "line")
+	ordinary := fmt.Sprintf("%020d-%d-1", time.Now().UTC().UnixNano(), os.Getpid())
+	if _, err := lock.AcquireExclusiveNamedStrict(line, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { lock.ReleaseExclusiveNamed(line, ordinary) })
+	if err := holder.Release(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	resumeLow()
+
+	// Assert
+	notYet(t, lowTaken, "the low-priority run, with an ordinary run that joined ahead of it waiting,")
+	if err := lock.ReleaseExclusiveNamed(line, ordinary); err != nil {
+		t.Fatal(err)
+	}
+	if err := within(t, lowTaken, "the low-priority run, once the ordinary run left the line").Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Runs at the lowest priority keep the order they asked in among themselves.
 func TestLowPriorityRunsTakeTheirTurnsInTheOrderTheyAsked(t *testing.T) {
 	// Arrange
@@ -418,6 +463,41 @@ func TestAGoneLowPriorityWaiterLeavesTheLine(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(line, gone)); !os.IsNotExist(err) {
 		t.Errorf("the gone waiter's place %s: %v; want it removed", gone, err)
+	}
+}
+
+// A run joining the line writes its record beside its place before it puts
+// it there. That staged copy is no place, so the run at the head does not
+// count it as a run ahead of it: counting it reset the head's floor wait and
+// forgot which runs had passed it.
+func TestAStagedRecordInTheLineIsNoRunAhead(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	line := filepath.Join(dir, "line")
+	if err := os.MkdirAll(line, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	joiner, err := lock.AcquireExclusiveNamedStrict(dir, "joiner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.ReleaseExclusiveNamed(dir, "joiner")
+	record, err := json.Marshal(joiner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := fsx.Stage(filepath.Join(line, "00000000000000000002-1-1"), record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Discard()
+
+	// Act
+	ahead, err := inFront(line, "00000000000000000001-1-1", nil)
+
+	// Assert
+	if err != nil || ahead != 0 {
+		t.Errorf("inFront = %d, %v; want no run ahead of the head while a run behind it is joining", ahead, err)
 	}
 }
 
@@ -1074,6 +1154,30 @@ func TestLineOfAFolderNoRunHasUsedIsEmpty(t *testing.T) {
 	// Assert
 	if err != nil || len(holding) != 0 || len(waiting) != 0 {
 		t.Errorf("Line = %+v, %+v, %v; want nothing and no error", holding, waiting, err)
+	}
+}
+
+// A record a run joining the line has begun to write beside its place, still
+// empty, is no run in line, and reading the line then is no error.
+func TestLineLeavesOutARecordAJoiningRunIsWriting(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	line := filepath.Join(dir, "line")
+	if err := os.MkdirAll(line, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := fsx.Stage(filepath.Join(line, "00000000000000000001-1-1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Discard()
+
+	// Act
+	_, waiting, err := Line(dir)
+
+	// Assert
+	if err != nil || len(waiting) != 0 {
+		t.Errorf("Line waiting = %+v, %v; want no run and no error while a run is joining", waiting, err)
 	}
 }
 

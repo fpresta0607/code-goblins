@@ -469,7 +469,19 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 		}
 		return send("event: %s\ndata: %s\n\n", event, data)
 	}
-	begin(h.Service.Revision())
+	// A board that connects is sent the newest snapshot already built at
+	// once, and the next build after it when the fleet changed since that
+	// one began. Waiting for a build newer than the fleet's latest change,
+	// which comes about once a second, waited for the build under way and
+	// the one after it, and on 2026-12-02 one build took 5 to 55 seconds
+	// while the system drive was slow to open files, so the board and its
+	// Modern Chat stayed empty that long (#3217).
+	if latest, began, isBuilt := h.Service.LatestSnapshot(); isBuilt {
+		building, stale = true, began < h.Service.Revision()
+		built <- build{latest, nil}
+	} else {
+		begin(h.Service.Revision())
+	}
 	for {
 		select {
 		case <-r.Context().Done():

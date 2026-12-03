@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
 func TestControllersReadQueueSlotsAndWorkerCustody(t *testing.T) {
@@ -85,5 +87,29 @@ func TestControllersRefuseUnreadableCustody(t *testing.T) {
 				t.Fatal("unreadable custody treated as absent")
 			}
 		})
+	}
+}
+
+// A record a run joining the line has begun to write beside its place, still
+// empty, is no controller and no unreadable custody.
+func TestControllersLeaveOutARecordAJoiningRunIsWriting(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	line := filepath.Join(dir, "line")
+	if err := os.MkdirAll(line, 0700); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := fsx.Stage(filepath.Join(line, "00000000000000000001-1-1"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staged.Discard()
+
+	// Act
+	controllers, err := Controllers(t.Context(), dir)
+
+	// Assert
+	if err != nil || len(controllers) != 0 {
+		t.Errorf("Controllers = %+v, %v; want none and no error while a run is joining", controllers, err)
 	}
 }

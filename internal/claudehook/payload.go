@@ -33,6 +33,10 @@ type Payload struct {
 	// ToolInput is the JSON of the call's arguments, as the harness wrote
 	// them, which the path boundary reads for the paths a call names.
 	ToolInput string
+	// RunInBackground is a shell call's run_in_background: the command runs
+	// on while the session goes on, and its output and its end reach the
+	// session later.
+	RunInBackground bool
 }
 
 // rawPayload mirrors Claude's hook JSON field names before the stop-hook
@@ -52,8 +56,9 @@ type rawPayload struct {
 
 // toolInput extracts the tool_input fields hooks consume.
 type toolInput struct {
-	Command      string `json:"command"`
-	SubagentType string `json:"subagent_type"`
+	Command         string `json:"command"`
+	SubagentType    string `json:"subagent_type"`
+	RunInBackground bool   `json:"run_in_background"`
 }
 
 // ReadPayload decodes Claude Code's hook JSON from r. Upstream's stop hooks
@@ -100,6 +105,7 @@ func ReadPayload(r io.Reader) (Payload, bool) {
 		if err := json.Unmarshal(raw.ToolInput, &ti); err == nil {
 			p.Command = ti.Command
 			p.SubagentType = ti.SubagentType
+			p.RunInBackground = ti.RunInBackground
 		}
 	}
 
