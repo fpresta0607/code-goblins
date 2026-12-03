@@ -1,15 +1,21 @@
 /* The schedule list is one short row per task or ask, as Infinitary lists its
-   automations: a dot, the name, and its next run on the right, with what it is
-   and its last result under it (#3119). */
+   automations: the goblin's picture or an ask's dot, the name, and its next
+   run on the right, with what it is and its last result under it (#3119). The
+   name breaks only between words, and the next run moves under it rather
+   than squeeze it (#3341). */
 .schedule-list ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg); }
 .schedule-list li + li { border-top: 1px solid var(--border); }
-.schedule-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 2px; align-items: baseline; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.schedule-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.schedule-row .goblin-avatar, .schedule-mark { width: 36px; height: 36px; border-radius: 8px; }
+.schedule-mark { display: grid; flex: none; place-items: center; }
+.schedule-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.schedule-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
 .schedule-row:hover, .schedule-row.selected { background: var(--glass-bg-hover); }
 .schedule-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
-.schedule-dot.task { background: var(--amber); }
 .schedule-dot.ask { background: var(--blue); }
-.schedule-name { font-weight: 700; overflow-wrap: anywhere; }
-.schedule-when { font-family: var(--font-mono); font-size: .8125rem; color: #d8e3e8; white-space: nowrap; }
+.schedule-name { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow-wrap: break-word; }
+.schedule-when { margin-left: auto; font-family: var(--font-mono); font-size: .8125rem; color: #d8e3e8; white-space: nowrap; }
+.schedule-title { overflow-wrap: break-word; color: #d8e3e8; font-size: .875rem; }
 .schedule-when.paused { color: var(--amber); }
-.schedule-sub { grid-column: 2 / 4; min-width: 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
+.schedule-sub { min-width: 0; overflow: hidden; color: var(--muted); font-size: .875rem; white-space: nowrap; text-overflow: ellipsis; }
 .schedule-kind { margin-right: 6px; padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; font-size: .75rem; }

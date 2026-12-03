@@ -107,6 +107,61 @@ test("a held task's row opens its panel, and an ask's row opens the scheduled as
   await expect(page.getByRole("dialog", { name: "Scheduled asks" })).toBeVisible();
 });
 
+// The Overlord, 2026-12-03, of the Scheduled list: "you can include goblin
+// photo as well and space name otu better" (#3341). His picture showed each
+// name and title wrapped beside the start time in a narrow column, one title
+// broken mid-word ("Succeede" / "d Sleuth"). So each task's row shows its
+// goblin's picture, its name on a line of its own beside when it starts, and
+// its title under it, no word of either broken across two lines.
+const NAMED = [
+  { ...paused("genesis-build", "dependency", "date:" + FRIDAY_NIGHT), goblin_name: "Bramblewick", goblin_title: "Succeeded Sleuth" },
+  task("queued-later", "queued", { generation: "", brief: true, goblin_name: "Mossgrin", goblin_title: "Overnight Build Quartermaster", waits: [{ kind: "time", target: "", until: "2026-12-07T14:00:00Z", bytes: 0, problem: "" }] }),
+];
+for (const style of ["modern", "classic"]) {
+  for (const width of [375, 768, 1440]) {
+    test(`in ${style} at ${width}px each scheduled task shows its goblin's picture with its name and title whole`, async ({ page }, testInfo) => {
+      // Arrange
+      await page.setViewportSize({ width, height: 1600 });
+
+      // Act
+      await open(page, style, NAMED);
+
+      // Assert
+      const schedule = column(page, "Tasks").getByRole("region", { name: "Scheduled", exact: true });
+      const tasks = schedule.getByRole("button").filter({ hasText: "Starts" });
+      await expect(tasks).toHaveCount(2);
+      for (const [name, title] of [["Bramblewick", "Succeeded Sleuth"], ["Mossgrin", "Overnight Build Quartermaster"]]) {
+        const row = tasks.filter({ hasText: name });
+        await expect(row.locator(".goblin-avatar"), name).toBeVisible();
+        await expect(row.locator(".schedule-name"), name).toHaveText(name);
+        await expect(row.locator(".schedule-title"), name).toHaveText(title);
+        const layout = await row.evaluate((button) => {
+          const lines = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+          };
+          // A word broken across two lines draws in two boxes.
+          const brokenWords = [".schedule-name", ".schedule-title"].flatMap((selector) => {
+            const text = button.querySelector(selector)!.firstChild!;
+            return [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+              const range = document.createRange();
+              range.setStart(text, word.index!);
+              range.setEnd(text, word.index! + word[0].length);
+              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+            }).map((word) => word[0]);
+          });
+          return { nameLines: lines(button.querySelector(".schedule-name")!), brokenWords };
+        });
+        expect(layout, name).toEqual({ nameLines: 1, brokenWords: [] });
+      }
+      await expect(schedule.getByRole("button").filter({ hasText: "morning-summary" }).locator(".goblin-avatar")).toHaveCount(0);
+      expect(await column(page, "Tasks").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await schedule.screenshot({ path: testInfo.outputPath(`scheduled-${style}-${width}.png`) });
+    });
+  }
+}
+
 // Drags a card by its title until its middle is above the middle of another.
 async function drag(page: Page, card: Locator, over: Locator) {
   const title = card.locator(".card-title");
