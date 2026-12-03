@@ -1653,6 +1653,17 @@ Search covers the whole snapshot in the browser as it is typed: a connector's na
 Its results are grouped as This PC, Your Claude and Codex, Projects and Goblins, each saying where it lives, so services of different projects that share a name stay apart.
 When nothing matches it says so and offers to search Discover instead, which keeps the words.
 
+A session's chat opens the same rows as one list of that session's MCP servers, in place of the harness's own text menu (`frontend/src/connectors-pane.tsx`, #3200).
+The plug in its message box opens it, and so does `/mcp` typed alone in the box, which is never sent to the terminal.
+The plug shows how many servers the session has on once the session's record has said which loaded, from the board's own snapshot: `servers_on` on each task and `ceo_servers_on` for the CEO.
+Each row is the Connectors tab's own, the whole row one switch, under sections that say where each server comes from, with a search above them once they are more than eight, and the list draws no scroll bar.
+A goblin's switch gives it a server or takes it back, as `goblins auth grant` and `goblins auth revoke` do, which its harness takes up at its next terminal, and the list says so.
+The CEO's switch types Claude Code's own `/mcp disable` or `/mcp enable` into the CEO's terminal while it runs and is idle, so the change lands at once, in Claude Code's own settings for the CEO's home: never in a checked-in file, and no server is ever removed.
+The row then waits for the session's record to say the server moved, and a server whose config name the board cannot tell, as one a plugin brings, has no switch.
+A server reads On only while the session's own record says it loaded.
+A failed server reads Failed with its reason whole on the line under it, and its Reconnect types Claude Code's own `/mcp reconnect` for it while the terminal is idle; one that waits for a sign-in says its terminal's own `/mcp` starts it.
+Add connectors opens Settings at the Connectors tab's Discover, and Manage connectors at the tab's start.
+
 Discover lists the connectors a project can add (`frontend/src/connector-discover-view.tsx`, `internal/connections/catalog.go`), split into All, Services and MCP servers and narrowed by the same search box.
 They come from two places: a catalog of well-known services and MCP servers the supervisor keeps, and the services and servers one project declares that another lacks, each once by name.
 A connector every listed project already has is not offered.
@@ -1686,18 +1697,27 @@ A project whose checkout is not found says its services were not checked, and ru
 
 A goblin is read from its own records, and no harness process is ever started to find it.
 The task's record says which services and which project MCP servers it carries and which it is not given, with a Connect or Disconnect for each.
-For a Claude goblin its session record says which MCP servers loaded and with which tools, which failed to load and with what error, and which were still starting, from the `deferred_tools_delta` lines of the record.
-The latest line's failed and pending lists replace the earlier ones, and a failure's words are cut of any address's sign-in part or query and of any value written after a credential's name.
+For a Claude goblin its session record says which MCP servers loaded and with which tools, which failed to load and with what error, which wait for a sign-in, named so or given only Claude Code's stand-in tools `authenticate` and `complete_authentication`, and which were still starting, from the `deferred_tools_delta` lines of the record.
+A line's lists of failed, starting and signing-in servers replace the earlier ones only when the line carries them, as Claude Code reads its own record, and a server whose tools a line adds has not failed.
+The record names a server by its config's name in those lists and by its tool name in its tools, so the two are one server when they meet by tool name.
+A failure's words are cut of any address's sign-in part or query and of any value written after a credential's name.
 The record is read from the byte offset the last read ended at, whole lines only, with the servers already read carried forward, so a long session costs only what it appended.
 A record shorter than the offset was replaced, and is read again from the start.
 A goblin whose session has not recorded its servers yet, or whose harness does not record them, says so in its note instead of listing servers.
 
-The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json` and `goblins/<task>.json`, each written whole in one step and holding names, states and times and never a value.
+The CEO's own session is read as a goblin's is, for its chat's list, once a CEO is registered and running (`internal/connections/ceo.go`).
+For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json` and the home's `.mcp.json`, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
+A server turned on again stays listed, starting, while its config names it, until its record names it from its next turn.
+Settings or a record it cannot read leave what the list showed of them as it was, and settings it cannot read are said.
+A CEO on Codex or pi has a note in place of servers.
+
+The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json`, `goblins/<task>.json` and `ceo.json`, each written whole in one step and holding names, states and times and never a value.
 A restart reads them back, shows them at once and rechecks only what is old or changed.
 Reading the snapshots starts nothing: opening the page, searching and polling run no check, no probe and no process.
 Checks run one at a time in a background worker, and a request for a level already waiting joins it.
 Every 15 seconds the supervisor looks, doing only what is cheap.
 It reads a goblin again when its task record, its project's manifest or its project's `.mcp.json` changed or its session record grew, which is how a grant made with `goblins auth` shows.
+It reads the CEO again when its session record grew or moved, or `~/.claude.json` or the home's `.mcp.json` changed, which is how a press in its chat's list shows.
 It checks a project again when its manifest or its `.mcp.json` changed or its check is an hour old.
 It checks the machine again when its check is six hours old or was never made.
 A goblin that no longer runs, and a project that nothing names any longer, are let go with their files.
@@ -1705,8 +1725,8 @@ A check the time limit ended keeps the items it showed before and says it did no
 A file that cannot be written is reported to the CEO as the board's errors are.
 The supervisor deletes the `state/connection-checks.json` an earlier build kept, once, when it starts.
 
-`GET /api/connectors` answers `instance`, `machine`, `projects` and `goblins` from the snapshots alone, each project with the browser logins its goblins may use, and `catalog`, the connectors Discover offers (`internal/connections/catalog.go`): well-known services with their credential names only, and MCP servers with their remote URL, each with an `id` of `service:<name>` or `mcp:<name>`.
-`POST /api/connectors/refresh` takes a `level` of `machine`, `project` or `goblin` and the project's name or the task's ID as `scope`, queues one background recheck of that level only, marks it Checking and answers at once with the snapshots.
+`GET /api/connectors` answers `instance`, `machine`, `projects`, `goblins` and `ceo`, null while no CEO is registered, from the snapshots alone, each project with the browser logins its goblins may use, and `catalog`, the connectors Discover offers (`internal/connections/catalog.go`): well-known services with their credential names only, and MCP servers with their remote URL, each with an `id` of `service:<name>` or `mcp:<name>`.
+`POST /api/connectors/refresh` takes a `level` of `machine`, `project`, `goblin` or `ceo` and the project's name or the task's ID as `scope`, queues one background recheck of that level only, marks it Checking and answers at once with the snapshots.
 An unknown level is refused as 400, and a project or goblin that is not listed as 404.
 The page polls `GET /api/connectors` every two seconds only while a level says it is checking.
 `POST /api/connectors/fix` takes a `project`, a `connection` and an `action` and nothing else; a request with any other field is refused as 400, so a value cannot travel in it.
@@ -2008,7 +2028,7 @@ While the conversation is read up, the row keeps the room it had when the list l
 The indicator is drawn only while the conversation reaches its end.
 The session's usage is small pies in colours of their own, each with its percentage (`frontend/src/usage-bar.tsx`; the Overlord, 2026-10-28: "Claude uses a bunch of different colors to show smaller little circle pie graphs, pie slices, percentages, relevant to the context of the actual conversation").
 They end the message box's row of controls, after the microphone, where the send arrow sat before it moved onto the line he writes on (the Overlord, 2026-10-28: "The usage circle goes in place of the arrow in the box"), and in a narrow box, a phone's or a narrow side panel's, they drop the names the row has no room for and keep their percentages.
-In a row as narrow as a phone's, two pies drop their percentages too and draw alone (`frontend/src/usage-bar.css`).
+In a row 440 px wide or narrower, as a phone's and the 1440 px desktop's side panel's are, two pies drop their percentages too and draw alone, so the model's name stays whole beside the plug (#3200; `frontend/src/usage-bar.css`).
 Its pies are the context the session's last request filled of its model's window, the week's allowance left for a Claude Code or Codex session, its own Claude account's for a goblin on one, and a Pi session's OpenRouter key spend against its limit, each only when the session's own reading backs it (`usageReadings` in `frontend/src/session-usage.ts`).
 The week's pie reads as the board's allowance dial does, from the same reading by the same clock (`subscriptionState` in `frontend/src/subscription-usage.ts`): the dial's number with the word left, as "95% left", over a slice of the share left, its number and slice amber where the dial turns amber, within five points of the reserve, and no pie while the dial shows "?" (the Overlord, 2026-10-29: "you could put it like 48% left to match the usage meter dial on the left-hand side of the screen").
 Each pie is a meter a screen reader reads with its numbers, and nothing opens on hover.
@@ -2088,10 +2108,11 @@ While no CEO runs the CEO has that same box, since a message starts it.
 Its microphone, held or tapped on a touch screen, and Ctrl+Shift+Space in the box dictate into it, and a click on the microphone, a press shorter than 300 ms whose hold is dropped unheard, or Speech history beside the box's + opens the board's recent dictations, each with Copy and Paste into the message, in Modern and Classic alike (the Overlord, 2026-10-28: "what happened to being able to click the microphone and see recent messages").
 The active composer owns the microphone and queue note, while a phone terminal keeps Copy terminal text independently available.
 An already-running terminal recording keeps one Stop control, on the active composer when a box is shown and on the terminal's own bubble when none is, and a live terminal takes the words its own microphone heard, which Speech history still lists, and holds for pasting back, only where held input refused them.
-The box is one bordered field with what he writes on top and its controls in one row along its bottom edge, inside the border, as the Claude desktop app draws its box (the CEO's review of step 3, 2026-10-27): Add files, Speech history and, on a phone, Clear message at its start, then the model by its short, proper name (Opus 5.5, GLM 5.3 Flash), never its raw id, with the effort the session runs beside it in its level's colour, and the microphone.
+The box is one bordered field with what he writes on top and its controls in one row along its bottom edge, inside the border, as the Claude desktop app draws its box (the CEO's review of step 3, 2026-10-27): Add files, the plug of its connectors (#3200), Speech history and, on a phone, Clear message at its start, then the model by its short, proper name (Opus 5.5, GLM 5.3 Flash), never its raw id, with the effort the session runs beside it in its level's colour, and the microphone.
 Send, which is Stop while the session works and the box is empty, sits at the end of the line he writes on, as tall as that line, beside his last line as the box grows (the Overlord, 2026-10-28: "place send button in line with message cfo height in chat input").
 The box's edge is the edge every pane of the chat wears, whether he writes in it or not.
-The box keeps no choice of style and no Open in Windows Terminal, which the panel's header holds (#1987), and the whole row fits a 360 px phone: the model's name shows whole from a 390 px phone up, and on a 360 px phone, whose row also holds Speech history and Clear message, it gives way with an ellipsis.
+The box keeps no choice of style and no Open in Windows Terminal, which the panel's header holds (#1987), and the whole row fits a 360 px phone with no word cut (#3200).
+A phone's row, in Home's wider box as in a goblin's, draws the model's button as the harness's mark and the effort, its name left to the model pane, and on the narrowest phones the plug's count gives way too, kept in the plug's accessible name.
 While he dictates, the microphone is its red dot and level bars, wider than the microphone, and the row still lies inside the border on a phone and on a narrow or wide desktop, with the harness's mark, the usage pies, the recording control and every other button whole: only the model's button gives way where the row has no room, its name first and then its effort, each ending in an ellipsis (the Overlord, 2026-11-03: "Whenever I start the dictation, it gets clipped"; #1987).
 Shift+Tab in the box sends the terminal Shift+Tab, which cycles the session's permission mode, and the model's pane shows the mode and sets it.
 A `/` at the start of the box lists the session's commands and skills from `/api/commands` as he types the command word, a `$` lists a Codex session's skills alone, the one named exactly that first, behind the sigil he typed before one behind the other, so `/model` picks Codex's `/model` and `$model` a skill of that name, then by name and then by description, and an `@` lists the session's files from `/api/files`, read 120 ms after he stops typing, with the last list for that same `@` kept meanwhile; the arrows move through the one list, Enter sends a picked `/` command whole at once, as a harness's own list runs it in its terminal (#2372), only one whose name starts with what he typed or one he moved to with the arrows, and otherwise sends the box as he typed it, Tab takes the picked entry into the box, as Enter does a picked Codex skill or file, and Escape closes it until the draft changes.

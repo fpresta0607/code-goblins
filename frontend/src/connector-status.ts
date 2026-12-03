@@ -25,7 +25,7 @@ export const YOURS_GROUPS = ["account_connector", "user_config"];
 
 export function scopeOf(item: { level: ConnectorLevel; group: string }): ConnectorScope {
   if (item.level === "project") return "local";
-  if (item.level === "goblin") return "goblin";
+  if (item.level === "goblin" || item.level === "ceo") return "goblin";
   return YOURS_GROUPS.includes(item.group) ? "yours" : "global";
 }
 
@@ -60,6 +60,7 @@ export function statusWord(item: Pick<ConnectorItem, "status" | "group" | "kind"
     case "unreachable": return "Unreachable";
     case "failed": return item.group === "failed" ? "Failed to load" : "Failed";
     case "not_given": return "Not given";
+    case "disabled": return "Turned off";
     case "not_checked": return "Not checked";
     case "everywhere": return "Every goblin has it";
     default: return "Unknown";
