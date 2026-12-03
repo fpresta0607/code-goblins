@@ -1161,6 +1161,34 @@ func TestNotifyInstructionTellsAGoblinNeverToPushWhileItsPullRequestsCIRuns(t *t
 	}
 }
 
+// Each push to a ready pull request restarts all of its jobs, which wait with
+// every other pull request's for the account's runners. So a worker pushes
+// only to finish its change or fix a failing check, and reruns a check that
+// failed by chance, that job alone, naming the flake's issue.
+func TestNotifyInstructionTellsAWorkerToPushOnlyToFinishOrFixAndToRerunAFlake(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		meta   state.TaskMeta
+		isTold bool
+	}{
+		{"a direct-PR worker", state.TaskMeta{ID: "task-7", Kind: "ship", Mode: "direct-PR"}, true},
+		{"a local-only worker", state.TaskMeta{ID: "task-7", Kind: "ship", Mode: "local-only"}, false},
+		{"a scout", state.TaskMeta{ID: "task-7", Kind: "scout", Mode: "direct-PR"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			instruction := notifyInstruction(test.meta)
+
+			// Assert
+			isTold := strings.Contains(instruction, "push only to finish its change or fix a failing check, every fix for that run in one push") &&
+				strings.Contains(instruction, "gh run rerun <run-id> --failed, that job alone") && strings.Contains(instruction, "name the flake's issue")
+			if isTold != test.isTold {
+				t.Errorf("told to push only to finish or fix and to rerun a flake = %v, want %v:\n%s", isTold, test.isTold, instruction)
+			}
+		})
+	}
+}
+
 // A top-level local-only task opens no pull request, so its first
 // instruction asks for neither a pipeline run nor a pull request: it reports
 // done with its report. An operations task with no commit was told to drive
