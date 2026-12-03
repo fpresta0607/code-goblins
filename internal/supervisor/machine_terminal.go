@@ -68,7 +68,10 @@ type MachineLauncher interface {
 // OSMachineLauncher runs this PC's ssh to the machine in a native terminal
 // hosted the way a goblin's is, HostCommand being what runs a host
 // (goblins.exe host). ssh logs its own messages to a file of their own, new
-// for each terminal, so the terminal's end can say why it ended.
+// for each terminal, so the terminal's end can say why it ended. ssh asks the
+// machine every 15 seconds whether it is still there and ends after 3 asks
+// go unanswered, so a terminal on a machine gone from his tailnet ends by
+// itself.
 type OSMachineLauncher struct {
 	HostCommand []string
 }
@@ -82,7 +85,7 @@ func (o OSMachineLauncher) Open(dir, id, address string) (host.Record, error) {
 	if err := os.Remove(log); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return host.Record{}, err
 	}
-	return host.Launch(dir, o.HostCommand, os.Environ(), host.Spec{ID: id, Args: []string{ssh, "-E", log, "-t", address}, Cols: MACHINE_COLS, Rows: MACHINE_ROWS})
+	return host.Launch(dir, o.HostCommand, os.Environ(), host.Spec{ID: id, Args: []string{ssh, "-E", log, "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-t", address}, Cols: MACHINE_COLS, Rows: MACHINE_ROWS})
 }
 
 // isOffHisBoards reports whether r comes from anywhere but this PC's own
@@ -120,9 +123,15 @@ func (s *Service) machineLock(machine string) *sync.Mutex {
 	return lock.(*sync.Mutex)
 }
 
+// sshConnectFailure is ssh's message for a machine it could not reach, which
+// names the machine's whole address before the cause.
+var sshConnectFailure = regexp.MustCompile(`^ssh: connect to host \S+ port \d+: (.+)$`)
+
 // machineEnded is why the board's terminal on machine ended, fit for a
 // view's close: the last thing ssh logged there, such as why it could not
-// connect, when it logged anything.
+// connect, when it logged anything. A view's close holds 123 bytes, so a
+// machine ssh could not reach is told by its cause alone, which a long
+// address would cut.
 func (s *Service) machineEnded(machine string) string {
 	ended := "The terminal on " + machine + " ended."
 	data, err := os.ReadFile(machineSSHLog(machineTerminalDir(s.Store.Home.State), machineTerminalID(machine)))
@@ -131,6 +140,9 @@ func (s *Service) machineEnded(machine string) string {
 	}
 	lines := strings.Split(strings.TrimSpace(string(data[max(0, len(data)-MACHINE_LOG_TAIL):])), "\n")
 	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
+		if failure := sshConnectFailure.FindStringSubmatch(last); failure != nil {
+			last = "ssh could not connect: " + failure[1]
+		}
 		return closeReason(ended + " " + last)
 	}
 	return ended

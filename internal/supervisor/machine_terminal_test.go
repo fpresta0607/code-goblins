@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,15 +23,17 @@ import (
 const SSH_REFUSED_VARIABLE = "GOBLINS_TEST_SSH_REFUSED"
 
 // sshStandIn is the ssh this test binary plays when started under that name,
-// as ssh -E log -t address: it says where it was asked to connect, answers
-// each line typed with what was typed, and ends at exit or at the end of its
-// input. Told the machine refuses, it logs that as ssh does and ends.
+// as ssh -E log -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -t
+// address, and refuses to start without the keepalive: it says where it was
+// asked to connect, answers each line typed with what was typed, and ends at
+// exit or at the end of its input. Told the machine refuses, it logs that as
+// ssh does and ends.
 func sshStandIn(args []string) int {
-	if len(args) != 4 || args[0] != "-E" || args[2] != "-t" {
-		fmt.Fprintln(os.Stderr, "usage: ssh -E log -t address")
+	if len(args) != 8 || !slices.Equal(args, []string{"-E", args[1], "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-t", args[7]}) {
+		fmt.Fprintln(os.Stderr, "usage: ssh -E log -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -t address")
 		return 255
 	}
-	log, address := args[1], args[3]
+	log, address := args[1], args[7]
 	if os.Getenv(SSH_REFUSED_VARIABLE) != "" {
 		if err := os.WriteFile(log, []byte("ssh: connect to host "+address+" port 22: Connection refused\r\n"), 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -225,6 +228,41 @@ func TestATerminalElsewhereSaysWhyHisTailnetCouldNotBeRead(t *testing.T) {
 	}
 	if opened != http.StatusServiceUnavailable || !strings.Contains(open, "Your tailnet could not be read") || len(launcher.opened) != 0 {
 		t.Errorf("POST /api/machine-terminals/open = %d %s and opened %q, want 503 saying the tailnet could not be read", opened, open, launcher.opened)
+	}
+}
+
+// A terminal that ended says why in ssh's last words, and one ssh could not
+// connect keeps its cause within the 123 bytes a view's close holds, however
+// long the machine's address on his tailnet.
+func TestATerminalElsewhereSaysWhyItEnded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		logged string
+		want   string
+	}{
+		{"a machine ssh could not reach", "ssh: connect to host laptop.a-tailnet-name-long-enough-to-cut-the-cause.ts.net port 22: Connection timed out\r\n", "The terminal on laptop ended. ssh could not connect: Connection timed out"},
+		{"a machine that ended it", "Connection to laptop.example.ts.net closed by remote host.\r\n", "The terminal on laptop ended. Connection to laptop.example.ts.net closed by remote host."},
+		{"ssh saying nothing", "", "The terminal on laptop ended."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			s := machineBoard(t, &machineLauncher{})
+			dir := machineTerminalDir(s.Store.Home.State)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(machineSSHLog(dir, machineTerminalID("laptop")), []byte(tc.logged), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			ended := s.machineEnded("laptop")
+
+			// Assert
+			if ended != tc.want {
+				t.Errorf("machineEnded = %q, want %q", ended, tc.want)
+			}
+		})
 	}
 }
 

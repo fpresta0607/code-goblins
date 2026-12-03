@@ -600,8 +600,9 @@ export function App() {
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
   // His other machines a terminal opens on, read again each minute while
-  // Home shows (#3208).
-  const machines = useResource(isHomeShown ? "/api/machine-terminals" : null, parseMachineNames, String(now)).data ?? [];
+  // Home shows (#3208), unknown until the first read arrives.
+  const machineList = useResource(isHomeShown ? "/api/machine-terminals" : null, parseMachineNames, String(now)).data;
+  const machines = machineList ?? [];
   const phoneHome = isHomeShown && compact;
   // A goblin picked on Home, in its crew or in Diagnostics, opens its
   // conversation in Home's column, with the keyboard in its box on a desktop
@@ -622,9 +623,12 @@ export function App() {
   // PC while it is shared, and one in full screen covers the chat as a
   // phone's tile does. Any change to the tiles leaves full screen, so a tile
   // opened shows, the tiles kept are those shown, and a shared window whose
-  // tile closed stops being shared.
-  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || machines.includes(tileMachine(tile)) || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
-  const homeShown = compact ? homeKept.slice(-1) : homeKept;
+  // tile closed stops being shared. Until his machines are first read, a
+  // terminal on one is kept but not shown, so a change to the tiles then
+  // does not drop it.
+  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || (machineList ? machines.includes(tileMachine(tile)) : tileMachine(tile) !== "") || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
+  const homeReady = homeKept.filter((tile) => !tileMachine(tile) || machines.includes(tileMachine(tile)));
+  const homeShown = compact ? homeReady.slice(-1) : homeReady;
   const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
   const showTiles = (next: HomeTile[]) => {
     setHomePanels(next);

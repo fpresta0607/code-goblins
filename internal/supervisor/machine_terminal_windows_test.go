@@ -134,7 +134,7 @@ func TestATerminalOnAMachineThatRefusesSSHSaysWhy(t *testing.T) {
 
 	// Assert
 	var closed websocket.CloseError
-	want := "The terminal on laptop ended. ssh: connect to host laptop.example.ts.net port 22: Connection refused"
+	want := "The terminal on laptop ended. ssh could not connect: Connection refused"
 	if !errors.As(readErr, &closed) || closed.Code != websocket.StatusNormalClosure || closed.Reason != want {
 		t.Errorf("the view ended with %v, want it closed as ended with %q", readErr, want)
 	}

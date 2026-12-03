@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { message, request } from "./api";
 import { boardPage } from "./board-page";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
@@ -30,6 +30,10 @@ function machineTerminal(action: "open" | "close", machine: string, instance: st
 // Full screen. A terminal that ended, as by his exit or a machine that
 // refused ssh, keeps its last screen and says why in ssh's words, with Open
 // again in its bar, and one that could not open says why, with Try again.
+// End pressed while it opens waits for the open, so the board never starts
+// ssh there after ending it. The terminal takes the keyboard when he opens
+// it again, never as it is shown, as when the page reloads while he types in
+// the chat.
 export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull, onClose, back }: {
   machine: string; instance: string; isConnected: boolean; isFull: boolean; onFull: () => void; onClose: () => void; back?: ReactNode;
 }) {
@@ -37,9 +41,12 @@ export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull
   const [attempt, setAttempt] = useState(0);
   const [isEnding, setEnding] = useState(false);
   const [feedback, showFeedback] = useClickFeedback();
+  const opening = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     const controller = new AbortController();
-    machineTerminal("open", machine, instance, controller.signal)
+    const open = machineTerminal("open", machine, instance, controller.signal);
+    opening.current = open.catch(() => undefined);
+    open
       .then(() => setTerminal({ phase: "open", failure: "" }))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setTerminal({ phase: "failed", failure: message(error) });
@@ -53,6 +60,7 @@ export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull
   const end = async () => {
     setEnding(true);
     try {
+      await opening.current;
       await machineTerminal("close", machine, instance);
       onClose();
     } catch (error: unknown) {
@@ -73,7 +81,7 @@ export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull
     <div className="machine-stage">
       {terminal.phase === "open" || terminal.phase === "ended"
         ? <Suspense fallback={<LoadingLine text="Connecting to the terminal" isCentered />}>
-          <HostTerminal query={"machine=" + encodeURIComponent(machine)} harness="" label={"Shell on " + machine} reportAs={"the terminal on " + machine} instance={instance} visible={isConnected} shown focus={1} hasMicrophone={false}
+          <HostTerminal query={"machine=" + encodeURIComponent(machine)} harness="" label={"Shell on " + machine} reportAs={"the terminal on " + machine} instance={instance} visible={isConnected} shown focus={attempt} hasMicrophone={false}
             onEnded={() => setTerminal({ phase: "ended", failure: "" })} />
         </Suspense>
         : terminal.phase === "failed"

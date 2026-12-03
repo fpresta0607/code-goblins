@@ -12,7 +12,7 @@ test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 const SHARE = "Share a window or screen";
 const PROMPT = "owner@laptop:~$ ";
-const REFUSED = "The terminal on laptop ended. ssh: connect to host laptop.example.ts.net port 22: Connection refused";
+const REFUSED = "The terminal on laptop ended. ssh could not connect: Connection refused";
 const row = (page: Page) => page.getByRole("group", { name: "Panels", exact: true });
 const add = (page: Page) => page.getByRole("button", { name: "Add", exact: true });
 const menu = (page: Page) => page.getByRole("menu", { name: "Add", exact: true });
@@ -110,7 +110,7 @@ test.describe("on a desktop", () => {
     await expect.poll(() => machines.typed).toBe("uptime");
   });
 
-  test("a terminal on his laptop is kept across a reload, a press in the row hides it and leaves it running, and End ends it there and closes its tile", async ({ page }) => {
+  test("a terminal on his laptop is kept across a reload without taking the keyboard, a press in the row hides it and leaves it running, and End ends it there and closes its tile", async ({ page }) => {
     // Arrange
     await open(page, snapshot());
     const machines = await hisMachines(page);
@@ -122,6 +122,7 @@ test.describe("on a desktop", () => {
 
     // Assert
     await expect(screenText(page)).toContainText(PROMPT.trim());
+    await expect(machine(page).locator(":focus")).toHaveCount(0);
     expect(machines.opened).toEqual(["laptop", "laptop"]);
 
     // Act
@@ -142,7 +143,7 @@ test.describe("on a desktop", () => {
     await expect(menu(page).getByRole("menuitem", { name: "Terminal on laptop", exact: true })).toBeVisible();
   });
 
-  test("a terminal that ended keeps its last screen and says why in ssh's words, tells the CEO nothing, and Open again opens a new one", async ({ page }) => {
+  test("a terminal that ended keeps its last screen and says why in ssh's words, tells the CEO nothing, and Open again opens a new one with the keyboard in it", async ({ page }) => {
     // Arrange
     await open(page, snapshot());
     const machines = await hisMachines(page);
@@ -167,7 +168,63 @@ test.describe("on a desktop", () => {
     await expect.poll(() => machines.views.length).toBe(2);
     await expect(machine(page)).not.toContainText(REFUSED);
     await expect(bar.getByRole("button", { name: "Open the terminal on laptop again", exact: true })).toHaveCount(0);
+    await expect(machine(page).locator(":focus")).toHaveCount(1);
     expect(machines.opened).toEqual(["laptop", "laptop"]);
+  });
+
+  test("End pressed while a terminal on his laptop opens ends it only once it has opened, so no ssh is left running there", async ({ page }) => {
+    // Arrange
+    await open(page, snapshot());
+    const machines = await hisMachines(page);
+    let finishOpening = () => {};
+    const isOpening = new Promise<void>((resolve) => { finishOpening = resolve; });
+    const asked: string[] = [];
+    await page.route("**/api/machine-terminals/*", async (route) => {
+      const action = new URL(route.request().url()).pathname.endsWith("/close") ? "close" : "open";
+      asked.push(action);
+      if (action === "open") await isOpening;
+      await route.fallback();
+    });
+    await addTile(page, "Terminal on laptop");
+    await expect(machine(page).getByText("Opening a terminal on laptop")).toBeVisible();
+
+    // Act
+    await machine(page).getByRole("button", { name: "End the terminal on laptop", exact: true }).click();
+    const isClosedWhileOpening = await page.waitForRequest((request) => request.url().endsWith("/api/machine-terminals/close"), { timeout: 1000 }).then(() => true, () => false);
+    finishOpening();
+
+    // Assert
+    expect(isClosedWhileOpening).toBe(false);
+    await expect(machine(page)).toHaveCount(0);
+    expect(asked).toEqual(["open", "close"]);
+    expect(machines.opened).toEqual(["laptop"]);
+    expect(machines.ended).toEqual(["laptop"]);
+  });
+
+  test("a terminal on his laptop is kept while his machines are still being read, so a tile opened meanwhile does not drop it", async ({ page }) => {
+    // Arrange
+    await open(page, snapshot());
+    const machines = await hisMachines(page);
+    await addTile(page, "Terminal on laptop");
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    let finishReading = () => {};
+    const isReading = new Promise<void>((resolve) => { finishReading = resolve; });
+    await page.route("**/api/machine-terminals", async (route) => {
+      await isReading;
+      await route.fallback();
+    });
+    await page.reload();
+    await expect(box(page, "CEO")).toBeVisible();
+
+    // Act
+    await row(page).getByRole("button", { name: "Tasks", exact: true }).click();
+    finishReading();
+
+    // Assert
+    await expect(screenText(page)).toContainText(PROMPT.trim());
+    await expect(row(page).getByRole("button", { name: "Tasks", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(row(page).getByRole("button", { name: "Terminal on laptop", exact: true })).toHaveAttribute("aria-pressed", "true");
+    expect(machines.ended).toEqual([]);
   });
 
   test("a terminal that could not open says why in its tile, and Try again opens it", async ({ page }) => {
