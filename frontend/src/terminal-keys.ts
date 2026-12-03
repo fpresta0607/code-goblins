@@ -73,3 +73,34 @@ export async function readClipboard(): Promise<ClipboardRead> {
     return { error: "The browser refused to read the clipboard. Press Ctrl+V to paste." };
   }
 }
+
+// The keys a phone's keyboard lacks, Escape first, which a touch screen's
+// key row presses in a terminal (the Overlord, 2026-12-03, "in terminal
+// classic doesn't have enough keyboard controls for escape", #3323). label is
+// what the row shows, and name what a screen reader says.
+export const TOUCH_KEYS = [
+  { name: "Escape", label: "Esc" },
+  { name: "Tab", label: "Tab" },
+  { name: "Shift+Tab", label: "⇧Tab" },
+  { name: "Ctrl+C", label: "^C" },
+  { name: "Up", label: "↑" },
+  { name: "Down", label: "↓" },
+  { name: "Left", label: "←" },
+  { name: "Right", label: "→" },
+] as const;
+
+export type TouchKey = typeof TOUCH_KEYS[number]["name"];
+
+const ARROWS = { Up: "A", Down: "B", Right: "C", Left: "D" } as const;
+
+// touchKeySequence is what the key sends, as xterm sends the same key typed:
+// an arrow in the cursor key mode the program asked for.
+export function touchKeySequence(key: TouchKey, isApplicationCursor: boolean): string {
+  switch (key) {
+    case "Escape": return "\x1b";
+    case "Tab": return "\t";
+    case "Shift+Tab": return "\x1b[Z";
+    case "Ctrl+C": return "\x03";
+    default: return (isApplicationCursor ? "\x1bO" : "\x1b[") + ARROWS[key];
+  }
+}

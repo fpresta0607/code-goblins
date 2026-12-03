@@ -35,15 +35,16 @@ type Check struct {
 
 // LavishRelease is the Code Goblins build of lavish-axi, from the fork at
 // github.com/fpresta0607/lavish-axi: upstream's review page named Scrawl, in
-// the Code Goblins board's look, drawing the choices a page declares, with
-// its page server started in its own state folder, and every comment on a
+// the Code Goblins board's look, drawing the choices a page declares, or
+// making the page's own option cards the answer when it marks them (#3327),
+// with its page server started in its own state folder, and every comment on a
 // page a note that Send or Send & End delivers with the others in one
 // request. A build before it sent each note and each pick on its own, so a
 // page review woke once per note; an older one kept the folder of whichever
 // command started the server, so a goblin's worktree could not be removed
 // while the server ran (#950).
 // install.ps1 installs the same file, once it matches the SHA256 pinned there.
-const LavishRelease = "https://github.com/fpresta0607/lavish-axi/releases/download/v0.1.79-codegoblins.19/lavish-axi-0.1.79-codegoblins.19.tgz"
+const LavishRelease = "https://github.com/fpresta0607/lavish-axi/releases/download/v0.1.79-codegoblins.22/lavish-axi-0.1.79-codegoblins.22.tgz"
 
 // ChromeDevtoolsRelease is the Code Goblins build of chrome-devtools-axi, from
 // the fork at github.com/fpresta0607/chrome-devtools-axi: upstream's browser
@@ -80,7 +81,7 @@ var tools = []struct {
 	// ENAMETOOLONG (#2115).
 	{name: "gh-axi", hint: "npm install -g gh-axi@0.1.52", floor: "0.1.52"},
 	{name: "chrome-devtools-axi", hint: "npm install -g " + ChromeDevtoolsRelease, floor: "0.1.40-codegoblins.4", build: "codegoblins"},
-	{name: "lavish-axi", hint: "npm install -g " + LavishRelease, floor: "0.1.79-codegoblins.19", build: "codegoblins", presentation: true},
+	{name: "lavish-axi", hint: "npm install -g " + LavishRelease, floor: "0.1.79-codegoblins.22", build: "codegoblins", presentation: true},
 	{name: "winget", hint: "App Installer from the Microsoft Store, https://apps.microsoft.com/detail/9NBLGGH4NNS1", installer: true},
 }
 
