@@ -1624,3 +1624,36 @@ func TestASubmittedCommandIsTakenOnceItLeavesTheInputLine(t *testing.T) {
 		})
 	}
 }
+
+// A read that joins two frames as Claude Code redraws, two rules with no
+// prompt line between them, is torn, while a screen whose composer, dialog or
+// panel can be read is not, though it shows the prompt line twice (#2635,
+// #2978).
+func TestAScreenIsTornOnlyWhenNothingOnItCanBeRead(t *testing.T) {
+	rule := strings.Repeat("─", 80)
+	footer := "⏵⏵ bypass permissions on (shift+tab to cycle)"
+	words := "❯ please run /ship"
+	for name, test := range map[string]struct {
+		screen []string
+		isTorn bool
+	}{
+		"its prompt line read as a rule": {[]string{"✽ Pondering… (esc to interrupt)", rule, rule, rule, footer}, true},
+		"a blank screen":                 {[]string{"", "", ""}, true},
+		"its composer drawn":             {[]string{"✽ Pondering… (esc to interrupt)", rule, words, rule, footer}, false},
+		"its prompt line read twice":     {[]string{rule, words, words, rule, footer}, false},
+		"a permission dialog":            {[]string{"● Write(nine.txt)", " Do you want to create nine.txt?", " ❯ 1. Yes", "   2. No"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			screens, _ := NativeScreens(Claude)
+
+			// Act
+			isTorn := screens.IsTorn(test.screen)
+
+			// Assert
+			if isTorn != test.isTorn {
+				t.Fatalf("IsTorn(%q) = %v, want %v", test.screen, isTorn, test.isTorn)
+			}
+		})
+	}
+}

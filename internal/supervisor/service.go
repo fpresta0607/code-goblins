@@ -1781,6 +1781,10 @@ type Task struct {
 	// short time ago, which its card shows as Browser active (#2537).
 	Browser      bool `json:"browser,omitempty"`
 	BrowserInUse bool `json:"browser_in_use,omitempty"`
+	// ServersOn is how many MCP servers the goblin's own session record says
+	// loaded, the count on its chat's plug (#3200); absent while the board
+	// has not read which servers that session loaded.
+	ServersOn *int `json:"servers_on,omitempty"`
 	// ReportedAt is when the goblin wrote its latest report, so the board
 	// can tell whether it reported since an answer it was given.
 	ReportedAt time.Time `json:"reported_at"`
@@ -1931,6 +1935,9 @@ type Snapshot struct {
 	// CEO is registered or its registration names no session: an older CEO's
 	// session, ended or not, never stands in for the CEO that runs.
 	CEOSession string `json:"ceo_session,omitempty"`
+	// CEOServersOn is the CEO's own count of the MCP servers its session
+	// record says loaded, as a task's ServersOn is its goblin's.
+	CEOServersOn *int `json:"ceo_servers_on,omitempty"`
 	// CEOConversationLeft names the conversation the CEO could not resume
 	// when it last came back, and is empty when it came back on its own.
 	CEOConversationLeft string `json:"ceo_conversation_left"`
@@ -2023,6 +2030,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Release = s.release
 	out.Scheduling = s.scheduling
 	poolGrowth := s.poolGrowth
+	connectors := s.connectionSnapshots
 	if s.localReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.localReadErr.Error())
 	}
@@ -2611,6 +2619,9 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	if len(out.Decisions) > 100 {
 		out.Decisions = out.Decisions[len(out.Decisions)-100:]
+	}
+	if connectors != nil {
+		out.setServersOn(connectors.Read())
 	}
 	inbox, err := os.ReadDir(nativehook.SpoolDir(s.Store.Home.State))
 	if err != nil {

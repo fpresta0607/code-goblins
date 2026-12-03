@@ -20,6 +20,7 @@ var plantedSecrets = map[string]string{
 	"credential store":      "store-secret-4f9a1c",
 	"process environment":   "env-secret-71bc02",
 	"claude user config":    "claude-json-secret-5d2e90",
+	"claude home config":    "claude-home-secret-c4e8f1",
 	"codex user config":     "codex-secret-a81c37",
 	"mcp entry value":       "mcp-entry-secret-3b7d51",
 	"mcp entry address":     "mcp-url-secret-e9f0a4",
@@ -32,8 +33,8 @@ var plantedSecrets = map[string]string{
 
 // Nothing a check reads by value reaches a snapshot file, the view, a log or a
 // reported error: a credential in the store, the environment, the user's own
-// settings, a project's .mcp.json, a session record's failure, or a tool's
-// output.
+// settings, the CEO's home's own servers, a project's .mcp.json, a session
+// record's failure, or a tool's output.
 func TestNoCredentialValueReachesSnapshotFilesTheViewOrLogs(t *testing.T) {
 	// Arrange
 	e := newTestEnvironment(t)
@@ -45,7 +46,12 @@ func TestNoCredentialValueReachesSnapshotFilesTheViewOrLogs(t *testing.T) {
 	e.store(t, "acme", "ACME_DB_TOKEN", plantedSecrets["credential store"])
 	t.Setenv("ACME_ENV_TOKEN", plantedSecrets["process environment"])
 	e.userEnv = []string{"ACME_ENV_TOKEN", "ACME_DB_TOKEN"}
-	writeFile(t, filepath.Join(e.UserHome, ".claude.json"), `{"mcpServers":{"alpha":{"command":"alpha","env":{"ALPHA_KEY":"`+plantedSecrets["claude user config"]+`"}}},"claudeAiMcpEverConnected":["Acme Docs"]}`)
+	home := filepath.Join(filepath.Dir(e.DataDir), "fleet-home")
+	if err := os.MkdirAll(filepath.Join(home, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(e.UserHome, ".claude.json"), `{"mcpServers":{"alpha":{"command":"alpha","env":{"ALPHA_KEY":"`+plantedSecrets["claude user config"]+`"}}},"claudeAiMcpEverConnected":["Acme Docs"],
+		"projects":{"`+filepath.ToSlash(home)+`":{"mcpServers":{"gamma":{"type":"http","url":"https://gamma.example/mcp","headers":{"Authorization":"Bearer `+plantedSecrets["claude home config"]+`"}}},"disabledMcpServers":["gamma"]}}}`)
 	writeFile(t, filepath.Join(e.UserHome, ".codex", "config.toml"), "[mcp_servers.beta]\ncommand = \"beta\"\n[mcp_servers.beta.env]\nBETA_KEY = \""+plantedSecrets["codex user config"]+"\"\n")
 	writeFile(t, path+"/.mcp.json", `{"mcpServers":{
 		"valued": {"command": "acme-valued", "env": {"ACME_MODE": "`+plantedSecrets["mcp entry value"]+`"}},
@@ -74,6 +80,7 @@ func TestNoCredentialValueReachesSnapshotFilesTheViewOrLogs(t *testing.T) {
 	t.Cleanup(snapshots.Close)
 	snapshots.Failed = func(err error) { failures = append(failures, err.Error()) }
 	snapshots.Transcript = func(state.TaskMeta) string { return transcript }
+	snapshots.CEOSession = func() CEOSession { return CEOSession{Harness: "claude", Transcript: transcript, Home: home} }
 	meta := state.TaskMeta{ID: "acme-task", Project: path, Worktree: path, Harness: "claude", SpawnGen: "g1", HasCredentials: true, Credentials: []string{"db"}}
 
 	// Act
@@ -110,6 +117,9 @@ func TestNoCredentialValueReachesSnapshotFilesTheViewOrLogs(t *testing.T) {
 	}
 	if !strings.Contains(asJSON(t, snapshots.Read().Goblins), "failed:globex-db") {
 		t.Fatal("the goblin's failed server was not read, so the test proves nothing")
+	}
+	if ceo := asJSON(t, snapshots.Read().CEO); !strings.Contains(ceo, "failed:globex-db") || !strings.Contains(ceo, "disabled:gamma") {
+		t.Fatalf("the CEO's servers were not read, so the test proves nothing: %s", ceo)
 	}
 	// Assert: nowhere it could leave by.
 	where := map[string]string{"snapshot files": files.String(), "view": view, "logs": logged.String(), "failures": strings.Join(failures, "\n")}

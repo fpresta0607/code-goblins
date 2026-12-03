@@ -162,15 +162,20 @@ test("the snapshot says whether any level is being checked and when its oldest c
   assert.equal(isAnyChecking(view), true);
   assert.equal(oldestCheck(view), AT);
   assert.equal(isAnyChecking({ ...view, projects: view.projects.map((project) => ({ ...project, isChecking: false })) }), false);
-  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], catalog: [] }), "");
+  assert.equal(oldestCheck({ machine: { items: [], checkedAt: "0001-01-01T00:00:00Z", isChecking: false, error: "" }, projects: [], goblins: [], ceo: null, catalog: [] }), "");
 });
 
-test("a snapshot with a level that is not one of the four is refused rather than drawn", () => {
+test("a snapshot with a level that is not one of the five is refused rather than drawn, and the CEO's own level is drawn", () => {
   // Arrange
   const broken = { machine: { items: [item("planet", "cli", "cli", "gh", "set")] }, projects: [], goblins: [] };
+  const withCeo = { machine: { items: [] }, projects: [], goblins: [], ceo: { harness: "claude", is_confirmed: true, items: [item("ceo", "loaded", "mcp", "github", "verified")] } };
 
-  // Act and Assert
+  // Act
+  const drawn = parseConnectorSnapshot(withCeo);
+
+  // Assert
   assert.throws(() => parseConnectorSnapshot(broken), /Invalid connector level/);
+  assert.deepEqual(drawn.ceo?.items.map((row) => row.level + " " + row.name), ["ceo github"]);
 });
 
 test("each row belongs to the harness or account it comes from, and to OpenRouter where it names an OpenRouter key", () => {

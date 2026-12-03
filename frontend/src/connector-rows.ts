@@ -1,12 +1,12 @@
 import { itemName } from "./connector-names.ts";
 import type { Place } from "./connector-place.ts";
-import type { ConnectorCredential, ConnectorGoblin, ConnectorItem, ConnectorLevel, ConnectorLevelResult, ConnectorProject, ConnectorSnapshot } from "./connector-snapshot.ts";
+import type { ConnectorCredential, ConnectorGoblin, ConnectorItem, ConnectorLevel, ConnectorLevelResult, ConnectorPress, ConnectorProject, ConnectorSnapshot } from "./connector-snapshot.ts";
 import { hasChecked, isStale, scopeOf, statusTone, statusWord, type ConnectorScope, type ConnectorTone } from "./connector-status.ts";
 import type { Persona } from "./workflow.ts";
 
-// What a refresh asks the supervisor to check again: the machine, one project
-// or one goblin.
-export interface RefreshTarget { level: "machine" | "project" | "goblin"; scope: string }
+// What a refresh asks the supervisor to check again: the machine, one project,
+// one goblin or the CEO's session.
+export interface RefreshTarget { level: "machine" | "project" | "goblin" | "ceo"; scope: string }
 
 // One row the page draws, whichever level it comes from. It carries its level,
 // and for a row of a project or a goblin the project and the goblin it is
@@ -36,9 +36,9 @@ export interface ConnectorRow {
   isChecking: boolean;
   credentials: ConnectorCredential[];
   tools: string[];
-  // The repairs a project's item offers, and whether a goblin's item can be given or taken back.
+  // The repairs a project's item offers, and what a press on a session's row does.
   actions: string[];
-  grant: "grant" | "revoke" | "";
+  grant: ConnectorPress;
   connection: string;
   project: string;
   task: string;
@@ -58,6 +58,7 @@ const GROUP_TITLES: Record<string, string> = {
   harness: "Harness sign-ins", account_connector: "Your Claude account", user_config: "Your Claude and Codex config",
   service: "Services", mcp: "MCP servers",
   failed: "Failed to load", loaded: "Loaded by its session", carried: "Carries", not_given: "Not given",
+  needs_sign_in: "Needs sign-in", disabled: "Turned off",
 };
 
 // What an item is, in the words of its row's quiet line.
@@ -147,6 +148,13 @@ export function allRows(snapshot: ConnectorSnapshot, nameOf: (task: string) => s
     level: goblin, origin: nameOf(goblin.task) + " in " + goblin.project, project: goblin.project, task: goblin.task, harness: goblin.harness, place: { kind: "goblin", task: goblin.task },
   })));
   return [...machine, ...projects, ...goblins];
+}
+
+// The CEO's own session's items, a row each (#3200). The CEO runs the
+// Overlord's own Claude Code, so they live in Your Claude and Codex.
+export function ceoRows(snapshot: ConnectorSnapshot): ConnectorRow[] {
+  const { ceo } = snapshot;
+  return ceo ? ceo.items.map((item) => itemRow(item, { level: ceo, origin: "The CEO", project: "", task: "", harness: ceo.harness, place: { kind: "yours" } })) : [];
 }
 
 export const needsLook = (rows: ConnectorRow[]): ConnectorRow[] => rows.filter((row) => row.tone === "trouble");
