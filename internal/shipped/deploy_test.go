@@ -247,12 +247,13 @@ func TestInstalledHoldsComparesTheRunningBuildWithTheMergeCommit(t *testing.T) {
 	}{
 		{"a clone build is its commit", "main-2d22bd69", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...2d22bd69": map[string]any{"status": "ahead"}}, nil, true, false, "2d22bd69"},
 		{"a dirty clone build is its commit", "main-2d22bd69-dirty", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...2d22bd69": map[string]any{"status": "identical"}}, nil, true, false, "2d22bd69"},
-		{"a release build is its tag", "0.5.23", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.23": map[string]any{"status": "ahead"}}, nil, true, false, "v0.5.23"},
-		{"a build behind the commit does not hold it", "0.5.22", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.22": map[string]any{"status": "behind"}}, nil, false, false, "v0.5.22"},
+		{"a release build is its tag", "v0.5.23", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.23": map[string]any{"status": "ahead"}}, nil, true, false, "v0.5.23"},
+		{"a version without its v is its tag", "0.5.23", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.23": map[string]any{"status": "identical"}}, nil, true, false, "v0.5.23"},
+		{"a build behind the commit does not hold it", "v0.5.22", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.22": map[string]any{"status": "behind"}}, nil, false, false, "v0.5.22"},
 		{"a diverged build does not hold it", "main-2d22bd69", map[string]any{"repos/" + release.Repository + "/compare/" + commit + "...2d22bd69": map[string]any{"status": "diverged"}}, nil, false, false, "2d22bd69"},
-		{"a tag GitHub does not know holds nothing", "0.5.99", map[string]any{}, nil, false, false, "v0.5.99"},
+		{"a tag GitHub does not know holds nothing", "v0.5.99", map[string]any{}, nil, false, false, "v0.5.99"},
 		{"a dev build names no commit", "dev", map[string]any{}, nil, false, false, ""},
-		{"a read that fails is an error", "0.5.23", nil, map[string]error{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.23": errors.New("GitHub answered 502")}, false, true, "v0.5.23"},
+		{"a read that fails is an error", "v0.5.23", nil, map[string]error{"repos/" + release.Repository + "/compare/" + commit + "...v0.5.23": errors.New("GitHub answered 502")}, false, true, "v0.5.23"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
