@@ -116,6 +116,13 @@ It runs in a terminal of its own under the row, and a refused or failed leave sa
 The board on this PC offers Leave, and a phone does not, since this PC's SSH reaches the machine.
 A machine paired by a link left the board no address, so run `goblins leave` there, then `goblins link remove <machine>` here.
 
+A Windows PC added by its address can restart from here too: press **Restart** on its row and say yes, or run `goblins link restart desk`.
+Restart saves each goblin's place there for at most a minute, ends Code Goblins there by its pid if it is stuck, and starts it again in your signed-in session there, so it comes back with your desktop and your saved sign-ins.
+With nobody signed in there, it starts at your next sign-in, while Start at login is on there.
+The machine stays paired, and its terminal and any refusal or failure show under its row as Leave's do.
+A machine paired by a link restarts by `goblins restart` there.
+A Linux machine does not restart this way yet.
+
 Each project runs on this PC unless you say otherwise.
 `goblins link runs-on <project> <machine>` runs its new tasks on that machine, and `automatic` on the machine with the most free memory, this PC or one in reach.
 `goblins spawn` then sends the task's brief to that machine and starts nothing here.

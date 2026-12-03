@@ -723,8 +723,8 @@ export interface Run {
   // the Overlord ran from it, which draws its terminal.
   remote_fix: string;
   // for_machine is the machine a Devices tab run acts on: the address its
-  // Add adds, or the name of the machine its Leave makes leave. The tab
-  // draws its terminal.
+  // Add adds, or the name of the machine its Leave makes leave or its
+  // Restart restarts. The tab draws its terminal.
   for_machine: string;
   // task is the goblin whose own command this is, empty for the CEO's;
   // terminal is whether the item's terminal runs, which its card draws.

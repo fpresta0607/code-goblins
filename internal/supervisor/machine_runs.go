@@ -65,15 +65,22 @@ func (h *HTTP) addMachine(w http.ResponseWriter, r *http.Request) {
 	h.startMachineRun(w, "machine-add", "Add "+address.Name()+" to this board", address.String(), args)
 }
 
-// leaveMachine serves POST /api/link/leave, Leave on a machine's row in the
-// Devices tab (#3314): it makes the machine leave with this home's goblins
-// link leave, in a terminal of its own that the row draws, which stops Code
-// Goblins there, keeps it from starting again and unpairs it. Only the board
-// on this PC makes one leave, since the SSH that reaches it is this PC's,
-// only a paired machine added by its address, which is how the board
-// reaches it, and one machine run at a time. Remote access need not be on.
-// The answer names the run.
-func (h *HTTP) leaveMachine(w http.ResponseWriter, r *http.Request) {
+// runOnMachine serves POST /api/link/leave and /api/link/restart, Leave and
+// Restart on a machine's row in the Devices tab (#3314), as action names: it
+// runs this home's goblins link leave or goblins link restart on the machine,
+// in a terminal of its own that the row draws. Leave stops Code Goblins
+// there, keeps it from starting again and unpairs it. Restart saves the
+// running work there for at most a minute and starts Code Goblins there
+// again, and the machine stays paired. Only the board on this PC runs one,
+// since the SSH that reaches the machine is this PC's, only on a paired
+// machine added by its address, which is how the board reaches it, and one
+// machine run at a time. Remote access need not be on. The answer names the
+// run.
+func (h *HTTP) runOnMachine(w http.ResponseWriter, r *http.Request, action string) {
+	refusedHere, title, byLink := "Make it leave", "Make %s leave this board", "run goblins leave on %[1]s, then goblins link remove %[1]s here"
+	if action == "restart" {
+		refusedHere, title, byLink = "Restart it", "Restart Code Goblins on %s", "run goblins restart on %s"
+	}
 	var input struct {
 		Machine string `json:"machine"`
 	}
@@ -83,10 +90,10 @@ func (h *HTTP) leaveMachine(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case offMachine(r, h.Host) != "":
-		apiError(w, http.StatusForbidden, "Make it leave from the board on this PC, whose SSH reaches the machine")
+		apiError(w, http.StatusForbidden, refusedHere+" from the board on this PC, whose SSH reaches the machine")
 		return
 	case h.Service.Options.Runs == nil:
-		apiError(w, http.StatusServiceUnavailable, "This board cannot open a terminal. Run goblins link leave instead.")
+		apiError(w, http.StatusServiceUnavailable, "This board cannot open a terminal. Run goblins link "+action+" instead.")
 		return
 	}
 	machines := []fleetlink.MachineState{}
@@ -103,10 +110,10 @@ func (h *HTTP) leaveMachine(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, fmt.Sprintf("No machine named %q is paired with this board", input.Machine))
 		return
 	case machines[at].Address == "":
-		apiError(w, http.StatusConflict, fmt.Sprintf("%s was paired by a link, so this board has no address to reach it by: run goblins leave on %s, then goblins link remove %s here", input.Machine, input.Machine, input.Machine))
+		apiError(w, http.StatusConflict, input.Machine+" was paired by a link, so this board has no address to reach it by: "+fmt.Sprintf(byLink, input.Machine))
 		return
 	}
-	h.startMachineRun(w, "machine-leave", "Make "+input.Machine+" leave this board", input.Machine, []string{"link", "leave", input.Machine})
+	h.startMachineRun(w, "machine-"+action, fmt.Sprintf(title, input.Machine), input.Machine, []string{"link", action, input.Machine})
 }
 
 // startMachineRun starts a Devices tab run and answers with its id, or

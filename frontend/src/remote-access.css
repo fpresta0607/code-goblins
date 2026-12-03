@@ -37,6 +37,6 @@
 .machine-add-host-key { display: flex; align-items: center; gap: 6px; font-size: .8125rem; }
 /* On this PC, Leave asks on a line of its own under the machine's row, where
    its terminal shows while it runs. */
-.machine-leave { display: grid; flex-basis: 100%; gap: 8px; min-width: 0; }
-.machine-leave-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.machine-leave-ask p { flex-basis: 100%; margin: 0; font-size: .8125rem; overflow-wrap: anywhere; }
+.machine-run { display: grid; flex-basis: 100%; gap: 8px; min-width: 0; }
+.machine-run-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.machine-run-ask p { flex-basis: 100%; margin: 0; font-size: .8125rem; overflow-wrap: anywhere; }
