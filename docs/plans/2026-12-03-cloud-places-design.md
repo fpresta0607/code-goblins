@@ -262,23 +262,17 @@ In this order, each under the 2,000-line review, each test seen failing first:
 
 ## Open questions
 
-These reach the Overlord as one card, published by the CEO.
+These reached the Overlord as one card, published by the CEO, and on 2026-12-03 he answered "Take all five recommendations".
+So each is decided:
 
 1. **Which projects go to a cloud place first?**
-   - Only Code Goblins, as `cloud`, until a week of its tasks has run there (recommended: one public repository proves the runner and Claude cloud before private work moves).
-   - Every project the CEO marks `cloud`, from the start.
-   - Every private project to `claude-cloud` and every public one to `github-runner`, from the start.
+   Only Code Goblins, as `cloud`, until a week of its tasks has run there, so one public repository proves the runner and Claude cloud before private work moves.
+   Every other project keeps its Runs on until he says otherwise.
 2. **Which Claude accounts take cloud sessions?**
-   - Every account the home names, each connected to GitHub once on his card (recommended: cloud sessions then follow the same week-balancing as goblins).
-   - One account kept for cloud sessions alone.
+   Every account the home names, each connected to GitHub once on his card, so cloud sessions follow the same week-balancing as goblins.
 3. **How does a runner sign in to Claude?**
-   - A token from `claude setup-token` on one of his accounts, as a repository secret (recommended: it uses his plan and bills nothing per use).
-   - An API key, billed per use.
-   - No runner harness: runners stay CI only.
+   A token from `claude setup-token` on one of his accounts, as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, so it uses his plan and bills nothing per use.
 4. **What time limit does a cloud task get by default?**
-   - 3 hours (recommended: long enough for a task under the 2,000-line cap, short enough to catch a lost session).
-   - 6 hours, a runner's own limit.
-   - 1 hour.
+   3 hours: `cloud_places.limit_minutes` ships as 180.
 5. **Codex: sign in now so the CEO can confirm the plan?**
-   - Yes, on a run card now (recommended: until then the Codex place stays shut).
-   - Not now: leave Codex out until he says.
+   Yes: he signs in again with `codex login` on a run card the CEO publishes, and the Codex place stays shut until the three confirmations hold.
