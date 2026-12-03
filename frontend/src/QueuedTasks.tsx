@@ -28,7 +28,7 @@ export function QueuedTasks({ snapshot, selected, now, presentations, hasMeters,
   const next = nextInOrder(snapshot, now);
   return <>
     {hasMeters && (memory || snapshot.disk) && <div className="task-meters">
-      {memory && <MemoryMeter memory={memory} disk={snapshot.disk ?? null} processors={snapshot.processors ?? null} gpu={snapshot.gpu ?? null} />}
+      {memory && <MemoryMeter memory={memory} disk={snapshot.disk ?? null} processors={snapshot.processors ?? null} gpu={snapshot.gpu ?? null} resources={snapshot.resources ?? null} />}
       {!memory && snapshot.disk && <div className="memory"><DiskMeter disk={snapshot.disk} /></div>}
     </div>}
     {isGrouped && tasks.length > 0 && <h3 className="column-divider task-queue-heading">Up next<span className="column-count">{tasks.length}</span></h3>}

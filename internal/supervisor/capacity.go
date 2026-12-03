@@ -155,6 +155,46 @@ func MachineLongTurnWaits(now time.Time) ([]verify.Standing, error) {
 	}), nil
 }
 
+// LineWait is the machine's heavy line's wait at one moment: how long the
+// run that has waited longest has waited, how many runs wait, and who that
+// run is.
+type LineWait struct {
+	Longest time.Duration
+	Waiting int
+	Who     string
+}
+
+// MachineLineWait reads the machine's heavy line's wait at now, each run's
+// wait as goblins gate turns shows it, from when it joined the line. A run at
+// the lowest priority waits by design and is left out.
+func MachineLineWait(now time.Time) (LineWait, error) {
+	dir, err := verify.AdmissionDir()
+	if err != nil {
+		return LineWait{}, err
+	}
+	_, waiting, err := verify.Line(dir)
+	if err != nil {
+		return LineWait{}, err
+	}
+	return lineWait(waiting, now), nil
+}
+
+// lineWait is the wait of the runs waiting at now, those at the lowest
+// priority left out.
+func lineWait(waiting []verify.Standing, now time.Time) LineWait {
+	var wait LineWait
+	for _, run := range waiting {
+		if run.IsLowPriority {
+			continue
+		}
+		wait.Waiting++
+		if waited := now.Sub(run.Since); waited > wait.Longest || wait.Waiting == 1 {
+			wait.Longest, wait.Who = max(waited, 0), run.Who
+		}
+	}
+	return wait
+}
+
 // MachineTurnHolders reads the tasks whose goblins hold a turn of the
 // machine's heavy line, a slot or a light turn beside them, any verification
 // a gate's Test step included: the task each holder's card names, as goblins

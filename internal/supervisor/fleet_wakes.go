@@ -503,10 +503,13 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 	}
 	lineRoom, lineErr := s.heavyLineRoom(w, memory)
 	hold := lineRoom.Hold
+	// While file access on the home's drive stalls, every start and resume
+	// would stall with it, so none begins by itself (#3214).
+	fileStall := s.fileAccessStall()
 	// What a restart ended comes back before anything else starts by itself, and no
 	// memory wake offers its room to other work while it does.
 	if planningErr == nil {
-		if isComing, err := s.comeBack(memory, w, hold); isComing || err != nil {
+		if isComing, err := s.comeBack(memory, w, cmp.Or(fileStall, hold)); isComing || err != nil {
 			return errors.Join(lineErr, stallErr, err)
 		}
 	}
@@ -523,8 +526,9 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 		}
 	}
 	// Memory a new goblin would take from the heavy line's next floor is the
-	// test slots', so memory_ready offers it to nothing.
-	if hold != "" || w.MemoryAbove < 2 || w.MemorySpent || !w.due("memory", memoryWakeGap, now) {
+	// test slots', so memory_ready offers it to nothing, nor while file access
+	// on the home's drive stalls.
+	if hold != "" || fileStall != "" || w.MemoryAbove < 2 || w.MemorySpent || !w.due("memory", memoryWakeGap, now) {
 		return planningErr
 	}
 	queued, waiting := memoryWork(s.Store.Home, s.finishedWork(), s.rowReading(now, &memory))

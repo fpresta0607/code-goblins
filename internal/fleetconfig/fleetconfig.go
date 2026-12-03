@@ -6,7 +6,8 @@
 // before it is told to clear what it can rebuild, which temporary folders the janitor
 // treats as the fleet's leaks, the GitHub organizations whose pull requests
 // the fleet watches as its own, the part of each provider's weekly allowance
-// the fleet keeps back, and the Claude accounts goblins run on. How many
+// the fleet keeps back, the Claude accounts goblins run on, and the lines of
+// the supervisor's watch of the machine. How many
 // goblins run is no setting:
 // memory alone decides it. A missing file is the defaults; a file that does
 // not mean what it says is refused rather than half read.
@@ -93,6 +94,31 @@ type Settings struct {
 	// is at its floor (#3033). Nil keeps that lane off: the amount is the
 	// Overlord's to set.
 	OpenRouterCap *OpenRouterCap `json:"openrouter_cap"`
+	// ResourceLines are the lines the supervisor's watch of the machine holds
+	// each measure to (#3214). A key it leaves out keeps its default.
+	ResourceLines ResourceLines `json:"resource_lines"`
+}
+
+// ResourceLines are the lines of the supervisor's watch of the machine: a
+// measure past its line on two samples in a row wakes the CEO once and shows
+// on the board, and back on its side on two samples in a row wakes him once
+// more.
+type ResourceLines struct {
+	// ProcessorBusyPercent is the share of the performance cores busy, in
+	// percent, at or over which the processors are past their line.
+	ProcessorBusyPercent float64 `json:"processor_busy_percent"`
+	// MemoryFreeGB is the free memory or commit, in gigabytes, under which
+	// memory is past its line.
+	MemoryFreeGB float64 `json:"memory_free_gb"`
+	// FileAccessMS is how long, in milliseconds, one look at a folder of the
+	// fleet's may take before file access on its drive is past its line.
+	FileAccessMS float64 `json:"file_access_ms"`
+	// GateWaitMinutes is how long a run may wait in the machine's heavy line
+	// before the line's wait is past its line.
+	GateWaitMinutes float64 `json:"gate_wait_minutes"`
+	// GateReplyMS is how long, in milliseconds, the gate daemon may take to
+	// answer a health call before its reply is past its line.
+	GateReplyMS float64 `json:"gate_reply_ms"`
 }
 
 // OpenRouterCap is what goblins may spend over OpenRouter: MonthlyUSD in a
@@ -180,6 +206,12 @@ func Defaults() Settings {
 		CheckForUpdates:  true,
 		StaleWorkDays:    7,
 		ConversationDays: 7,
+		// A look at a folder takes about 0.1 ms and a health call to the gate
+		// daemon about 30 ms on the Overlord's PC (2026-12-02), and no-mistakes
+		// gives up on a health reply after 250 ms; the line's aging limit puts a
+		// goblin's own turn first after 20 minutes; and memory_free_gb sits 2 GB
+		// over the memory floor, room for a start and its settling.
+		ResourceLines: ResourceLines{ProcessorBusyPercent: 90, MemoryFreeGB: 6, FileAccessMS: 1000, GateWaitMinutes: 30, GateReplyMS: 1000},
 	}
 }
 
@@ -287,6 +319,9 @@ func parse(data []byte) (Settings, error) {
 	}
 	if settings.ConversationDays < 1 {
 		return Settings{}, errors.New("conversation_days must be at least 1")
+	}
+	if lines := settings.ResourceLines; !(lines.ProcessorBusyPercent > 0 && lines.ProcessorBusyPercent <= 100) || !(lines.MemoryFreeGB > 0) || !(lines.FileAccessMS > 0) || !(lines.GateWaitMinutes > 0) || !(lines.GateReplyMS > 0) {
+		return Settings{}, errors.New("resource_lines: processor_busy_percent must be more than 0 and at most 100, and memory_free_gb, file_access_ms, gate_wait_minutes and gate_reply_ms more than 0")
 	}
 	for _, pattern := range settings.TempPatterns {
 		if _, err := filepath.Match(pattern, ""); err != nil || pattern == "" || pattern == "*" || filepath.Base(pattern) != pattern {

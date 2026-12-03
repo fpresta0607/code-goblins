@@ -1,8 +1,9 @@
-import type { Disk, Gpu, Memory, Processors } from "./types";
+import type { Disk, Gpu, Memory, Processors, ResourceWatch } from "./types";
 import { DiskMeter } from "./DiskMeter";
 import { GpuMeter } from "./GpuMeter";
 import { PoolMeter } from "./pool-meter";
 import { ProcessorMeter } from "./ProcessorMeter";
+import { ResourceMeter } from "./resource-meter";
 import { freeGigabytes, holdersLine, memoryMarks, meterScale, meterState, tighter } from "./start";
 
 // Free memory at the head of Tasks: its name and value, and a bar marked with
@@ -21,8 +22,10 @@ import { freeGigabytes, holdersLine, memoryMarks, meterScale, meterState, tighte
 // container"). No text sits under a bar or between two meters, whatever the
 // scheduler did, as the Overlord ruled on 2026-10-07 ("dont need extra text
 // under") and again on 2026-10-09 ("dont display nothing starts text too much
-// text"): why nothing starts reaches the CEO as a wake.
-export function MemoryMeter({ memory, disk = null, processors = null, gpu = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null }) {
+// text"): why nothing starts reaches the CEO as a wake. Each measure of the
+// supervisor's watch of the machine that is past its line is a row of its own
+// after GPU while it stays past it (ResourceMeter).
+export function MemoryMeter({ memory, disk = null, processors = null, gpu = null, resources = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null; resources?: ResourceWatch | null }) {
   const state = meterState(memory), scale = meterScale(memory), shown = tighter(memory);
   const tip = [memoryMarks(memory), holdersLine(memory)].filter(Boolean).join(" ");
   return <div className="memory" role="group" aria-label="Memory">
@@ -37,5 +40,6 @@ export function MemoryMeter({ memory, disk = null, processors = null, gpu = null
     {disk && <DiskMeter disk={disk} />}
     {processors && <ProcessorMeter processors={processors} />}
     {gpu && <GpuMeter gpu={gpu} />}
+    {resources && <ResourceMeter watch={resources} />}
   </div>;
 }
