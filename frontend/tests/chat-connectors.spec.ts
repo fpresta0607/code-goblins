@@ -195,39 +195,49 @@ test("the CEO's pane lists past eight servers under a search that takes the keyb
   await expect(list.getByRole("switch")).toHaveCount(9);
 });
 
-test("the CEO's pane draws one focus ring, the board's, around its search, each row and each button, never the message box's mint ring beside it (#3342)", async ({ page }) => {
-  // Arrange
-  const relay = await open(page);
-  await serveConnectors(page);
-  await openSession(page, relay, "CEO");
-  relay.say(IDLE);
-  await plug(page, "CEO").click();
-  const list = pane(page, "CEO");
-  const search = list.getByRole("searchbox", { name: "Search connectors", exact: true });
-  const ring = (locator: Locator) => locator.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return style.outlineStyle === "none" ? "none" : style.outlineStyle + " " + style.outlineWidth;
+// ONE_RING is the board's focus ring drawn once for a control: around it, by
+// its row or the search's box, or on it, never with the message box's mint
+// ring as well.
+const ONE_RING = ["solid 3px around, none on it", "none around, solid 3px on it"];
+
+for (const [who, reaches] of [["CEO", ["Search connectors", "Reconnect Sentry", "Manage connectors"]], ["goblin", ["Reconnect Sentry", "Stripe", "Manage connectors"]]] as const) {
+  test(`the ${who}'s pane draws one focus ring, the board's, for each control the keyboard reaches, never the message box's mint ring beside it (#3342)`, async ({ page }) => {
+    // Arrange
+    const relay = await open(page);
+    await serveConnectors(page);
+    await openSession(page, relay, who);
+    relay.say(IDLE);
+    const name = who === "CEO" ? "CEO" : NAME;
+    const list = pane(page, name);
+    // focused names the control the keyboard is on and the rings drawn for
+    // it, "pane" while the pane itself holds the keyboard, or null once the
+    // keyboard has left the pane.
+    const focused = () => list.evaluate((dialog) => {
+      const control = document.activeElement;
+      if (control === dialog) return "pane" as const;
+      if (!control || !dialog.contains(control)) return null;
+      const ring = (element: Element | null) => {
+        const style = element && getComputedStyle(element);
+        return !style || style.outlineStyle === "none" ? "none" : style.outlineStyle + " " + style.outlineWidth;
+      };
+      return [(control.getAttribute("aria-label") ?? control.textContent ?? "").trim(), ring(control.closest(".connector-row, .connectors-search")) + " around, " + ring(control) + " on it"] as const;
+    });
+
+    // Act: the keyboard opens the pane and, once its servers are read, tabs
+    // on from where the pane put it until it leaves.
+    await plug(page, name).press("Enter");
+    await expect(list.getByRole("button", { name: "Reconnect Sentry", exact: true })).toBeEnabled();
+    const reached: (readonly [string, string])[] = [];
+    for (let control = await focused(); control; control = await focused()) {
+      if (control !== "pane") reached.push(control);
+      await page.keyboard.press("Tab");
+    }
+
+    // Assert
+    expect(reached.map(([control]) => control)).toEqual(expect.arrayContaining([...reaches]));
+    expect(reached.filter(([, rings]) => !ONE_RING.includes(rings))).toEqual([]);
   });
-  const BOARD_RING = "solid 3px";
-  await expect(search).toBeFocused();
-
-  // Assert: the search's box draws the ring, and its words none inside it.
-  expect([await ring(list.locator(".connectors-search")), await ring(search)]).toEqual([BOARD_RING, "none"]);
-
-  // Act
-  await search.press("ArrowDown");
-
-  // Assert: the row draws the ring, and its switch none inside it.
-  const first = list.getByRole("switch").first();
-  await expect(first).toBeFocused();
-  expect([await ring(list.locator(".connector-row").first()), await ring(first)]).toEqual([BOARD_RING, "none"]);
-
-  // Act
-  await list.getByRole("button", { name: "Manage connectors", exact: true }).focus();
-
-  // Assert: a button of the pane draws the board's ring on itself.
-  expect(await ring(list.getByRole("button", { name: "Manage connectors", exact: true }))).toBe(BOARD_RING);
-});
+}
 
 test("the goblin's pane opens from /mcp, gives a server as goblins auth grant does, and its Reconnect waits for an idle terminal", async ({ page }) => {
   // Arrange
