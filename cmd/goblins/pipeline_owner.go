@@ -179,7 +179,15 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err := pipeline.GateHarness(meta.Harness); err != nil {
 		return fmt.Errorf("%w. Task %s runs on %s, so switch it with goblins switch %s --harness <harness>", err, meta.ID, meta.Harness, meta.ID)
 	}
-	launch, err := gateLaunchSelection(ctx, reader.Commands, reader.Root, meta, selection, trusted, out)
+	changes, err := pipeline.BranchSizeOf(ctx, reader.Commands, worktree, trusted)
+	if err != nil {
+		return err
+	}
+	checks, tiers, err := sizeGateChecks(ctx, h, reader, meta, selection.Class, branch, changes, fmt.Sprintf("its run %s failed its %s step", run.RunID, run.Step), out)
+	if err != nil {
+		return err
+	}
+	launch, err := gateLaunchSelection(ctx, reader.Commands, reader.Root, meta, selection, trusted, checks, tiers, out)
 	if err != nil {
 		return err
 	}
@@ -190,5 +198,18 @@ func ownerCorrection(ctx context.Context, h home.Home, reader pipeline.Reader, m
 	if err := state.AppendStatus(h.State, meta.ID, fmt.Sprintf("pipeline-owner-correction: run=%s step=%s findings=%s by=%s", run.RunID, run.Step, strings.Join(open, ","), meta.ID)); err != nil {
 		return err
 	}
-	return pipelineAdmission(ctx, h, reader, meta, selection, worktree, branch, "validate-authored", file, out)
+	admitted := pipelineAdmission(ctx, h, reader, meta, selection, worktree, branch, "validate-authored", file, out)
+	isStarted := admitted == nil
+	if !isStarted {
+		// A hold that elapsed, or a reply the busy daemon lost, after native
+		// admitted the correction leaves the correction's own run live on the
+		// branch, started with these checks. Before it, only the handed-back
+		// run is there.
+		live := stillRunningGateRun(ctx, reader, meta.Project, branch)
+		isStarted = live != "" && live != run.RunID
+	}
+	if isStarted {
+		recordCheckSize(ctx, h, reader, meta, branch, checks, out)
+	}
+	return admitted
 }

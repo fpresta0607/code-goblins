@@ -18,7 +18,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/janitor"
-	"github.com/fpresta0607/code-goblins/internal/lifecycle"
 	"github.com/fpresta0607/code-goblins/internal/reap"
 	"github.com/fpresta0607/code-goblins/internal/services"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -202,7 +201,7 @@ func runJanitor(cfg Config, inv reap.Inventory) {
 			Now:      time.Now,
 		}.Sweep,
 		Processes:   janitor.ReadProcesses,
-		Controllers: lifecycle.VerificationControllers,
+		Controllers: janitor.Controllers(cfg.Home),
 		Owners:      func() ([]janitor.Owner, []string) { return janitor.ReadOwners(ctx, cfg.Home, cfg.Tree) },
 		EndProcess:  janitor.EndProcess,
 		Watched:     previous.Processes.Watched,

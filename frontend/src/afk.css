@@ -59,6 +59,9 @@
 .afk-report iframe.is-ready { visibility: visible; }
 .afk-report-message { padding: 24px; overflow-wrap: anywhere; }
 .afk-report-message button { margin-top: 12px; }
+/* While the report loads its frame is drawn but hidden, so the loader lies
+   over the whole dialog, centered, and lets the close button take a press. */
+.afk-report > .loading-line { position: absolute; inset: 0; pointer-events: none; }
 .afk-report-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 14px 18px; border-top: 1px solid var(--glass-border); flex: none; }
 .afk-report-actions p { flex: 1; margin: 0; color: var(--muted); font-size: .9375rem; }
 .afk-report-actions .primary { padding: 12px 20px; max-width: 100%; }

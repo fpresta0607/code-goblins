@@ -177,6 +177,26 @@ func TestPushLeavesTheBoardToCIWhereItIsNotInstalled(t *testing.T) {
 	}
 }
 
+// A pick that cannot read the browser specs says so among what it leaves to
+// CI, and does not pass over them as if none covered the change.
+func TestPushSaysWhenItCannotReadTheBrowserSpecs(t *testing.T) {
+	// Arrange
+	files := board(nil)
+	delete(files, "frontend/tests/fixtures/tip-sides.tsx")
+	delete(files, "frontend/tests/panel-states.ts")
+	found := checkout(t, fleet, files, fleetPackages, "frontend/src/RunCard.tsx")
+
+	// Act
+	pick := push(found, nil)
+
+	// Assert
+	if !slices.ContainsFunc(lefts(pick), func(left string) bool {
+		return strings.HasPrefix(left, "the board's browser specs (they could not be read: ")
+	}) {
+		t.Errorf("push leaves to CI\n%s\nwant among it the browser specs it could not read", strings.Join(lefts(pick), "\n"))
+	}
+}
+
 // A file's words are the words of its name without what kind of file it is.
 func TestWordsAreTheWordsOfAFileName(t *testing.T) {
 	for name, want := range map[string][]string{

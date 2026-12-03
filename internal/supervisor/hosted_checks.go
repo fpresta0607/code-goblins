@@ -8,10 +8,12 @@ import (
 // HostedChecks is what a pull request's hosted checks said at its head when
 // the CI poll last read it, for its goblin's card. State is pending while a
 // check runs and none has failed, failed as soon as one has, cancelled when
-// they ended with one cancelled and none failed, and passed when every one
-// passed. Failed names the checks that failed or were cancelled, and Link is
-// the first one's page, or while they are pending the first running one's,
-// the run that tests the pull request. Approved says a reviewer approved the
+// they ended with one cancelled and none failed, passed when every one
+// passed, and waiting when only other apps' checks reported and a workflow run
+// of the head still waits for runners (recordWaitingForRunners). Failed names
+// the checks that failed or were cancelled, and Link is the first one's page,
+// or while they are pending the first running one's, the run that tests the
+// pull request, or while waiting the run that waits. Approved says a reviewer approved the
 // pull request. RateLimited names the deploys the host rate limited, which
 // never built the head and count as not run, so Checks leaves them out.
 type HostedChecks struct {
@@ -77,5 +79,16 @@ func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
 	if w.Hosted == nil {
 		w.Hosted = map[string]HostedChecks{}
 	}
+	w.Hosted[pr.URL] = hosted
+}
+
+// recordWaitingForRunners shows on pr's card that a workflow run of its head,
+// whose page is link, waits for runners.
+func recordWaitingForRunners(w *fleetWakes, pr ghPullRequest, link string, now time.Time) {
+	hosted := w.Hosted[pr.URL]
+	if w.Hosted == nil {
+		w.Hosted = map[string]HostedChecks{}
+	}
+	hosted.Head, hosted.State, hosted.Link, hosted.Approved, hosted.At = pr.HeadRefOid, "waiting", link, pr.ReviewDecision == "APPROVED", now
 	w.Hosted[pr.URL] = hosted
 }

@@ -7,12 +7,13 @@ import { Notice } from "./notice";
 import { putImage } from "./terminal-image";
 import { TerminalTextSheet } from "./terminal-text-sheet";
 import { TerminalTouchTools } from "./terminal-touch-tools";
-import { isDetachedHold } from "./terminalInput";
+import { GATE_CUSTODY, isDetachedHold, keysHeldReason } from "./terminalInput";
 import { closedReason, ended, reconnects, type ScreenState, storedFontSize, storeFontSize } from "./terminalStream";
 import { clearTyped, offerLink, recordTyped } from "./terminal-link";
 import { TerminalView } from "./terminalView";
 import { useDictation } from "./useDictation";
 import { VoiceBubble } from "./VoiceBubble";
+import { LoadingLine } from "./loading-line";
 
 // A view that keeps dropping stops retrying and says why.
 const MAX_RETRIES = 5;
@@ -225,7 +226,7 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
   const liveState = phase !== "live" ? null
     : isUnsent ? <Notice tone="warning" className="terminal-corner-left">Not sent. The terminal is reconnecting.</Notice>
     : reconnecting || !visible ? <Notice tone="warning" className="terminal-corner">Reconnecting</Notice>
-    : heldWhy && !hasComposer ? <Notice className="terminal-foot">Typing is paused.</Notice>
+    : heldWhy && !(hasComposer && GATE_CUSTODY.test(heldWhy)) ? <Notice className="terminal-foot">{keysHeldReason(heldWhy)}</Notice>
     : isUnread && !hasComposer ? <Notice tone="warning" className="terminal-corner-left">Program busy. Typed keys are waiting.</Notice>
     : null;
   const closed = <Notice form="box" icon="terminal" className={hasScreen ? "terminal-foot" : undefined}
@@ -243,7 +244,7 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
         it: he types into that box while it connects, and the loader must sit
         outside it (the Overlord, 2026-10-27: "the connecting loader overlays
         and looks improper on box"). */}
-    {phase === "connecting" && <p className="terminal-connecting" role="status"><span className="terminal-spinner" aria-hidden="true" />Connecting to the terminal</p>}
+    {phase === "connecting" && <LoadingLine text="Connecting to the terminal" className="terminal-connecting" />}
     {liveState}
     {phase === "closed" && (hasScreen ? closed : <div className="terminal-cover">{closed}</div>)}
     {copied && <Notice className="terminal-corner">Copied</Notice>}
