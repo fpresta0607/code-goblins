@@ -104,6 +104,7 @@ func runDoctor(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	reportLongPaths(stdout)
 	reportDevDrive(stdout, runtime)
 	reportKernel(stdout, runtime)
+	reportResourceWatch(stdout, runtime, time.Now())
 	reportRemoteAccess(stdout, runtime)
 
 	if *fix && !fixHarnesses(stdout, releases, versions) {
@@ -279,6 +280,72 @@ func reportKernel(stdout io.Writer, runtime commandRuntime) {
 		return
 	}
 	fmt.Fprintf(stdout, "kernel: %d access tokens alive while %d processes run; paged pool %.1f GB, nonpaged pool %.1f GB\n", kernel.Tokens, kernel.Processes, verify.Gigabytes(kernel.PagedPool), verify.Gigabytes(kernel.NonpagedPool))
+}
+
+// reportResourceWatch prints the last hour of the supervisor's watch of the
+// machine, from the record the board keeps while it runs: each measure now,
+// at its worst and against its line, and each crossing still open or cleared
+// within the hour. It never counts against the health verdict.
+func reportResourceWatch(stdout io.Writer, runtime commandRuntime, now time.Time) {
+	h, err := runtime.resolveHome()
+	if err != nil {
+		return
+	}
+	record, err := supervisor.ReadResourceRecord(h.State)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		fmt.Fprintln(stdout, "machine watch: no record yet; the board keeps one while it runs")
+		return
+	case err != nil:
+		fmt.Fprintf(stdout, "machine watch: unreadable (%v)\n", err)
+		return
+	}
+	for _, line := range resourceWatchReport(record, now) {
+		fmt.Fprintln(stdout, line)
+	}
+}
+
+// resourceWatchReport is the watch's record at now in lines: a heading, then
+// each measure's latest value, its worst over the hour's samples and its
+// line, then each crossing still open or cleared within the hour.
+func resourceWatchReport(record supervisor.ResourceRecord, now time.Time) []string {
+	heading := fmt.Sprintf("machine watch: the supervisor's last hour, a sample every %s", time.Duration(record.EverySeconds*float64(time.Second)))
+	if count := len(record.Samples); count > 0 {
+		heading += fmt.Sprintf(", %d samples, the latest %s ago", count, now.Sub(record.Samples[count-1].At).Round(time.Second))
+	}
+	lines := []string{heading}
+	for _, measure := range record.Measures {
+		now := "unread (" + measure.Unread + ")"
+		if measure.Unread == "" {
+			now = supervisor.ResourceValue(measure.Value, measure.Unit)
+		}
+		worst, isRead := 0.0, false
+		for _, sample := range record.Samples {
+			if value, isSampled := sample.Values[measure.Key]; isSampled {
+				if !isRead || measure.IsFloor && value < worst || !measure.IsFloor && value > worst {
+					worst = value
+				}
+				isRead = true
+			}
+		}
+		worstText := "none read"
+		if isRead {
+			worstText = supervisor.ResourceValue(worst, measure.Unit)
+		}
+		line := fmt.Sprintf("  %-24s now %-10s worst %-10s line %s", measure.Name, now, worstText, supervisor.ResourceValue(measure.Line, measure.Unit))
+		if measure.IsOver {
+			line += ", PAST IT since " + measure.Since.UTC().Format("15:04:05Z")
+		}
+		lines = append(lines, line)
+	}
+	for _, crossing := range record.Crossings {
+		span := "since " + crossing.At.UTC().Format("15:04:05Z") + ", still past it"
+		if !crossing.Cleared.IsZero() {
+			span = fmt.Sprintf("%s to %s", crossing.At.UTC().Format("15:04:05Z"), crossing.Cleared.UTC().Format("15:04:05Z"))
+		}
+		lines = append(lines, fmt.Sprintf("  crossed: %s %s, at worst %s against its %s line", crossing.Name, span, supervisor.ResourceValue(crossing.Worst, crossing.Unit), supervisor.ResourceValue(crossing.Line, crossing.Unit)))
+	}
+	return lines
 }
 
 // reportRemoteAccess says whether private phone access is off or on and what

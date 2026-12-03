@@ -330,6 +330,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		BoardAssets:      assets,
 		FirstRun:         firstRun,
 		Dispatch:         serveDispatch(h),
+		Watch:            serveWatch(*example),
 		CompactCEO:       compactNativeCEO,
 		// The CI wakes only read GitHub, as PullRequestState does, so an
 		// example home keeps them.
@@ -489,6 +490,30 @@ func boardStartAtLogin(h home.Home) install.Service {
 // serveDispatch reads the machine for the supervisor's starts and wakes.
 func serveDispatch(h home.Home) *supervisor.Dispatch {
 	return &supervisor.Dispatch{Memory: supervisor.MachineMemory, Disk: func() (supervisor.Disk, error) { return supervisor.MachineDisk(h) }, CommitHolders: supervisor.CommitHolders, TopHandleHolder: supervisor.TopHandleHolder, Processors: supervisor.MachineProcessors, GPU: supervisor.MachineGPU, Processes: fleettree.Processes, HeavyLine: supervisor.MachineHeavyLine, LineStall: supervisor.MachineLineStall, LongTurnWaits: supervisor.MachineLongTurnWaits, TurnHolders: supervisor.MachineTurnHolders, PoolTags: supervisor.PoolTags, Spawn: spawnFromBoard}
+}
+
+// serveWatch is what the supervisor's watch of the machine reads beside
+// memory and the processors: a look at a folder, the heavy line's records and
+// one health call to the gate daemon over its own endpoint, none of which
+// starts a process. An example home shows no machine, so it keeps no watch.
+func serveWatch(isExample bool) *supervisor.MachineWatch {
+	if isExample {
+		return nil
+	}
+	return &supervisor.MachineWatch{
+		FileAccess: func(folder string) error {
+			_, err := os.Stat(folder)
+			return err
+		},
+		LineWait: supervisor.MachineLineWait,
+		GateHealth: func(ctx context.Context) error {
+			root, err := pipeline.DefaultRoot()
+			if err != nil {
+				return err
+			}
+			return pipeline.Reader{Root: root}.Health(ctx)
+		},
+	}
 }
 
 // spawnFromBoard runs this goblins binary with args, as a queued task's Start
