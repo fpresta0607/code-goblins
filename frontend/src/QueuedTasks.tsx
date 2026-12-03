@@ -3,6 +3,7 @@ import { DiskMeter } from "./DiskMeter";
 import { MemoryMeter } from "./MemoryMeter";
 import { RankedCards } from "./RankedCards";
 import { RenderBoundary } from "./render-boundary";
+import { ResourceMeter } from "./resource-meter";
 import { cardFacts, TaskCard } from "./TaskCard";
 import { nextInOrder, startOrder } from "./start";
 import { queueOrder, taskGroup } from "./task-placement";
@@ -28,8 +29,8 @@ export function QueuedTasks({ snapshot, selected, now, presentations, hasMeters,
   const next = nextInOrder(snapshot, now);
   return <>
     {hasMeters && (memory || snapshot.disk) && <div className="task-meters">
-      {memory && <MemoryMeter memory={memory} disk={snapshot.disk ?? null} processors={snapshot.processors ?? null} gpu={snapshot.gpu ?? null} />}
-      {!memory && snapshot.disk && <div className="memory"><DiskMeter disk={snapshot.disk} /></div>}
+      {memory && <MemoryMeter memory={memory} disk={snapshot.disk ?? null} processors={snapshot.processors ?? null} gpu={snapshot.gpu ?? null} resources={snapshot.resources ?? null} />}
+      {!memory && snapshot.disk && <div className="memory"><DiskMeter disk={snapshot.disk} />{snapshot.resources && <ResourceMeter watch={snapshot.resources} />}</div>}
     </div>}
     {isGrouped && tasks.length > 0 && <h3 className="column-divider task-queue-heading">Up next<span className="column-count">{tasks.length}</span></h3>}
     <RenderBoundary scope="list"><RankedCards list="queued" tasks={tasks} instance={snapshot.instance} revision={snapshot.revision} empty={null} saves={(order) => queueOrder(queuedTasks(snapshot).map((task) => task.id), order)}
