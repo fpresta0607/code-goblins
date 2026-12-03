@@ -614,7 +614,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, err)
 	}
-	launch.Instruction = spawnInstruction(req.BriefPath, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
+	launch.Instruction = spawnInstruction(req.BriefPath, brief, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
 	mode := result.Meta.Mode
 	if result.Meta.Parent != "" {
 		mode = helper.parent.Mode
@@ -1093,34 +1093,25 @@ func (s Service) ensureProjectSeeded(ctx context.Context, project string) error 
 // brief, install the worktree's dependencies first when install names any,
 // then report outcomes through goblins notify so the CEO is woken with the real
 // payload rather than a guess from its screen.
-func spawnInstruction(briefPath string, meta state.TaskMeta, install []string, refused string) string {
-	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta) + taskTypeInstruction(meta) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
-}
-
-// taskTypeInstruction fits a ship goblin's checks and skills to the type of
-// its change, which the goblin reads from the change itself, as Infinitary's
-// runbooks leave that judgment to the worker (#3259): a fix, a change to a
-// view a person sees, and documentation alone. A scout changes no code, so it
-// gets none. The skills a brief names come first, as skillsInstruction says.
-func taskTypeInstruction(meta state.TaskMeta) string {
-	if meta.Kind != "ship" {
-		return ""
-	}
-	return " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request. A change of documentation alone runs no tests. When your brief names no skills, a fix loads the systematic-debugging and test-driven-development skills and a change to a view the frontend-design skill, each where your harness has it."
+func spawnInstruction(briefPath string, brief []byte, meta state.TaskMeta, install []string, refused string) string {
+	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta, brief) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
 }
 
 // deliveryInstruction names the frozen delivery mode of a task and the one
 // validation owner that mode gives it, over whatever its brief says, and
 // keeps its ask-user decisions the CEO's. Only a no-mistakes task has a gate
 // run, so only its instruction names goblins pipeline respond, which refuses
-// every other mode (issue 1952). A scout's report is its deliverable and
-// changes no code, so it is given no checks to run (#3259).
-func deliveryInstruction(meta state.TaskMeta) string {
+// every other mode (issue 1952). Its checks fit the type of its change, which
+// the goblin reads from the change itself, as Infinitary's runbooks leave
+// that judgment to the worker (#3259). A scout, which goblins spawn records
+// as a local-only ship task, is known by its brief's kind line: its report is
+// its deliverable and it changes no code, so it is given no checks to run.
+func deliveryInstruction(meta state.TaskMeta, brief []byte) string {
 	if meta.DeliveryHash == "" {
 		return ""
 	}
-	checks := fleet.BriefVerification(meta.ID, meta.Mode)
-	if meta.Kind == "scout" {
+	checks := fleet.BriefVerification(meta.ID, meta.Mode) + " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report. A change of documentation alone needs no new test: the checks above are all it runs."
+	if fleet.BriefDelivery(brief)["kind"] == "scout" {
 		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}
 	askUser := " The implementation worker never decides an ask-user question of its own: report it to the CEO and follow the returned decision."

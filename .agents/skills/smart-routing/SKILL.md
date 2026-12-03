@@ -75,7 +75,6 @@ Write the skills its task type loads on the brief's Delivery `skills:` line, sep
 
 Name each skill as its harness lists it.
 A task of two types loads both rows' skills, and one of no row loads none.
-A brief with no `skills:` line still gets the two rows a worker can read from its own change: its first instruction gives a fix the debugging and test-driven-development skills and a change to a view `frontend-design`, where its harness has them.
 
 ## Express and verify the decision
 

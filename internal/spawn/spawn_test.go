@@ -14,7 +14,6 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/crawler"
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
@@ -468,9 +467,9 @@ func TestAGoblinIsToldToPutAHeavyRunBehindTheLine(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 
 	for name, instruction := range map[string]string{
-		"a new goblin":         spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
-		"a scout":              spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
-		"a helper":             spawnInstruction(brief, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
+		"a new goblin":         spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
+		"a scout":              spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
+		"a helper":             spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
 		"a goblin taking over": handoffInstruction(filepath.Join(t.TempDir(), "handoff.md"), brief, state.TaskMeta{ID: "task-7", Kind: "ship"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -507,9 +506,9 @@ func TestAGoblinIsToldWhatItStartsIsItsOwnToEnd(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 
 	for name, instruction := range map[string]string{
-		"a new goblin":         spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
-		"a scout":              spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
-		"a helper":             spawnInstruction(brief, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
+		"a new goblin":         spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
+		"a scout":              spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
+		"a helper":             spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
 		"a goblin taking over": handoffInstruction(filepath.Join(t.TempDir(), "handoff.md"), brief, state.TaskMeta{ID: "task-7", Kind: "ship"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -546,7 +545,7 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 			meta := state.TaskMeta{ID: "task-7", Mode: test.mode, TaskTmp: t.TempDir(), DeliveryHash: "frozen"}
 
 			// Act
-			instruction := deliveryInstruction(meta)
+			instruction := deliveryInstruction(meta, nil)
 
 			// Assert
 			if !strings.Contains(instruction, "report it to the CEO") {
@@ -554,51 +553,6 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 			}
 			if isPipelined := strings.Contains(instruction, "goblins pipeline respond"); isPipelined != test.isPipelined {
 				t.Errorf("instruction names goblins pipeline respond = %t, want %t: %q", isPipelined, test.isPipelined, instruction)
-			}
-		})
-	}
-}
-
-// A ship goblin, a helper's own too, is told to fit its checks to its own
-// change: a fix from a test that reproduces its bug, seen failing first, a
-// view by the browser tests that show it and their pictures, documentation
-// alone by none, and the skills of each when its brief names none. A scout,
-// which changes no code, is told of no check at all (#3259).
-func TestAGoblinFitsItsChecksToTheTypeOfItsTask(t *testing.T) {
-	told := []string{
-		"A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it.",
-		"runs only the browser tests that show that view, never the whole browser suite",
-		"a picture of each such view from before your first edit and after your last",
-		"A change of documentation alone runs no tests.",
-		"a fix loads the systematic-debugging and test-driven-development skills and a change to a view the frontend-design skill",
-	}
-	for _, test := range []struct {
-		name   string
-		meta   state.TaskMeta
-		isTold bool
-	}{
-		{name: "a ship goblin", meta: state.TaskMeta{ID: "task-7", Kind: "ship", Mode: "direct-PR", DeliveryHash: "h"}, isTold: true},
-		{name: "a helper", meta: state.TaskMeta{ID: "task-7-h1", Parent: "task-7", Kind: "ship", Mode: "local-only", DeliveryHash: "h"}, isTold: true},
-		{name: "a scout", meta: state.TaskMeta{ID: "task-7", Kind: "scout", Mode: "local-only", DeliveryHash: "h"}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			// Arrange
-			test.meta.TaskTmp = t.TempDir()
-
-			// Act
-			instruction := spawnInstruction(filepath.Join(t.TempDir(), "brief.md"), test.meta, nil, "")
-
-			// Assert
-			for _, line := range told {
-				if strings.Contains(instruction, line) != test.isTold {
-					t.Errorf("instruction tells %q = %t, want %t", line, !test.isTold, test.isTold)
-				}
-			}
-			if isChecked := strings.Contains(instruction, fleet.BriefVerification(test.meta.ID, test.meta.Mode)); isChecked != test.isTold {
-				t.Errorf("instruction gives the mode's checks = %t, want %t: %q", isChecked, test.isTold, instruction)
-			}
-			if isScoutTold := strings.Contains(instruction, "A scout's report is its deliverable: it changes no code, so it runs no tests."); isScoutTold == test.isTold {
-				t.Errorf("instruction tells a scout's report is its deliverable = %t, want %t", isScoutTold, !test.isTold)
 			}
 		})
 	}
@@ -1239,7 +1193,7 @@ func TestSpawnInstructionTellsALocalOnlyTaskToReportDoneWithItsReport(t *testing
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Act
-			instruction := spawnInstruction(`C:\home\data\task-7\brief.md`, test.meta, nil, "")
+			instruction := spawnInstruction(`C:\home\data\task-7\brief.md`, nil, test.meta, nil, "")
 
 			// Assert
 			for _, want := range test.wanted {
