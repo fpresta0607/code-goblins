@@ -378,7 +378,7 @@ func TestPipelineMigrateReplacesOnlyFrozenPolicyAndAudits(t *testing.T) {
 		{name: "idle-v2", isVersionTwo: true},
 		{name: "active-v3", activeRuns: 2, isVersionThree: true},
 		// A home that kept version 6 moves its tasks to the checked-in
-		// version 7, whose gate repairs no Test, Lint or CI failure.
+		// version 8, whose gate repairs no Test, Lint or CI failure.
 		{name: "active-v6", activeRuns: 1, isVersionSix: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -426,8 +426,8 @@ func TestPipelineMigrateReplacesOnlyFrozenPolicyAndAudits(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if policy.Version != 7 || old.Policy.AutoFix == policy.AutoFix {
-					t.Fatalf("the checked-in policy is %+v, want version 7 with other follow-ups than version 6's", policy)
+				if policy.Version != 8 || old.Policy.AutoFix == policy.AutoFix {
+					t.Fatalf("the checked-in policy is %+v, want version 8 with other follow-ups than version 6's", policy)
 				}
 			}
 			snapshot := filepath.Join(tmp, "pipeline.json")
