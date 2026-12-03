@@ -486,6 +486,9 @@ type Service struct {
 	// taken or ended, by pageKey. Only the one sweep that runs reads it.
 	pagesFailing map[string]int
 	pageWork     sync.WaitGroup
+	// rootFilings is the root issues being filed, each away from the cycle
+	// that found it, and the wakes their refusals raise.
+	rootFilings sync.WaitGroup
 	// afkChange takes one change to AFK mode at a time: a switch, a logged
 	// decision or the items held. held are the items already held in the
 	// stretch heldSession names.
