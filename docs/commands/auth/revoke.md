@@ -20,7 +20,7 @@ It prints service names, never a value
 `goblins auth revoke <task-id> --mcp <server> [<server>...]`
 
 Take MCP servers back from a task, by their names in its record.
-It takes them out of the task's record, so its next terminal is given none of them whose entry holds a value, and writes a `credentials:` record of the revoke into the task's status log.
+It takes them out of the task's record, so its next terminal is given none of them whose entry holds a value and no connector among them that `config/fleet.json` does not give every Claude goblin, and writes a `credentials:` record of the revoke into the task's status log.
 A harness reads its MCP servers when it starts, so the one running then keeps them until it ends, and the command prints the `goblins switch <task-id> --restart` that starts one without them.
 It changes no other task.
 A server the record does not name is refused with the ones it does name, and nothing is written.

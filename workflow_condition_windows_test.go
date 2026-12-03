@@ -83,6 +83,8 @@ func jobStarts(t *testing.T, jobs workflowJobs, job string, run pullRequestRun) 
 		values["needs.plan.outputs.frontend"] = "true"
 		values["needs.plan.outputs.browser"] = "true"
 		values["needs.plan.outputs.go"] = `[{"shard":"rest"}]`
+		values["needs.plan.outputs.linux"] = "true"
+		values["needs.plan.outputs.macos"] = "true"
 		values["needs.plan.outputs.browser_specs"] = run.specs
 	}
 	succeeded := !run.isCancelled

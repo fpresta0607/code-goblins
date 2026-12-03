@@ -6,8 +6,9 @@
 // before it is told to clear what it can rebuild, which temporary folders the janitor
 // treats as the fleet's leaks, the GitHub organizations whose pull requests
 // the fleet watches as its own, the part of each provider's weekly allowance
-// the fleet keeps back, the Claude accounts goblins run on, and the lines of
-// the supervisor's watch of the machine. How many
+// the fleet keeps back, the Claude accounts goblins run on, the browser
+// sign-in connectors every Claude goblin is given, and the lines of the
+// supervisor's watch of the machine. How many
 // goblins run is no setting:
 // memory alone decides it. A missing file is the defaults; a file that does
 // not mean what it says is refused rather than half read.
@@ -27,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/harness"
 )
 
 // Settings are config/fleet.json.
@@ -98,6 +100,12 @@ type Settings struct {
 	// is at its floor (#3033). Nil keeps that lane off: the amount is the
 	// Overlord's to set.
 	OpenRouterCap *OpenRouterCap `json:"openrouter_cap"`
+	// ClaudeGoblinConnectors name the browser sign-in connectors every
+	// Claude Code goblin is given with no brief naming them, by the names
+	// Claude Code gives a plugin's server, plugin:<plugin>:<server> (#3204).
+	// One reaches a goblin only while it is signed in on this PC, and an
+	// empty list gives none.
+	ClaudeGoblinConnectors []string `json:"claude_goblin_connectors"`
 	// ResourceLines are the lines the supervisor's watch of the machine holds
 	// each measure to (#3214). A key it leaves out keeps its default.
 	ResourceLines ResourceLines `json:"resource_lines"`
@@ -214,6 +222,9 @@ func Defaults() Settings {
 		// option the goblin recommended, so ten minutes of the CEO's silence
 		// buys nothing more on a low-stakes one.
 		DefaultAnswerMinutes: 10,
+		// The Overlord, 2026-12-03: "Make sure all goblins inherit mobbin
+		// plugin".
+		ClaudeGoblinConnectors: []string{"plugin:mobbin:mobbin"},
 		// A look at a folder takes about 0.1 ms and a health call to the gate
 		// daemon about 30 ms on the Overlord's PC (2026-12-02), and no-mistakes
 		// gives up on a health reply after 250 ms; the line's aging limit puts a
@@ -355,6 +366,11 @@ func parse(data []byte) (Settings, error) {
 			if earlier.Name == account.Name || fsx.EqualPath(filepath.Clean(earlier.Folder), filepath.Clean(account.Folder)) {
 				return Settings{}, fmt.Errorf("claude_accounts: %s and %s share a name or a folder, and each account needs its own", earlier.Name, account.Name)
 			}
+		}
+	}
+	for _, connector := range settings.ClaudeGoblinConnectors {
+		if !harness.IsClaudePluginServer(connector) {
+			return Settings{}, fmt.Errorf("claude_goblin_connectors: %q is not a plugin's server named as Claude Code names it, plugin:<plugin>:<server>", connector)
 		}
 	}
 	if limit := settings.OpenRouterCap; limit != nil && !(limit.MonthlyUSD > 0 && limit.TaskUSD > 0 && limit.TaskUSD <= limit.MonthlyUSD) {

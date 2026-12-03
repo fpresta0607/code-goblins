@@ -828,6 +828,9 @@ func newFixture(t *testing.T) *fixture {
 	// A Codex spawn or switch reads the MCP servers of CODEX_HOME's
 	// config.toml, which is never this machine's own.
 	t.Setenv("CODEX_HOME", t.TempDir())
+	// A Claude spawn or switch reads the plugins of the Claude Code folder
+	// for the connectors it gives, which is never this machine's own.
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	// Canonical, as every folder made under it is, so the scratch and
 	// worktrees folders are spelled as the state folder is, short names in a
 	// runner's temp path included.
@@ -993,6 +996,11 @@ type commandRunner struct {
 	mcpTracked      bool
 	// uvLocks is what the worktree's listing of its uv.lock files prints.
 	uvLocks string
+	// connectorStatus is the Status line claude mcp get prints for each
+	// connector Claude Code knows, and connectorChecks the connectors it was
+	// asked about.
+	connectorStatus map[string]string
+	connectorChecks []string
 }
 
 func (r *commandRunner) Run(_ context.Context, req execx.Request) (execx.Result, error) {
@@ -1008,6 +1016,14 @@ func (r *commandRunner) Run(_ context.Context, req execx.Request) (execx.Result,
 			return execx.Result{Stdout: []byte(".mcp.json\n")}, nil
 		}
 		return execx.Result{ExitCode: 1}, nil
+	}
+	if req.Name == "claude" && len(req.Args) == 3 && req.Args[0] == "mcp" && req.Args[1] == "get" {
+		r.connectorChecks = append(r.connectorChecks, req.Args[2])
+		status, found := r.connectorStatus[req.Args[2]]
+		if !found {
+			return execx.Result{ExitCode: 1, Stderr: []byte("No MCP server found with name: " + req.Args[2])}, nil
+		}
+		return execx.Result{Stdout: []byte(req.Args[2] + ":\n  Scope: Dynamic config (from command line)\n  Status: " + status + "\n")}, nil
 	}
 	if r.installer != "" && req.Name == r.installer {
 		*r.events = append(*r.events, "install")

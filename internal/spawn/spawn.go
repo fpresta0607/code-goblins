@@ -243,6 +243,18 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return Result{}, fmt.Errorf("spawn: %w", err)
 	}
+	// Careful work delivered direct-PR has no gate run, so it starts only
+	// where the routing table names the lane of the review that replaces it
+	// (#3269).
+	if req.Delivery != nil && req.Delivery.Careful && req.Delivery.Mode == "direct-PR" {
+		policy, err := routing.Load(s.DataDir)
+		if err != nil {
+			return Result{}, fmt.Errorf("spawn: %w", err)
+		}
+		if policy.CarefulLane == "" {
+			return Result{}, fmt.Errorf("spawn: %s is careful work, whose review on another provider replaces the gate run, but %s names no careful_lane to run it: name one, or write careful: no", req.ID, policy.Path)
+		}
+	}
 	if req.BriefHash != ([sha256.Size]byte{}) && req.BriefHash != sha256.Sum256(admittedBrief) {
 		return Result{}, fmt.Errorf("%w: the brief changed after routing; retry with its final choices", fleet.ErrBriefNotReady)
 	}
@@ -548,6 +560,14 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: provision worktree environment: %w", err))
 	}
+	connectors, err := s.planConnectors(ctx, req.Harness, req.Account, userEnv, need.MCPServers)
+	if err != nil {
+		return fail(result, fmt.Errorf("spawn: %w", err))
+	}
+	connectorConfig, err := writeConnectors(taskTmp, connectors)
+	if err != nil {
+		return fail(result, fmt.Errorf("spawn: %w", err))
+	}
 	codexServers, err := codexMCPServers(req.Harness)
 	if err != nil {
 		return fail(result, fmt.Errorf("spawn: %w", err))
@@ -569,6 +589,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 		Effort:          req.Effort,
 		PiExtensionPath: piExtension,
 		MCPConfig:       provision.MCPConfig,
+		ConnectorConfig: connectorConfig,
 		Settings:        settings,
 		CodexMCPServers: codexServers,
 		CodexHooks:      codexHooks,
@@ -693,6 +714,9 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	}
 	if len(provision.MCPHeld) > 0 {
 		result.Output += "\n" + mcpHeldLine(req.ID, provision.MCPHeld)
+	}
+	for _, line := range connectors.lines(req.ID) {
+		result.Output += "\n" + line
 	}
 	if provision.MCPWorktreeOccupied {
 		result.Output += "\nmcp: the worktree already held a .mcp.json this spawn did not write, so it was left alone; a harness that reads its working directory sees that file, not the filtered configuration"
@@ -1106,11 +1130,17 @@ func spawnInstruction(briefPath string, brief []byte, meta state.TaskMeta, insta
 // that judgment to the worker (#3259). A scout, which goblins spawn records
 // as a local-only ship task, is known by its brief's kind line: its report is
 // its deliverable and it changes no code, so it is given no checks to run.
+// Work the Overlord marks careful, delivered direct-PR with no gate run,
+// runs its one review and one reread on another provider with goblins
+// careful (#3269).
 func deliveryInstruction(meta state.TaskMeta, brief []byte) string {
 	if meta.DeliveryHash == "" {
 		return ""
 	}
 	checks := fleet.BriefVerification(meta.ID, meta.Mode) + " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report. A change of documentation alone needs no new test: the checks above are all it runs."
+	if fleet.IsCareful(brief) && meta.Mode == "direct-PR" {
+		checks += " Your brief marks this task careful. Before its pull request, commit your whole change, audit your diff with your harness's code-review skill and fix what it finds, then run goblins careful " + meta.ID + " once: a worker on another provider reviews your branch's whole change read-only and prints what it finds. Fix what it finds, then run goblins careful " + meta.ID + " --reread once, which rereads only what changed since. A branch gets one of each, so start the review when your change is whole, and when either fails report it with goblins notify --blocked rather than run it again."
+	}
 	if fleet.BriefDelivery(brief)["kind"] == "scout" {
 		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}
