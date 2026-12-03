@@ -56,6 +56,12 @@ env:
   #   builds outside LINUX_EXCEPT. macos runs when the change reaches a
   #   package macOS builds otherwise than Linux, and tests those outside
   #   MACOS_EXCEPT.
+  # - A change whose Go files Windows builds as Linux does, none asking
+  #   runtime.GOOS, leaves Windows to linux on every package linux tests: a
+  #   go job then runs only for a reached package Linux builds no file of or
+  #   leaves out, and macos only when a changed Go file builds otherwise on
+  #   macOS. The Windows-only tests of the packages left to linux run in the
+  #   merge train's run.
   #
   # A change to a workflow, to config/verify.json, to tools/ciplan or a
   # package it imports, to go.mod or go.sum, or to a file the policy does not
@@ -859,7 +865,8 @@ jobs:
   # window, which Wails builds through cgo on Linux, build only on Windows.
   # A pull request's own run starts it when the change reaches any package
   # and tests only the reached ones the plan names: the quickest job, it
-  # stands in for the rest job on a package Windows builds as Linux does, so
+  # stands in for the rest job on a package Windows builds as Linux does, and
+  # for every Windows job on a change Windows builds as Linux does, so
   # it also vets every package for Windows, builds the binary for it and
   # checks its resource objects, as the rest job does when it starts. No
   # Windows package uses cgo, so that build is the one Windows makes.
@@ -935,9 +942,10 @@ jobs:
   # Linux. It builds with cgo on, as macOS needs for libproc, with the
   # compiler the runner carries. MACOS_EXCEPT holds the packages whose macOS
   # port comes with a later layer of the port, which takes them out as it
-  # lands. A pull request's own run starts it when the change reaches a
-  # package macOS builds otherwise than Linux, and tests only those the plan
-  # names: the linux job stands in for it on every other package.
+  # lands. A pull request's own run starts it when a changed Go file builds
+  # otherwise on macOS than on Linux and the change reaches a package macOS
+  # builds otherwise, and tests only those the plan names: the linux job
+  # stands in for it on every other package and every other change.
   macos:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.macos != 'false' }}
