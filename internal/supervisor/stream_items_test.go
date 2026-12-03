@@ -5,9 +5,65 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// A board that connects is sent the newest snapshot already built at once,
+// as of the revision its build began, and the next build as a change. One
+// that waited for a build newer than the fleet's latest change, which comes
+// about once a second, waited for the build under way and the one after it,
+// and on 2026-12-02 one build took 5 to 55 seconds while the system drive
+// was slow to open files, so the board stayed empty that long (#3217).
+func TestAConnectingBoardIsSentTheNewestSnapshotBuiltWithoutWaitingForABuild(t *testing.T) {
+	// Arrange: one snapshot was built, the fleet changed after it, and every
+	// later build runs until the test lets it finish.
+	store, _ := testStore(t)
+	s := &Service{Store: store, Instance: "test-instance", subscribers: map[chan struct{}]struct{}{}, done: make(chan struct{})}
+	handler := NewHTTP(s, "", nil)
+	finish := make(chan struct{})
+	var builds atomic.Int32
+	s.buildSnapshot = func() (Snapshot, error) {
+		snapshot, err := s.Snapshot()
+		if builds.Add(1) > 1 {
+			<-finish
+		}
+		return snapshot, err
+	}
+	builtAt := s.Revision()
+	if _, err := s.SnapshotSince(builtAt); err != nil {
+		t.Fatal(err)
+	}
+	s.publish(nil)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	release := sync.OnceFunc(func() { close(finish) })
+	defer release()
+	handler.Host = strings.TrimPrefix(server.URL, "http://")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Act: the build under way finishes after 10 seconds if the board is
+	// still waiting for it.
+	late := time.AfterFunc(10*time.Second, release)
+	events := openBoard(t, ctx, server.URL)
+	opened := nextEvent(t, events, "the first snapshot")
+
+	// Assert: the snapshot built before, as of its own revision, and then
+	// the build the stream began, newer than the change.
+	if !late.Stop() {
+		t.Fatal("the board got its first snapshot only once the build under way finished")
+	}
+	if opened.name != "snapshot" || opened.data.Revision != builtAt {
+		t.Fatalf("the stream opened with %s at revision %d, want the snapshot built at revision %d", opened.name, opened.data.Revision, builtAt)
+	}
+	release()
+	fresh := nextReading(t, events, "the build after it")
+	if fresh.data.Revision <= builtAt {
+		t.Fatalf("the next build came at revision %d, want one newer than %d", fresh.data.Revision, builtAt)
+	}
+}
 
 // The Overlord, 2026-10-02: an item the CEO answers "hangs around for a stale
 // second or two". Measured that day: the live board took 3 to 13 seconds to

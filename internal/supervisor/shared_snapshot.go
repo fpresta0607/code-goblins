@@ -60,6 +60,19 @@ func (s *Service) SnapshotSince(need uint64) (Snapshot, error) {
 	return build.snapshot, build.err
 }
 
+// LatestSnapshot returns the newest snapshot built without an error and the
+// revision its build began at, which it shows the fleet as of, or false
+// before a build has ended. It waits for no build.
+func (s *Service) LatestSnapshot() (Snapshot, uint64, bool) {
+	shared := &s.snapshots
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	if shared.last == nil {
+		return Snapshot{}, 0, false
+	}
+	return shared.last.snapshot, shared.last.began, true
+}
+
 // beginSnapshot starts build, and the one waiting behind it when it ends.
 // The caller holds the shared snapshots' lock.
 func (s *Service) beginSnapshot(build *snapshotBuild) {
