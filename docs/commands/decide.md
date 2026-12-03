@@ -2,7 +2,9 @@
 
 `goblins decide kind --brief <file>`
 
-`goblins decide score kind --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]`
+`goblins decide triage <owner>/<repository>#<issue>`
+
+`goblins decide score kind|triage --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]`
 
 Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
@@ -10,17 +12,23 @@ An answer below the floor, 0.6 unless the settings name another, is none, and so
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
 While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch-routing.md#model-routing) says.
 
+`triage` reads one open issue from GitHub, with the merged pull requests of its repository that mention it and the open issues GitHub's search finds by the words of its title, and asks whether it is `already_fixed`, a `duplicate` or still `open`.
+A closing keyword in a pull request's body is removed before the model reads it, since an open issue's merged pull requests never closed it.
+Its answer needs a certainty of 0.8, or the settings' floor when that is higher, and an `already_fixed` or `duplicate` answer is a proposal only: it names the pull requests or issues to read against the issue before closing it, and nothing is closed, labelled or commented on.
+
 It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
 No key ships with the product and none is read from anywhere else.
 A `decide` block no question could be asked with, such as one that names a model but no `key_env`, fails every question as `settings`, and `goblins decide` says what is wrong without asking, while the rest of the routing table still loads.
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
 
-Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn or a resume's reroute asked it for, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
+Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn or a resume's reroute asked it for or the issue `triage` read as `<owner>/<repository>#<issue>`, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
 The key goes only in the request's authorization header and is never recorded or printed.
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
+A `kind` item's input is a brief, and a `triage` item's is a string holding the case `triage` reads as JSON: `repository`, `number`, `title`, `body`, `merged_pull_requests` with each one's `number`, `title`, `merged_at`, `body` and `files`, and `similar_issues` with each one's `number`, `title` and `state`.
+An input that is no case, such as one without its repository, number or title or with a key a case does not hold, is refused before any call.
 Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet in the question's present words, so a run stopped at the budget continues where it stopped, and an item that failed, or a question reworded since, is asked again.
 A reused answer is judged again against this run's floor.
 `--worst-usd` is what one call may cost at most and has no default, so each run states its own bound.

@@ -425,22 +425,21 @@ func (s *Service) observeWork(ctx context.Context, meta state.TaskMeta, gate str
 	if err != nil {
 		return "", "", "", fmt.Errorf("progress for %s: %w", meta.ID, err)
 	}
-	refs, err := runOutput(ctx, s.Options.Progress, meta.Worktree, "git", "for-each-ref", "--format=%(HEAD)%09%(refname)%09%(objectname)", "refs/heads", "refs/remotes")
+	// Only the branch checked out and the ref it was pushed to are read. A
+	// listing of every ref opened each loose ref of the repository the
+	// worktrees share, 2,923 files on 2026-12-02, and while an open on the
+	// system drive took tens of milliseconds most goblins' progress reads ran
+	// out of time together on every pass (#3217).
+	ref, err := runQuery(ctx, s.Options.Progress, meta.Worktree, "symbolic-ref", "-q", "HEAD")
 	if err != nil {
 		return "", "", "", fmt.Errorf("push progress for %s: %w", meta.ID, err)
 	}
-	branch, pushed := "", ""
-	for _, line := range strings.Split(refs, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) == 3 && fields[0] == "*" {
-			branch = strings.TrimPrefix(fields[1], "refs/heads/")
-		}
-	}
-	for _, line := range strings.Split(refs, "\n") {
-		fields := strings.Split(line, "\t")
-		if len(fields) == 3 && branch != "" && fields[1] == "refs/remotes/origin/"+branch {
-			pushed = fields[2]
-		}
+	branch, isBranch := strings.CutPrefix(ref, "refs/heads/")
+	pushed := ""
+	if !isBranch {
+		branch = ""
+	} else if pushed, err = runQuery(ctx, s.Options.Progress, meta.Worktree, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+branch); err != nil {
+		return "", "", "", fmt.Errorf("push progress for %s: %w", meta.ID, err)
 	}
 	if meta.Mode == "no-mistakes" && branch != "" && s.Options.Gate != nil {
 		progress, err := s.Options.Gate.Progress(ctx, meta.Project, branch)

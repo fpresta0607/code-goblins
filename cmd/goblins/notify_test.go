@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -411,9 +410,6 @@ func TestBlockedNotifyIsQueuedAtOnceWithAndWithoutServe(t *testing.T) {
 // fifteen seconds later. Every report tells it, and it tells its boards at
 // once.
 func TestNotifyTellsTheRunningSupervisorWhichTellsItsBoardsAtOnce(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("on macOS the supervisor misses its three seconds, even with the test run alone: #3170")
-	}
 	for name, args := range map[string][]string{
 		"at work": {"g1", "--working", "the lint step"},
 		"failed":  {"g1", "--failed", "the build broke"},
