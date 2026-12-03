@@ -196,8 +196,8 @@ Over it the CEO sits at the top centre with its state, its panel's status, and t
 They sit with no room above them, and once the conversation scrolls its top 56 px fade out under them (#3208).
 A click on a goblin there opens its conversation and box in the same column, with its picture marked as picked, and a click on the CEO then brings the CEO's conversation back (#3123).
 Choosing a goblin from Home any other way, by a card in its Tasks panel, a board address or the switch keys, opens the Board, and a chat row's Open screen opens the goblin's Screen view there; Home chosen from the top bar chooses the CEO's panel too, so the Board then shows it beside the board as Back does, and Escape on Home closes nothing.
-Under the top bar, apart from the view switch, Home has a row of its tiles (#3125, #3208): Tasks, Terminal and Diagnostics, each goblin's browser that is open by the goblin's name, and + last.
-A press on Tasks, Terminal or Diagnostics opens or closes it, a press on a goblin's browser closes it, and + is a menu of the browsers of the goblins at work, each by the goblin's name and never with the word tile.
+Under the top bar, apart from the view switch, Home has a row of its tiles (#3125, #3208): Tasks, Terminal and Diagnostics, each goblin's browser or shared window that is open by its name, and + last.
+A press on Tasks, Terminal or Diagnostics opens or closes it, a press on a goblin's browser or a shared window closes it, and + is a menu of the browsers of the goblins at work, each by the goblin's name and never with the word tile, ending with Share a window or screen where this browser can share one.
 The open tiles are kept in this browser (`ceo-home-panels`), at most three, so a fourth closes the one opened first, and a goblin no longer on the board takes its browser's tile with it.
 On a desktop they sit in a grid on the right of the chat in the order they opened.
 The first takes the whole side, a second stacks under it, and a third opens a second column as tall as both.
@@ -214,6 +214,11 @@ Under the page its steps from the supervisor (see "A goblin's own browser" below
 A goblin's commands say only what it did, never what it will do, so the tile shows no step still to come and its bar reads Step 4, not Step 4 of 6.
 Full screen gives the page all of Home with its steps in a 280 px column at its side, until the same button or Escape brings the tile back, and Open on the Board opens the goblin's Screen view in its panel on the Board.
 A goblin whose browser is not open has a tile that says so under the same toolbar.
+Share a window or screen opens the browser's own share picker of windows, tabs and screens of this PC, and what he picks shows live in a tile, view only, since he clicks and types in the real one.
+Its 44 px bar names it Your window, Your tab or Your screen, numbered from the second of a kind, with a live dot and Sharing, Full screen as a goblin's browser has it, and Stop sharing.
+Its tile closed any way, by Stop sharing, the row, a fourth tile or a phone's back arrow, stops the share, a window he stops sharing from the browser leaves its tile, and a reload ends every share, since the browser asks each time.
+A cancelled picker adds nothing, and a picker that fails says why beside the row.
+A browser that cannot share, a phone's or a page opened over plain http from another machine, offers no share, and a phone's + offers none.
 On a phone the chat is Home's main view and the row is not shown: + sits in the top row, and its menu opens Tasks, Terminal, Diagnostics or a goblin's browser, one at a time over the chat, whose bar's back arrow returns to the chat.
 A goblin picked in Diagnostics there puts the panel away, and the CEO in the top row brings the CEO's conversation back.
 On a phone Home is one 56 px row, a menu of the other views, the CEO with its state, the cog, + and the Command Center's button with its count, then the conversation and the box with 12 px gutters; the phone's bar has room for Board and Orchestration beside the cog alone, so there the brand, which opens Home on every screen, is the way back to it, and Home there leaves the CEO's panel closed, so a view chosen from its menu shows alone.

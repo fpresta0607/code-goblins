@@ -12,6 +12,7 @@ import { HomeCrew } from "./home-crew";
 import { browserTile, HOME_PANEL_ICONS, HOME_PANELS, HomePanelRow, isHomePanel, tileTask, type AddableTile, type HomePanelName, type HomeTile } from "./home-panel-row";
 import { fitBetween, gridMinimum, HomePanels, trackBetween, type HomePanel } from "./home-panels";
 import { HomeBrowserTile } from "./home-browser-tile";
+import { canShare, HomeShareTile, useSharedWindows } from "./home-share-tile";
 import { TasksPanel } from "./TasksPanel";
 import { PanelMore } from "./panel-more";
 import { CommandCenterMenu } from "./command-center-menu";
@@ -161,6 +162,7 @@ export function App() {
   const [terminalOpened, setTerminalOpened] = useState(false);
   const [homePanels, setHomePanels] = useState<HomeTile[]>(() => (stored(HOME_PANELS_KEY) ?? "").split(",").flatMap((word): HomeTile[] => isHomePanel(word) ? [word] : tileTask(word) ? [browserTile(tileTask(word))] : []));
   const [homeFull, setHomeFull] = useState("");
+  const sharing = useSharedWindows();
   const [homeWidth, setHomeWidth] = useState<number | null>(() => Number(stored(HOME_WIDTH_KEY)) || null);
   const homeGrid = useRef<HTMLElement>(null);
   // The one terminal deck draws into a host that moves between the panel's
@@ -598,22 +600,25 @@ export function App() {
     setSelected({ task: next.id });
     setCeoOpen(false);
     setSelectionEpoch((epoch) => epoch + 1);
-    if (compact) { setHomePanels([]); store(HOME_PANELS_KEY, ""); } else keyboardTo(next.id);
+    if (compact) showTiles([]); else keyboardTo(next.id);
   };
   // Home's tiles (#3125, #3208): on a desktop every open one, at most three,
   // in the grid beside the chat, and on a phone the last one opened, over
   // the chat. A press in the row opens a tile after the others or closes it,
   // and on a phone the + menu opens one in place of the one shown. A goblin's
-  // browser shows while its goblin is on the board, and one in full screen
-  // covers the chat as a phone's tile does. Any change to the tiles leaves
-  // full screen, so a tile opened shows, and the tiles kept are those shown.
-  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => !tileTask(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
+  // browser shows while its goblin is on the board, a window shared from this
+  // PC while it is shared, and one in full screen covers the chat as a
+  // phone's tile does. Any change to the tiles leaves full screen, so a tile
+  // opened shows, the tiles kept are those shown, and a shared window whose
+  // tile closed stops being shared.
+  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
   const homeShown = compact ? homeKept.slice(-1) : homeKept;
   const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
   const showTiles = (next: HomeTile[]) => {
     setHomePanels(next);
     store(HOME_PANELS_KEY, next.join(","));
     setHomeFull("");
+    sharing.keepOnly(next);
   };
   const togglePanel = (name: HomeTile) => {
     const isOpen = homeShown.includes(name);
@@ -621,11 +626,18 @@ export function App() {
   };
   const isHomeDivided = !compact && homeShown.length > 0;
   const isHomeCovered = compact && homeShown.length > 0 || !!fullTile;
-  // The goblins whose browsers Home shows, and those + can add, each by its
-  // goblin's name.
+  // The goblins' browsers and the shared windows Home shows, and the
+  // browsers + can add, each by its name.
   const browserNamed = (task: Task): AddableTile => ({ tile: browserTile(task.id), name: (task.goblin_name || goblinName(task)) + "'s browser" });
-  const homeBrowsers = !snapshot ? [] : homeShown.flatMap((tile) => snapshot.tasks.filter((each) => each.id === tileTask(tile)).map(browserNamed));
+  const homeOthers = !snapshot ? [] : homeShown.flatMap((tile): AddableTile[] => {
+    const shared = sharing.shares.get(tile);
+    return shared ? [{ tile, name: shared.name }] : snapshot.tasks.filter((each) => each.id === tileTask(tile)).map(browserNamed);
+  });
   const homeAddable = !snapshot ? [] : snapshot.tasks.filter((each) => isAtWork(each) && !homeShown.includes(browserTile(each.id))).map(browserNamed);
+  const shareWindow = async () => {
+    const tile = await sharing.share();
+    if (tile) togglePanel(tile);
+  };
   // A phone's tile covers the chat, and its back arrow returns to it.
   const backToChat = <button type="button" className="tile-tool" aria-label="Back to the chat" onClick={() => showTiles([])}><Icon name="back" /></button>;
   // A panel's head on Home: its name in a bar, with Close, or a phone's back
@@ -746,7 +758,7 @@ export function App() {
     {snapshot && <ComebackBanner comeback={snapshot.comeback} />}
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
-    {isHomeShown && !compact && <HomePanelRow open={homeShown} browsers={homeBrowsers} addable={homeAddable} onToggle={togglePanel} />}
+    {isHomeShown && !compact && <HomePanelRow open={homeShown} others={homeOthers} addable={homeAddable} onToggle={togglePanel} onShare={canShare ? () => void shareWindow() : undefined} notice={<ClickFeedback text={sharing.failure} />} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
@@ -805,6 +817,9 @@ export function App() {
           ? <TasksPanel snapshot={snapshot} now={now} presentations={presentations} hasMeters={false} selected={task?.id} onSelect={selectTask} />
           : tile === "Terminal" ? <div ref={setTerminalSlot} className="deck-slot" />
           : <Suspense fallback={<LoadingLine text="Loading Diagnostics" isCentered />}><DiagnosticsPanel snapshot={snapshot} now={now} onOpen={pick} /></Suspense> }];
+        const shared = sharing.shares.get(tile);
+        if (shared) return [{ tile, label: "", kind: "share", body: <HomeShareTile share={shared} isFull={tile === fullTile}
+          onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }];
         const goblin = snapshot.tasks.find((each) => each.id === tileTask(tile));
         return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
           onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onBoard={(source) => openScreen(goblin, source)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }] : [];

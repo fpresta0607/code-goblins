@@ -5,8 +5,9 @@ import { box, GOBLIN, open, OTHER, snapshot } from "./session-board";
 // goblin's browser among them, whose tile shows its Screen view under a
 // browser's own toolbar with the goblin's steps under the page, and full
 // screen gives that page all of Home. On a phone + sits in the top row with
-// the CEO's 2D picture and opens one tile at a time over the chat. The
-// supervisor's screen relay is played here.
+// the CEO's 2D picture and opens one tile at a time over the chat. A window,
+// tab or screen of this PC tiles in through the browser's share picker. The
+// supervisor's screen relay and the share picker are played here.
 test.use({ opensOnBoard: false });
 
 const STEPS = [{ number: 1, words: "Opened shop.example.test" }, { number: 2, words: "Pressed Checkout" }, { number: 3, words: "Typed in Full name" }];
@@ -43,10 +44,41 @@ async function addTile(page: Page, item: string): Promise<void> {
   await menu(page).getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+// The browser's share picker as sharePicker plays it: each pick gives a
+// stream of a 640 by 400 picture shared as surface, kept in picked, unless
+// fails names the error it throws instead.
+interface Picker { picker: { picked: MediaStream[]; surface: string; fails: string } }
+
+async function sharePicker(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const picker: Picker["picker"] = { picked: [], surface: "window", fails: "" };
+    (window as unknown as Picker).picker = picker;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      if (picker.fails) throw new DOMException("The picker failed", picker.fails);
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 400;
+      const paint = canvas.getContext("2d")!;
+      paint.fillStyle = "#2b6";
+      paint.fillRect(0, 0, 640, 400);
+      const stream = canvas.captureStream(5);
+      const [track] = stream.getVideoTracks();
+      const settings = track.getSettings();
+      track.getSettings = () => ({ ...settings, displaySurface: picker.surface });
+      picker.picked.push(stream);
+      return stream;
+    };
+  });
+}
+
+const SHARE = "Share a window or screen";
+const shared = (page: Page, name = "Your window") => page.getByRole("region", { name, exact: true });
+const sharedTracks = (page: Page) => page.evaluate(() => (window as unknown as Picker).picker.picked.map((stream) => stream.getVideoTracks()[0].readyState));
+
 test.describe("on a desktop", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
 
-  test("+ is a menu of each goblin's browser with no word Tile, and a goblin's browser opens beside the chat under a browser's toolbar with its steps, the newest underway", async ({ page }) => {
+  test("+ is a menu of each goblin's browser and Share a window or screen with no word Tile, and a goblin's browser opens beside the chat under a browser's toolbar with its steps, the newest underway", async ({ page }) => {
     // Arrange
     const relay = await relayScreens(page);
     await open(page, BROWSING);
@@ -55,7 +87,7 @@ test.describe("on a desktop", () => {
     await add(page).click();
 
     // Assert
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Zeke's browser", "Ivy's browser"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Zeke's browser", "Ivy's browser", SHARE]);
     await expect(row(page)).not.toContainText(/tile/i);
     await expect(menu(page)).not.toContainText(/tile/i);
 
@@ -93,7 +125,7 @@ test.describe("on a desktop", () => {
     await expect(steps(page).last()).not.toHaveAttribute("aria-current");
     await expect(add(page)).toBeVisible();
     await add(page).click();
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Ivy's browser"]);
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Ivy's browser", SHARE]);
   });
 
   test("full screen gives a goblin's page all of Home with its steps at its side, and the same button, Escape or another tile opened brings the tile back", async ({ page }) => {
@@ -290,6 +322,128 @@ test.describe("on a desktop", () => {
 
     // Assert
     await expect(gear).toHaveAttribute("d", /^M10\.26 5\.01L10\.5 2\.52h3/);
+  });
+});
+
+test.describe("a window shared from this PC", () => {
+  test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
+
+  test("Share a window or screen tiles the window picked beside the chat, live under a bar with its name and Sharing, full screen gives it all of Home, and Stop sharing closes the tile and ends the share", async ({ page }) => {
+    // Arrange
+    await sharePicker(page);
+    await open(page, snapshot());
+
+    // Act
+    await addTile(page, SHARE);
+
+    // Assert
+    await expect(shared(page)).toBeVisible();
+    expect((await rect(shared(page))).x).toBeGreaterThan((await rect(box(page, "CEO"))).x);
+    const bar = shared(page).locator(".screen-bar");
+    await expect(bar).toContainText("Your window");
+    await expect(bar).toContainText("Sharing");
+    await expect(row(page).getByRole("button", { name: "Your window", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => shared(page).locator("video").evaluate((video: HTMLVideoElement) => video.srcObject === (window as unknown as Picker).picker.picked[0] ? video.videoWidth : 0)).toBe(640);
+
+    // Act
+    await bar.getByRole("button", { name: "Full screen", exact: true }).click();
+
+    // Assert
+    await expect(box(page, "CEO")).toBeHidden();
+    const [tile, space] = await Promise.all([rect(shared(page)), rect(page.locator(".workspace"))]);
+    expect(tile.width).toBeCloseTo(space.width, 0);
+
+    // Act
+    await bar.getByRole("button", { name: "Full screen", exact: true }).click();
+    await bar.getByRole("button", { name: "Stop sharing your window", exact: true }).click();
+
+    // Assert
+    await expect(shared(page)).toHaveCount(0);
+    await expect(row(page).getByRole("button", { name: "Your window", exact: true })).toHaveCount(0);
+    await expect(box(page, "CEO")).toBeVisible();
+    expect(await sharedTracks(page)).toEqual(["ended"]);
+  });
+
+  test("a window he stops sharing from the browser leaves its tile and the row", async ({ page }) => {
+    // Arrange
+    await sharePicker(page);
+    await open(page, snapshot());
+    await addTile(page, SHARE);
+    await expect(shared(page)).toBeVisible();
+
+    // Act
+    await page.evaluate(() => (window as unknown as Picker).picker.picked[0].getVideoTracks()[0].dispatchEvent(new Event("ended")));
+
+    // Assert
+    await expect(shared(page)).toHaveCount(0);
+    await expect(row(page).getByRole("button", { name: "Your window", exact: true })).toHaveCount(0);
+    await expect(box(page, "CEO")).toBeVisible();
+  });
+
+  test("each window and screen shared is named apart, a fourth tile stops sharing the one it closes, and a reload ends every share", async ({ page }) => {
+    // Arrange
+    await sharePicker(page);
+    await open(page, snapshot());
+
+    // Act
+    await addTile(page, SHARE);
+    await addTile(page, SHARE);
+    await page.evaluate(() => { (window as unknown as Picker).picker.surface = "monitor"; });
+    await addTile(page, SHARE);
+
+    // Assert
+    for (const name of ["Your window", "Your window 2", "Your screen"]) await expect(shared(page, name)).toBeVisible();
+
+    // Act
+    await row(page).getByRole("button", { name: "Tasks", exact: true }).click();
+
+    // Assert
+    await expect(shared(page)).toHaveCount(0);
+    await expect(panel(page, "Tasks")).toBeVisible();
+    expect(await sharedTracks(page)).toEqual(["ended", "live", "live"]);
+
+    // Act
+    await page.reload();
+
+    // Assert
+    await expect(panel(page, "Tasks")).toBeVisible();
+    await expect(page.locator(".home-panel")).toHaveCount(1);
+    await expect(row(page).getByRole("button", { name: /^Your / })).toHaveCount(0);
+  });
+
+  test("a cancelled picker adds no tile and says nothing, and a picker that fails says why beside the row", async ({ page }) => {
+    // Arrange
+    await sharePicker(page);
+    await open(page, snapshot());
+    await page.evaluate(() => { (window as unknown as Picker).picker.fails = "NotAllowedError"; });
+
+    // Act
+    await addTile(page, SHARE);
+
+    // Assert
+    await expect.poll(() => page.evaluate(() => (window as unknown as Picker).picker.picked.length)).toBe(0);
+    await expect(row(page).getByRole("status")).toHaveCount(0);
+    await expect(page.locator(".home-panel")).toHaveCount(0);
+
+    // Act
+    await page.evaluate(() => { (window as unknown as Picker).picker.fails = "NotReadableError"; });
+    await addTile(page, SHARE);
+
+    // Assert
+    await expect(row(page).getByRole("status")).toHaveText("Sharing did not start: The picker failed.");
+    await expect(page.locator(".home-panel")).toHaveCount(0);
+  });
+
+  test("+ offers no share where the browser cannot share", async ({ page }) => {
+    // Arrange
+    await page.addInitScript(() => { Reflect.deleteProperty(MediaDevices.prototype, "getDisplayMedia"); });
+    await open(page, snapshot());
+
+    // Act
+    await add(page).click();
+
+    // Assert
+    await expect(menu(page).getByRole("menuitem")).toHaveText(["Zeke's browser", "Ivy's browser"]);
   });
 });
 
