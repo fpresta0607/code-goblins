@@ -1718,7 +1718,10 @@ A goblin whose session has not recorded its servers yet, or whose harness does n
 The CEO's own session is read as a goblin's is, for its chat's list, once a CEO is registered and running (`internal/connections/ceo.go`).
 For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json`, the home's `.mcp.json` and the plugins under `~/.claude/plugins`, those `installed_plugins.json` records and those synced from a claude.ai account, whether each is on or not, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
 A server turned on again stays listed, starting, while its config names it, until its record names it from its next turn.
-Settings or a record it cannot read leave what the list showed of them as it was, and settings or plugins it cannot read are said.
+A plugin declares its servers in its own `.mcp.json`, under `mcpServers` or at its top level, or in its manifest's `mcpServers`: servers it holds, a file it names, or a list of both; a bundle, an `.mcpb` file, keeps its server's name in its archive, so that row says its name could not be read.
+A plugin its manifest names otherwise than `installed_plugins.json` switches by either name.
+Settings or a record it cannot read leave what the list showed of them as it was, and settings or plugins it cannot read are said, a plugin that declares servers under no name among them; a plugin it cannot read keeps the names the last read gave, and the other plugins still switch.
+A change to `installed_plugins.json` reads the CEO's list again, as a change to `~/.claude.json` or the home's `.mcp.json` does.
 A CEO on Codex or pi has a note in place of servers.
 
 The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json`, `goblins/<task>.json` and `ceo.json`, each written whole in one step and holding names, states and times and never a value.

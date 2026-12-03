@@ -125,6 +125,19 @@ func TestCEOPluginServerSwitchesByTheNameItsPluginGivesIt(t *testing.T) {
 			".claude-plugin/plugin.json": `{"name":"globex"}`,
 			".mcp.json":                  `{"mcpServers":{"db":{"command":"globex-db"}}}`,
 		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, at the top level of its own .mcp.json", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex"}`,
+			".mcp.json":                  `{"db":{"command":"globex-db"}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, in a list of a file and servers its manifest holds", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex","mcpServers":["./search.json",{"db":{"command":"globex-db"}}]}`,
+			"search.json":                `{"search":{"command":"globex-search"}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
+		{"installed, beside a bundle its manifest names", false, map[string]string{
+			".claude-plugin/plugin.json": `{"name":"globex","mcpServers":["./tools.mcpb","./db.json"]}`,
+			"tools.mcpb":                 "PK\x03\x04 a zip archive",
+			"db.json":                    `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, "mcp__plugin_globex_db__query", "loaded:plugin:globex:db loaded verified disable"},
 		{"synced from the account's claude.ai, waiting for a sign-in", true, map[string]string{
 			".claude-plugin/plugin.json": `{"name":"globex"}`,
 			".mcp.json":                  `{"mcpServers":{"db":{"type":"http","url":"https://db.example.test/mcp"}}}`,
@@ -181,6 +194,92 @@ func TestCEOPluginItCannotReadIsSaidAndTheOthersStillSwitch(t *testing.T) {
 	want := []string{"loaded:plugin:globex:db loaded verified disable", "loaded:plugin_initech_search loaded verified "}
 	if got := rows(ceo.Items); !slices.Equal(got, want) || ceo.Error != "Claude Code's plugins could not be read." {
 		t.Errorf("items =\n%s\nerror %q, want\n%s\nand the plugins said", strings.Join(got, "\n"), ceo.Error, strings.Join(want, "\n"))
+	}
+}
+
+// A plugin its record names otherwise than its manifest switches by either
+// name, since its tools may carry either (#3344).
+func TestCEOPluginNamedOtherwiseByItsRecordSwitchesByThatName(t *testing.T) {
+	// Arrange
+	f := newCEOFixture(t)
+	plugins := filepath.Join(f.UserHome, ".claude", "plugins")
+	folder := filepath.Join(plugins, "cache", "market", "globex-tools", "1.0.0")
+	writeFile(t, filepath.Join(plugins, "installed_plugins.json"), asJSON(t, map[string]any{"version": 2, "plugins": map[string]any{
+		"globex-tools@market": []map[string]string{{"scope": "user", "installPath": folder}},
+	}}))
+	writeFile(t, filepath.Join(folder, ".claude-plugin", "plugin.json"), `{"name":"globex","mcpServers":{"db":{"command":"globex-db"}}}`)
+	f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex-tools_db__query"}}))
+
+	// Act
+	ceo, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
+
+	// Assert
+	want := []string{"loaded:plugin:globex-tools:db loaded verified disable"}
+	if got := rows(ceo.Items); !slices.Equal(got, want) || ceo.Error != "" {
+		t.Errorf("items = %v, error %q, want %v with nothing to say", got, ceo.Error, want)
+	}
+}
+
+// What the board cannot read of the plugins is said, and the servers of the
+// plugins it can read still switch (#3344): a synced plugin beside a record
+// of installed plugins it cannot read, and beside one that declares servers
+// under no name.
+func TestCEOPluginsItCannotReadAreSaidAndASyncedOneStillSwitches(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"a record of installed plugins it cannot read", map[string]string{
+			"installed_plugins.json":                                     `{"version":2,"plugins":`,
+			"synced/org-1_account-1/plugin-1/.claude-plugin/plugin.json": `{"name":"globex"}`,
+			"synced/org-1_account-1/plugin-1/.mcp.json":                  `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+		}, []string{"loaded:plugin:globex:db loaded verified disable", "loaded:plugin_initech_search loaded verified "}},
+		{"a synced plugin with no name", map[string]string{
+			"synced/org-1_account-1/plugin-1/.claude-plugin/plugin.json": `{"name":"globex"}`,
+			"synced/org-1_account-1/plugin-1/.mcp.json":                  `{"mcpServers":{"db":{"command":"globex-db"}}}`,
+			"synced/org-1_account-1/plugin-2/.claude-plugin/plugin.json": `{}`,
+			"synced/org-1_account-1/plugin-2/.mcp.json":                  `{"mcpServers":{"search":{"command":"initech-search"}}}`,
+		}, []string{"loaded:plugin:globex:db loaded verified disable", "loaded:plugin_initech_search loaded verified "}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newCEOFixture(t)
+			for path, text := range test.files {
+				writeFile(t, filepath.Join(f.UserHome, ".claude", "plugins", filepath.FromSlash(path)), text)
+			}
+			f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex_db__query", "mcp__plugin_initech_search__find"}}))
+
+			// Act
+			ceo, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
+
+			// Assert
+			if got := rows(ceo.Items); !slices.Equal(got, test.want) || ceo.Error != "Claude Code's plugins could not be read." {
+				t.Errorf("items =\n%s\nerror %q, want\n%s\nand the plugins said", strings.Join(got, "\n"), ceo.Error, strings.Join(test.want, "\n"))
+			}
+		})
+	}
+}
+
+// A plugin whose files cannot be read for a moment, as while they are written,
+// keeps the names it last gave, so its switch stays pressable (#3344).
+func TestCEOPluginItCannotReadKeepsTheNamesItLastGave(t *testing.T) {
+	// Arrange
+	f := newCEOFixture(t)
+	folder := filepath.Join(f.UserHome, ".claude", "plugins", "synced", "org-1_account-1", "plugin-1")
+	writeFile(t, filepath.Join(folder, ".claude-plugin", "plugin.json"), `{"name":"globex","mcpServers":{"db":{"command":"globex-db"}}}`)
+	f.record(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__plugin_globex_db__query"}}))
+	first, _, _ := f.ReadCEO(f.where, 0, CEO{}, nil)
+	writeFile(t, filepath.Join(folder, ".claude-plugin", "plugin.json"), `{"name":"globex","mcpServers":`)
+
+	// Act
+	ceo, _, _ := f.ReadCEO(f.where, 0, first, nil)
+
+	// Assert
+	want := []string{"loaded:plugin:globex:db loaded verified disable"}
+	if got := rows(ceo.Items); !slices.Equal(got, want) || ceo.Error != "Claude Code's plugins could not be read." {
+		t.Errorf("items = %v, error %q, want %v and the plugins said", got, ceo.Error, want)
 	}
 }
 
@@ -451,6 +550,32 @@ func TestToolNameIsTheNameClaudeCodeGivesAServersTools(t *testing.T) {
 // The CEO is read on a tick and again only once its record grew or a press
 // asks, its snapshot is kept for a restart, and it is let go once no CEO is
 // registered and running.
+// A plugin installed or taken away reads the CEO again though its record did
+// not grow, since its plugin servers' names come from its plugins (#3344).
+func TestTheCEOIsReadAgainWhenItsPluginsChange(t *testing.T) {
+	// Arrange
+	f := newSnapshotFixture(t)
+	transcript := filepath.Join(t.TempDir(), "ceo.jsonl")
+	writeFile(t, transcript, "{}\n")
+	where := CEOSession{Harness: "claude", Transcript: transcript, Home: t.TempDir()}
+	reads := 0
+	f.snapshots.CEOSession = func() CEOSession { return where }
+	f.snapshots.ReadCEO = func(at CEOSession, _ int64, _ CEO, _ []Item) (CEO, []Item, int64) {
+		reads++
+		return CEO{Harness: at.Harness, IsConfirmed: true, Level: Level{Items: []Item{{ID: "loaded:github", Level: LevelCEO, Group: GroupLoaded, Name: "github", Status: StatusVerified, Grant: "disable"}}}}, nil, sizeOf(at.Transcript)
+	}
+	f.tick()
+
+	// Act
+	writeFile(t, filepath.Join(f.snapshots.Env.UserHome, ".claude", "plugins", "installed_plugins.json"), `{"version":2,"plugins":{}}`)
+	f.tick()
+
+	// Assert
+	if reads != 2 {
+		t.Errorf("%d reads, want a second once its plugins changed", reads)
+	}
+}
+
 func TestTheCEOIsReadOnChangeKeptAndLetGo(t *testing.T) {
 	// Arrange
 	f := newSnapshotFixture(t)
