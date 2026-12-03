@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -119,29 +120,76 @@ func TestProposeLessonsRecordsEachCandidateOnceAndKeepsItsDecision(t *testing.T)
 // The drain lists the lessons still waiting, and on 2026-12-02 the home held
 // 1,553 lessons of which one waited: a drain opened every one, on a system
 // drive where an open took tens of milliseconds, and ran out its limit with
-// no output (#3217). It opens only the lessons still waiting.
+// no output (#3217). It opens only the lessons still waiting, whichever way
+// the others were decided.
 func TestTheDrainOpensOnlyTheLessonsStillWaiting(t *testing.T) {
+	decisions := []struct {
+		name   string
+		decide func(dataDir, stateDir, id string) error
+	}{
+		{"accepted", func(dataDir, stateDir, id string) error {
+			_, err := AcceptLesson(dataDir, stateDir, id, Acceptance{Now: indexDate})
+			return err
+		}},
+		{"rejected", func(_, stateDir, id string) error {
+			return RejectLesson(stateDir, id, "already known", indexDate)
+		}},
+	}
+	for _, decision := range decisions {
+		t.Run(decision.name, func(t *testing.T) {
+			// Arrange
+			dataDir, stateDir := writeIndexFixture(t)
+			waiting := proposeHarborLessons(t, stateDir, "The harbor cache test needs its port free.")[0]
+			for number := range 20 {
+				decided := proposeHarborLessons(t, stateDir, fmt.Sprintf("Decided lesson %d.", number))[0]
+				if err := decision.decide(dataDir, stateDir, decided); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := fsx.Opens()
+
+			// Act
+			pending, problems, err := PendingLessons(stateDir)
+
+			// Assert
+			opened := fsx.Opens() - before
+			if err != nil || len(problems) != 0 || len(pending) != 1 || pending[0].ID != waiting {
+				t.Fatalf("pending %+v, problems %v: %v", pending, problems, err)
+			}
+			if opened != 1 {
+				t.Fatalf("listing the one lesson still waiting opened %d files, want 1", opened)
+			}
+		})
+	}
+}
+
+// A decision files only the decided lessons it can read, so one it cannot
+// read stays where the drain names it, even when it carries a decision.
+func TestADecisionLeavesALessonItCannotReadForTheDrainToName(t *testing.T) {
 	// Arrange
 	_, stateDir := writeIndexFixture(t)
-	waiting := proposeHarborLessons(t, stateDir, "The harbor cache test needs its port free.")[0]
-	for number := range 20 {
-		decided := proposeHarborLessons(t, stateDir, fmt.Sprintf("Decided lesson %d.", number))[0]
-		if err := RejectLesson(stateDir, decided, "already known", indexDate); err != nil {
-			t.Fatal(err)
-		}
+	ids := proposeHarborLessons(t, stateDir, "The harbor cache test needs its port free.", "Free the port before the gate.")
+	unreadable, err := ReadLesson(stateDir, ids[0])
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := fsx.Opens()
+	unreadable.Decision, unreadable.DecidedAt, unreadable.Reason = LessonRejected, indexDate, "decided by a later build"
+	content, err := json.Marshal(unreadable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, lessonPath(stateDir, ids[0]), `{"written_by_a_later_build":true,`+string(content[1:]))
 
 	// Act
-	pending, problems, err := PendingLessons(stateDir)
+	err = RejectLesson(stateDir, ids[1], "already in the brief template", indexDate)
 
 	// Assert
-	opened := fsx.Opens() - before
-	if err != nil || len(problems) != 0 || len(pending) != 1 || pending[0].ID != waiting {
-		t.Fatalf("pending %+v, problems %v: %v", pending, problems, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if opened != 1 {
-		t.Fatalf("listing the one lesson still waiting opened %d files, want 1", opened)
+	pending, problems, err := PendingLessons(stateDir)
+	if err != nil || len(pending) != 0 || len(problems) != 1 || !strings.Contains(problems[0], ids[0]) {
+		t.Fatalf("pending %+v, problems %v: %v; want the unreadable lesson %s named", pending, problems, err, ids[0])
 	}
 }
 
