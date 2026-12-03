@@ -232,12 +232,13 @@ test("History marks who answered: you, the CEO, or the CEO while you were away",
   }
 });
 
-test("History gives the CEO's reason, or the CEO's answer his change replaced, on its own line", () => {
+test("History gives the CEO's reason, the CEO's answer his change replaced, or why another machine refused his change, on its own line", () => {
   const cases: [string, Record<string, unknown>, string][] = [
     ["the CEO's answer with a reason", { status: "succeeded", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, "Reason: Ship it Friday"],
     ["the CEO's answer without one", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, ""],
     ["his change to the CEO's answer", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", replaced_answer: "A" }, "Changed from A"],
     ["his written answer that reads like one", { status: "succeeded", answer_id: "x", answer: "A. but slower", answer_kind: "other", answered_by: "overlord" }, ""],
+    ["his change another machine refused", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", change_id: "change-1", change_refused: "desk did not take your change: select one of its choices" }, "desk did not take your change: select one of its choices"],
   ];
   for (const [name, fields, want] of cases) {
     const [candidate] = parseSnapshot({ healthy: true, questions: [question("q", "billing", "2026-09-24T00:10:00Z", "pending", fields)] }).questions ?? [];
@@ -274,6 +275,7 @@ test("only an answer that reached its asker counts as answered", () => {
     ["a board answer on its way", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option" }, "answered", "You chose A (not yet delivered to the goblin)", "check-double"],
     ["a goblins answer with an empty answer_id", { status: "succeeded", answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo" }, "answered", "The CEO chose B", "check-double"],
     ["a failed board answer", { status: "failed", answer_id: "x", answer: "A", answer_kind: "option", message: "the CEO already handled this question; nothing was sent" }, "failed", "Your answer did not reach the goblin", "warning"],
+    ["a board answer another machine refused", { status: "failed", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", message: "desk did not take your answer: select one of the CEO's supplied choices" }, "failed", "desk did not take your answer: select one of the CEO's supplied choices", "warning"],
     ["an unconfirmed board answer", { status: "uncertain", answer_id: "x", answer: "A", answer_kind: "option" }, "uncertain", "Not confirmed: check the goblin's terminal", "warning"],
     ["a question cleared after a failure", { status: "cleared", answer_id: "x", answer: "A", answer_kind: "option" }, "cleared", "Closed without an answer", "close"],
     ["a superseded question without a message", { status: "superseded" }, "superseded", "Superseded. The asker was replaced.", "close"],
@@ -313,6 +315,7 @@ test("an answered review item is marked by whether its answer reached the asker"
   const cases: [string, Record<string, unknown>, Record<string, unknown>[], string, string, string][] = [
     ["delivered to the goblin", { delivered: true }, [action("succeeded")], "You wrote: Go with B", "check-double", "succeeded"],
     ["an undelivered answer whose action aged out", { delivered: false }, [], "You wrote: Go with B (delivery no longer recorded)", "check", "queued"],
+    ["sent to the machine whose goblin raised it", { delivered: false, machine: "desk" }, [], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
     ["a delivered answer whose action aged out", { delivered: true }, [], "You wrote: Go with B", "check-double", "succeeded"],
     ["queued for the goblin", { delivered: false }, [action("queued")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
     ["on its way to the goblin", { delivered: false }, [action("running")], "You wrote: Go with B (not yet delivered to the goblin)", "check", "queued"],
