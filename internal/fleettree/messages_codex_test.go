@@ -147,7 +147,7 @@ func TestACodexRolloutIsReadAsItsConversation(t *testing.T) {
 		{ID: "user-1", Seq: 0, Kind: MessagePrompt, At: at, Source: FromCEO, Text: "Read the brief at C:\\state\\brief.md and follow it exactly: it is your instruction from the CEO."},
 		{ID: "@", Seq: 1, Kind: MessageReply, At: at, Model: "gpt-6-astra", Blocks: []Block{
 			{Kind: BlockText, Text: "I will read the brief first."},
-			{Kind: BlockCall, CallID: "call-1", Tool: "exec", Subject: "exec", Input: "text(await tools.exec_command({cmd:\"Get-Content brief.md\"}));", State: "done", Result: "Script completed\nWall time 0.4 seconds\nOutput:\n{\"exit_code\":0}"},
+			{Kind: BlockCall, CallID: "call-1", Tool: "exec", Subject: "exec", Input: "text(await tools.exec_command({cmd:\"Get-Content brief.md\"}));", State: "done", Started: at, Result: "Script completed\nWall time 0.4 seconds\nOutput:\n{\"exit_code\":0}"},
 		}},
 		{ID: "user-1", Seq: 2, Kind: MessagePrompt, At: at, Source: FromCEO, Text: "steer left"},
 		{ID: "@", Seq: 3, Kind: MessageReply, At: at, Model: "gpt-6-luna", Blocks: []Block{{Kind: BlockText, Text: "Both done."}}},
@@ -188,6 +188,46 @@ func TestACodexCallIsReadRunningUntilItsOutputLands(t *testing.T) {
 	}
 	if got := changed[0].Blocks[0]; got.State != "done" || got.Result == "" {
 		t.Fatalf("the call after its output reads as %+v, want it done with its result", got)
+	}
+}
+
+// A call Codex recorded after its reply began keeps its own time, which the
+// board says how long one still running has run from (#3188), whichever kind
+// of call Codex wrote.
+func TestACodexCallKeepsWhenCodexRecordedIt(t *testing.T) {
+	called := at.Add(75 * time.Second)
+	for _, test := range []struct {
+		name string
+		call object
+	}{
+		{"a custom tool's call", codexCall("call-1", "exec", "text(await tools.exec_command({cmd:\"go test ./...\"}));")},
+		{"a function's call", codexLine("response_item", object{"type": "function_call", "call_id": "call-1", "name": "shell", "arguments": `{"command":["go","test","./..."]}`})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			home := t.TempDir()
+			test.call["timestamp"] = called.Format(time.RFC3339Nano)
+			path := codexRollout(t, home, "01a16c37-1768-7270-8f61-76f09c77c962",
+				codexMeta("01a16c37-1768-7270-8f61-76f09c77c962", workDir),
+				codexTurnContext("gpt-6-astra"),
+				codexUserSaid("Run the tests."),
+				codexAgentSaid("Running the tests."),
+				test.call,
+			)
+			reader := Reader{Home: home}
+
+			// Act
+			page := readCodex(t, &reader, path)
+
+			// Assert
+			if len(page.Messages) != 2 || len(page.Messages[1].Blocks) != 2 {
+				t.Fatalf("the conversation reads as %+v; want the prompt, then a reply of its text and its call", page.Messages)
+			}
+			reply, call := page.Messages[1], page.Messages[1].Blocks[1]
+			if call.Kind != BlockCall || call.State != CallRunning || !call.Started.Equal(called) || !reply.At.Equal(at) {
+				t.Fatalf("the reply reads as %+v; want it begun at %s, and its running call started at %s", reply, at, called)
+			}
+		})
 	}
 }
 

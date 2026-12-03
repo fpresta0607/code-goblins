@@ -624,6 +624,84 @@ test.describe("on a phone's touch screen", () => {
   });
 });
 
+// #3188: a turn of long commands read as stalled, its command under way a
+// quiet mark that never moved. A call under way says how long it has run,
+// from its own start, and counts on while it runs.
+test("a call under way says how long it has run, until it ends", async ({ page }) => {
+  // Arrange
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openGoblin(page);
+  const running = list(page, "Zeke - Touch Wrangler").locator(".message-call").filter({ hasText: "phone-terminal.spec.ts" });
+  const call = { kind: "call", tool: "Bash", subject: "npx playwright test phone-terminal.spec.ts", started: "2026-10-22T09:00:00Z" };
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+
+  // Act
+  await sendMessages(page, [reply(11, { ...call, state: "running" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "running", newest: 11, head: 11 });
+
+  // Assert
+  await expect(running.locator(".call-clock")).toHaveText("1m 15s");
+  await page.clock.runFor(10_000);
+  await expect(running.locator(".call-clock")).toHaveText("1m 25s");
+
+  // Act
+  await sendMessages(page, [reply(11, { ...call, state: "done" })]);
+
+  // Assert
+  await expect(running.locator(".call-clock")).toHaveCount(0);
+});
+
+// A call whose harness ended before it wrote the call's result, as one a
+// crash cut off, stays running in the session's record for good. Once the
+// stream says its turn ended it counts no time, so it never reads as a
+// command that ran for hours.
+test("a call left running when its turn ended says no time beside it", async ({ page }) => {
+  // Arrange
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openGoblin(page);
+  const left = list(page, "Zeke - Touch Wrangler").locator(".message-call").filter({ hasText: "phone-terminal.spec.ts" });
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+  await sendMessages(page, [reply(11, { kind: "call", tool: "Bash", subject: "npx playwright test phone-terminal.spec.ts", state: "running", started: "2026-10-22T09:00:00Z" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "running", newest: 11, head: 11 });
+  await expect(left.locator(".call-clock")).toHaveText("1m 15s");
+
+  // Act
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "ended", newest: 11, head: 11 });
+
+  // Assert
+  await expect(left.locator(".call-clock")).toHaveCount(0);
+  await expect(left.locator(".call-mark")).toHaveClass(/\brunning\b/);
+});
+
+// Through a later turn too: the session came back, he sent the next prompt,
+// and only the calls after the prompt the running turn's report names count
+// their time, never one an earlier turn left running.
+test("a call an earlier turn left running says no time while a later turn runs", async ({ page }) => {
+  // Arrange
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openGoblin(page);
+  const calls = list(page, "Zeke - Touch Wrangler").locator(".message-call");
+  const left = calls.filter({ hasText: "phone-terminal.spec.ts" });
+  const current = calls.filter({ hasText: "tablet-terminal.spec.ts" });
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+  await sendMessages(page, [
+    reply(11, { kind: "call", tool: "Bash", subject: "npx playwright test phone-terminal.spec.ts", state: "running", started: "2026-10-22T09:00:00Z" }),
+    message(12, { source: "overlord", text: "Run the tablet spec too" }),
+    reply(13, { kind: "call", tool: "Bash", subject: "npx playwright test tablet-terminal.spec.ts", state: "running", started: "2026-10-22T09:01:00Z" }),
+  ]);
+
+  // Act
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m12", state: "running", newest: 13, head: 13 });
+
+  // Assert
+  await expect(current.locator(".call-clock")).toHaveText("15s");
+  await expect(left.locator(".call-clock")).toHaveCount(0);
+  await expect(left.locator(".call-mark")).toHaveClass(/\brunning\b/);
+});
+
 // The Overlord, 2026-10-28: "after a queued message is sent, you don't have
 // to keep the queued", and "below the message, like the controls".
 test("a message Claude Code took while it worked carries no Queued, and has the controls of any message", async ({ page }) => {
@@ -668,6 +746,73 @@ test("a prompt its harness holds reads Queued from the moment it waits, until it
   // Assert
   await expect(talk.locator(".message-prompt").filter({ hasText: words })).toBeVisible();
   await expect(waiting).toHaveCount(0);
+});
+
+// #3188: a message he typed while the session worked sat as a bare Queued,
+// and nothing told him it was held rather than stalled. Each held message
+// says under its Queued why it waits, until it is on its way.
+test("a prompt its harness holds says under Queued why it waits, until its harness hands it over", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openGoblin(page);
+  const waiting = list(page, "Zeke - Touch Wrangler").locator(".queued-message.pane").filter({ hasText: "also check the iPad" });
+
+  // Act
+  await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ id: "q1", at, source: "overlord", text: "also check the iPad" }] });
+
+  // Assert
+  await expect(waiting.locator(".queued-state")).toHaveText("Queued");
+  await expect(waiting.locator(".queued-why")).toHaveText("Its session takes it at its next tool call, or as its turn ends.");
+
+  // Act
+  await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ id: "q1", at, source: "overlord", text: "also check the iPad", sending: true }] });
+
+  // Assert
+  await expect(waiting.locator(".queued-state")).toHaveText("Sending");
+  await expect(waiting.locator(".queued-why")).toHaveCount(0);
+});
+
+for (const { where, why, fields } of [
+  { where: "behind its goblin's gate", why: "Queued for cg-touch. Its gate holds the branch, so it is delivered once the gate lets go, however long that takes.", fields: { status: "queued" } },
+  { where: "typed into its goblin's turn", why: "Queued in the goblin's session. The goblin takes it at its next tool call, or as its current turn ends.", fields: { status: "running", awaiting: { task: "cg-touch", since: at, is_held: true } } },
+]) {
+  test(`a message held ${where} says under Queued the supervisor's reason, which is its description too`, async ({ page }) => {
+    // Arrange
+    await open(page);
+    await openGoblin(page);
+    const held = list(page, "Zeke - Touch Wrangler").locator(".queued-message.pane").filter({ hasText: "also check the iPad" });
+
+    // Act
+    await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: [{ id: "a1", kind: "message", task_id: "cg-touch", text: "also check the iPad", message: why, created_at: at, updated_at: at, ...fields }] });
+
+    // Assert
+    await expect(held.locator(".queued-state")).toHaveText("Queued");
+    await expect(held.locator(".queued-why")).toHaveText(why);
+    await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(why);
+  });
+}
+
+// #3188: a message the board typed into a turn, once its harness's record
+// lists the prompt that names it, is that message's one row, held by the
+// session itself: it says under its Queued what its session does with it,
+// which is its description too, never the board's own word on the message.
+test("a message its harness holds says under Queued that its session takes it at its next tool call, which is its description too", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openGoblin(page);
+  const words = "also check the iPad";
+  const held = list(page, "Zeke - Touch Wrangler").locator(".queued-message.pane").filter({ hasText: words });
+  const holds = "Its session takes it at its next tool call, or as its turn ends.";
+  await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: [{ id: "a1", kind: "message", task_id: "cg-touch", text: words, status: "running", awaiting: { task: "cg-touch", since: at, is_held: true }, message: "Queued in the goblin's session. The goblin takes it at its next tool call, or as its current turn ends.", created_at: at, updated_at: at }] });
+
+  // Act
+  await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ id: "q1", at, source: "overlord", text: words, action: "a1" }] });
+
+  // Assert
+  await expect(held).toHaveCount(1);
+  await expect(held.locator(".queued-state")).toHaveText("Queued");
+  await expect(held.locator(".queued-why")).toHaveText(holds);
+  await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(holds);
 });
 
 test("a stream's first page shows what the harness already holds, the CEO's words as the CEO's, in a conversation with no message yet", async ({ page }) => {
@@ -1150,6 +1295,160 @@ test("a stream the supervisor ends says why, and Reconnect reads the messages ag
   await closed.getByRole("button", { name: "Reconnect" }).click();
   await expect(closed).toHaveCount(0);
   expect(await streams(page)).toBe(2);
+});
+
+// #3188: the CEO restarted, its chat's stream found it gone and ended for
+// good, and the chat drew nothing after the restart until a reload. While its
+// stream says the CEO is away the panel's header says so, and once the CEO is
+// back, by the stream's empty away word or by the page of a stream renewed
+// meanwhile, the chat says for a moment that it picked the session up again
+// and draws what came after, with no click.
+for (const { back, comesBack } of [
+  { back: "the stream's empty away word", comesBack: (page: Page) => send(page, "away", "") },
+  { back: "the page of a stream renewed meanwhile", comesBack: (page: Page) => send(page, "page", { conversation: "fixture-conversation", messages: range(90, 100), more: true }) },
+]) {
+  test(`a CEO's chat says while the CEO is away, and on ${back} picks its session up again by itself`, async ({ page }) => {
+    // Arrange
+    await page.clock.install();
+    await open(page);
+    await openCeo(page);
+    await expect(list(page, "CEO")).toContainText("Answer 99");
+    const away = "The CEO is not running in its terminal now. The chat picks its session up again once it is back.";
+
+    // Act: its process ends.
+    await send(page, "away", away);
+
+    // Assert
+    await expect(chatState(page)).toHaveText(away);
+    await expect(page.locator(".messages-view .terminal-foot.box")).toHaveCount(0);
+
+    // Act: the next takes the same conversation and goes on.
+    await comesBack(page);
+    await sendMessages(page, [exchange(100)]);
+
+    // Assert
+    await expect(chatState(page)).toHaveText("Picked up the session again.");
+    await expect(chatState(page)).toHaveClass(/is-note/);
+    await expect(list(page, "CEO")).toContainText("Question 100");
+    expect(await streams(page)).toBe(1);
+    await page.clock.runFor(8_000);
+    await expect(chatState(page)).toHaveCount(0);
+  });
+}
+
+// However long the CEO is away its chat waits: its stream, renewed every ten
+// minutes, says at once each time that the CEO is still away, which is the
+// stream speaking, so no renewal reads as a drop that counts toward giving up.
+test("a CEO's chat away through many renewals of its stream waits on, never Reconnecting or closed", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openCeo(page);
+  await expect(list(page, "CEO")).toContainText("Answer 99");
+  const away = "The CEO is not running in its terminal now. The chat picks its session up again once it is back.";
+  await send(page, "away", away);
+  await expect(chatState(page)).toHaveText(away);
+
+  // Act: six renewals, each a drop the browser opens again and the renewed
+  // stream's away word.
+  for (let renewal = 0; renewal < 6; renewal++) {
+    await page.evaluate(() => {
+      for (const { source } of (window as unknown as { messageStreams: { source: { readyState: number; onerror: (() => void) | null } }[] }).messageStreams) {
+        if (source.readyState !== 1) continue;
+        source.readyState = 0;
+        source.onerror?.();
+        if (source.readyState === 0) source.readyState = 1;
+      }
+    });
+    await send(page, "away", away);
+  }
+
+  // Assert
+  await expect(chatState(page)).toHaveText(away);
+  await expect(reconnecting(page)).toHaveCount(0);
+  await expect(page.locator(".messages-view .terminal-foot.box")).toHaveCount(0);
+});
+
+// A CEO that is away runs no turn: its process ended, as one may mid-way
+// through a command, so its chat draws none running while it is away, and
+// the call its process cut off counts no time.
+test("a CEO's chat draws no turn running while the CEO is away, and its cut-off call counts no time", async ({ page }) => {
+  // Arrange
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openCeo(page);
+  const talk = list(page, "CEO");
+  await expect(talk).toContainText("Answer 99");
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+  await sendMessages(page, [reply(100, { kind: "call", tool: "Bash", subject: "go test ./internal/supervisor", state: "running", started: "2026-10-22T09:00:00Z" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m98", state: "running", newest: 100, head: 100 });
+  const cut = talk.locator(".message-call").filter({ hasText: "go test ./internal/supervisor" });
+  await expect(cut.locator(".call-clock")).toHaveText("1m 15s");
+  await expect(talk.locator(".reply-working:visible")).toHaveCount(1);
+
+  // Act: its process ends.
+  await send(page, "away", "The CEO is not running in its terminal now. The chat picks its session up again once it is back.");
+
+  // Assert
+  await expect(cut.locator(".call-clock")).toHaveCount(0);
+  await expect(talk.locator(".reply-working:visible")).toHaveCount(0);
+});
+
+// A call an earlier turn left running counts no time while he reads up behind
+// a later turn: the view holds back the later turn's prompt then, so none of
+// the rows it holds is that turn's.
+test("a call an earlier turn left running says no time while he reads up behind a later turn", async ({ page }) => {
+  // Arrange: turn m96's reply holds a call its process cut off.
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openCeo(page);
+  const talk = list(page, "CEO");
+  await expect(talk).toContainText("Answer 99");
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+  await sendMessages(page, [reply(97, { kind: "text", text: "Answer 97" }, { kind: "call", tool: "Bash", subject: "go test ./internal/supervisor", state: "running", started: "2026-10-22T09:00:00Z" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m98", state: "ended", newest: 99, head: 99 });
+  const left = talk.locator(".message-call").filter({ hasText: "go test ./internal/supervisor" });
+  await expect(left).toHaveCount(1);
+  const { end } = await scroll(talk);
+  await scrollTo(talk, end - 200);
+
+  // Act: he sends the next prompt, and its turn runs.
+  await sendMessages(page, [exchange(100), reply(101, { kind: "call", tool: "Bash", subject: "npx tsc --noEmit", state: "running", started: "2026-10-22T09:01:00Z" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m100", state: "running", newest: 101, head: 101 });
+
+  // Assert
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+  await expect(left).toHaveCount(1);
+  await expect(left.locator(".call-clock")).toHaveCount(0);
+});
+
+// What a stream said of the CEO being away is its own: a view hidden while
+// the CEO was away says nothing of it once shown again until its new stream
+// does, so a CEO that came back meanwhile is never said to be away.
+test("a CEO's chat shown again says nothing of the CEO being away until its new stream does", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openCeo(page);
+  await expect(list(page, "CEO")).toContainText("Answer 99");
+  const away = "The CEO is not running in its terminal now. The chat picks its session up again once it is back.";
+  await send(page, "away", away);
+  await expect(chatState(page)).toHaveText(away);
+  const opened = await streams(page);
+  await page.evaluate(() => Object.assign(window, { fixtureHeld: true }));
+
+  // Act: the board's own stream drops, which hides the view, and comes back,
+  // which opens the view's stream again.
+  await page.evaluate(() => { for (const source of (window as unknown as { boardStreams: { onerror: (() => void) | null }[] }).boardStreams) source.onerror?.(); });
+  await expect.poll(() => streams(page)).toBe(opened + 1);
+
+  // Assert
+  await expect(chatState(page)).toHaveCount(0);
+
+  // Act: the new stream says the CEO is still away.
+  await send(page, "away", away);
+
+  // Assert
+  await expect(chatState(page)).toHaveText(away);
+  await expect(reconnecting(page)).toHaveCount(0);
 });
 
 // A view that has read nothing yet, Reconnected after the supervisor refused

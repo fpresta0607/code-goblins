@@ -22,6 +22,12 @@ test("checks still running read Testing, as a pull request on a merge train does
   assert.deepEqual(look, { text: "Testing", tip: "9 checks, still running", tone: "pending", url: "https://github.com/o/r/actions/runs/5/job/50" });
 });
 
+test("a head whose workflow run has not started reads Waiting for runners and opens that run", () => {
+  const look = hostedChecksLook(checks({ state: "waiting", checks: 1, link: "https://github.com/o/r/actions/runs/47052159590" }), pr);
+
+  assert.deepEqual(look, { text: "Waiting for runners", tip: "A workflow run of this head waits for a runner, so nothing has tested it yet", tone: "pending", url: "https://github.com/o/r/actions/runs/47052159590" });
+});
+
 test("a failure names the failed checks and opens the first one's own page", () => {
   const look = hostedChecksLook(checks({ state: "failed", failed: ["go (rest)", "frontend"], link: "https://github.com/o/r/actions/runs/5/job/50" }), pr);
 

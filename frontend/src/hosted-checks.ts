@@ -7,10 +7,11 @@ export interface HostedChecksLook { text: string; tip: string; tone: "pending" |
 
 // hostedChecksLook says where a pull request's hosted checks stand in plain
 // words. Checks still running read Testing, as a pull request on a merge
-// train does, and open the run that tests it. A failure opens the first
-// failed check's own page, so its log is one click away. Either opens the
-// pull request's checks when that page is not on GitHub, and so does every
-// other state. Nothing is opened that is not on GitHub. A deploy the host
+// train does, and open the run that tests it. A head whose workflow run has
+// not started reads Waiting for runners and opens that run. A failure opens
+// the first failed check's own page, so its log is one click away. Each opens
+// the pull request's checks when that page is not on GitHub, and so does
+// every other state. Nothing is opened that is not on GitHub. A deploy the host
 // rate limited counts as not run, and every tip names it.
 export function hostedChecksLook(checks: HostedChecks, pr: string): HostedChecksLook {
   const pullRequest = safeGitHubLink(pr);
@@ -22,6 +23,8 @@ export function hostedChecksLook(checks: HostedChecks, pr: string): HostedChecks
       return { text: "Checks failed", tip: "Failed: " + checks.failed.join(", ") + limited, tone: "failed", url: safeGitHubLink(checks.link) || checksPage };
     case "cancelled":
       return { text: "Checks cancelled", tip: "Cancelled: " + checks.failed.join(", ") + limited, tone: "cancelled", url: safeGitHubLink(checks.link) || checksPage };
+    case "waiting":
+      return { text: "Waiting for runners", tip: "A workflow run of this head waits for a runner, so nothing has tested it yet" + limited, tone: "pending", url: safeGitHubLink(checks.link) || checksPage };
     case "passed":
       return { text: "Checks passed", tip: "All " + counted + " passed" + limited, tone: "passed", url: checksPage };
   }

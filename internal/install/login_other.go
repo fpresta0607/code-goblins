@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package install
 
@@ -14,6 +14,9 @@ import (
 const StartAtLoginKey = ""
 
 func (s Service) removeStartAtLogin(*reporter) error { return nil }
+
+// StartAtLoginPlace names no place on a system with no Start at login.
+func (s Service) StartAtLoginPlace() string { return "" }
 
 // StartsHereAtLogin finds no entry off Windows.
 func (s Service) StartsHereAtLogin() (bool, error) { return false, nil }

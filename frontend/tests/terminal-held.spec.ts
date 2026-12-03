@@ -12,7 +12,7 @@ import { expect, test, type Page } from "./site";
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
 const SCREEN = "\x1b[2J\x1b[HGate review running\r\n$ ";
-const NOTICE = "Typing is paused.";
+const NOTICE = "The review gate holds this branch, so the terminal takes no keys until it lets go.";
 
 // open plays the terminal's relay with play, which is handed each socket.
 async function open(page: Page, play: (socket: { send: (message: string | Buffer) => void; close: (code: number, reason: string) => void }) => void) {
