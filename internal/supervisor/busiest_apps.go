@@ -16,13 +16,13 @@ const (
 )
 
 // busiestApps names the apps that used the most processor between two
-// readings of the process list, window apart, most first: an app is a first
-// process and everything it started, as the commit holders count one, so a
-// goblin's compilers count as the fleet. A process in after only, or one
+// readings of the process list, window apart, most first, with the cores
+// each used: an app is a first process and everything it started, as the
+// commit holders count one, so a goblin's compilers count as the fleet. A process in after only, or one
 // that took an ended process's ID, is new and its whole use counts. It names
 // at most busiestAppCount, and none that used under busiestAppShare of one
 // core.
-func busiestApps(before, after []processCommit, window time.Duration) []string {
+func busiestApps(before, after []processCommit, window time.Duration) []BusyApp {
 	if window <= 0 {
 		return nil
 	}
@@ -58,7 +58,9 @@ func busiestApps(before, after []processCommit, window time.Duration) []string {
 		}
 		groups[key].cpu += used
 	}
-	least := uint64(busiestAppShare * float64(window/100))
+	// The process list counts processor time in units of 100 ns.
+	whole := float64(window / 100)
+	least := uint64(busiestAppShare * whole)
 	var busiest []use
 	for _, group := range groups {
 		if group.cpu >= least {
@@ -68,9 +70,9 @@ func busiestApps(before, after []processCommit, window time.Duration) []string {
 	slices.SortFunc(busiest, func(a, b use) int {
 		return cmp.Or(cmp.Compare(b.cpu, a.cpu), strings.Compare(a.name, b.name))
 	})
-	var names []string
+	var apps []BusyApp
 	for _, one := range busiest[:min(busiestAppCount, len(busiest))] {
-		names = append(names, one.name)
+		apps = append(apps, BusyApp{Name: one.name, Cores: float64(one.cpu) / whole})
 	}
-	return names
+	return apps
 }

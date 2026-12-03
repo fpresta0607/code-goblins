@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diskBlock, diskMarks, diskScale, diskState, freeGigabytes, freeShare, gpuFree, gpuMarks, holdersLine, isPastPoolLine, memoryBlock, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
+import { coreCount, diskBlock, diskMarks, diskScale, diskState, freeCores, freeGigabytes, gpuFill, gpuFreeMemory, gpuMarks, gpuShown, holdersLine, isPastPoolLine, memoryBlock, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
 import { nodeStatus } from "./workflow.ts";
 import { parseSnapshot, type Disk, type Gpu, type Memory, type Processors, type Snapshot, type Task } from "./types.ts";
 
@@ -438,53 +438,70 @@ test("a snapshot carries the disk reading, and none when the board cannot read i
 
 // The Overlord, 2026-10-09: "in tasks should we see a meter bar for CPU and GPU
 // as well if so make them clean no extra text below matching styling and
-// layout of memory free and disk space in same container". processors is his
-// processor with free of its performance cores idle and its efficiency cores
-// full.
-const processors = (free: number, changes: Partial<Processors> = {}): Processors => ({ performance_cores: 6, efficiency_cores: 4, free, efficiency_free: 0, next: 0.25, busiest: ["WmiPrvSE", "MsMpEng"], ...changes });
+// layout of memory free and disk space in same container", and on 2026-12-03:
+// "Can we measure cpu and gpu in cores not percentages" (#3385). processors is
+// his processor with free of its performance cores idle and its efficiency
+// cores full.
+const processors = (free: number, changes: Partial<Processors> = {}): Processors => ({ performance_cores: 6, efficiency_cores: 4, free, efficiency_free: 0, next: 0.25, busiest: [{ name: "WmiPrvSE", cores: 1.3 }, { name: "MsMpEng", cores: 0.85 }], ...changes });
 
-test("the CPU meter says when the supervisor starts no goblin by itself", () => {
-  assert.equal(processorState(processors(0.55)).tone, "ready");
-  assert.equal(processorState(processors(0.25)).tone, "ready");
-  assert.deepEqual(processorState(processors(0.249)), { tone: "waiting", text: "Under 25% of the performance cores free: the supervisor starts no goblin by itself until they free." });
-  assert.deepEqual(processorState(processors(0.1, { performance_cores: 8, efficiency_cores: 0 })), { tone: "waiting", text: "Under 25% of the cores free: the supervisor starts no goblin by itself until they free." });
+test("the CPU meter reads the free cores it counts, rounded down, and a core count reads as a person counts", () => {
+  assert.equal(freeCores(processors(0.55)), "3.3 of 6 performance cores");
+  assert.equal(freeCores(processors(0.2499)), "1.4 of 6 performance cores", "cores just under the mark never read as the mark");
+  assert.equal(freeCores(processors(0.57, { performance_cores: 10, efficiency_cores: 0 })), "5.7 of 10 cores");
+  assert.equal(freeCores(processors(1)), "6 of 6 performance cores");
+  assert.equal(freeCores(processors(-0.1)), "0 of 6 performance cores");
+  for (const [cores, shown] of [[1, "1 core"], [2.5, "2.5 cores"], [0.25, "0.3 cores"], [3, "3 cores"], [0.04, "0 cores"]] as const) assert.equal(coreCount(cores), shown, `${cores} cores`);
 });
 
-test("a free share reads rounded down, and the CPU bar holds its mark", () => {
-  assert.equal(freeShare(0.55), "55%");
-  assert.equal(freeShare(0.2499), "24%", "a share just under the mark never reads as the mark");
-  assert.equal(freeShare(1), "100%");
-  assert.equal(freeShare(-0.1), "0%");
+test("the CPU meter says in cores when the supervisor starts no goblin by itself", () => {
+  assert.equal(processorState(processors(0.55)).tone, "ready");
+  assert.equal(processorState(processors(0.25)).tone, "ready");
+  assert.deepEqual(processorState(processors(0.249)), { tone: "waiting", text: "Under 1.5 of the 6 performance cores free: the supervisor starts no goblin by itself until they free." });
+  assert.deepEqual(processorState(processors(0.1, { performance_cores: 8, efficiency_cores: 0 })), { tone: "waiting", text: "Under 2 of the 8 cores free: the supervisor starts no goblin by itself until they free." });
+});
+
+test("the CPU bar still fills by the free share and holds its mark", () => {
   for (const [free, fill] of [[0, 0], [0.55, 55], [1, 100], [1.2, 100]] as const) {
     assert.deepEqual(processorScale(processors(free)), { fill, next: 25 }, `${free} of the cores free`);
   }
 });
 
-test("the CPU bar's tip names the cores by kind, who uses them most and the mark", () => {
-  assert.equal(processorMarks(processors(0.55)), "6 performance cores 45% busy. 4 efficiency cores 100% busy. Most used by WmiPrvSE and MsMpEng. White mark: 25%, where the next task starts by itself.");
-  assert.equal(processorMarks(processors(0.9, { performance_cores: 8, efficiency_cores: 0, busiest: ["goblins"] })), "8 cores 10% busy. Most used by goblins. White mark: 25%, where the next task starts by itself.");
-  assert.equal(processorMarks(processors(1, { efficiency_free: 1, busiest: [] })), "6 performance cores 0% busy. 4 efficiency cores 0% busy. White mark: 25%, where the next task starts by itself.");
+test("the CPU bar's tip names in cores the cores by kind, who uses them most and the mark", () => {
+  assert.equal(processorMarks(processors(0.55)), "6 performance cores, 2.7 busy. 4 efficiency cores, 4 busy. Most used by WmiPrvSE (1.3 cores) and MsMpEng (0.9 cores). White mark: 1.5 cores free, where the next task starts by itself.");
+  assert.equal(processorMarks(processors(0.9, { performance_cores: 8, efficiency_cores: 0, busiest: [{ name: "goblins", cores: 3 }] })), "8 cores, 0.8 busy. Most used by goblins (3 cores). White mark: 2 cores free, where the next task starts by itself.");
+  assert.equal(processorMarks(processors(1, { efficiency_free: 1, busiest: [] })), "6 performance cores, 0 busy. 4 efficiency cores, 0 busy. White mark: 1.5 cores free, where the next task starts by itself.");
 });
 
-const adapters: Gpu = { adapters: [{ name: "Intel(R) Graphics", busy: 0.705, busiest: "siqshift-desktop" }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", busy: 0, busiest: "" }] };
+// His graphics adapters on 2026-12-03: the Intel one borrows the system's
+// memory beside its own 128 MB, and the NVIDIA one has 7.7 GB of its own, of
+// which an app of his holds 0.75 GB.
+const gibibyte = 2 ** 30;
+const intel = { name: "Intel(R) Graphics", memory: 128 * 2 ** 20, memory_used: 0, busiest: "", busiest_memory: 0 };
+const nvidia = { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8_282_701_824, memory_used: gibibyte, busiest: "siqshift-desktop", busiest_memory: 0.75 * gibibyte };
+const adapters: Gpu = { adapters: [intel, nvidia] };
 
-test("the GPU meter shows how free the busiest adapter is, and its tip names each adapter", () => {
-  assert.equal(freeShare(gpuFree(adapters)), "29%");
-  assert.equal(gpuMarks(adapters), "Intel(R) Graphics 71% busy, most by siqshift-desktop. NVIDIA GeForce RTX 5060 Laptop GPU idle.");
-  assert.equal(gpuMarks({ adapters: [{ name: "Intel(R) Graphics", busy: 0.12, busiest: "" }] }), "Intel(R) Graphics 12% busy.");
-  for (const [busy, shown] of [[1, "0%"], [0.5, "50%"], [0, "100%"]] as const) {
-    assert.equal(freeShare(gpuFree({ adapters: [{ name: "Intel(R) Graphics", busy, busiest: "" }] })), shown, `an adapter ${busy * 100}% busy`);
-  }
+test("the GPU meter shows the adapter with the most memory of its own, its free memory rounded down", () => {
+  assert.equal(gpuShown(adapters), nvidia);
+  assert.equal(gpuFreeMemory(nvidia), "6.7 of 7.7 GB");
+  assert.equal(gpuFreeMemory({ ...nvidia, memory_used: nvidia.memory }), "0.0 of 7.7 GB");
+  assert.equal(gpuFill(nvidia), (nvidia.memory - gibibyte) / nvidia.memory * 100);
+  assert.equal(gpuShown({ adapters: [intel] }), intel, "an adapter with only a little memory of its own still shows it");
+  assert.equal(gpuShown({ adapters: [{ ...intel, memory: 0 }] }), null, "an adapter with no memory of its own has nothing to show in gigabytes");
+});
+
+test("the GPU bar's tip names each adapter's own memory free and who holds most of it", () => {
+  assert.equal(gpuMarks(adapters), "Intel(R) Graphics: 0.1 of 0.1 GB free. NVIDIA GeForce RTX 5060 Laptop GPU: 6.7 of 7.7 GB free, most held by siqshift-desktop (0.8 GB).");
+  assert.equal(gpuMarks({ adapters: [{ ...intel, memory: 0 }, nvidia] }), "Intel(R) Graphics has no memory of its own. NVIDIA GeForce RTX 5060 Laptop GPU: 6.7 of 7.7 GB free, most held by siqshift-desktop (0.8 GB).");
 });
 
 test("a snapshot carries the processors and the graphics adapters, and neither when the board cannot read them", () => {
   const read = parseSnapshot({
     healthy: true, tasks: [],
-    processors: { performance_cores: 6, efficiency_cores: 4, free: 0.55, efficiency_free: 0.125, next: 0.25, busiest: ["WmiPrvSE", "MsMpEng"] },
-    gpu: { adapters: [{ name: "Intel(R) Graphics", busy: 0.75, busiest: "siqshift-desktop" }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", busy: 0 }] },
+    processors: { performance_cores: 6, efficiency_cores: 4, free: 0.55, efficiency_free: 0.125, next: 0.25, busiest: [{ name: "WmiPrvSE", cores: 1.3 }, { name: "MsMpEng", cores: 0.85 }] },
+    gpu: { adapters: [{ name: "Intel(R) Graphics", memory: 134217728, memory_used: 0 }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8282701824, memory_used: 1073741824, busiest: "siqshift-desktop", busiest_memory: 805306368 }] },
   });
-  assert.deepEqual(read.processors, { performance_cores: 6, efficiency_cores: 4, free: 0.55, efficiency_free: 0.125, next: 0.25, busiest: ["WmiPrvSE", "MsMpEng"] });
-  assert.deepEqual(read.gpu, { adapters: [{ name: "Intel(R) Graphics", busy: 0.75, busiest: "siqshift-desktop" }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", busy: 0, busiest: "" }] });
+  assert.deepEqual(read.processors, { performance_cores: 6, efficiency_cores: 4, free: 0.55, efficiency_free: 0.125, next: 0.25, busiest: [{ name: "WmiPrvSE", cores: 1.3 }, { name: "MsMpEng", cores: 0.85 }] });
+  assert.deepEqual(read.gpu, { adapters: [{ name: "Intel(R) Graphics", memory: 134217728, memory_used: 0, busiest: "", busiest_memory: 0 }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8282701824, memory_used: 1073741824, busiest: "siqshift-desktop", busiest_memory: 805306368 }] });
   const none = parseSnapshot({ healthy: true, tasks: [] });
   assert.equal(none.processors, null);
   assert.equal(none.gpu, null);

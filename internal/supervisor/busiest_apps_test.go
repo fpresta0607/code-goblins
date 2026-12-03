@@ -1,7 +1,7 @@
 package supervisor
 
 import (
-	"slices"
+	"math"
 	"testing"
 	"time"
 )
@@ -13,7 +13,8 @@ func seconds(count float64) uint64 { return uint64(count * 1e7) }
 // cores full all day and nothing on the board said who. The CPU meter's tip
 // names the apps that used the most processor over the reading, an app being
 // a first process and everything it started as in the commit holders, most
-// first, and names none that used under a quarter of one core.
+// first, each with the cores it used, as the Overlord asked on 2026-12-03
+// (#3385), and names none that used under a quarter of one core.
 func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 	services := processCommit{pid: 800, parent: 4, name: "services.exe", created: 1}
 	host := func(cpu uint64) processCommit {
@@ -22,7 +23,7 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 	for _, test := range []struct {
 		name          string
 		before, after []processCommit
-		want          []string
+		want          []BusyApp
 	}{
 		{
 			name: "two services and an idle app",
@@ -36,7 +37,7 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 				{pid: 6112, parent: 800, name: "MsMpEng.exe", created: 3, cpu: seconds(101)},
 				{pid: 7000, parent: 900, name: "Notepad.exe", created: 4, cpu: seconds(10)},
 			},
-			want: []string{"WmiPrvSE", "MsMpEng"},
+			want: []BusyApp{{Name: "WmiPrvSE", Cores: 1.3}, {Name: "MsMpEng", Cores: 0.85}},
 		},
 		{
 			name: "a goblin's build counts as the fleet, with a compiler that started since and one that ended",
@@ -52,7 +53,7 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 				{pid: 112, parent: 110, name: "compile.exe", created: 9, cpu: seconds(170)},
 				{pid: 6112, parent: 800, name: "MsMpEng.exe", created: 3, cpu: seconds(80)},
 			},
-			want: []string{"goblins", "MsMpEng"},
+			want: []BusyApp{{Name: "goblins", Cores: 3}, {Name: "MsMpEng", Cores: 0.5}},
 		},
 		{
 			name: "a process that took an ended one's number is new, not the old one's use run backwards",
@@ -62,7 +63,7 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 			after: []processCommit{services, host(0),
 				{pid: 5200, parent: 900, name: "Notepad.exe", created: 8, cpu: seconds(30)},
 			},
-			want: []string{"Notepad"},
+			want: []BusyApp{{Name: "Notepad", Cores: 0.5}},
 		},
 		{
 			name: "three busy apps name the two busiest",
@@ -76,7 +77,7 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 				{pid: 2, parent: 900, name: "b.exe", created: 3, cpu: seconds(90)},
 				{pid: 3, parent: 900, name: "c.exe", created: 3, cpu: seconds(60)},
 			},
-			want: []string{"b", "c"},
+			want: []BusyApp{{Name: "b", Cores: 1.5}, {Name: "c", Cores: 1}},
 		},
 		{
 			name:   "nothing busy names nobody",
@@ -89,8 +90,13 @@ func TestBusiestAppsNamesTheAppsThatUsedTheMostProcessor(t *testing.T) {
 			got := busiestApps(test.before, test.after, time.Minute)
 
 			// Assert
-			if !slices.Equal(got, test.want) {
-				t.Errorf("busiestApps = %v, want %v", got, test.want)
+			if len(got) != len(test.want) {
+				t.Fatalf("busiestApps = %+v, want %+v", got, test.want)
+			}
+			for index, want := range test.want {
+				if got[index].Name != want.Name || math.Abs(got[index].Cores-want.Cores) > 1e-9 {
+					t.Errorf("busiestApps = %+v, want %+v", got, test.want)
+				}
 			}
 		})
 	}
