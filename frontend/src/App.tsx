@@ -47,7 +47,7 @@ import { QuickTourDialog } from "./quick-tour-dialog";
 import { VOICE_HINT_KEY } from "./voice";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { TrainPanel } from "./train-panel";
-import { SMALL_SCREEN } from "./small-screen";
+import { SMALL_SCREEN, TOUCH_SCREEN } from "./small-screen";
 import { useVisualViewport } from "./use-visual-viewport";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { Composer } from "./composer";
@@ -611,6 +611,13 @@ export function App() {
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;
+  // On a touch screen the panel's name lists every terminal, the CEO's first,
+  // and a pick shows it without opening the phone's keyboard (#3353).
+  const terminals = snapshot && matchMedia(TOUCH_SCREEN).matches ? {
+    entries: switchOrder(snapshot.tasks).map((entry) => ({ key: entry.key, name: entry.task ? goblinName(entry.task) : "CEO" })),
+    current: terminalKey,
+    onPick: (key: string) => switchTo(key, false),
+  } : undefined;
   // Open in Windows Terminal is in the panel's row wherever a session shows,
   // except on a phone, which has no Windows Terminal to open it in (#2222).
   const controls: PanelControl[] = [];
@@ -702,7 +709,7 @@ export function App() {
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>
