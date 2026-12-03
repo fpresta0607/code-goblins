@@ -91,6 +91,29 @@ func (d gateDaemon) Start(ctx context.Context, root string) error {
 	return err
 }
 
+// StopRuns stops root's daemon with daemon stop --force, which stops its runs
+// itself, keeping each parked at a decision parked, where daemon stop refuses
+// while a run is in flight.
+func (d gateDaemon) StopRuns(ctx context.Context, root string) error {
+	_, err := d.run(ctx, root, "daemon", "stop", "--force")
+	return err
+}
+
+// Answers says whether root's daemon answers, as daemon status reads it over
+// the daemon's own connection: a daemon still starting runs but does not.
+// daemon status only reads, and says "daemon not running" with a clean exit
+// when the daemon gave no answer, so its words count.
+func (d gateDaemon) Answers(ctx context.Context, root string) (bool, error) {
+	result, err := d.commands.Run(ctx, execx.Request{Name: "no-mistakes", Args: []string{"daemon", "status"}, Env: pipeline.NativeEnv(root)})
+	if err != nil {
+		return false, err
+	}
+	if result.ExitCode != 0 {
+		return false, fmt.Errorf("no-mistakes daemon status exited %d: %s", result.ExitCode, strings.TrimSpace(string(result.Stderr)))
+	}
+	return strings.Contains(string(result.Stdout), "daemon running"), nil
+}
+
 // Hold holds root's daemon off with its own lock, and proves no gate run is
 // in flight in a home that has a database to record one.
 func (d gateDaemon) Hold(ctx context.Context, root string) (func() error, error) {
