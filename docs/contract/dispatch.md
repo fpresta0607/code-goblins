@@ -444,6 +444,7 @@ The move is recorded on the task with the run that caused it, and as a `role-esc
 Every read of that run says where the role went, so the goblin learns it even when the CEO's respond read the run first.
 The goblin implements that correction and every later slice itself, because its session's worker keeps its old model, and a later resume on the task's own engine gives the worker its new lane.
 A Lint or CI failure moves no role, and a repeated attempt or newly found complexity still escalates the whole lane through `escalate_to`.
+A gate run's start also moves its roles along the tiers by the size of its change's checks: one tier down from each role's own lane for a light change and to the top tier for a risky one, as docs/pipeline.md's Checks sized by risk describes.
 `goblins doctor` prints each harness's tiers.
 
 Every run records what each role spent, so a later routing change stands on measurements rather than guesses.

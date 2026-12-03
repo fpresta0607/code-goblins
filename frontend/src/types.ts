@@ -562,6 +562,10 @@ export interface Snapshot {
   // terminal up for a new one: the board says so and offers Reopen, and
   // shows no first-run page.
   ceo_closed: boolean;
+  // ceo_opening says a start of the CEO is under way while none runs yet,
+  // such as the comeback's after a restart: the board says the CEO is
+  // starting and offers no Reopen (#3207).
+  ceo_opening: boolean;
   ceo_configured: boolean;
   inbox: number;
   tasks: Task[];
@@ -1158,6 +1162,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_runs: v.ceo_runs === undefined || boolean(v.ceo_runs),
     ceo_starting: v.ceo_starting === undefined ? false : boolean(v.ceo_starting),
     ceo_closed: v.ceo_closed === undefined ? false : boolean(v.ceo_closed),
+    ceo_opening: v.ceo_opening === undefined ? false : boolean(v.ceo_opening),
     ceo_configured: v.ceo_configured === undefined ? false : boolean(v.ceo_configured),
     inbox: number(v.inbox),
     pc_restart: v.pc_restart == null ? null : ((restart) => ({ state: pcRestartState(restart.state), problem: string(restart.problem), at: string(restart.at) }))(object(v.pc_restart)),

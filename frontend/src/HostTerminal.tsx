@@ -13,6 +13,7 @@ import { clearTyped, offerLink, recordTyped } from "./terminal-link";
 import { TerminalView } from "./terminalView";
 import { useDictation } from "./useDictation";
 import { VoiceBubble } from "./VoiceBubble";
+import { LoadingLine } from "./loading-line";
 
 // A view that keeps dropping stops retrying and says why.
 const MAX_RETRIES = 5;
@@ -243,7 +244,7 @@ export function HostTerminal({ query, harness, label, reportAs, instance, visibl
         it: he types into that box while it connects, and the loader must sit
         outside it (the Overlord, 2026-10-27: "the connecting loader overlays
         and looks improper on box"). */}
-    {phase === "connecting" && <p className="terminal-connecting" role="status"><span className="terminal-spinner" aria-hidden="true" />Connecting to the terminal</p>}
+    {phase === "connecting" && <LoadingLine text="Connecting to the terminal" className="terminal-connecting" />}
     {liveState}
     {phase === "closed" && (hasScreen ? closed : <div className="terminal-cover">{closed}</div>)}
     {copied && <Notice className="terminal-corner">Copied</Notice>}

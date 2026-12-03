@@ -44,6 +44,7 @@ export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
 // ceoStatus is the one status the CEO reads, its session's, in its panel and
 // under its picture on Home.
 export function ceoStatus(snapshot: Snapshot): TaskStatus {
+  if (snapshot.ceo_opening) return { text: "Starting", phase: "started" };
   if (!snapshot.ceo_runs || snapshot.ceo_closed) return { text: "Not running", phase: "ended" };
   const session = liveCeoSession(snapshot);
   return {
