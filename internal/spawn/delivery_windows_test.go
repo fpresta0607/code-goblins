@@ -144,3 +144,44 @@ func TestASpawnFitsAGoblinsChecksToItsTask(t *testing.T) {
 		})
 	}
 }
+
+// A goblin of work the Overlord marks careful is told to audit its own diff
+// with its review skill, then run its one review and one reread on another
+// provider, and no other goblin is, a scout least of all (#3269).
+func TestASpawnTellsCarefulWorkToRunItsReviewAndItsReread(t *testing.T) {
+	for _, test := range []struct {
+		name, delivery string
+		isTold         bool
+	}{
+		{name: "careful work", delivery: "kind: ship\ncareful: yes\n", isTold: true},
+		{name: "work that is not careful", delivery: "kind: ship\ncareful: no\n"},
+		{name: "a careful scout", delivery: "kind: scout\ncareful: yes\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			fixture := newQuickFixture(t)
+			brief := strings.Replace(completedSpawnBrief, "kind: ship\nmode: no-mistakes\n", test.delivery+"mode: direct-PR\n", 1)
+			writeFile(t, fixture.brief, brief)
+			selection := project.SelectDelivery(project.Manifest{}, brief, "direct-PR", "")
+			fixture.request.Mode, fixture.request.Delivery = selection.Mode, &selection
+
+			// Act
+			_, err := fixture.service.Spawn(t.Context(), fixture.request)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			instruction := delivered(t, submittedLines(t, fixture, 1)[0])
+			for _, line := range []string{
+				"Your brief marks this task careful. Before its pull request, audit your own diff with your harness's code-review skill and fix what it finds, then run goblins careful task-7 once",
+				"then run goblins careful task-7 --reread once, which rereads only what changed since.",
+				"when either fails report it with goblins notify --blocked rather than run it again.",
+			} {
+				if strings.Contains(instruction, line) != test.isTold {
+					t.Errorf("instruction tells %q = %t, want %t:\n%s", line, !test.isTold, test.isTold, instruction)
+				}
+			}
+		})
+	}
+}

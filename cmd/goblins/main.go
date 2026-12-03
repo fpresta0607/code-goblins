@@ -806,6 +806,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runOpenRouterCap(args[1:], stdout, stderr, runtime)
 	case "decide":
 		return runDecide(args[1:], stdout, stderr, runtime)
+	case "careful":
+		return runCareful(args[1:], stdout, stderr, runtime)
 	case "start-hook":
 		return runStartHook(args[1:], stdout, stderr, runtime)
 	case "home":

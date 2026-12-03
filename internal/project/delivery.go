@@ -92,7 +92,7 @@ func assessDelivery(manifest Manifest, brief string) (DeliverySelection, string,
 			continue
 		}
 		key, value, hasColon := strings.Cut(line, ":")
-		if !hasColon || (key != "surface" && key != "risk" && key != "reason" && key != "mode") {
+		if !hasColon || (key != "surface" && key != "risk" && key != "reason" && key != "mode" && key != "careful") {
 			continue
 		}
 		if _, exists := fields[key]; exists {
@@ -138,6 +138,12 @@ func assessDelivery(manifest Manifest, brief string) (DeliverySelection, string,
 				selection.Mode = "direct-PR"
 			}
 		}
+	}
+	// Careful work, which the Overlord marks careful: yes, gets one read-only
+	// review on another provider in place of a gate run (#3269), where the
+	// project's checks can run before its pull request and it opens one.
+	if fields["careful"] == "yes" && selection.Mode == "no-mistakes" && !isMalformed && hasChecks && manifest.Delivery.Posture != "local-only" {
+		selection.Mode, selection.Reason = "direct-PR", "careful work, whose one read-only review on another provider replaces the gate run: "+selection.Reason
 	}
 	return selection, fields["mode"], hasChecks
 }

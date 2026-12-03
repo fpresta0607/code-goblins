@@ -1106,11 +1106,16 @@ func spawnInstruction(briefPath string, brief []byte, meta state.TaskMeta, insta
 // that judgment to the worker (#3259). A scout, which goblins spawn records
 // as a local-only ship task, is known by its brief's kind line: its report is
 // its deliverable and it changes no code, so it is given no checks to run.
+// Work the Overlord marks careful runs its one review and one reread on
+// another provider with goblins careful (#3269).
 func deliveryInstruction(meta state.TaskMeta, brief []byte) string {
 	if meta.DeliveryHash == "" {
 		return ""
 	}
 	checks := fleet.BriefVerification(meta.ID, meta.Mode) + " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report. A change of documentation alone needs no new test: the checks above are all it runs."
+	if fleet.IsCareful(brief) {
+		checks += " Your brief marks this task careful. Before its pull request, audit your own diff with your harness's code-review skill and fix what it finds, then run goblins careful " + meta.ID + " once: a worker on another provider reviews your branch's whole change read-only and prints what it finds. Fix what it finds, then run goblins careful " + meta.ID + " --reread once, which rereads only what changed since. A branch gets one of each, so start the review when your change is whole, and when either fails report it with goblins notify --blocked rather than run it again."
+	}
 	if fleet.BriefDelivery(brief)["kind"] == "scout" {
 		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}

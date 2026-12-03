@@ -20,6 +20,9 @@ A narrower requested mode, from `--mode` or the brief, with neither a qualifying
 Such a queued task does not start automatically or from the board: its start waits and names the `goblins spawn` command with which the primary CEO approves it, so it never freezes no-mistakes ahead of the spawn that brings the exception.
 A queued row with no brief first gets its brief written from the row, and the waiting reason names that brief.
 An explicit no-mistakes mode can always increase rigor.
+Careful work, which the brief marks `careful: yes` only when the Overlord asks, takes direct-PR wherever this intake would select no-mistakes, since its one read-only review on another provider with [goblins careful](../commands/careful.md) replaces the gate run.
+It keeps no-mistakes for a malformed declaration, a project with no defined fast-tier checks or an explicit no-mistakes mode, and a local-only posture stays local-only.
+A careful line that says anything but `yes` or `no` leaves the brief not ready.
 At spawn `--mode` only repeats the brief: one that differs from the `mode:` line under the brief's Delivery heading is refused and names both, so a stricter or a narrower mode is chosen in the brief.
 
 `goblins brief` and `goblins spawn` use the same resolver.
