@@ -215,7 +215,7 @@ func TestStoppingAGoblinLeavesTheMachineServicesItStartedRunning(t *testing.T) {
 	// Arrange
 	root := t.TempDir()
 	h, meta, started, held, hostEnded := hostedGoblin(t, root)
-	resources, err := TaskResources(t.Context(), h, meta, pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
+	resources, err := TaskResources(t.Context(), h, meta, "", pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestStoppingAGoblinEndsWhatItStartedOutsideItsFoldersBesideAMachineService(
 	// Arrange
 	root := t.TempDir()
 	h, meta, started, held, hostEnded := hostedGoblin(t, root)
-	resources, err := TaskResources(t.Context(), h, meta, pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
+	resources, err := TaskResources(t.Context(), h, meta, "", pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}

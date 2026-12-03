@@ -225,15 +225,16 @@ button.message-baby:focus-visible { outline: var(--focus-ring); outline-offset: 
 .composer-dock .composer-input { background: var(--box-fill); backdrop-filter: blur(14px); }
 .composer-dock .composer-sent { max-height: 10rem; overflow: auto; padding: 8px 10px; border: 1px solid var(--glass-border); border-radius: 14px; background: #0b171ce6; }
 /* His messages not yet in the session's record, as wide as his sent ones:
-   dimmed while they wait, whole, with a few words under each, and solid once
-   sent. */
-.queued-message.pane { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; align-self: flex-end; gap: .35em; max-width: min(80%, 40em); }
+   dimmed while they wait, whole, and solid once sent, each with its state in
+   one quiet line at its bubble's corner, a mark and its word after its
+   controls, as a chat app shows a message on its way (#3339). */
+.queued-message.pane { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: end; align-items: center; align-self: flex-end; gap: .35em 0; max-width: min(80%, 40em); }
 .queued-bubble { white-space: pre-wrap; }
 .queued-bubble.waiting { opacity: .55; }
-.queued-message.pane > :is(.message-pictures, .queued-bubble) { grid-column: 1 / -1; }
+.queued-message.pane > :is(.message-pictures, .pasted-texts, .queued-bubble) { grid-column: 1 / -1; }
 .queued-message.pane > .message-pictures { justify-content: flex-end; }
-/* Why a held message waits, under its Queued (#3188). */
-.queued-why { justify-self: end; margin: 0; color: var(--muted); font-size: .75em; text-align: end; }
+.queued-message.pane > .queued-state { order: 1; display: flex; align-items: center; gap: .3em; margin-inline-start: .35em; }
+.queued-state .icon { width: 1.15em; height: 1.15em; }
 
 .queued-message.pane .queued-actions { justify-content: flex-end; }
 .queued-line { display: flex; flex-wrap: wrap; gap: .25em .6em; margin: 0; color: var(--muted); font-size: .8125em; }

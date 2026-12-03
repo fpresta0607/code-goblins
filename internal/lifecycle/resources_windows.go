@@ -29,6 +29,9 @@ type Resources struct {
 	// them, which a process keeps wherever it works.
 	Marks []Mark
 	Gate  pipeline.InterruptedRun
+	// GateBranch is the task branch Gate was found by, and "" for the run a
+	// pause saved, found by its id since the task's worktree names no branch.
+	GateBranch string
 }
 
 // TaskResources is the task-to-resources boundary. A task's helpers are its
@@ -39,13 +42,14 @@ type Resources struct {
 // the extra worktrees it recorded in the home's worktrees, its task temporary directory
 // and its scratch folder, so a record that names anything else stops
 // nothing. Its marks are the proofs its own terminal was given, under every
-// host that ran it since the machine started.
-func TaskResources(ctx context.Context, h home.Home, meta state.TaskMeta, gate pipeline.Reader) (Resources, error) {
+// host that ran it since the machine started. Its gate run is the one saved
+// names, as a pause saves it, while its worktree names no branch.
+func TaskResources(ctx context.Context, h home.Home, meta state.TaskMeta, saved string, gate pipeline.Reader) (Resources, error) {
 	resources, err := heldResources(ctx, h, meta, gate.Commands)
 	if err != nil {
 		return resources, err
 	}
-	return withGate(ctx, meta, gate, resources)
+	return withGate(ctx, meta, saved, gate, resources)
 }
 
 // heldResources are what a task and its helpers hold themselves, without the
@@ -175,9 +179,9 @@ func ownResources(ctx context.Context, h home.Home, meta state.TaskMeta, command
 
 // withGate adds the task's latest gate identity and, for a live run, its
 // worktree to resources.
-func withGate(ctx context.Context, meta state.TaskMeta, gate pipeline.Reader, resources Resources) (Resources, error) {
+func withGate(ctx context.Context, meta state.TaskMeta, saved string, gate pipeline.Reader, resources Resources) (Resources, error) {
 	var err error
-	resources.Gate, err = TaskGate(ctx, meta, gate)
+	resources.Gate, resources.GateBranch, err = TaskGate(ctx, meta, saved, gate)
 	if err != nil || resources.Gate.ID == "" || resources.Gate.IsTerminal() {
 		return resources, err
 	}
@@ -191,15 +195,19 @@ func withGate(ctx context.Context, meta state.TaskMeta, gate pipeline.Reader, re
 	return resources, nil
 }
 
-func TaskGate(ctx context.Context, meta state.TaskMeta, gate pipeline.Reader) (pipeline.InterruptedRun, error) {
+// TaskGate is the task's latest gate run and the task branch it was found
+// by. A task whose worktree is gone or no longer a Git worktree names no
+// branch, so its run is SavedGate's, found with the branch "": a pause leaves
+// its run running, and only a stop of the task ends it (#2246).
+func TaskGate(ctx context.Context, meta state.TaskMeta, saved string, gate pipeline.Reader) (pipeline.InterruptedRun, string, error) {
 	if _, err := os.Stat(filepath.Join(gate.Root, "state.sqlite")); errors.Is(err, os.ErrNotExist) {
-		return pipeline.InterruptedRun{}, nil
+		return pipeline.InterruptedRun{}, "", nil
 	} else if err != nil {
-		return pipeline.InterruptedRun{}, err
+		return pipeline.InterruptedRun{}, "", err
 	}
 	result, err := gate.Commands.Run(ctx, execx.Request{Dir: meta.Worktree, Name: "git", Args: []string{"symbolic-ref", "--quiet", "--short", "HEAD"}})
 	if err == nil && result.ExitCode == 1 {
-		return pipeline.InterruptedRun{}, nil
+		return pipeline.InterruptedRun{}, "", nil
 	}
 	if err != nil || result.ExitCode != 0 {
 		// A task whose project checkout is gone has no gate run left to stop:
@@ -209,11 +217,35 @@ func TaskGate(ctx context.Context, meta state.TaskMeta, gate pipeline.Reader) (p
 		// fixture checkout was removed, and every kill of its task refused
 		// here (#1578).
 		if _, statErr := os.Stat(meta.Project); errors.Is(statErr, os.ErrNotExist) {
-			return pipeline.InterruptedRun{}, nil
+			return pipeline.InterruptedRun{}, "", nil
 		}
-		return pipeline.InterruptedRun{}, errors.New("read the task branch before identifying its gate")
+		isWorktree, checkErr := IsGitWorktree(ctx, gate.Commands, meta.Worktree)
+		if checkErr != nil || isWorktree {
+			return pipeline.InterruptedRun{}, "", errors.Join(errors.New("read the task branch before identifying its gate"), checkErr)
+		}
+		run, err := SavedGate(ctx, meta, saved, gate)
+		return run, "", err
 	}
-	run, err := gate.Interruption(ctx, meta.Project, strings.TrimSpace(string(result.Stdout)))
+	branch := strings.TrimSpace(string(result.Stdout))
+	run, err := gate.Interruption(ctx, meta.Project, branch)
+	if errors.Is(err, pipeline.ErrNoProgress) {
+		return pipeline.InterruptedRun{}, "", nil
+	}
+	return run, branch, err
+}
+
+// SavedGate is the gate run of a task whose worktree names no branch: the
+// newest run on the branch of the run saved names, as a pause or a resume
+// saves it, so a run its goblin started after that one is found too. With
+// nothing saved, or a saved run the gate no longer holds, it is none.
+func SavedGate(ctx context.Context, meta state.TaskMeta, saved string, gate pipeline.Reader) (pipeline.InterruptedRun, error) {
+	if saved == "" {
+		return pipeline.InterruptedRun{}, nil
+	}
+	run, err := gate.SavedInterruption(ctx, meta.Project, saved)
+	if err == nil {
+		run, err = gate.Interruption(ctx, meta.Project, run.Branch)
+	}
 	if errors.Is(err, pipeline.ErrNoProgress) {
 		return pipeline.InterruptedRun{}, nil
 	}
@@ -249,10 +281,10 @@ func StopTask(ctx context.Context, h home.Home, meta state.TaskMeta, gate pipeli
 	if record.Action == "pause" {
 		resources, err = heldResources(bounded, h, meta, gate.Commands)
 		if err == nil {
-			resources.Gate, err = TaskGate(bounded, meta, gate)
+			resources.Gate, resources.GateBranch, err = TaskGate(bounded, meta, record.GateRun, gate)
 		}
 	} else {
-		resources, err = TaskResources(bounded, h, meta, gate)
+		resources, err = TaskResources(bounded, h, meta, record.GateRun, gate)
 	}
 	if resources.Gate.ID != "" {
 		record.GateRun, record.GateIntent, record.GateHead = resources.Gate.ID, resources.Gate.Intent, resources.Gate.Head

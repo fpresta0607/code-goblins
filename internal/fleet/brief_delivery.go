@@ -25,3 +25,11 @@ func BriefDelivery(content []byte) map[string]string {
 	}
 	return named
 }
+
+// IsCareful says whether a brief's Delivery section marks its task careful,
+// on a line careful: yes, which the CEO writes only when the Overlord asks:
+// it gets one read-only review on another provider in place of a gate run
+// (#3269).
+func IsCareful(content []byte) bool {
+	return BriefDelivery(content)["careful"] == "yes"
+}
