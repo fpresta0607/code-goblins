@@ -170,6 +170,72 @@ func TestTheBinaryCarriesTheReverseEngineerSiteSkillWithItsHeader(t *testing.T) 
 	}
 }
 
+// Issue #3324: every front-end design, web or iOS, runs one method in order,
+// by loading the skills it names, with each step saying what goes blind when
+// its skill, connector or key is missing, and every ask of the user in steps.
+func TestTheBinaryCarriesTheDesignMethodSkillForWebAndIOSDesign(t *testing.T) {
+	// Act
+	skill := shipped(t, "design-method")
+
+	// Assert
+	header, body, isClosed := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	if !strings.HasPrefix(skill, "---\n") || !isClosed {
+		t.Fatalf("the design-method skill has no header between --- lines:\n%s", skill)
+	}
+	var fields struct {
+		Name        string `yaml:"name"`
+		Description string `yaml:"description"`
+	}
+	if err := yaml.Unmarshal([]byte(header), &fields); err != nil {
+		t.Fatalf("the header is not YAML a harness can read: %v\n%s", err, header)
+	}
+	if fields.Name != "design-method" {
+		t.Errorf("the header names the skill %q, want design-method", fields.Name)
+	}
+	for _, trigger := range []string{"web", "iOS", "mock-up", "redesign", "landing page", "app screen"} {
+		if !strings.Contains(fields.Description, trigger) {
+			t.Errorf("the description does not trigger on %q: %s", trigger, fields.Description)
+		}
+	}
+	steps := regexp.MustCompile(`(?m)^## \d\. `).Split(body, -1)[1:]
+	if len(steps) != 6 {
+		t.Fatalf("the skill has %d numbered steps, want the method's 6", len(steps))
+	}
+	composed := [][]string{
+		{"Mobbin"},
+		{"`reverse-engineer-ui`", "`reverse-engineer-site`"},
+		{"`design-system`", "`ui-ux-pro-max`", "`ui-styling`"},
+		{"OpenRouter", "`OPENROUTER_API_KEY`", "https://openrouter.ai/api/v1/models"},
+		{"`design-loop`", "phone, tablet and desktop"},
+		{"`web-design-guidelines`"},
+	}
+	for index, step := range steps {
+		for _, want := range composed[index] {
+			if !strings.Contains(step, want) {
+				t.Errorf("step %d does not name %q:\n%s", index+1, want, step)
+			}
+		}
+		if !strings.Contains(step, "\nMissing: ") || !strings.Contains(step, "blind") {
+			t.Errorf("step %d does not say what goes blind when its skill, connector or key is missing:\n%s", index+1, step)
+		}
+	}
+	for _, want := range []string{
+		"never filled from memory or made up",
+		"numbered steps, one action each, never a block of text",
+		"Never borrow, paste, ship or default a key",
+		"spend cap",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the skill does not say %q", want)
+		}
+	}
+	for number, line := range strings.Split(skill, "\n") {
+		if found := oneHarnessOnly.FindString(line); found != "" {
+			t.Errorf("line %d names %q, which belongs to one harness: %s", number+1, found, line)
+		}
+	}
+}
+
 // Issue #3231: the Overlord found Scrawl pages too long and architecture
 // reviews told in prose only. The skill every page is built by asks for the
 // decision first and one line per point, and for a figure drawn from the code
