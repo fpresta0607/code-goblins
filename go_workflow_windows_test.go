@@ -364,9 +364,9 @@ func TestGoWorkflowTimesKeystrokesInAJobOfTheirOwn(t *testing.T) {
 
 // cmd/goblins's tests wait on real processes, which no faster runner shortens.
 // Split in three, its A to H job's tests took 16 to 20 minutes of go test's
-// 20-minute limit, and slow runners took that job past it (#2910). Eight jobs,
-// with the update tests and the TestGate tests in jobs of their own, leave
-// each well under the limit.
+// 20-minute limit, and slow runners took that job past it (#2910). Its tests
+// take about 37 minutes in all, and eight jobs leave each well under the
+// limit.
 func TestGoWorkflowSplitsCmdGoblinsIntoEightJobs(t *testing.T) {
 	// Arrange
 	shards := goWorkflowTable(t).Go
