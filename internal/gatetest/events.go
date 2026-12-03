@@ -71,6 +71,9 @@ type testRun struct {
 	outcome string
 	seconds float64
 	paused  bool
+	// failed says a run of the test failed, which a later run of it, as
+	// -count gives, does not undo.
+	failed bool
 }
 
 // NewEvents returns a reader of go test -json's output that writes the short
@@ -173,8 +176,12 @@ func (e *Events) line(line []byte) {
 			run.lines = append(run.lines, written{event.Test, event.Output})
 		}
 	case "run":
-		run.tests[event.Test] = &testRun{since: event.Time}
-		run.names = append(run.names, event.Test)
+		if test == nil {
+			run.tests[event.Test] = &testRun{since: event.Time}
+			run.names = append(run.names, event.Test)
+		} else {
+			*test = testRun{since: event.Time, failed: test.failed}
+		}
 		if !strings.Contains(event.Test, "/") {
 			run.result.Tests++
 		}
@@ -187,6 +194,7 @@ func (e *Events) line(line []byte) {
 		case event.Test != "":
 			if test != nil {
 				test.outcome, test.seconds = event.Action, event.Elapsed
+				test.failed = test.failed || event.Action == "fail"
 			}
 		case event.Action == "pass":
 			e.end(run, "passed", event.Elapsed)
@@ -207,11 +215,11 @@ func (e *Events) end(run *packageRun, status string, seconds float64) {
 	run.ended, run.result.Status, run.result.Seconds = true, status, seconds
 	shown := map[string]bool{"": true}
 	for _, name := range run.names {
-		switch run.tests[name].outcome {
-		case "fail":
+		switch test := run.tests[name]; {
+		case test.failed:
 			run.result.Failed = append(run.result.Failed, name)
 			shown[name] = true
-		case "":
+		case test.outcome == "":
 			run.result.Unfinished = append(run.result.Unfinished, name)
 			shown[name] = true
 		}
@@ -311,7 +319,7 @@ func (e *Events) Times() Times {
 	times := Times{}
 	for _, name := range e.order {
 		for test, run := range e.packages[name].tests {
-			if run.outcome != "pass" || strings.Contains(test, "/") {
+			if run.outcome != "pass" || run.failed || strings.Contains(test, "/") {
 				continue
 			}
 			if times[name] == nil {
