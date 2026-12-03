@@ -103,10 +103,7 @@ export function RecentDictations({ where, anchor, model, look = "card", onPaste,
         </span>
       </li>;
     })}</ul> : <p className="voice-empty">Nothing dictated yet.</p>}
-    <div className="voice-footer">
-      <ol className="voice-steps">{(device() !== "desk" ? ["Tap the microphone.", "Speak.", "Tap it again."] : ["Hold Ctrl+Shift+Space.", "Speak.", "Release."]).map((step) => <li key={step}>{step}</li>)}</ol>
-      {browser ? "Heard by this browser's speech recognition, which sends your voice to the browser's maker." : "Heard by " + engine + ": what you say never leaves it."}
-    </div>
+    <p className="voice-footer">{(device() !== "desk" ? ["Tap the microphone.", "Speak.", "Tap it again."] : ["Hold Ctrl+Shift+Space.", "Speak.", "Release."]).map((step, index) => `${index + 1}. ${step}`).join(" ")}{browser ? "Heard by this browser's speech recognition, which sends your voice to the browser's maker." : "Heard by " + engine + ": what you say never leaves it."}</p>
     {browserOffered() && <p className="voice-empty"><label><input type="checkbox" checked={browser} onChange={(event) => { setUsesBrowser(event.target.checked); onEngine(); }} /> Use this browser's speech recognition instead</label></p>}
   </section>;
 }

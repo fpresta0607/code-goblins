@@ -52,6 +52,20 @@ test("on a phone at the private address, a tap on the CEO box's microphone liste
   expect(typed(relay)).toBe("");
 });
 
+test("on a phone, Speech history says to tap the microphone, in numbered steps, with no keys", async ({ page }) => {
+  // Arrange
+  await page.route("**/api/dictations", (route) => route.fulfill({ json: { messages: [] } }));
+  await openCEO(page, true);
+
+  // Act
+  await box(page, "CEO").getByRole("button", { name: "Speech history", exact: true }).tap();
+
+  // Assert
+  const footer = page.getByRole("dialog", { name: "Speech history" }).locator(".voice-footer");
+  await expect(footer).toContainText("1. Tap the microphone. 2. Speak. 3. Tap it again.");
+  await expect(footer).not.toContainText("Ctrl");
+});
+
 for (const [where, isApp, expected] of [
   ["the Home Screen app", true, ["The phone did not let the Code Goblins app use the microphone.", "1. Open the phone's app switcher.", "2. Swipe Code Goblins away to close it.", "3. Open Code Goblins again from your Home Screen.", "4. Tap the microphone, then choose Allow when the phone asks."]],
   ["a phone's browser", false, ["The microphone is blocked for the board.", "1. Open the browser's settings for this website.", "2. Set Microphone to Allow.", "3. Tap the microphone again."]],
