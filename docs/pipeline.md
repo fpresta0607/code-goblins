@@ -332,8 +332,8 @@ After any other miss with no live run on the branch, a start says the lost reque
 It says to read `goblins pipeline status <task>` until a run is on the branch and then reattach, and to start again only once the daemon answers its health reply and still no run is there.
 A scope response turned away on every try says so too, with its journal, never that no retry was made.
 Neither ever starts or restarts the shared daemon, whatever native's own hint says, and a daemon whose process reads stopped or unreadable is a question for the CEO.
-A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named.
-Use native read-only `axi status` and `axi logs` to inspect progress; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
+A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named, and says to read that run with `goblins pipeline status <task> --run <run>`.
+Read a run's progress with `goblins pipeline status <task> [--run <run>]`, which reads the gate's database with no pipeline lock and no daemon, and its logs with native read-only `axi logs`; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
 
 For eligible published CI failures with automatic CI repair disabled, `handback` explicitly returns the work to its contributor through the native handback protocol.
 It prints the native receipt and next action while retaining the same task, run, pull request, unresolved findings, commits and spent repair allowance.

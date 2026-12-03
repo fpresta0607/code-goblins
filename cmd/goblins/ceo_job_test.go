@@ -33,6 +33,7 @@ var ceoJobsCommands = [][]string{
 	{"memory", "sync"},
 	{"memory", "lesson", "accept", "lesson-1"},
 	{"memory", "scope", "--fleet", "ruling-1"},
+	{"memory", "scope", "--project", "--list", "ruling-1"},
 }
 
 // inTheCEOsTerminal makes this process one of the CEO's own native terminal,
@@ -76,7 +77,7 @@ func jobLaunches(t *testing.T, h home.Home) (commandRuntime, *[]ceojob.Job) {
 	runner := liveRunner(t)
 	var launched []ceojob.Job
 	runtime := testCommandRuntimeForHome(h)
-	runtime.launchJob = func(_ home.Home, job ceojob.Job) (lock.Info, error) {
+	runtime.launchJob = func(_ []string, _ home.Home, job ceojob.Job) (lock.Info, error) {
 		launched = append(launched, job)
 		return runner, nil
 	}
@@ -326,11 +327,49 @@ func TestJobStopEndsTheRunnerAndTellsTheCEOOnce(t *testing.T) {
 	}
 }
 
+// Ending a job is the CEO's alone: a goblin's and a gate agent's job stop is
+// refused before it reads or ends anything, and the job runs on.
+func TestJobStopIsRefusedToAGoblinAndAGateAgent(t *testing.T) {
+	for name, environment := range map[string]map[string]string{
+		"a goblin":     {harness.RoleVariable: harness.RoleGoblin},
+		"a gate agent": {gateAgentVariable: "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h := testHome(t)
+			runtime, _ := jobLaunches(t, h)
+			inTheCEOsTerminal(t)
+			if exit := runWithRuntime([]string{"pr", "train", "code-goblins"}, &bytes.Buffer{}, &bytes.Buffer{}, runtime); exit != 0 {
+				t.Fatal("the job did not start")
+			}
+			jobs, _ := ceojob.List(h.State)
+			var ended []int
+			runtime.killTree = func(pid int) error { ended = append(ended, pid); return nil }
+			for variable, value := range environment {
+				t.Setenv(variable, value)
+			}
+			var stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime([]string{"job", "stop", jobs[0].ID}, &bytes.Buffer{}, &stderr, runtime)
+
+			// Assert
+			job, err := ceojob.Read(h.State, jobs[0].ID)
+			if exit != 1 || len(ended) != 0 || err != nil || job.State != ceojob.Running || len(jobWakesOf(t, h)) != 0 {
+				t.Fatalf("%s's job stop exited %d, ended pids %v, left the job %+v (%v) and woke the CEO %d times; want it refused with the job running", name, exit, ended, job, err, len(jobWakesOf(t, h)))
+			}
+			if !strings.Contains(stderr.String(), "the CEO's alone") {
+				t.Fatalf("%s's job stop said %q, want it told ending a job is the CEO's alone", name, stderr.String())
+			}
+		})
+	}
+}
+
 func TestAJobThatCannotStartDetachedHereRunsInPlace(t *testing.T) {
 	h := testHome(t)
 	inTheCEOsTerminal(t)
 	runtime := testCommandRuntimeForHome(h)
-	runtime.launchJob = func(home.Home, ceojob.Job) (lock.Info, error) { return lock.Info{}, errors.ErrUnsupported }
+	runtime.launchJob = func([]string, home.Home, ceojob.Job) (lock.Info, error) { return lock.Info{}, errors.ErrUnsupported }
 	var stderr bytes.Buffer
 
 	runWithRuntime([]string{"memory", "lesson", "accept", "lesson-1"}, &bytes.Buffer{}, &stderr, runtime)

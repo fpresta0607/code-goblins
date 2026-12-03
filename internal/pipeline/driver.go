@@ -260,7 +260,7 @@ func (r Reader) CheckStart(ctx context.Context, project, worktree, branch, inten
 		// reattach to the work it names. Head and intent are compared first,
 		// because a start of other work is refused whatever the branch holds.
 		if strings.TrimSpace(intent) == "" || strings.TrimSpace(run.Intent) != strings.TrimSpace(intent) {
-			return StartCheck{}, fmt.Errorf("%w; run %s is %s on %s with another intent, so an earlier run must be resolved, not restarted: read it with no-mistakes axi status --run %s", ErrUnresolved, run.ID, run.Status, branch, run.ID)
+			return StartCheck{}, fmt.Errorf("%w; run %s is %s on %s with another intent, so an earlier run must be resolved, not restarted: read it with goblins pipeline status <task> --run %s", ErrUnresolved, run.ID, run.Status, branch, run.ID)
 		}
 		head, err := r.branchHead(ctx, worktree)
 		if err != nil {
@@ -269,7 +269,7 @@ func (r Reader) CheckStart(ctx context.Context, project, worktree, branch, inten
 		if !run.sameHead(head) {
 			if publishedErr := r.checkPublishedHeadReattachment(ctx, project, worktree, branch, run, head); publishedErr != nil {
 				if handbackErr := r.checkAcceptedHandbackReattachment(ctx, project, worktree, branch, run, head); handbackErr != nil {
-					return StartCheck{}, fmt.Errorf("%w; run %s is %s on %s and started at %s, not the head %s this start has; published head reattachment refused: %v; accepted handback reattachment refused: %v; read it with no-mistakes axi status --run %s", ErrUnresolved, run.ID, run.Status, branch, run.submittedOrHead(), head, publishedErr, handbackErr, run.ID)
+					return StartCheck{}, fmt.Errorf("%w; run %s is %s on %s and started at %s, not the head %s this start has; published head reattachment refused: %v; accepted handback reattachment refused: %v; read it with goblins pipeline status <task> --run %s", ErrUnresolved, run.ID, run.Status, branch, run.submittedOrHead(), head, publishedErr, handbackErr, run.ID)
 				}
 			}
 		}

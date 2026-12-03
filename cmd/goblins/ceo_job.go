@@ -46,7 +46,7 @@ func ceoJobOf(args []string) (time.Duration, string, bool) {
 		return trainJobLimit, "", true
 	case len(args) >= 2 && args[0] == "memory" && args[1] == "sync",
 		len(args) >= 3 && args[0] == "memory" && args[1] == "lesson" && args[2] == "accept",
-		len(args) >= 2 && args[0] == "memory" && args[1] == "scope" && !slices.Contains(args[2:], "--list"):
+		len(args) >= 2 && args[0] == "memory" && args[1] == "scope" && actsAsCEO(args):
 		return memoryJobLimit, "", true
 	}
 	return 0, "", false
@@ -78,7 +78,7 @@ func startCEOJob(args []string, limit time.Duration, subject string, stdout, std
 	}
 	request := ceojob.Job{Args: args, Dir: dir, Subject: subject, LimitSeconds: int64(limit / time.Second)}
 	job, isNew, err := ceojob.Start(h.State, request, time.Now(), func(job ceojob.Job) (lock.Info, error) {
-		return runtime.launchJob(h, job)
+		return runtime.launchJob(runtime.jobSelf, h, job)
 	})
 	if errors.Is(err, errors.ErrUnsupported) {
 		fmt.Fprintf(stderr, "goblins: this system cannot start a job detached yet, so %s runs here: %v\n", request.Command(), err)
@@ -96,17 +96,14 @@ func startCEOJob(args []string, limit time.Duration, subject string, stdout, std
 	return 0, true
 }
 
-// launchCEOJob starts job's runner, goblins job run, hidden and detached as
-// goblins gate turn --detach starts its run, its output going to the job's
-// log. It carries this process's environment, the CEO terminal's proof
-// among it, so its command acts as the CEO as this one would. Its start is
-// read while it is held suspended, so a runner that ends at once is still
-// known by its pid and start.
-func launchCEOJob(h home.Home, job ceojob.Job) (lock.Info, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return lock.Info{}, err
-	}
+// launchCEOJob starts job's runner, goblins job run with self the program and
+// leading arguments that run goblins, hidden and detached as goblins gate turn
+// --detach starts its run, its output going to the job's log. It carries this
+// process's environment, the CEO terminal's proof among it, so its command
+// acts as the CEO as this one would. Its start is read while it is held
+// suspended, so a runner that ends at once is still known by its pid and
+// start.
+func launchCEOJob(self []string, h home.Home, job ceojob.Job) (lock.Info, error) {
 	hostname, err := os.Hostname()
 	if err != nil {
 		return lock.Info{}, err
@@ -119,7 +116,7 @@ func launchCEOJob(h home.Home, job ceojob.Job) (lock.Info, error) {
 		}
 		runner = lock.Info{PID: pid, OwnerPID: pid, Start: entries[0].Start, Hostname: hostname}
 		return nil
-	}, nil, executable, job.Dir, ceojob.LogPath(h.State, job.ID), "job", "run", job.ID)
+	}, nil, self[0], job.Dir, ceojob.LogPath(h.State, job.ID), append(slices.Clone(self[1:]), "job", "run", job.ID)...)
 	if err != nil {
 		return lock.Info{}, err
 	}
@@ -129,12 +126,17 @@ func launchCEOJob(h home.Home, job ceojob.Job) (lock.Info, error) {
 
 const jobUsage = "usage: goblins job stop <id>"
 
-// runJob ends a CEO job (goblins job stop <id>). goblins job run <id> is not
-// for people: it is the runner launchCEOJob starts.
+// runJob ends a CEO job (goblins job stop <id>), which a goblin and a gate
+// agent never do. goblins job run <id> is not for people: it is the runner
+// launchCEOJob starts.
 func runJob(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	if len(args) != 2 || args[0] != "stop" && args[0] != "run" {
 		fmt.Fprintln(stderr, jobUsage)
 		return 2
+	}
+	if args[0] == "stop" && (os.Getenv(harness.RoleVariable) == harness.RoleGoblin || os.Getenv(gateAgentVariable) != "") {
+		fmt.Fprintln(stderr, "goblins job stop: a goblin and a gate agent never end a job of the CEO's, so nothing was done. Ending a job is the CEO's alone: ask the CEO.")
+		return 1
 	}
 	h, err := runtime.resolveHome()
 	if err != nil {
@@ -180,20 +182,11 @@ func runCEOJobRunner(h home.Home, id string, stdout, stderr io.Writer, runtime c
 		fmt.Fprintf(stderr, "goblins job run: job %s is %s with runner %d, so this ran nothing: a job's command runs once, in the runner its start launched\n", job.ID, job.State, job.Runner.PID)
 		return 1
 	}
-	self := runtime.jobSelf
-	if self == nil {
-		executable, err := os.Executable()
-		if err != nil {
-			fmt.Fprintln(stderr, "goblins job run: "+err.Error())
-			return 1
-		}
-		self = []string{executable}
-	}
 	fmt.Fprintf(stderr, "goblins job: job %s runs %s in %s for up to %s\n", job.ID, job.Command(), job.Dir, job.Limit())
 	var output bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), job.Limit())
 	defer cancel()
-	request := execx.Request{Dir: job.Dir, Env: append(os.Environ(), ceojob.Variable+"="+job.ID), Name: self[0], Args: append(slices.Clone(self[1:]), job.Args...), KillTree: true}
+	request := execx.Request{Dir: job.Dir, Env: append(os.Environ(), ceojob.Variable+"="+job.ID), Name: runtime.jobSelf[0], Args: append(slices.Clone(runtime.jobSelf[1:]), job.Args...), KillTree: true}
 	exit, runErr := execx.OSRunner{}.Stream(ctx, request, io.MultiWriter(stdout, &output), io.MultiWriter(stderr, &output))
 	outcome := lastLines(output.String())
 	switch {

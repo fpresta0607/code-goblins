@@ -1983,7 +1983,7 @@ type Snapshot struct {
 	// the trains before it that it took on.
 	MergeTrains []MergeTrainView `json:"merge_trains"`
 	// CEOJobs are the CEO's long commands running as jobs, and those that
-	// ended in the last hours, newest first.
+	// ended in the last day, newest first.
 	CEOJobs []ceojob.Job `json:"ceo_jobs"`
 }
 

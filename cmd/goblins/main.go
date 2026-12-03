@@ -427,11 +427,12 @@ type commandRuntime struct {
 	// with; nil is this binary's gate turn.
 	gateTurnSelf []string
 	// launchJob starts the hidden runner of a job the CEO's long command runs
-	// as (startCEOJob); nil runs such a command in place, as every runtime
-	// but goblins' own does.
-	launchJob func(home.Home, ceojob.Job) (lock.Info, error)
-	// jobSelf is the program and leading arguments a job's runner starts its
-	// command with; nil is this binary.
+	// as (startCEOJob) with jobSelf; nil runs such a command in place, as
+	// every runtime but goblins' own does.
+	launchJob func(self []string, h home.Home, job ceojob.Job) (lock.Info, error)
+	// jobSelf is the program and leading arguments that run goblins, which a
+	// job's runner is started as and starts its command with: this program
+	// in goblins' own runtime.
 	jobSelf []string
 	// trainEvery is how often goblins pr train looks at its train's CI. Zero, in
 	// every runtime but a test's, is the trainEvery constant.
@@ -474,6 +475,9 @@ func startShortfall(h home.Home, harness string) (string, error) {
 
 func defaultCommandRuntime() commandRuntime {
 	github := githubapi.New(execx.OSRunner{})
+	// A program that cannot name itself starts no job's runner and no job's
+	// command, and each says so where it fails.
+	executable, _ := os.Executable()
 	return commandRuntime{
 		resolveHome:     home.Resolve,
 		requestHelper:   supervisor.RequestHelper,
@@ -648,6 +652,7 @@ func defaultCommandRuntime() commandRuntime {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
 		launchJob:          launchCEOJob,
+		jobSelf:            []string{executable},
 		startSupervisor:    supervisor.Start,
 		startNativeCEO:     startNativeCEO,
 		attachNative:       attachNative,

@@ -23,8 +23,10 @@ func TestTheBoardShowsTheCEOsJobsAndTheSupervisorEndsALostOneOnce(t *testing.T) 
 	gone := live
 	gone.Start = gone.Start.Add(-time.Hour)
 	now := time.Now()
+	// The train's limit outlasts every reading, so no reading ends this
+	// process as its overdue runner.
 	start := func(args []string, runner lock.Info) ceojob.Job {
-		job, _, err := ceojob.Start(h.State, ceojob.Job{Args: args, LimitSeconds: int64(ceoJobsShownFor/time.Second) * 2}, now, func(ceojob.Job) (lock.Info, error) { return runner, nil })
+		job, _, err := ceojob.Start(h.State, ceojob.Job{Args: args, LimitSeconds: int64(48 * time.Hour / time.Second)}, now, func(ceojob.Job) (lock.Info, error) { return runner, nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,12 +59,18 @@ func TestTheBoardShowsTheCEOsJobsAndTheSupervisorEndsALostOneOnce(t *testing.T) 
 		t.Fatalf("the CEO was woken with %+v, want one job wake for the lost sync", records)
 	}
 
-	// Act: hours later the ended job leaves the board.
-	service.readCEOJobs(now.Add(ceoJobsShownFor + time.Hour))
+	// Act: the ended job stays on the board while it is kept, and leaves it
+	// once it is forgotten, a day after it ended.
+	service.readCEOJobs(now.Add(12 * time.Hour))
+	halfADay, _ := service.Snapshot()
+	service.readCEOJobs(now.Add(25 * time.Hour))
+	aDay, _ := service.Snapshot()
 
 	// Assert
-	snapshot, _ = service.Snapshot()
-	if len(snapshot.CEOJobs) != 1 || snapshot.CEOJobs[0].ID != train.ID {
-		t.Fatalf("the board shows %+v hours later, want only the running train", snapshot.CEOJobs)
+	if len(halfADay.CEOJobs) != 2 {
+		t.Fatalf("the board shows %+v half a day later, want the train and the sync it still keeps", halfADay.CEOJobs)
+	}
+	if len(aDay.CEOJobs) != 1 || aDay.CEOJobs[0].ID != train.ID {
+		t.Fatalf("the board shows %+v a day later, want only the running train", aDay.CEOJobs)
 	}
 }

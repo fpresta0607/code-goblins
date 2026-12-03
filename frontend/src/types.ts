@@ -603,7 +603,7 @@ export interface Snapshot {
   // hours, newest first.
   merge_trains?: MergeTrain[];
   // ceo_jobs are the CEO's long commands running as jobs and those that
-  // ended in the last hours, newest first.
+  // ended in the last day, newest first.
   ceo_jobs?: CeoJob[];
 }
 // AfkHeld is an item that waited on the Overlord in the Command Center while

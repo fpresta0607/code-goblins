@@ -18,6 +18,8 @@ test("an ended job says how and when it ended and offers no end", () => {
   const cases: [string, Partial<CeoJob>, string][] = [
     ["with its exit", { state: "ended", ended: "2026-12-02T23:25:00Z", exit: 0 }, "Ended with exit 0, 5 minutes ago"],
     ["lost", { state: "ended", ended: "2026-12-02T23:29:30Z", exit: -1 }, "Ended without saying how, just now"],
+    ["stopped", { state: "ended", ended: "2026-12-02T23:25:00Z", exit: -2 }, "Was stopped, 5 minutes ago"],
+    ["ended at its limit", { state: "ended", ended: "2026-12-02T23:25:00Z", exit: -3 }, "Was ended at its limit, 5 minutes ago"],
   ];
   for (const [name, overrides, age] of cases) {
     assert.deepEqual(ceoJobWords(job(overrides), NOW), { command: "goblins pr train code-goblins", age, stop: "" }, name);

@@ -165,7 +165,7 @@ func TestDetachedConsumerCustodySurvivesSupplierCleanup(t *testing.T) {
 			defer cancel()
 
 			// Act: the production readers, planner, leftover sweep and teardown.
-			cfg := Config{Home: h, Now: time.Now(), Processes: ReadAllProcesses, Controllers: lifecycle.VerificationControllers, Owners: func() ([]Owner, []string) { return Owners(ctx, h, nil) }}
+			cfg := Config{Home: h, Now: time.Now(), Processes: ReadAllProcesses, Controllers: Controllers(h), Owners: func() ([]Owner, []string) { return Owners(ctx, h, nil) }}
 			plan, err := cfg.PlanProcesses(ctx)
 			if err != nil {
 				t.Fatal(err)

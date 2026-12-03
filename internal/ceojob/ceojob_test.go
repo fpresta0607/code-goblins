@@ -174,11 +174,11 @@ func TestTheSupervisorEndsAJobPastItsLimitAndGrace(t *testing.T) {
 		return nil
 	})
 
-	if err != nil || len(ended) != 1 || ended[0].PID != os.Getpid() || len(kept) != 1 || kept[0].State != Ended {
-		t.Fatalf("an overdue job left runners %+v ended and jobs %+v (%v), want its runner ended and the job ended", ended, kept, err)
+	if err != nil || len(ended) != 1 || ended[0].PID != os.Getpid() || len(kept) != 1 || kept[0].State != Ended || kept[0].Exit != ExitPastLimit {
+		t.Fatalf("an overdue job left runners %+v ended and jobs %+v (%v), want its runner ended and the job ended at its limit", ended, kept, err)
 	}
-	if wakes := jobWakes(t, stateDir); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "past its limit of 1m0s") {
-		t.Fatalf("an overdue job woke the CEO with %+v", wakes)
+	if wakes := jobWakes(t, stateDir); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "was ended at its limit after") || !strings.Contains(wakes[0].Detail, "past its limit of 1m0s") || strings.Contains(wakes[0].Detail, "without saying how") {
+		t.Fatalf("an overdue job woke the CEO with %+v, want it told the job was ended at its limit", wakes)
 	}
 }
 
@@ -221,11 +221,11 @@ func TestStopEndsARunningJobsRunnerAndRefusesAnEndedJob(t *testing.T) {
 	stopped, err := Stop(stateDir, job.ID, now, func(lock.Info) error { terminated++; return nil })
 	_, againErr := Stop(stateDir, job.ID, now, func(lock.Info) error { terminated++; return nil })
 
-	if err != nil || terminated != 1 || stopped.State != Ended || againErr == nil {
+	if err != nil || terminated != 1 || stopped.State != Ended || stopped.Exit != ExitStopped || againErr == nil {
 		t.Fatalf("stop ended %d runners and gave %+v (%v), and a second stop gave %v", terminated, stopped, err, againErr)
 	}
-	if wakes := jobWakes(t, stateDir); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, StopCommand(job.ID)) {
-		t.Fatalf("a stopped job woke the CEO with %+v", wakes)
+	if wakes := jobWakes(t, stateDir); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "was stopped after") || !strings.Contains(wakes[0].Detail, StopCommand(job.ID)) || strings.Contains(wakes[0].Detail, "without saying how") {
+		t.Fatalf("a stopped job woke the CEO with %+v, want it told the job was stopped", wakes)
 	}
 }
 

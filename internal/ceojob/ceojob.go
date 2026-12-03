@@ -52,9 +52,14 @@ const (
 	Ended   = "ended"
 )
 
-// ExitLost is the exit a job is given whose runner ended without saying how
-// its command ended.
-const ExitLost = -1
+// The exits a job is given whose runner did not say how its command ended:
+// ExitLost when the runner ended by itself, ExitStopped when goblins job stop
+// ended it and ExitPastLimit when the supervisor ended it past its limit.
+const (
+	ExitLost      = -1
+	ExitStopped   = -2
+	ExitPastLimit = -3
+)
 
 // Job is one long command the CEO ran. Args are the goblins command's
 // arguments, Subject the task it acts on, if any, and Runner the hidden
@@ -196,8 +201,13 @@ func end(stateDir string, job Job, exit int, outcome string, now time.Time) (Job
 // Told is what the CEO is told of an ended job.
 func Told(stateDir string, job Job) string {
 	how := fmt.Sprintf("ended with exit %d", job.Exit)
-	if job.Exit == ExitLost {
+	switch job.Exit {
+	case ExitLost:
 		how = "ended without saying how"
+	case ExitStopped:
+		how = "was stopped"
+	case ExitPastLimit:
+		how = "was ended at its limit"
 	}
 	return fmt.Sprintf("Your job %s, %s, %s after %s: %s Its whole output is in %s.", job.ID, job.Command(), how, job.Ended.Sub(job.Started).Round(time.Second), job.Outcome, LogPath(stateDir, job.ID))
 }
@@ -225,7 +235,7 @@ func Reconcile(stateDir string, now time.Time, terminate func(lock.Info) error) 
 					failures = append(failures, fmt.Errorf("ceojob: job %s ran past its limit and its runner could not be ended: %w", job.ID, err))
 					break
 				}
-				job, err = end(stateDir, job, ExitLost, fmt.Sprintf("it ran past its limit of %s, so the supervisor ended it with everything it started.", job.Limit()), now)
+				job, err = end(stateDir, job, ExitPastLimit, fmt.Sprintf("it ran past its limit of %s, so the supervisor ended it with everything it started.", job.Limit()), now)
 				failures = append(failures, err)
 			case job.State == Ended && now.Sub(job.Ended) > keptFor:
 				failures = append(failures, os.Remove(recordPath(stateDir, job.ID)), removeIfThere(LogPath(stateDir, job.ID)))
@@ -255,7 +265,7 @@ func Stop(stateDir, id string, now time.Time, terminate func(lock.Info) error) (
 				return fmt.Errorf("ceojob: job %s's runner could not be ended: %w", id, err)
 			}
 		}
-		stopped, err = end(stateDir, job, ExitLost, "it was stopped with "+StopCommand(id)+".", now)
+		stopped, err = end(stateDir, job, ExitStopped, "it was stopped with "+StopCommand(id)+".", now)
 		return err
 	})
 	return stopped, err
