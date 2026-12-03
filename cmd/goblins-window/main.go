@@ -175,11 +175,17 @@ func main() {
 			log.Printf("keep the notifications' picture: %v", err)
 		}
 	}
+	size := windowSize
+	if workArea, err := primaryWorkArea(); err != nil {
+		log.Printf("the window opens at %v, which may not fit its screen: %v", size, err)
+	} else {
+		size = fitWorkArea(windowSize, workArea)
+	}
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "Code Goblins",
 		URL:    *board,
-		Width:  1600,
-		Height: 1000,
+		Width:  size.Width,
+		Height: size.Height,
 		Hidden: *background,
 		// The board's own dark ground, so the window never flashes white
 		// before the board draws, under a dark title bar.
