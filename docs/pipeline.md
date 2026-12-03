@@ -276,6 +276,7 @@ Resume reads the saved run identity without recovering branch custody, starting 
 A different current run, unreadable state or a run without a saved pause identity refuses the resume instead of adopting another run.
 The one newer run it takes is one that has ended and whose chain of validation admissions reaches the saved run, since that is the same validation; the task's lifecycle then records that run, its intent and head as the task's run (issue 2462).
 A newer run still running, pending or parked, or one outside that chain, refuses the resume as before.
+A task whose recorded worktree is gone is refused before any of that, with the worktree's path and the way back: drop git's record of it with `git -C <project> worktree prune`, recreate it on the task's branch with `git -C <project> worktree add <path> <branch>`, or, where that branch is gone too, from the `archive/<branch>` tag a removal keeps of unlanded work with `git -C <project> worktree add -b <branch> <path> archive/<branch>`, then resume it again (#3237).
 While a task's current generation is pausing or paused, `validate-authored` and `validate-terminal` refuse it and admit nothing, since its lifecycle keeps the run its pause saved and no goblin is there to carry a new run on; resume it with `goblins resume <id>`, then admit the run.
 A direct-PR task whose current branch has no gate can resume even when its saved pause names an earlier branch's run.
 A still-live original run is named in the contributor's resume instruction, so it continues that run without starting another beside it.

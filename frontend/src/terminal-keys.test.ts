@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Terminal } from "@xterm/xterm";
-import { clipboardInput, readClipboard, terminalKey } from "./terminal-keys.ts";
+import { clipboardInput, readClipboard, terminalKey, touchKeySequence } from "./terminal-keys.ts";
 
 const terminal = { hasSelection: () => false, clearSelection: () => {} } as unknown as Terminal;
 
@@ -116,3 +116,22 @@ test("an empty clipboard says it holds nothing to paste", async () => {
 
   assert.deepEqual(await readClipboard(), { error: "The clipboard holds nothing to paste." });
 });
+
+for (const [key, normal, application] of [
+  ["Escape", "\x1b", "\x1b"],
+  ["Tab", "\t", "\t"],
+  ["Shift+Tab", "\x1b[Z", "\x1b[Z"],
+  ["Ctrl+C", "\x03", "\x03"],
+  ["Up", "\x1b[A", "\x1bOA"],
+  ["Down", "\x1b[B", "\x1bOB"],
+  ["Right", "\x1b[C", "\x1bOC"],
+  ["Left", "\x1b[D", "\x1bOD"],
+] as const) {
+  test(`the key row's ${key} sends what the typed key sends, in either cursor key mode`, () => {
+    // Act
+    const sent = [touchKeySequence(key, false), touchKeySequence(key, true)];
+
+    // Assert
+    assert.deepEqual(sent, [normal, application]);
+  });
+}

@@ -46,7 +46,7 @@ function harnessScreen(cols: number, rows: number): string {
   return "\x1b[2J\x1b[H" + drawn.join("") + `\x1b[${rows - 3};1H${rule}\x1b[${rows - 2};1H❯ \x1b[${rows - 1};1H${rule}\x1b[${rows};1H  ${FOOTER}\x1b[${rows - 2};3H`;
 }
 
-interface Relay { resizes: { cols: number; rows: number }[]; say: (message: object) => void }
+interface Relay { resizes: { cols: number; rows: number }[]; inputs: Buffer[]; say: (message: object) => void }
 
 // open serves the board with a phone's visual viewport the test can shrink,
 // and a terminal relay that takes each size the view asks for and redraws
@@ -69,14 +69,17 @@ async function open(page: Page, run: typeof RUNS[number], { hold = false } = {})
     Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
     Object.assign(window, { keyboard: (height: number, offset = 0) => { keyboard = height; top = offset; viewport.dispatchEvent(new Event("resize")); } });
   });
-  const relay: Relay = { resizes: [], say: () => {} };
+  const relay: Relay = { resizes: [], inputs: [], say: () => {} };
   await holdStream(page, snapshot(run.harness));
   await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: { error: "No fixture for this resource" } }));
   await page.routeWebSocket("**/api/terminal/native?*", (socket) => {
     if (new URL(socket.url()).searchParams.has("task")) relay.say = (message) => socket.send(JSON.stringify(message));
     socket.send(JSON.stringify({ type: "history", bytes: 0 }));
     socket.onMessage((data) => {
-      if (typeof data !== "string") return;
+      if (typeof data !== "string") {
+        if (new URL(socket.url()).searchParams.has("task")) relay.inputs.push(data);
+        return;
+      }
       const message: { type?: string; cols?: number; rows?: number } = JSON.parse(data);
       if (message.type !== "resize" || !message.cols || !message.rows) return;
       if (new URL(socket.url()).searchParams.has("task")) relay.resizes.push({ cols: message.cols, rows: message.rows });
@@ -179,6 +182,47 @@ for (const run of RUNS) for (const { name, viewport, keyboard: keyboardHeight } 
       await expect.poll(() => relay.resizes.at(-1)).toEqual(full);
       await expect(drawnRows(page)).toHaveCount(full.rows);
       await expect.poll(async () => (await box(page, ".app-shell")).y).toBe(0);
+    });
+
+    // The Overlord, 2026-12-03: "Also in terminal classic doesn't have enough
+    // keyboard controls for escape" (#3323).
+    test("the key row sits under the terminal's last line, stays above the keyboard, and its Escape reaches the terminal", async ({ page }, testInfo) => {
+      // Arrange
+      test.slow();
+      const relay = await open(page, run);
+      await openGoblin(page);
+      await expect(terminal(page).locator(".xterm-rows")).toContainText(FOOTER);
+      const full = await settled(relay);
+      const row = terminal(page).getByRole("group", { name: "Terminal keys", exact: true });
+      const escape = row.getByRole("button", { name: "Escape", exact: true });
+      await expect(row.getByRole("button").first()).toHaveAccessibleName("Escape");
+      await page.screenshot({ path: testInfo.outputPath("key-row.png") });
+
+      // Assert: the row is under the footer, the terminal's last line, and on
+      // the screen.
+      const under = async (bottom: number) => {
+        const [footer, keys] = [(await drawnRows(page).last().boundingBox())!, (await row.boundingBox())!];
+        expect(keys.y, "the key row covers no line of the terminal").toBeGreaterThanOrEqual(footer.y + footer.height);
+        expect(keys.y + keys.height).toBeLessThanOrEqual(bottom);
+        expect(keys.height).toBeGreaterThanOrEqual(40);
+      };
+      await under(viewport.height);
+
+      // Act: the keyboard opens.
+      await keyboard(page, keyboardHeight);
+      await expect.poll(() => relay.resizes.at(-1)!.rows).toBeLessThan(full.rows);
+      const typing = await settled(relay);
+      await expect(drawnRows(page)).toHaveCount(typing.rows);
+      await page.screenshot({ path: testInfo.outputPath("key-row-keyboard.png") });
+
+      // Assert: the row is still under the footer, and above the keyboard.
+      await under(viewport.height - keyboardHeight);
+
+      // Act
+      await escape.tap();
+
+      // Assert
+      await expect.poll(() => Buffer.concat(relay.inputs).toString("utf8")).toBe("");
     });
 
     test("Back returns from the terminal to the board, at the card it was opened from", async ({ page }) => {

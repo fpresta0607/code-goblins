@@ -40,8 +40,6 @@ const AT_END_PX = 24;
 // His scroll rests once this long passes with no scroll and nothing held
 // down on the list.
 const REST_MS = 250;
-// How far Copied stands from the line of the selection it says it copied.
-const COPIED_GAP = 6;
 // The page of messages before the first one held is read once he reads up
 // this close to the list's top, so it is there before he reaches it.
 const OLDER_WITHIN_PX = 600;
@@ -177,11 +175,10 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   const [attempt, setAttempt] = useState(0);
   const [font, setFont] = useState(storedMessageFont);
   // A selection he settles with a mouse or a key copies itself, and says
-  // Copied right under where it ends, as a button says it on itself, never in
-  // a notice over the conversation's top (#2438): copiedAt is where the
-  // selection's last line lay, and copied the Copied placed by it.
-  const [copiedAt, setCopiedAt] = useState<DOMRect | null>(null);
-  const copied = useRef<HTMLDivElement>(null);
+  // Copied centered above the message box, wherever the selection was, so he
+  // finds it in one place, never by the pointer or where the selection ends
+  // (#3329, which replaced #2438's place there).
+  const [isCopied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const fontValue = useRef(font);
   const shownValue = useRef(shown);
@@ -824,11 +821,10 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     const text = selection.toString();
     const range = selection.getRangeAt(0);
     if ((!text.trim() && !picturesIn(range).length) || !box.contains(range.commonAncestorContainer)) return;
-    const end = [...range.getClientRects()].at(-1) ?? range.getBoundingClientRect();
     copySelected(range, text).then(() => {
       clearTimeout(copiedTimer.current);
-      setCopiedAt(end);
-      copiedTimer.current = setTimeout(() => setCopiedAt(null), 1400);
+      setCopied(true);
+      copiedTimer.current = setTimeout(() => setCopied(false), 1400);
     }, () => {});
   }, []);
   // The browser's own copy of a selection that takes in a picture, as Ctrl+C
@@ -847,18 +843,6 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (html) event.clipboardData.setData("text/html", html);
     copySelection();
   };
-  // Copied ends where the selection does, under its last line, or over it
-  // where the frame has no room below, and inside the frame.
-  useLayoutEffect(() => {
-    const said = copied.current;
-    const frame = said?.offsetParent;
-    if (!said || !frame || !copiedAt) return;
-    const room = frame.getBoundingClientRect();
-    const under = copiedAt.bottom - room.top + COPIED_GAP;
-    const top = under + said.offsetHeight <= room.height ? under : copiedAt.top - room.top - COPIED_GAP - said.offsetHeight;
-    said.style.top = Math.min(Math.max(0, top), room.height - said.offsetHeight) + "px";
-    said.style.left = Math.max(0, Math.min(copiedAt.right - room.left, room.width) - said.offsetWidth) + "px";
-  }, [copiedAt]);
   useEffect(() => {
     let frame = 0;
     const settled = () => {
@@ -1066,13 +1050,18 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
       </div>
       {isEmpty && (home ? <div className="messages-empty home-greeting"><p role="status">What should the goblins take on?</p>{home === "phone" && <HomeStarts />}</div>
         : <p className="messages-empty" role="status">No messages yet</p>)}
-      {/* A touch that stops the conversation gliding after a flick is one
-          the browser gives no click, and the button shows the moment he
-          leaves the end, while it glides, so a touch's lift takes him there
-          as a click does (the Overlord, 2026-10-28, from his phone: "Jump to
-          latest button mobile doesn't work"). */}
-      {!isAtEnd && <button type="button" className="message-jump" onClick={jump} onPointerUp={(event) => { if (event.pointerType === "touch") jump(); }}><Icon name="arrow-down" />Jump to latest</button>}
-      {copiedAt && <div ref={copied} className="selection-copied"><Notice>Copied</Notice></div>}
+      {/* Copied and Jump to latest stand centered at the conversation's foot,
+          right above the box, Copied over Jump to latest while both show
+          (#3329). */}
+      <div className="above-box">
+        {isCopied && <Notice>Copied</Notice>}
+        {/* A touch that stops the conversation gliding after a flick is one
+            the browser gives no click, and the button shows the moment he
+            leaves the end, while it glides, so a touch's lift takes him there
+            as a click does (the Overlord, 2026-10-28, from his phone: "Jump to
+            latest button mobile doesn't work"). */}
+        {!isAtEnd && <button type="button" className="message-jump" onClick={jump} onPointerUp={(event) => { if (event.pointerType === "touch") jump(); }}><Icon name="arrow-down" />Jump to latest</button>}
+      </div>
       {phase === "closed" && <Notice form="box" icon="comment" className="terminal-foot"
         actions={<button className="primary" disabled={!visible} onClick={() => { setPhase(held.messages.length ? "live" : "connecting"); setReconnecting(held.messages.length > 0); setAttempt((prior) => prior + 1); }}>Reconnect</button>}>{closedWhy}</Notice>}
     </div>

@@ -74,7 +74,19 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 			t.Fatal(err)
 		}
 	}
+	markInstalled(t, homeRoot)
 	return &sweepFixture{home: h, project: project, now: time.Now()}
+}
+
+// markInstalled makes root an installed home, as the fleet's is: only an
+// installed home reading its own state sweeps (#3237).
+func markInstalled(t *testing.T, root string) {
+	t.Helper()
+	for _, file := range []string{"AGENTS.md", home.InstalledMarker} {
+		if err := os.WriteFile(filepath.Join(root, file), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // worktree makes a worktree of the project under the home, detached at
@@ -378,6 +390,57 @@ func TestSweepLeavesEveryWorktreeATaskOwns(t *testing.T) {
 		if _, ok := has(record.Strays, dir.Path); ok {
 			t.Errorf("%s is recorded, but was reported a stray", dir.Path)
 		}
+	}
+}
+
+// On 2026-12-02 a janitor removed two paused tasks' worktrees and the extra
+// worktree one task's record names, after keeping the unlanded work as an
+// archive tag (#3237). It swept the fleet's worktree folders but read task
+// records that were not the fleet's, so no record it read owned them. A
+// janitor that reads another state than its installed home's own sweeps
+// nothing: the paused task's worktrees and its scratch folder stay.
+func TestSweepLeavesAPausedTasksWorktreesToTheHomeWhoseRecordsOwnThem(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		run  func(fleet home.Home, scratch string) home.Home
+	}{
+		{name: "a run under the fleet's home with a state of its own", run: func(fleet home.Home, scratch string) home.Home {
+			fleet.State = filepath.Join(scratch, "state")
+			return fleet
+		}},
+		{name: "a home that is not installed, on the fleet's heavy folder", run: func(fleet home.Home, scratch string) home.Home {
+			return home.Home{Root: scratch, State: filepath.Join(scratch, "state"), Data: filepath.Join(scratch, "data"), DevDrive: fleet.Root}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newSweepFixture(t)
+			own := f.worktree(t, "paused")
+			gitIn(t, own.Path, "commit", "-q", "--allow-empty", "-m", "work of its own")
+			extra := f.worktree(t, "paused-before")
+			scratch := folder(t, filepath.Join(f.home.Scratch(), "paused"), true)
+			cfg := f.config(reap.Inventory{Worktrees: []reap.WorktreeDir{own, extra}, Processes: []reap.Process{selfProcess(t)}})
+			cfg.Home = test.run(f.home, t.TempDir())
+			if err := os.MkdirAll(cfg.Home.State, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			record := Sweep(context.Background(), cfg)
+
+			// Assert
+			for _, path := range []string{own.Path, extra.Path, scratch} {
+				if _, err := os.Stat(path); err != nil {
+					t.Errorf("%s was removed: %v; removed %+v", path, err, record.Removed)
+				}
+			}
+			if tags := gitIn(t, f.project, "tag", "--list", "archive/*"); tags != "" {
+				t.Errorf("the paused task's work was archived as %s", tags)
+			}
+			if !slices.ContainsFunc(record.Notes, func(note string) bool { return strings.Contains(note, "swept nothing") }) || len(record.Strays) != 0 {
+				t.Errorf("notes %q, strays %+v, want a sweep that says it swept nothing and reports no stray", record.Notes, record.Strays)
+			}
+		})
 	}
 }
 

@@ -4,6 +4,8 @@
 // The recognizer is the board's own, which hands the sound to the supervisor
 // on this machine (localDictation.ts), or the browser's when he turns that on.
 
+import { TOUCH_SCREEN } from "./small-screen.ts";
+
 export interface Recognizer {
   continuous: boolean;
   interimResults: boolean;
@@ -49,11 +51,47 @@ export function spoken(phrases: string[]): string {
   return phrases.join(" ").replace(/\s+/g, " ").trim();
 }
 
-export function dictationProblem(error: string): string {
+// steps is a note that tells him what to do: what happened, then each step
+// numbered on a line of its own, never one block of text (the Overlord,
+// 2026-12-03: "make sure command cards with [instructions] come in steps not
+// block of text always").
+export function steps(what: string, ...lines: string[]): string {
+  return [what, ...lines.map((line, index) => `${index + 1}. ${line}`)].join("\n");
+}
+
+// Where the board is worked: at a desk with keys, in a phone's browser, or
+// as the app a phone added to its Home Screen, which has no address bar
+// (#3322).
+export type Device = "desk" | "phone browser" | "phone app";
+
+// again is the step that dictates once more: a tap of the microphone on a
+// phone, which has no keys to hold (#3322), and the keys at a desk.
+function again(device: Device): string {
+  return device === "desk" ? "Hold Ctrl+Shift+Space again." : "Tap the microphone again.";
+}
+
+// device says where the page is worked. Under the unit tests there is no
+// window at all.
+export function device(): Device {
+  if (typeof window === "undefined" || !window.matchMedia(TOUCH_SCREEN).matches) return "desk";
+  const isApp = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isApp ? "phone app" : "phone browser";
+}
+
+// blocked says where to allow the microphone the browser refused. A phone's
+// Home Screen app has no site settings to open, and an iPhone keeps a
+// refusal there until the app is opened again, when it asks once more.
+function blocked(device: Device): string {
+  if (device === "phone app") return steps("The phone did not let the Code Goblins app use the microphone.", "Open the phone's app switcher.", "Swipe Code Goblins away to close it.", "Open Code Goblins again from your Home Screen.", "Tap the microphone, then choose Allow when the phone asks.");
+  if (device === "phone browser") return steps("The microphone is blocked for the board.", "Open the browser's settings for this website.", "Set Microphone to Allow.", again(device));
+  return steps("The microphone is blocked for the board.", "Click the site icon at the left of the address bar.", "Set Microphone to Allow.", again(device));
+}
+
+export function dictationProblem(error: string, where: Device = "desk"): string {
   switch (error) {
     case "aborted": return "";
     case "not-allowed":
-    case "service-not-allowed": return "The microphone is blocked for the board. To allow it, click the site icon at the left of the address bar, set Microphone to Allow, then hold Ctrl+Shift+Space again.";
+    case "service-not-allowed": return blocked(where);
     case "audio-capture": return "No microphone was found.";
     case "network": return "Speech recognition in this browser needs a network connection.";
     case "no-speech": return "Nothing was heard.";
@@ -88,11 +126,15 @@ export function inDesktopApp(): boolean {
 // allowed again. A browser tab's is blocked only where the browser denies it:
 // one it would still ask for had its question closed unanswered, and one it
 // grants was kept from the browser by Windows.
-export function microphoneProblem(name: string, app: boolean, permission: PermissionState): string {
+export function microphoneProblem(name: string, app: boolean, permission: PermissionState, where: Device = "desk"): string {
   if (name === "NotAllowedError" || name === "SecurityError") {
-    if (app) return "The microphone is blocked for Code Goblins by Windows. Turn on Microphone access and Let desktop apps access your microphone in Windows Settings > Privacy & security > Microphone, then hold Ctrl+Shift+Space again.";
-    if (permission === "prompt") return "The browser's question about the microphone closed before it was answered. Hold Ctrl+Shift+Space again and choose Allow when it asks.";
-    if (permission === "granted") return "Windows keeps the browser from the microphone. Turn on Microphone access and Let desktop apps access your microphone in Windows Settings > Privacy & security > Microphone, then hold Ctrl+Shift+Space again.";
+    if (app) return steps("The microphone is blocked for Code Goblins by Windows.", "Open Windows Settings > Privacy & security > Microphone.", "Turn on Microphone access and Let desktop apps access your microphone.", again("desk"));
+    // An iPhone says prompt of every site left on Ask, so on a phone what
+    // the browser says of the microphone cannot tell a question closed
+    // unanswered from a refusal, and the note says where to allow it.
+    if (where !== "desk") return blocked(where);
+    if (permission === "prompt") return steps("The browser's question about the microphone closed before it was answered.", again("desk"), "Choose Allow when the browser asks.");
+    if (permission === "granted") return steps("Windows keeps the browser from the microphone.", "Open Windows Settings > Privacy & security > Microphone.", "Turn on Microphone access and Let desktop apps access your microphone.", again("desk"));
     return dictationProblem("not-allowed");
   }
   if (name === "NotFoundError" || name === "NotReadableError") return dictationProblem("audio-capture");
@@ -111,7 +153,7 @@ async function microphonePermission(): Promise<PermissionState> {
 }
 
 async function captureProblem(error: unknown): Promise<string> {
-  return microphoneProblem(error instanceof Error ? error.name : "", inDesktopApp(), await microphonePermission());
+  return microphoneProblem(error instanceof Error ? error.name : "", inDesktopApp(), await microphonePermission(), device());
 }
 
 const RECOGNITION_MS = 120_000;
@@ -222,7 +264,7 @@ export class Dictation {
       if (event.error === "no-speech") return;
       if (event.error === "supervisor" || event.error === "unheard") this.events.failed(event.message || event.error);
       else {
-        const note = event.message || dictationProblem(event.error);
+        const note = event.message || dictationProblem(event.error, device());
         if (note) this.events.problem(note);
       }
       this.finish(hold, "");
