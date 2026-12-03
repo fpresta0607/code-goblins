@@ -1,4 +1,4 @@
-package execx
+package sourceguard
 
 import (
 	"cmp"
@@ -37,21 +37,21 @@ var startsAboveTheWork = map[string]string{
 	"internal/conpty/waker_windows.go": "a host waits on its input waker's ready, and the waker starts nothing",
 }
 
-// startsElsewhere are the process starts that do not go through this
-// package, each with why it cannot.
+// startsElsewhere are the process starts that do not go through execx, each
+// with why it cannot.
 var startsElsewhere = map[string]string{
 	"internal/conpty/conpty_windows.go windows.CreateProcess":   "the process runs in a pseudo console, which has no window",
 	"internal/conpty/waker_windows.go windows.CreateProcess":    "the input waker is attached to a pseudo console, which an exec.Cmd cannot attach a process to, and has no window",
 	"internal/supervisor/runs_windows.go windows.CreateProcess": "a run item's window is meant to show and to read what the Overlord types in it, which takes starting it without standard handles; an exec.Cmd always hands it some",
 }
 
-// Every process a fleet program starts goes through Command or
-// CommandContext, which start it without a console window, so a new call
-// site cannot forget to. A process starter named outside this package,
-// called or not, an exec.Cmd made by value, or a SysProcAttr or
-// CreationFlags set other than with |=, which would drop the flag Command
-// sets, is reported with where it is. So is a priority class named outside
-// internal/priority, in this package's own files too: a start that named
+// Every process a fleet program starts goes through execx.Command or
+// execx.CommandContext, which start it without a console window, so a new
+// call site cannot forget to. A process starter named outside execx, called
+// or not, an exec.Cmd made by value, or a SysProcAttr or CreationFlags set
+// other than with |=, which would drop the flag execx.Command sets, is
+// reported with where it is. So is a priority class named outside
+// internal/priority, in execx's own files too: a start that named
 // one would start its process above or below normal, and a goblin's harness
 // is among the processes started. Test files and tests/, a test fixture's
 // own program, are not fleet programs.
