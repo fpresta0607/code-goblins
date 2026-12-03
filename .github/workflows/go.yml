@@ -667,6 +667,8 @@ jobs:
             # when a folder was made.
             TestABoardHearsACEORecordGoStaleWhileItsSessionStands
             TestABrowserIsLentOnTheProjectsOwnLoginHeadlessAndReachingOnlyItsProvidersHosts
+            TestACEOsMessagesOpenedWhileItIsAwayWaitForIt
+            TestACEOsPagesAndPicturesAskedForWhileItIsAwayAreRefused
             TestACEOsRecordThatNamesAConversationItNeverWroteIsReported
             TestACardFetchMeetingASignInLeavesHisSignInCardToSaySo
             TestACardFetchThatStoppedSaysWhyOnTheCard
@@ -727,6 +729,7 @@ jobs:
             TestSignOutEndsTheSessionAndKeepsTheLoginWhileForgetDropsIt
             TestTheBoardsDevToolsRouteAnswersOnlyTheOwnersProcesses
             TestTheCEOsConversationRecordFollowsTheLiveSession
+            TestTheCEOsMessagesWaitForItThroughARestart
             TestTheCardsFetchStoresTheKeysOnHisClickOnThisPC
             TestTheHeavyLineReadsOnlyTheSlotsHoldersAsItsHolders
             TestTheMachinesHeavyLineIsReadFromItsAdmissionStore

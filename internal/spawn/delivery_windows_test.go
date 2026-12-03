@@ -91,3 +91,56 @@ func TestSpawnPersistsDeliveryBeforeTheWorkerStarts(t *testing.T) {
 		t.Fatalf("meta=%+v selection=%+v error=%v", meta, frozen, err)
 	}
 }
+
+// fittedChecks are the lines that tell a goblin to fit its checks to the type
+// of its change (#3259).
+var fittedChecks = []string{
+	"Fit your checks to your change.",
+	"A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it.",
+	"A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite",
+	"keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report.",
+	"A change of documentation alone needs no new test: the checks above are all it runs.",
+}
+
+// checkFitsTheTask fails a test whose instruction does not give a ship
+// goblin its mode's checks fitted to its change, or gives a scout any check.
+func checkFitsTheTask(t *testing.T, instruction, id, kind, mode string) {
+	t.Helper()
+	isShip := kind == "ship"
+	for _, line := range fittedChecks {
+		if strings.Contains(instruction, line) != isShip {
+			t.Errorf("instruction tells %q = %t, want %t:\n%s", line, !isShip, isShip, instruction)
+		}
+	}
+	if isChecked := strings.Contains(instruction, fleet.BriefVerification(id, mode)); isChecked != isShip {
+		t.Errorf("instruction gives the %s mode's checks = %t, want %t:\n%s", mode, isChecked, isShip, instruction)
+	}
+	if isScoutTold := strings.Contains(instruction, "A scout's report is its deliverable: it changes no code, so it runs no tests."); isScoutTold == isShip {
+		t.Errorf("instruction tells a scout's report is its deliverable = %t, want %t:\n%s", isScoutTold, !isShip, instruction)
+	}
+}
+
+// A goblin's spawn fits its checks to the type of its change. A scout, which
+// goblins spawn records as a local-only ship task, is known by its brief's
+// kind line and told of no check (#3259).
+func TestASpawnFitsAGoblinsChecksToItsTask(t *testing.T) {
+	for _, kind := range []string{"ship", "scout"} {
+		t.Run(kind, func(t *testing.T) {
+			// Arrange
+			fixture := newQuickFixture(t)
+			brief := strings.Replace(completedSpawnBrief, "kind: ship\nmode: no-mistakes\n", "kind: "+kind+"\nmode: local-only\n", 1)
+			writeFile(t, fixture.brief, brief)
+			selection := project.SelectDelivery(project.Manifest{}, brief, "local-only", "")
+			fixture.request.Mode, fixture.request.Delivery = selection.Mode, &selection
+
+			// Act
+			_, err := fixture.service.Spawn(t.Context(), fixture.request)
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkFitsTheTask(t, delivered(t, submittedLines(t, fixture, 1)[0]), "task-7", kind, selection.Mode)
+		})
+	}
+}

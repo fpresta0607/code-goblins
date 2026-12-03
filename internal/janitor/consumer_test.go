@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lifecycle"
+	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/reap"
 )
@@ -59,6 +61,64 @@ func TestExecutionCustodyProtectsDetachedWorkersInBothSweeps(t *testing.T) {
 				}
 			} else if len(ending) != 2 || len(orphans) == 0 {
 				t.Fatalf("stale controller identity sheltered orphans: end=%v orphan=%v", ending, orphans)
+			}
+		})
+	}
+}
+
+// A CEO job's runner carries the CEO terminal's mark and runs outside its
+// host's tree, so while the CEO's host is down its tree reads as one the
+// terminal left. The sweep keeps it while its job runs, and ends it as such a
+// tree once the job has ended.
+func TestTheSweepKeepsARunningCEOJobsRunnerWhileTheCEOsHostIsDown(t *testing.T) {
+	for _, isJobRunning := range []bool{true, false} {
+		t.Run(fmt.Sprintf("job-running=%t", isJobRunning), func(t *testing.T) {
+			// Arrange
+			t.Setenv("GOBLINS_VERIFY_DIR", t.TempDir())
+			root := t.TempDir()
+			h := home.Home{Root: root, State: filepath.Join(root, "state")}
+			started := time.Date(2026, 12, 2, 23, 20, 0, 0, time.UTC)
+			mark := lifecycle.Mark{Terminal: "ceo", ProofSum: "ceo-digest"}
+			processes := []Process{
+				{Process: lifecycle.Process{PID: 30, ParentPID: 900, Started: started, Name: "goblins.exe", Arguments: []string{"goblins", "job", "run"}, Mark: mark}},
+				{Process: lifecycle.Process{PID: 31, ParentPID: 30, Started: started.Add(time.Second), Name: "goblins.exe", Arguments: []string{"goblins", "pr", "train", "code-goblins"}, Mark: mark}},
+			}
+			job, _, err := ceojob.Start(h.State, ceojob.Job{Args: []string{"pr", "train", "code-goblins"}, LimitSeconds: 6 * 60 * 60}, started, func(ceojob.Job) (lock.Info, error) {
+				return lock.Info{PID: 30, OwnerPID: 30, Start: started}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !isJobRunning {
+				if _, err := ceojob.Finish(h.State, job.ID, 0, "train T landed.", started.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg := Config{
+				Home:        h,
+				Now:         started.Add(time.Hour),
+				Processes:   func(context.Context) ([]Process, error) { return processes, nil },
+				Controllers: Controllers(h),
+				Owners: func() ([]Owner, []string) {
+					return []Owner{{ID: "ceo", Marks: []lifecycle.Mark{mark}}}, nil
+				},
+			}
+
+			// Act
+			plan, err := cfg.PlanProcesses(t.Context())
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if isJobRunning {
+				if len(plan.Ending) != 0 || len(plan.Left) != 0 || len(plan.Kept) != 2 {
+					t.Fatalf("a running job's runner and its command were judged ending %+v, left %+v, kept %+v; want both kept", plan.Ending, plan.Left, plan.Kept)
+				}
+				return
+			}
+			if ending := pidsOf(plan.Ending); !slices.Equal(ending, []int{30, 31}) {
+				t.Fatalf("an ended job's runner and its command were judged ending %v; want both ended as left by the gone CEO terminal", ending)
 			}
 		})
 	}

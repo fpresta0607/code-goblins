@@ -47,6 +47,21 @@ func (r Reader) Progress(ctx context.Context, project, branch string) (Progress,
 	if err != nil {
 		return Progress{}, err
 	}
+	return r.withSteps(ctx, p)
+}
+
+// RunProgress is the run with this ID with its steps, as Progress reads a
+// branch's latest run: a run the CEO names, the latest of its branch or not.
+func (r Reader) RunProgress(ctx context.Context, runID string) (Progress, error) {
+	p, err := r.Run(ctx, runID)
+	if err != nil {
+		return Progress{}, err
+	}
+	return r.withSteps(ctx, p)
+}
+
+// withSteps is p with its steps in their order.
+func (r Reader) withSteps(ctx context.Context, p Progress) (Progress, error) {
 	if err := r.query(ctx, `SELECT step_name AS name,status,COALESCE(findings_json,'') AS findings,COALESCE(NULLIF(last_activity_at,0),NULLIF(round_started_at,0),started_at,0) AS moved_at FROM step_results WHERE run_id=`+sqlString(p.RunID)+` ORDER BY step_order`, &p.Steps); err != nil {
 		return Progress{}, err
 	}

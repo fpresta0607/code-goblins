@@ -688,7 +688,7 @@ func (s Service) relaunchHarness(ctx context.Context, meta state.TaskMeta, targe
 	if request.ResumeNote != "" {
 		launch.Instruction += "\n" + request.ResumeNote
 	}
-	launch.Instruction += deliveryInstruction(meta)
+	launch.Instruction += deliveryInstruction(meta, []byte(brief))
 	if meta.PipelineHash != "" {
 		launch.Instruction += " Continue with the frozen pipeline policy at " + filepath.Join(meta.TaskTmp, "pipeline.json") + "; use goblins pipeline run/respond for this task. Do not reset review budgets or bypass them with native AXI."
 	}

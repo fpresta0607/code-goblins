@@ -64,9 +64,11 @@ function sentAt(at: string): string {
 // onRun runs a PowerShell block of a text among the row's first written
 // blocks, those whose words are written whole, by the message the text came
 // in, the text's place there and the block's place in it.
-export const MessageRow = memo(function MessageRow({ message, task, harness, picture, keptFile, onChild, openFolds, onFold, isTurnEnd, onRun, written }: {
+// isTurnRunning is whether the row's own turn runs, as its stream says, which
+// alone lets a call still running count its time (MessageCall).
+export const MessageRow = memo(function MessageRow({ message, task, harness, picture, keptFile, onChild, openFolds, onFold, isTurnEnd, isTurnRunning, onRun, written }: {
   message: ConversationRow; task?: Task; harness: string; picture: (id: string) => string; keptFile: (path: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
-  openFolds: ReadonlySet<string>; onFold: (message: string, fold: string, isOpen: boolean) => void; isTurnEnd: boolean;
+  openFolds: ReadonlySet<string>; onFold: (message: string, fold: string, isOpen: boolean) => void; isTurnEnd: boolean; isTurnRunning: boolean;
   onRun: (message: string, block: number, fence: number) => Promise<void>; written: number;
 }) {
   const fold = (key: string) => ({ open: openFolds.has(key), onOpenChange: (isOpen: boolean) => onFold(message.id, key, isOpen) });
@@ -99,7 +101,7 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
     };
     return <article className="message message-reply" data-message={message.id}>
       {parts.map((part) => part.kind === "steps"
-        ? <MessageCalls key={part.at} steps={part.steps} task={task} picture={picture} onChild={onChild} fold={fold} />
+        ? <MessageCalls key={part.at} steps={part.steps} task={task} picture={picture} onChild={onChild} fold={fold} isTurnRunning={isTurnRunning} />
         : part.kind === "text" ? <Fragment key={part.at}>
           <MessageText text={part.text} onRun={run(part.at)} />
           {(part !== last || !isTurnEnd) && <div className="message-reply-actions"><MessageCopy text={part.text} /></div>}
