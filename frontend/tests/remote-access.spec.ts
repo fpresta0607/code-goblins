@@ -465,7 +465,7 @@ test("a leave the board refuses says why and starts nothing", async ({ page }) =
   await desk.getByRole("button", { name: "Leave desk" }).click();
 
   // Assert
-  await expect(desk.locator(".notice")).toHaveText(refusal);
+  await expect(desk.locator(".notice")).toHaveText(refusal + ".");
   await expect(desk.getByRole("alert")).toHaveCount(0);
   await expect(desk.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
 });
