@@ -1,4 +1,4 @@
-package fsx
+package sourceguard
 
 import (
 	"fmt"
@@ -14,8 +14,8 @@ import (
 )
 
 // rawOpens are the standard library's ways to open a file for reading or
-// appending, by import path and name, each with the function of this package
-// a fleet program uses instead.
+// appending, by import path and name, each with the function of fsx a fleet
+// program uses instead.
 var rawOpens = map[string]string{
 	"os.ReadFile":        "ReadFile",
 	"io/ioutil.ReadFile": "ReadFile",
@@ -24,12 +24,12 @@ var rawOpens = map[string]string{
 	"os.O_APPEND":        "OpenAppend",
 }
 
-// Every file a fleet program reads or appends to is opened through this
-// package, which shares it for deletion and waits out another process's
-// brief hold on it, so a new call site cannot forget to. On 2026-10-01 the
-// two pull requests merged after every read had moved here added six with
-// os.ReadFile and os.Open, and nothing failed. A raw open named outside this
-// package, called or not, is reported with where it is.
+// Every file a fleet program reads or appends to is opened through fsx,
+// which shares it for deletion and waits out another process's brief hold on
+// it, so a new call site cannot forget to. On 2026-10-01 the two pull
+// requests merged after every read had moved to fsx added six with
+// os.ReadFile and os.Open, and nothing failed. A raw open named outside fsx,
+// called or not, is reported with where it is.
 func TestEveryFleetReadGoesThroughFsx(t *testing.T) {
 	for _, violation := range fleetViolations(t, opensAround) {
 		t.Error(violation)
@@ -37,8 +37,8 @@ func TestEveryFleetReadGoesThroughFsx(t *testing.T) {
 }
 
 // fleetViolations runs check on the source of every fleet program file
-// outside this package and returns what it reports. Test files and tests/, a
-// test fixture's own program, are not fleet programs.
+// outside fsx and returns what it reports. Test files and tests/, a test
+// fixture's own program, are not fleet programs.
 func fleetViolations(t *testing.T, check func(relative string, source []byte) ([]string, error)) []string {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
@@ -137,7 +137,7 @@ func TestOpensAroundReportsEveryRawOpen(t *testing.T) {
 }
 
 // opensAround parses a fleet file's source and reports, as path:line: what,
-// each place it names a raw open instead of this package's.
+// each place it names a raw open instead of fsx's.
 func opensAround(relative string, source []byte) ([]string, error) {
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, relative, source, parser.SkipObjectResolution)

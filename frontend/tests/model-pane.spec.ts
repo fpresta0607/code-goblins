@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./site";
+import { expect, test, type Locator, type Page } from "./site";
 import { box, field, open, openGoblin, PAGE, pasted, snapshot, typed } from "./session-board";
 
 // The Overlord, 2026-10-28, on the model pane: "open model modal with effort
@@ -10,9 +10,11 @@ import { box, field, open, openGoblin, PAGE, pasted, snapshot, typed } from "./s
 // that other stuff could be a selector within the Opus 5.5 model button along
 // with effort ... have the selected model at the very top and checked ...
 // Then you can remove the button from there". One pane, opened from the model
-// button, holds the session's models, each one's efforts in a flyout off its
-// side, and its permission mode; the box keeps only +, Style, the model, the
-// microphone and Send. The supervisor is played by tests/session-board.ts.
+// button, holds the session's models and, beside them, the efforts of the one
+// he points at; the box keeps only +, Style, the model, the microphone and
+// Send, and the permission mode shows under the box (the Overlord,
+// 2026-12-02, #3180; terminal-steps-in.spec.ts). The supervisor is played by
+// tests/session-board.ts.
 
 const CATALOG = { harnesses: [{ id: "claude", name: "Claude Code", models: [
   { id: "claude-sonnet-5-5", name: "Sonnet 5.5", efforts: ["low", "medium", "high", "xhigh", "max"], default_effort: "high" },
@@ -23,16 +25,21 @@ const CATALOG = { harnesses: [{ id: "claude", name: "Claude Code", models: [
 const MANY = { harnesses: [{ ...CATALOG.harnesses[0], models: [...CATALOG.harnesses[0].models, ...["Fable 5.2", "Opus 5", "Sonnet 5", "Haiku 5", "Opus 4.8", "Sonnet 4.8", "Haiku 4.8", "Opus 4.6", "Sonnet 4.6"]
   .map((name) => ({ id: "claude-" + name.toLowerCase().replace(/[ .]/g, "-"), name, efforts: ["low", "medium", "high"], default_effort: "medium" }))] }] };
 // CODEX is Codex's catalog as session-controls.spec.ts has it: two models of
-// four efforts each. A Codex terminal names no mode, so the pane has no Mode
-// row and its list of models is shorter than a model's efforts.
+// four efforts each. A Codex terminal names no mode, and its list of models
+// is shorter than a model's efforts.
 const CODEX = { harnesses: [{ id: "codex", name: "Codex", models: [
   { id: "gpt-6-astra", name: "GPT-6-Astra", efforts: ["low", "medium", "high", "xhigh"], default_effort: "medium" },
   { id: "gpt-6.1-sol", name: "GPT-6.1-Sol", efforts: ["low", "medium", "high", "xhigh"], default_effort: "low" },
 ] }] };
+// PI is a pi catalog in which one model reasons and the other, with no
+// efforts, does not.
+const PI = { harnesses: [{ id: "pi", name: "pi", models: [
+  { id: "zai/glm-5.3", name: "GLM 5.3", efforts: ["off", "minimal", "low", "medium", "high"], default_effort: "medium" },
+  { id: "zai/glm-5.3-flash", name: "GLM 5.3 Flash", efforts: [], default_effort: "" },
+] }] };
 const USAGE = { input_tokens: 1200, output_tokens: 80, context_tokens: 2400, context_window: 100000 };
 // What the goblin's task record names, which the box reads.
 const RECORD = { model: "claude-opus-5-5", effort: "xhigh" };
-const BACK_TAB = "\x1b[Z";
 
 // idle tells the box's terminal view the harness waits at its prompt, its
 // footer naming mode.
@@ -82,7 +89,7 @@ for (const [label, width, isTouch] of [["the desktop", 1280, false], ["a phone",
   test.describe(`on ${label}`, () => {
     test.use({ viewport: { width, height: 852 }, hasTouch: isTouch, isMobile: isTouch });
 
-    test("the box's row holds only +, Connectors, Speech history, on a phone Clear message, the model and the microphone, and the model's pane holds the checked model on top, the efforts and the mode", async ({ page }) => {
+    test("the box's row holds only +, Connectors, Speech history, on a phone Clear message, the model and the microphone, and the model's pane holds the checked model on top and the efforts, and no mode", async ({ page }) => {
       // Arrange
       const { control, pane, flyout } = await setUp(page);
 
@@ -97,11 +104,9 @@ for (const [label, width, isTouch] of [["the desktop", 1280, false], ["a phone",
       await expect(models).toHaveCount(3);
       await expect(models.first()).toHaveAccessibleName("Opus 5.5");
       await expect(models.first()).toHaveAttribute("aria-checked", "true");
-      await expect(pane.getByRole("menuitemradio", { checked: true })).toHaveCount(2);
+      await expect(pane.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
       await expect(flyout.getByRole("menuitemradio", { name: "xhigh", exact: true })).toHaveAttribute("aria-checked", "true");
-      const modes = pane.getByRole("group", { name: "Mode", exact: true }).getByRole("menuitemradio");
-      await expect(modes).toHaveText(["Manual", "Accept edits", "Plan", "Auto", "Don't ask", "Bypass"]);
-      await expect(pane.getByRole("menuitemradio", { name: "Bypass", exact: true })).toHaveAttribute("aria-checked", "true");
+      await expect(box(page).locator(".engine-panes").getByText("Bypass", { exact: true }), "the mode shows under the box, not in the pane (#3180)").toHaveCount(0);
       await expect(pane).toBeInViewport({ ratio: 1 });
       await expect(flyout).toBeInViewport({ ratio: 1 });
     });
@@ -131,29 +136,31 @@ for (const [label, width, isTouch] of [["the desktop", 1280, false], ["a phone",
       await expect(field(page)).toBeFocused();
     });
 
-    test("a mode picked in the pane is set by Shift+Tab, once per mode the footer names, until it names that one", async ({ page }) => {
+    // The Overlord, 2026-12-02, on the pane open over the box: "fyi this
+    // looks terrible" (#3179). Nothing of the chat reads through it, and its
+    // models and the efforts beside them start level at its top, above the
+    // box and within its edges.
+    test("the pane hides what is behind it, and its models and efforts start level at its top, above the box and within its edges", async ({ page }) => {
       // Arrange
-      const { relay, control, pane } = await setUp(page);
+      const { control, pane, flyout } = await setUp(page, RECORD, MANY);
       if (isTouch) await control.tap();
       else await control.click();
-      const plan = pane.getByRole("menuitemradio", { name: "Plan", exact: true });
+      const haiku = pane.getByRole("menuitemradio", { name: "Haiku 5.5", exact: true });
 
-      // Act
-      if (isTouch) await plan.tap();
-      else await plan.click();
+      // Act: the efforts of a model down the list.
+      if (isTouch) await haiku.tap();
+      else await haiku.hover();
+      await expect(haiku).toHaveAttribute("aria-expanded", "true");
 
       // Assert
-      await expect(pane).toHaveCount(0);
-      await expect.poll(() => typed(relay)).toBe(BACK_TAB);
-      relay.say(idle("manual mode"));
-      await expect.poll(() => typed(relay)).toBe(BACK_TAB.repeat(2));
-      relay.say(idle("accept edits"));
-      await expect.poll(() => typed(relay)).toBe(BACK_TAB.repeat(3));
-      relay.say(idle("plan mode"));
-      if (isTouch) await control.tap();
-      else await control.click();
-      await expect(pane.getByRole("menuitemradio", { name: "Plan", exact: true })).toHaveAttribute("aria-checked", "true");
-      expect(typed(relay)).toBe(BACK_TAB.repeat(3));
+      const surface = box(page).locator(".engine-panes");
+      expect(await surface.evaluate((element) => getComputedStyle(element).backgroundColor), "an opaque fill").toMatch(/^rgb\(/);
+      const [model, effort, drawn, input] = await Promise.all([pane.locator("[data-model]").first().boundingBox(), flyout.getByRole("menuitemradio").first().boundingBox(), surface.boundingBox(), box(page).locator(".composer-input").boundingBox()]);
+      if (!model || !effort || !drawn || !input) throw new Error("the pane, its first model and effort, and the box are drawn");
+      expect(Math.abs(effort.y - model.y), "the first effort level with the first model").toBeLessThanOrEqual(1);
+      expect(drawn.y + drawn.height, "above the box's top edge").toBeLessThanOrEqual(input.y);
+      expect(drawn.x, "within the box's left edge").toBeGreaterThanOrEqual(input.x);
+      expect(drawn.x + drawn.width, "within the box's right edge").toBeLessThanOrEqual(input.x + input.width);
     });
 
     // The Overlord, 2026-11-24: "make model selector ui more conencted
@@ -177,40 +184,47 @@ for (const [label, width, isTouch] of [["the desktop", 1280, false], ["a phone",
       expect(joint, "the pane's own surface where they meet, not the chat behind it").toBe(true);
     });
 
-    test("a model's efforts move with the list as it scrolls, and show nowhere past its edge once their model has gone from it", async ({ page }) => {
+    // A list longer than the pane scrolls inside it, the newest of each
+    // family first and their older versions after them, beside efforts that
+    // keep their place, so the two stay one surface as it scrolls (#2845),
+    // and its edge fades where it goes on (#3179).
+    test("a list longer than the pane lists the newest models first and scrolls inside it beside efforts that keep their place, its edge faded where it goes on", async ({ page }) => {
       // Arrange: more models than the pane shows at once, with the running
-      // model's efforts out at the top.
+      // model's efforts out.
       const { control, pane, flyout } = await setUp(page, RECORD, MANY);
       if (isTouch) await control.tap();
       else await control.click();
       const opus = pane.getByRole("menuitemradio", { name: "Opus 5.5", exact: true });
       await expect(opus).toHaveAttribute("aria-expanded", "true");
-      const surface = await box(page).locator(".engine-panes").boundingBox();
-      const row = await opus.boundingBox();
-      if (!surface || !row) throw new Error("the pane and its model are drawn");
+      await expect(pane.locator("[data-model] .engine-choice-label")).toHaveText(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2", "Sonnet 5", "Sonnet 4.8", "Sonnet 4.6", "Opus 5", "Opus 4.8", "Opus 4.6", "Haiku 5", "Haiku 4.8"]);
+      await expect(pane, "its foot fades, as the list goes on below it").toHaveClass(/\bmore-below\b/);
+      await expect(pane).not.toHaveClass(/\bmore-above\b/);
+      expect(await pane.evaluate((list) => getComputedStyle(list).maskImage)).toContain("gradient");
+      const surface = box(page).locator(".engine-panes");
+      const [drawn, efforts, row] = await Promise.all([surface.boundingBox(), flyout.boundingBox(), opus.boundingBox()]);
+      if (!drawn || !efforts || !row) throw new Error("the pane, its efforts and its model are drawn");
 
       // Act
-      await scrollUp(page, surface, isTouch);
+      await scrollUp(page, drawn, isTouch);
 
-      // Assert: Opus 5.5 has gone above the list's top edge and its efforts
-      // with it, level with its row, and nothing of them shows above that edge.
-      await expect.poll(async () => (await opus.boundingBox())?.y ?? 0).toBeLessThan(surface.y - row.height);
-      await expect(opus).toHaveAttribute("aria-expanded", "true");
-      const [moved, out] = await Promise.all([opus.boundingBox(), flyout.boundingBox()]);
-      if (!moved || !out) throw new Error("the model and its efforts are laid out");
-      expect(Math.abs(out.y - moved.y), "level with its model's row").toBeLessThanOrEqual(1);
-      const isShownAbove = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("[role=menu][aria-label=Effort]"), [out.x + out.width / 2, surface.y - 8]);
-      expect(isShownAbove, "no effort shows above the list's top edge").toBe(false);
+      // Assert: Opus 5.5 has gone above the list's top edge, the pane and its
+      // efforts have kept their place, nothing of it shows above its top
+      // edge, and that edge fades too.
+      await expect.poll(async () => (await opus.boundingBox())?.y ?? 0).toBeLessThan(drawn.y - row.height);
+      expect(await flyout.boundingBox(), "the efforts keep their place").toEqual(efforts);
+      expect(await surface.boundingBox(), "the pane keeps its place and size").toEqual(drawn);
+      const isShownAbove = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".engine-panes"), [drawn.x + drawn.width / 2, drawn.y - 8]);
+      expect(isShownAbove, "nothing of the pane shows above its top edge").toBe(false);
+      await expect(pane, "its top fades, as the list goes on above it").toHaveClass(/\bmore-above\b/);
     });
 
-    test("a model's efforts taller than the list end at the list's foot, and the list does not move", async ({ page }) => {
+    test("a model's efforts beside a shorter list start at the pane's top as tall as the list, and the list does not move", async ({ page }) => {
       // Arrange: a Codex session running its second model, whose efforts are
       // out as the pane opens, and a terminal that names no mode.
       const { control, pane, flyout } = await setUp(page, { harness: "codex", model: "gpt-6.1-sol", effort: "low" }, CODEX, "");
       if (isTouch) await control.tap();
       else await control.click();
       await expect(flyout.getByRole("menuitemradio")).toHaveCount(4);
-      await expect(pane.getByRole("group", { name: "Mode", exact: true })).toHaveCount(0);
       const before = await places(page);
       const astra = pane.getByRole("menuitemradio", { name: "GPT-6 Astra", exact: true });
 
@@ -224,9 +238,9 @@ for (const [label, width, isTouch] of [["the desktop", 1280, false], ["a phone",
       expect(await places(page), "the models stay where they were").toEqual(before);
       const [list, out, surface] = await Promise.all([pane.boundingBox(), flyout.boundingBox(), box(page).locator(".engine-panes").boundingBox()]);
       if (!list || !out || !surface) throw new Error("the pane, its list and its efforts are drawn");
-      expect(out.height, "four efforts stand taller than two models").toBeGreaterThan(list.height);
+      expect(Math.abs(out.y - list.y), "the efforts start at the list's top").toBeLessThanOrEqual(1);
+      expect(Math.abs(out.height - list.height), "the efforts and the list are as tall as each other").toBeLessThanOrEqual(1);
       expect(Math.abs(surface.y + surface.height - (list.y + list.height)), "the list's foot is the pane's foot").toBeLessThanOrEqual(1);
-      expect(Math.abs(out.y + out.height - (list.y + list.height)), "the efforts end at the list's foot").toBeLessThanOrEqual(1);
       expect(list.x - (out.x + out.width), "no gap between the efforts and the models").toBeLessThanOrEqual(1);
       const joint = await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest(".engine-panes"), [(out.x + out.width + list.x) / 2, list.y + list.height - 12]);
       expect(joint, "the pane's own surface where they meet, not the chat behind it").toBe(true);
@@ -281,7 +295,7 @@ test("the pane opens with its models and efforts within 200 ms of the click, rea
   expect(reads, "no read of the catalog after the click").toHaveLength(1);
 });
 
-test("a hovered model brings its efforts out beside it, and the list of models does not move", async ({ page }) => {
+test("a hovered model brings its efforts out beside the list, from the pane's top, and the list of models does not move", async ({ page }) => {
   // Arrange
   const { control, pane, flyout } = await setUp(page);
   await control.click();
@@ -292,16 +306,75 @@ test("a hovered model brings its efforts out beside it, and the list of models d
   // Act
   await haiku.hover();
 
-  // Assert: Haiku's three efforts, on the pane's side, level with its row.
+  // Assert: Haiku's three efforts, on the pane's side, from its top, with
+  // nothing empty above them (#3179).
   await expect(haiku).toHaveAttribute("aria-expanded", "true");
   await expect(flyout.getByRole("menuitemradio")).toHaveText(["low", "medium", "high"]);
-  const [row, out, list] = await Promise.all([haiku.boundingBox(), flyout.boundingBox(), pane.boundingBox()]);
-  expect(row && out && list, "all three drawn").toBeTruthy();
-  if (!row || !out || !list) return;
+  const [out, list] = await Promise.all([flyout.boundingBox(), pane.boundingBox()]);
+  expect(out && list, "both drawn").toBeTruthy();
+  if (!out || !list) return;
   expect(out.x + out.width, "beside the pane, not over it").toBeLessThanOrEqual(list.x);
-  expect(out.y, "level with the model's row").toBeLessThanOrEqual(row.y + row.height);
-  expect(out.y + out.height).toBeGreaterThanOrEqual(row.y);
+  expect(Math.abs(out.y - list.y), "from the pane's top").toBeLessThanOrEqual(1);
   expect(await places(page)).toEqual(before);
+});
+
+// A model with no efforts leaves the efforts' column empty under its title,
+// so the pane keeps its height and the models do not move under the pointer
+// (#3179).
+test("a model with no efforts, pointed at, leaves the pane its size and the models their place, under the efforts' title", async ({ page }) => {
+  // Arrange: a pi session running the model that reasons, whose efforts are
+  // out as the pane opens.
+  const { control, pane, flyout } = await setUp(page, { harness: "pi", model: "zai/glm-5.3", effort: "medium" }, PI, "");
+  await control.click();
+  await expect(flyout.getByRole("menuitemradio")).toHaveCount(5);
+  const surface = box(page).locator(".engine-panes");
+  const [drawn, before] = await Promise.all([surface.boundingBox(), places(page)]);
+  if (!drawn) throw new Error("the pane is drawn");
+  const flash = pane.getByRole("menuitemradio", { name: "GLM 5.3 Flash", exact: true });
+
+  // Act
+  await flash.hover();
+
+  // Assert
+  await expect(flyout, "no efforts out").toHaveCount(0);
+  await expect(box(page).locator(".engine-flyout .engine-pane-title")).toHaveText("Effort");
+  expect(await surface.boundingBox(), "the pane keeps its size and place").toEqual(drawn);
+  expect(await places(page), "the models stay under the pointer").toEqual(before);
+});
+
+// What is chosen, the model and its effort, wears its check alone, and the
+// row the pointer or the keyboard is on wears the lit patch (#3179).
+test("the chosen model and effort wear their check alone, and the row the pointer or the keyboard is on wears the lit patch", async ({ page }) => {
+  // Arrange
+  const { control, pane, flyout } = await setUp(page);
+  await control.click();
+  const marks = (row: Locator) => row.evaluate((choice) => {
+    const look = getComputedStyle(choice);
+    return { isChecked: !!choice.querySelector("svg, .icon"), isLit: look.backgroundImage !== "none" || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.boxShadow !== "none" };
+  });
+  const opus = pane.getByRole("menuitemradio", { name: "Opus 5.5", exact: true });
+  const sonnet = pane.getByRole("menuitemradio", { name: "Sonnet 5.5", exact: true });
+  const haiku = pane.getByRole("menuitemradio", { name: "Haiku 5.5", exact: true });
+  const xhigh = flyout.getByRole("menuitemradio", { name: "xhigh", exact: true });
+  const high = flyout.getByRole("menuitemradio", { name: "high", exact: true });
+  await expect(opus).toBeFocused();
+
+  // Act and Assert: an effort pointed at beside the chosen one.
+  await high.hover();
+  await expect.poll(() => marks(xhigh), "the chosen effort").toEqual({ isChecked: true, isLit: false });
+  await expect.poll(() => marks(high), "the effort pointed at").toEqual({ isChecked: false, isLit: true });
+
+  // A model pointed at beside the chosen one.
+  await haiku.hover();
+  await expect(haiku).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => marks(opus), "the chosen model").toEqual({ isChecked: true, isLit: false });
+  await expect.poll(() => marks(haiku), "the model pointed at").toEqual({ isChecked: false, isLit: true });
+
+  // The model the keyboard is on.
+  await page.keyboard.press("ArrowDown");
+  await expect(sonnet).toBeFocused();
+  await expect.poll(() => marks(sonnet), "the model the keyboard is on").toEqual({ isChecked: false, isLit: true });
+  await expect.poll(() => marks(opus), "the chosen model").toEqual({ isChecked: true, isLit: false });
 });
 
 test("the keyboard reaches a model's efforts with the right arrow and comes back with the left", async ({ page }) => {
@@ -343,24 +416,11 @@ test("each effort wears in the pane the colour it wears on the model button once
   }
 });
 
-test("each mode wears a colour of its own and no icon", async ({ page }) => {
-  // Arrange
-  const { control, pane } = await setUp(page);
-  await control.click();
-  const modes = pane.getByRole("group", { name: "Mode", exact: true }).getByRole("menuitemradio");
-
-  // Act
-  const looks = await modes.evaluateAll((choices) => choices.map((choice) => ({ color: getComputedStyle(choice).color, hasIcon: !!choice.querySelector("svg, .icon") })));
-
-  // Assert
-  expect(looks).toHaveLength(6);
-  expect(new Set(looks.map((each) => each.color)).size).toBe(6);
-  expect(looks.filter((each) => each.hasIcon)).toEqual([]);
-});
-
+// A mode the terminal names colours the box's edge instead (#3180;
+// terminal-steps-in.spec.ts), so this session's terminal names none.
 test("the box's edge is the model pane's edge, while he writes in it and while he does not", async ({ page }) => {
   // Arrange
-  const { control, pane } = await setUp(page);
+  const { control, pane } = await setUp(page, RECORD, CATALOG, "");
   const edge = (selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).borderTopColor);
   await control.click();
   await expect(pane).toBeVisible();

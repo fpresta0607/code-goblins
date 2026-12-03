@@ -253,7 +253,7 @@ func TestTheJanitorPassStopsALocalServicesStackNoLiveTaskHolds(t *testing.T) {
 	}
 	runner := &dockerRunner{}
 
-	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: runner}, JanitorEvery: time.Hour}, reap.Inventory{})
+	runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: runner}, JanitorEvery: time.Hour}, reap.Inventory{})
 
 	if !slices.Contains(runner.calls, "docker compose --file docker-compose.dev.yml down") {
 		t.Errorf("docker calls = %q, want the stack taken down", runner.calls)
@@ -298,7 +298,7 @@ func TestTheJanitorPassMeasuresTheGatesHomeOnBothDrives(t *testing.T) {
 			t.Setenv("NM_HOME", gate)
 
 			// Act
-			runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
+			runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
 
 			// Assert
 			swept, err := janitor.ReadRecord(h.State)
@@ -346,7 +346,7 @@ func TestTheJanitorPassSweepsTheGatesTmpAndAnEarlierMovesCopy(t *testing.T) {
 	inventory := reap.Inventory{Processes: []reap.Process{{PID: os.Getpid(), CommandLine: `"` + self + `" -test.run=TheJanitorPass`}}}
 
 	// Act
-	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, inventory)
+	runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, inventory)
 
 	// Assert
 	swept, err := janitor.ReadRecord(h.State)
@@ -418,7 +418,7 @@ func TestTheJanitorPassSweepsTheHarnessesConversationsOfTheFleet(t *testing.T) {
 	}
 
 	// Act
-	runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
+	runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
 
 	// Assert
 	swept, err := janitor.ReadRecord(h.State)
@@ -493,7 +493,7 @@ func TestTheJanitorPassRunsAtOnceWhenFreeDiskFallsUnderTheCleanMark(t *testing.T
 			t.Setenv("NM_HOME", filepath.Join(root, "no-gate"))
 
 			// Act
-			tidyHome(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
+			tidyHome(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
 			janitorRunning.Lock()
 			janitorRunning.Unlock()
 
@@ -552,7 +552,7 @@ func TestTheJanitorPassUnderTheCleanMarkTakesAFinishedTasksScratch(t *testing.T)
 			inventory := reap.Inventory{Processes: []reap.Process{{PID: os.Getpid(), CommandLine: `"` + self + `" -test.run=TheJanitorPass`}}}
 
 			// Act
-			runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, inventory)
+			runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, inventory)
 
 			// Assert
 			_, err = os.Stat(scratch)
@@ -610,7 +610,7 @@ func TestTheJanitorPassCountsTheGatesCompletedRunsPastItsRetention(t *testing.T)
 			t.Setenv("NM_HOME", gate)
 
 			// Act
-			runJanitor(Config{Home: h, Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
+			runJanitor(Config{Home: installed(t, h), Reap: &reap.Service{Commands: &dockerRunner{}}, JanitorEvery: time.Hour}, reap.Inventory{})
 
 			// Assert
 			swept, err := janitor.ReadRecord(h.State)
@@ -632,4 +632,16 @@ func TestTheJanitorPassCountsTheGatesCompletedRunsPastItsRetention(t *testing.T)
 			}
 		})
 	}
+}
+
+// installed marks h an installed home, as the fleet's is: only an installed
+// home reading its own state sweeps (#3237).
+func installed(t *testing.T, h home.Home) home.Home {
+	t.Helper()
+	for _, file := range []string{"AGENTS.md", home.InstalledMarker} {
+		if err := os.WriteFile(filepath.Join(h.Root, file), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return h
 }

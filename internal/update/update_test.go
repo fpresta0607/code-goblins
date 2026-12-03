@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -209,6 +210,34 @@ func TestAHeldBuildCannotChangeButStillRuns(t *testing.T) {
 	}
 	if output, err := exec.Command(build).CombinedOutput(); err != nil {
 		t.Fatalf("a held build did not run: %v\n%s", err, output)
+	}
+}
+
+// HashFile is the SHA-256 of a file's bytes in lowercase hex, checked against
+// the digests FIPS 180-2 and NIST's examples publish.
+func TestHashFileIsTheFilesSHA256InLowercaseHex(t *testing.T) {
+	for _, test := range []struct {
+		content string
+		want    string
+	}{
+		{"", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+		{"abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+	} {
+		t.Run(strconv.Quote(test.content), func(t *testing.T) {
+			// Arrange
+			path := filepath.Join(t.TempDir(), "file")
+			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			got, err := HashFile(path)
+
+			// Assert
+			if err != nil || got != test.want {
+				t.Errorf("HashFile of %q = %q, %v; want %q", test.content, got, err, test.want)
+			}
+		})
 	}
 }
 

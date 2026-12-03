@@ -24,7 +24,7 @@ func installedFixture(t *testing.T, env map[string]string, contract, policy fs.F
 	f := newFixture(t, adopterSettings, env)
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(f.root))
 	f.service.Contract, f.service.Policy = contract, policy
-	f.service.Binary = filepath.Join(t.TempDir(), "goblins.exe")
+	f.service.Binary = filepath.Join(t.TempDir(), home.Program)
 	writeFile(t, f.service.Binary, "build 1")
 	return f
 }
@@ -65,7 +65,7 @@ func primary(root string) bool {
 
 func TestInstallAndUpdateShareSmartRoutingAcrossHarnesses(t *testing.T) {
 	// Arrange
-	f := installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+	f := installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 	skills, err := fs.Sub(codegoblins.Skills, ".agents/skills")
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestInstallAndUpdateShareSmartRoutingAcrossHarnesses(t *testing.T) {
 }
 
 func TestInstallOutsideACheckoutSetsUpAPrimaryHomeFromTheBinary(t *testing.T) {
-	f := installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+	f := installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 	f.install()
 
 	if !primary(f.root) {
@@ -149,7 +149,7 @@ func TestInstallOutsideACheckoutSetsUpAPrimaryHomeFromTheBinary(t *testing.T) {
 			t.Errorf("the home has no %s folder: %v", folder, err)
 		}
 	}
-	for _, name := range []string{"goblins.exe"} {
+	for _, name := range []string{home.Program} {
 		if got := readFile(t, filepath.Join(f.bin, name)); got != "build 1" {
 			t.Errorf("bin\\%s = %q, want the running binary", name, got)
 		}
@@ -166,7 +166,7 @@ func TestInstallOutsideACheckoutSetsUpAPrimaryHomeFromTheBinary(t *testing.T) {
 	if got := f.env.values["GOBLINS_HOME"]; got != f.root {
 		t.Errorf("GOBLINS_HOME = %q, want the home %q", got, f.root)
 	}
-	if got := f.env.values["Path"]; got != `C:\Windows;`+f.bin {
+	if got := f.env.values["Path"]; got != systemDirs+pathSeparator+f.bin {
 		t.Errorf("PATH = %q, want the home's bin appended", got)
 	}
 	for _, command := range hookCommands(t, f.user) {
@@ -274,7 +274,7 @@ func TestReinstallUpdatesTheContractAndTheSkillsAndKeepsTunedPolicy(t *testing.T
 		filepath.Join(f.profile, ".claude", "skills", "stow", "SKILL.md"): "skill 2",
 		filepath.Join(f.root, "config", "pipeline.json"):                  "tuned",
 		filepath.Join(f.root, "data", "routing.json"):                     "lanes 2",
-		filepath.Join(f.bin, "goblins.exe"):                               "build 2",
+		filepath.Join(f.bin, home.Program):                                "build 2",
 	} {
 		if got := readFile(t, path); got != want {
 			t.Errorf("%s = %q, want %q", path, got, want)
@@ -352,7 +352,7 @@ func TestInstallRefusesWhileAnotherHomeIsInUse(t *testing.T) {
 			// Arrange
 			inUse := t.TempDir()
 			test.arrange(t, inUse)
-			f := newFixture(t, adopterSettings, map[string]string{"GOBLINS_HOME": inUse, "Path": `C:\Windows;` + inUse})
+			f := newFixture(t, adopterSettings, map[string]string{"GOBLINS_HOME": inUse, "Path": systemDirs + pathSeparator + inUse})
 
 			// Act
 			var out strings.Builder
@@ -368,7 +368,7 @@ func TestInstallRefusesWhileAnotherHomeIsInUse(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), inUse) || !strings.Contains(err.Error(), "goblins home move") || !strings.Contains(err.Error(), "goblins uninstall") {
 				t.Fatalf("Install = %v, want a refusal naming the home in use, goblins home move and goblins uninstall\n%s", err, out.String())
 			}
-			if len(f.env.setCalls) != 0 || f.env.values["GOBLINS_HOME"] != inUse || f.env.values["Path"] != `C:\Windows;`+inUse {
+			if len(f.env.setCalls) != 0 || f.env.values["GOBLINS_HOME"] != inUse || f.env.values["Path"] != systemDirs+pathSeparator+inUse {
 				t.Errorf("the refused install changed the environment: %v", f.env.setCalls)
 			}
 			if got := readFile(t, f.user); got != adopterSettings {
@@ -382,7 +382,7 @@ func TestInstallRefusesWhileAnotherHomeIsInUse(t *testing.T) {
 // a home in use: an install into another folder must refuse rather than move
 // GOBLINS_HOME away from it.
 func TestAFreshInstallIsAHomeInUse(t *testing.T) {
-	first := installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+	first := installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 	first.install()
 	f := installedFixture(t, map[string]string{"GOBLINS_HOME": first.root}, codegoblins.Contract, codegoblins.Policy)
 
@@ -405,11 +405,11 @@ func TestAFreshInstallIsAHomeInUse(t *testing.T) {
 // and through the PATH they started with.
 func TestReinstallMovesAnOlderInstallsRootBinariesIntoBin(t *testing.T) {
 	// Arrange
-	f := installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+	f := installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 	makePrimaryHome(t, f.root)
 	f.env.values["GOBLINS_HOME"] = f.root
-	f.env.values["Path"] = `C:\Windows;` + f.root
-	older := []string{"goblins.exe", "goblins-window.exe", "goblins-window.png", "goblins.exe.1790989608292912900.update-old", "goblins.exe.abc.old", "goblins.exe.held-66714dea"}
+	f.env.values["Path"] = systemDirs + pathSeparator + f.root
+	older := []string{home.Program, "goblins-window.exe", "goblins-window.png", home.Program + ".1790989608292912900.update-old", home.Program + ".abc.old", home.Program + ".held-66714dea"}
 	for _, name := range older {
 		writeFile(t, filepath.Join(f.root, name), "older build")
 	}
@@ -428,29 +428,29 @@ func TestReinstallMovesAnOlderInstallsRootBinariesIntoBin(t *testing.T) {
 			t.Errorf("%s at the home's root = %q (%v), want it kept as this build:\n%s", name, got, err, output)
 		}
 	}
-	if got := readFile(t, filepath.Join(f.bin, "goblins.exe")); got != "build 1" {
-		t.Errorf("bin\\goblins.exe = %q, want this build", got)
+	if got := readFile(t, filepath.Join(f.bin, home.Program)); got != "build 1" {
+		t.Errorf("bin\\%s = %q, want this build", home.Program, got)
 	}
 	for _, name := range []string{"goblins-window.exe", "goblins-window.png"} {
 		if got, err := os.ReadFile(filepath.Join(f.bin, name)); err != nil || string(got) != "older build" {
 			t.Errorf("bin\\%s = %q (%v), want the home's own kept:\n%s", name, got, err, output)
 		}
 	}
-	if got := f.env.values["Path"]; got != `C:\Windows;`+f.bin {
+	if got := f.env.values["Path"]; got != systemDirs+pathSeparator+f.bin {
 		t.Errorf("PATH = %q, want the root swapped for bin:\n%s", got, output)
 	}
 }
 
 func TestInstallOutsideACheckoutThatFailsPartwayLeavesNoPrimaryHome(t *testing.T) {
 	f := installedFixture(t, nil, codegoblins.Contract, codegoblins.Policy)
-	if err := os.MkdirAll(filepath.Join(f.bin, "goblins.exe"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(f.bin, home.Program), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	var out strings.Builder
 	err := f.service.Install(&out)
 
-	if err == nil || !strings.Contains(err.Error(), "replace "+filepath.Join(f.bin, "goblins.exe")) {
+	if err == nil || !strings.Contains(err.Error(), "replace "+filepath.Join(f.bin, home.Program)) {
 		t.Fatalf("Install = %v, want the copy's failure\n%s", err, out.String())
 	}
 	if primary(f.root) {
@@ -468,7 +468,7 @@ func TestUpdateOutsideACheckoutThatCannotWriteTheNewBuildKeepsTheOldOne(t *testi
 	f := installedFixture(t, nil, codegoblins.Contract, codegoblins.Policy)
 	f.install()
 	writeFile(t, f.service.Binary, "build 2")
-	goblins := filepath.Join(f.bin, "goblins.exe")
+	goblins := filepath.Join(f.bin, home.Program)
 	original := atomicWriteFile
 	t.Cleanup(func() { atomicWriteFile = original })
 	atomicWriteFile = func(path string, data []byte) error {
@@ -485,7 +485,7 @@ func TestUpdateOutsideACheckoutThatCannotWriteTheNewBuildKeepsTheOldOne(t *testi
 		t.Fatalf("Install = %v, want the write's failure\n%s", err, out.String())
 	}
 	if got := readFile(t, goblins); got != "build 1" {
-		t.Errorf("goblins.exe = %q, want the old build back", got)
+		t.Errorf("%s = %q, want the old build back", home.Program, got)
 	}
 	if aside, _ := filepath.Glob(filepath.Join(f.bin, "*.old")); len(aside) != 0 {
 		t.Errorf("copies left aside: %v", aside)
@@ -493,7 +493,7 @@ func TestUpdateOutsideACheckoutThatCannotWriteTheNewBuildKeepsTheOldOne(t *testi
 }
 
 func TestUninstallOutsideACheckoutUnwiresTheHomeAndKeepsIt(t *testing.T) {
-	f := installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+	f := installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 	f.install()
 	writeFile(t, filepath.Join(f.root, "state", "wake.log"), "fleet state")
 
@@ -502,7 +502,7 @@ func TestUninstallOutsideACheckoutUnwiresTheHomeAndKeepsIt(t *testing.T) {
 	if _, set := f.env.values["GOBLINS_HOME"]; set {
 		t.Error("GOBLINS_HOME survived the uninstall")
 	}
-	if got := f.env.values["Path"]; got != `C:\Windows` {
+	if got := f.env.values["Path"]; got != systemDirs {
 		t.Errorf("PATH = %q, want the home removed", got)
 	}
 	for _, command := range hookCommands(t, f.user) {
@@ -595,7 +595,7 @@ func TestCarryWindowBringsTheWindowBesideTheBuildIntoTheHome(t *testing.T) {
 			var out strings.Builder
 
 			// Act
-			err := CarryWindow(filepath.Join(root, "bin"), filepath.Join(release, "goblins.exe"), &out)
+			err := CarryWindow(filepath.Join(root, "bin"), filepath.Join(release, home.Program), &out)
 
 			// Assert
 			if err != nil {
@@ -620,7 +620,7 @@ func TestCarryWindowReportsAWindowItCannotReplace(t *testing.T) {
 	writeFile(t, filepath.Join(release, "goblins-window.exe"), "window 2")
 
 	// Act
-	err := CarryWindow(filepath.Join(root, "bin"), filepath.Join(release, "goblins.exe"), io.Discard)
+	err := CarryWindow(filepath.Join(root, "bin"), filepath.Join(release, home.Program), io.Discard)
 
 	// Assert
 	if err == nil {

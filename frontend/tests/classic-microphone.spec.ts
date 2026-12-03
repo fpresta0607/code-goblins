@@ -139,5 +139,5 @@ test("a classic terminal whose microphone question was closed unanswered says to
 
   // Assert
   expect(await page.evaluate(async () => (await navigator.permissions.query({ name: "microphone" as PermissionName })).state)).toBe("prompt");
-  await expect(page.locator(".terminal-float")).toHaveText("The browser's question about the microphone closed before it was answered. Hold Ctrl+Shift+Space again and choose Allow when it asks.");
+  await expect(page.locator(".terminal-float")).toHaveText("The browser's question about the microphone closed before it was answered.\n1. Hold Ctrl+Shift+Space again.\n2. Choose Allow when the browser asks.");
 });

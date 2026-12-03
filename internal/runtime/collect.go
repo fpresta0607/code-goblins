@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/fpresta0607/code-goblins/internal/disk"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/janitor"
@@ -32,7 +33,7 @@ type (
 	// SystemSource reads listening sockets and the machine's headroom.
 	SystemSource interface {
 		Listeners(ctx context.Context) ([]Listener, error)
-		Machine(ctx context.Context, disk string) (Machine, error)
+		Machine(ctx context.Context) (Machine, error)
 	}
 )
 
@@ -118,7 +119,7 @@ func (c Collector) Collect(ctx context.Context) (Inventory, error) {
 		} else {
 			inv.Listeners = listeners
 		}
-		machine, err := c.System.Machine(ctx, diskVolume(c.Home.Root))
+		machine, err := c.System.Machine(ctx)
 		if err != nil {
 			inv.Notes = append(inv.Notes, "HEADROOM UNREADABLE: "+err.Error()+" - do not treat the absence of a warning below as room to dispatch")
 		} else {
@@ -128,6 +129,15 @@ func (c Collector) Collect(ctx context.Context) (Inventory, error) {
 			machine.DockerBuildCache = inv.Machine.DockerBuildCache
 			machine.DockerReclaimable = inv.Machine.DockerReclaimable
 			inv.Machine = machine
+		}
+		// The drive a start reads, so this Dispatch line agrees with it.
+		if reading, err := disk.ReadLeast(c.Home.Root, c.Home.DevDrive); err != nil {
+			inv.Machine.DiskUnread = err.Error()
+			inv.Notes = append(inv.Notes, "DISK UNREADABLE: "+err.Error()+" - a start reads the less free of the home's drive and its Dev Drive, so nothing starts until both can be read")
+		} else {
+			inv.Machine.DiskName = reading.Drive
+			inv.Machine.DiskFree = int64(reading.Free)
+			inv.Machine.DiskTotal = int64(reading.Total)
 		}
 		if settings, err := fleetconfig.Read(c.Home.Root); err != nil {
 			inv.Machine.DiskFloorUnread = err.Error()
@@ -299,15 +309,4 @@ func (c Collector) markPresent(inv *Inventory) {
 	for _, listener := range inv.Listeners {
 		check(listener.WorkDir)
 	}
-}
-
-// diskVolume is the drive the headroom reading accounts for: the one the CEO
-// home is on. The value is interpolated into a PowerShell filter string, so
-// anything that is not a bare drive letter is refused rather than escaped.
-func diskVolume(root string) string {
-	volume := strings.ToUpper(filepath.VolumeName(root))
-	if len(volume) == 2 && volume[0] >= 'A' && volume[0] <= 'Z' && volume[1] == ':' {
-		return volume
-	}
-	return "C:"
 }
