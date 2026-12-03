@@ -27,7 +27,7 @@ The key goes only in the request's authorization header and is never recorded or
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
-A `kind` item's input is a brief, and a `triage` item's is the case `triage` reads as JSON: `repository`, `number`, `title`, `body`, `merged_pull_requests` with each one's `number`, `title`, `merged_at`, `body` and `files`, and `similar_issues` with each one's `number`, `title` and `state`.
+A `kind` item's input is a brief, and a `triage` item's is a string holding the case `triage` reads as JSON: `repository`, `number`, `title`, `body`, `merged_pull_requests` with each one's `number`, `title`, `merged_at`, `body` and `files`, and `similar_issues` with each one's `number`, `title` and `state`.
 An input that is no case, such as one without its repository, number or title or with a key a case does not hold, is refused before any call.
 Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet in the question's present words, so a run stopped at the budget continues where it stopped, and an item that failed, or a question reworded since, is asked again.
 A reused answer is judged again against this run's floor.
