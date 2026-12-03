@@ -120,11 +120,9 @@ It is not a tool for ordinary parallelism; the main fleet handles that.
 
 Load `ceo-delivery` at task intake and scout completion, when starting or supervising validation, deciding a gate finding, preparing a push or pull request, assessing CI, landing work or considering cleanup.
 Read the [complete delivery contract](docs/contract/delivery.md), or `goblins help contract delivery`, before the dependent action.
-Once its run's review repair cycles are spent, a goblin may accept that run's open review findings itself with `goblins pipeline respond <its task> --action approve --accept <ids>`, naming every open one, and the CEO is told of each such accept; the Test step, `--reason` and every other step stay the CEO's.
-It accepts as they stand only findings that are not correctness, security or regression defects: a real defect among them goes in one follow-up commit on the same pull request after its first CI, named in the done report.
-From its review's second round, while cycles remain, the goblin may also accept findings that are no defects with `--accept-reason <why>`, and the CEO is told of it the same way.
-A defect then still needs the CEO: a finding at a severity other than info or warning, one raised in a correctness, security or regression category, or one with the failing input of a concrete failure.
-From pipeline policy version 7 the gate repairs no Test, Lint or CI failure: the goblin that owns the branch commits one correction of exactly the findings `goblins pipeline run` hands back and submits it itself with `goblins pipeline validate-authored <its task> --run <run> --findings <ids>`, or for CI with `goblins pipeline handback`, and any wider correction stays the CEO's admission.
+A direct-PR worker ships by the simple rule: it merges the default branch, runs by name the tests its change touches, each edited test 3 times and each new one seen failing without the change, audits its diff for bugs and fixes what it finds, folds stale docs into the same commit, then pushes and opens the pull request itself, and GitHub's checks judge it once, with no gate run and no waiting in line; a local-only worker runs `goblins verify` in place of GitHub's checks.
+The hard rules stay: tests that were there before the change are kept, never `--yes`, a red check is a stop, and merging follows prime directive 3.
+A gate run, and which of its findings a worker may accept, follow the delivery contract.
 
 ## Supervision
 

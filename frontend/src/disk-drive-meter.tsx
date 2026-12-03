@@ -24,9 +24,11 @@ export const DiskDriveMeter = memo(function DiskDriveMeter({ drive, isDevDrive, 
   return <div className="disk-drive">
     <div className="memory-line"><span>{label}</span><strong>{freeGigabytes(free)} GB</strong></div>
     <div className="memory-bar" data-tip={diskMarks(reading)}>
-      <span className={"memory-fill " + state.tone} style={{ width: `${scale.fill}%` }} />
-      <span className="memory-mark floor" style={{ left: `${scale.wake}%` }} />
-      <span className="memory-mark" style={{ left: `${scale.floor}%` }} />
+      {scale && <>
+        <span className={"memory-fill " + state.tone} style={{ width: `${scale.fill}%` }} />
+        <span className="memory-mark floor" style={{ left: `${scale.wake}%` }} />
+        <span className="memory-mark" style={{ left: `${scale.floor}%` }} />
+      </>}
     </div>
     <p className="sr-only">{state.text} {diskMarks(reading)}</p>
   </div>;

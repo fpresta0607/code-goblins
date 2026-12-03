@@ -44,7 +44,8 @@ const wakeLockName = ".wake-queue.lock"
 // appends when free disk falls under the mark the CEO is woken at, the
 // `allowance` kind it appends when a subscription window nears its end or
 // renews after it was used up, the `shared` kind it appends when goblins wait on a
-// shared service that is down and once it is usable again, and no others.
+// shared service that is down and once it is usable again, the `job` kind a
+// CEO job appends when it ends (package ceojob), and no others.
 var kinds = map[string]bool{
 	"signal":    true,
 	"stale":     true,
@@ -60,6 +61,7 @@ var kinds = map[string]bool{
 	"idle":      true,
 	"allowance": true,
 	"shared":    true,
+	"job":       true,
 }
 
 // Record is one durable wake. Seq starts at 1 and is never reused; the ack
@@ -871,8 +873,15 @@ func renderDecision(w io.Writer, rec Record, verb, question string, options []st
 	}
 	if rec.Answered != "" {
 		who := "the Overlord answered on the board"
-		if rec.AnsweredBy == AnsweredByCEO {
+		switch rec.AnsweredBy {
+		case AnsweredByCEO:
 			who = "the CEO answered with goblins answer"
+		case AnsweredByDefault:
+			_, err := fmt.Fprintf(w, "       answered: taken by default, its own recommendation once it waited for you: %s; the goblin has it, so ack it normally, or change it with `goblins answer notify-%s-%d --option \"<another choice>\"`\n", terminalText(rec.Answered), terminalText(rec.Key), rec.Seq)
+			return err
+		case AnsweredByRuling:
+			_, err := fmt.Fprintf(w, "       answered: taken by the ruling its question names: %s; the goblin has it, so ack it normally, or change it with `goblins answer notify-%s-%d --option \"<another choice>\"`\n", terminalText(rec.Answered), terminalText(rec.Key), rec.Seq)
+			return err
 		}
 		_, err := fmt.Fprintf(w, "       answered: %s: %s; the goblin has it, so ack it normally\n", who, terminalText(rec.Answered))
 		return err

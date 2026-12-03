@@ -61,6 +61,7 @@ import { AfkOnDialog } from "./afk-on-dialog";
 import { LinkFallback } from "./link-fallback";
 import { useAfkToggle } from "./useAfkToggle";
 import { useBoardAddress } from "./use-board-address";
+import { LoadingLine } from "./loading-line";
 import goblinApp from "/assets/goblin-app.png";
 
 // The terminals load xterm, so the deck arrives the first time one is shown.
@@ -320,16 +321,21 @@ export function App() {
     return () => window.removeEventListener(CHAT_STYLE_CHANGED, follow);
   }, []);
   const shouldKeepComposer = needsQueue || isBoxWorking;
+  // Classic keeps its box under the terminal while the box has work of its
+  // own, or while a hold is on, so his words queue through the board until it
+  // lets go (#3202).
+  const shouldClassicKeepBox = isBoxWorking || !!live?.held;
   const keyboardTo = (key: string, isOnHome = isHome) => {
     // The keyboard goes to whatever that session will actually show: the box
     // the panel draws for it, or its terminal. Classic draws the terminal
     // alone in the conversation's place, so a switch there reaches the
-    // terminal unless the goblin takes messages and has none.
+    // terminal unless the goblin takes messages and has none, or a hold or
+    // work of the box's own keeps the box under it.
     const target = key === CEO_KEY ? undefined : snapshot?.tasks.find((each) => each.id === key);
     const hasMessages = !!snapshot && !!messagesQuery(snapshot, target);
     const takes = !!target && takesMessages(target);
     const isClassicHere = styleOf(key, isOnHome) === "classic" && !takes;
-    const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? isBoxWorking : shouldKeepComposer);
+    const showsBox = hasMessages && !isClassicHere || takes && !isClassicHere || (isClassicHere || !hasMessages) && key === terminalKey && (isClassicHere ? shouldClassicKeepBox : shouldKeepComposer);
     if (showsBox) setBoxFocus((prior) => prior + 1);
     else setSwitchFocus((prior) => prior + 1);
   };
@@ -438,12 +444,14 @@ export function App() {
   // Overlord, 2026-11-04), so a change of style carries the session, its
   // history, an unsent draft and the place he read.
   // Classic draws the terminal alone, as the board drew it before Modern
-  // Chat: no box under it, held, busy or reconnecting, with Modern one press
-  // away in the panel's row (the Overlord, 2026-10-28: "I shouldn't have to
-  // add these extra controls to the terminal. The terminal was working great
+  // Chat: no box under it, busy or reconnecting, with Modern one press away
+  // in the panel's row (the Overlord, 2026-10-28: "I shouldn't have to add
+  // these extra controls to the terminal. The terminal was working great
   // before"). A box with work of its own when he chooses Classic, a recording,
   // an upload, a Send landing or a failed Send to retry, stays until that work
-  // ends.
+  // ends. A hold keeps the box too, since a gate hold delays delivery only,
+  // never composing or queueing, in Classic as in Modern (the Overlord,
+  // 2026-10-24, #3202): the terminal's own keys stay held.
   const takesTyping = !!task && takesMessages(task);
   const hasTerminalInPlace = !!terminalKey && !takesTyping;
   const classicInPlace = styleOf(terminalKey) === "classic" && hasTerminalInPlace;
@@ -473,7 +481,7 @@ export function App() {
   // The deck owns the box for a paused goblin without a conversation, and for
   // a CEO with no terminal, which a message starts.
   const deckOwnsBox = !messagesSource && (ceoShown ? !!snapshot && ceoView(snapshot).kind === "empty" : !!task && takesMessages(task));
-  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? isBoxWorking : shouldKeepComposer);
+  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? shouldClassicKeepBox : shouldKeepComposer);
   const boxOnScreen = messagesShown || queuedBox;
   if (boxOnScreen && composerTerminal !== terminalKey) setComposerTerminal(terminalKey);
   const composerDock = queuedBox || !messagesSource ? classicDock : messageDock;
@@ -583,7 +591,8 @@ export function App() {
   // The chat style is chosen from the session's picture in the panel's
   // header (#1987) while the Chat view shows a conversation both styles can
   // draw: Modern hands the keyboard to the box, and Terminal to the terminal,
-  // or to the box while work of its own keeps it under the terminal. A goblin
+  // or to the box while a hold or work of its own keeps it under the
+  // terminal. A goblin
   // that takes messages draws no terminal in their place, so while its
   // conversation shows it has no Terminal to offer.
   const shownStyle: ChatStyle = terminalShown ? "classic" : "modern";
@@ -591,7 +600,7 @@ export function App() {
     shown: shownStyle,
     onChoose: (style: ChatStyle) => {
       chooseStyle(style);
-      if (style === "modern" || isBoxWorking) setBoxFocus((prior) => prior + 1);
+      if (style === "modern" || shouldClassicKeepBox) setBoxFocus((prior) => prior + 1);
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;
@@ -650,7 +659,10 @@ export function App() {
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
-        {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
+        {/* The CEO opens from its bar on the Board and its card on the
+            canvas, its one way to open there, so the top bar opens only
+            the details of what is selected (#3207). */}
+        {!paneOpen && !compact && !!selected && <button onClick={() => setPaneOpen(true)}>Open details</button>}
       </div>
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}
@@ -662,10 +674,10 @@ export function App() {
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
-        {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
+        {!snapshot || !cardStart ? <LoadingLine text="Connecting to the supervisor" isCentered />
           : isHome ? null
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
-            : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
+            : <Suspense fallback={<LoadingLine text="Loading Orchestration" isCentered />}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
               : <Orchestration afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} connected={connected}
                 selected={child ? "child:" + child.id : selectedSession ? "session:" + selectedSession.id : selected?.task ? "task:" + selected.task : ""}
                 onSelect={(node, source) => select(node.session ? { session: node.session.id } : node.task ? { task: node.task.id } : {}, source)}
@@ -675,7 +687,7 @@ export function App() {
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
           {!compact && <HomeCrew snapshot={snapshot} onOpen={selectTask} />}
-          {chatState.trouble && <p className="panel-chat-state" role="status">{chatState.trouble}</p>}
+          {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
             <section className="review-placeholder"><Avatar persona="reviewer" /><h2>Review the work</h2><p>Select a task to see what it is doing and what changed.</p></section></>
@@ -697,7 +709,7 @@ export function App() {
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown}
               focus={boxOnScreen ? boxFocus : 0} />, composerTarget)} /></RowOpener>}
-          {snapshot && showsPanel && terminalOpened && <Suspense fallback={terminalShown ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover" role="status"><span className="terminal-spinner" aria-hidden="true" /><p>Connecting to the terminal</p></div></div></div> : null}>
+          {snapshot && showsPanel && terminalOpened && <Suspense fallback={terminalShown ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover"><LoadingLine text="Connecting to the terminal" /></div></div></div> : null}>
             <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown} behind={messagesShown} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined}
               onOwner={task && snapshot.sessions.some((session) => ownsTaskSession(session, task)) ? () => { setSelected({ task: task.id }); setSelectionEpoch((epoch) => epoch + 1); } : undefined} />
           </Suspense>}

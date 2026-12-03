@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -197,7 +198,7 @@ const (
 )
 
 // The gh pr view payload this code parses, in the shape gh 2.86 emits.
-const prMergeHeadJSON = `{"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"fix/x","headRefOid":"` + prMergeHeadOID + `","headRepository":{"name":"code-goblins"},"headRepositoryOwner":{"login":"fpresta0607"},"statusCheckRollup":[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]}`
+const prMergeHeadJSON = `{"number":13,"state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","reviewDecision":"APPROVED","headRefName":"fix/x","headRefOid":"` + prMergeHeadOID + `","headRepository":{"name":"code-goblins"},"headRepositoryOwner":{"login":"fpresta0607"},"statusCheckRollup":[{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}]}`
 
 // gh's message for a DELETE of a ref that is not there, which is what a
 // repository with "Automatically delete head branches" enabled produces.
@@ -215,7 +216,6 @@ type prMergeRunner struct {
 
 	mergeExit    int
 	viewStdout   string
-	viewExit     int
 	deleteExit   int
 	deleteStderr string
 	// localOid is the commit `git rev-parse` resolves the local branch to; an
@@ -238,14 +238,21 @@ type prMergeRunner struct {
 	origins map[string]string
 }
 
-// ServeHTTP answers the merge queue read GitHub's API serves.
+// ServeHTTP answers the two GraphQL reads of a pull request the merge makes,
+// the production gate's and the merge queue's, with one pull request that holds
+// the fields of both.
 func (r *prMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	path := strings.TrimPrefix(request.URL.RequestURI(), "/")
 	r.asked = append(r.asked, request.Method+" "+path)
-	switch {
-	case request.Method != http.MethodPost || path != "graphql":
+	if request.Method != http.MethodPost || path != "graphql" {
 		githubtest.Refuse(w, http.StatusNotFound, "Not Found")
-	case r.queueExit != 0:
+		return
+	}
+	query, _, err := githubtest.Query(request)
+	switch {
+	case err != nil:
+		githubtest.Refuse(w, http.StatusBadRequest, err.Error())
+	case r.queueExit != 0 && query == mergeQueueQuery:
 		githubtest.Refuse(w, http.StatusBadGateway, "Bad Gateway")
 	default:
 		labels, labelled := []any{}, []any{}
@@ -255,10 +262,19 @@ func (r *prMergeRunner) ServeHTTP(w http.ResponseWriter, request *http.Request) 
 		for _, name := range r.labelled {
 			labelled = append(labelled, map[string]any{"label": map[string]any{"name": name}})
 		}
-		githubtest.Answer(w, map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
-			"isMergeQueueEnabled": r.queue, "isInMergeQueue": r.queued,
-			"labels": map[string]any{"nodes": labels}, "timelineItems": map[string]any{"nodes": labelled},
-		}}})
+		body := r.viewStdout
+		if body == "" {
+			body = prMergeHeadJSON
+		}
+		var view map[string]any
+		if err := json.Unmarshal([]byte(body), &view); err != nil {
+			githubtest.Refuse(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		pullRequest := githubtest.PullRequestNode(view)
+		pullRequest["isMergeQueueEnabled"], pullRequest["isInMergeQueue"] = r.queue, r.queued
+		pullRequest["labels"], pullRequest["timelineItems"] = map[string]any{"nodes": labels}, map[string]any{"nodes": labelled}
+		githubtest.Answer(w, map[string]any{"repository": map[string]any{"pullRequest": pullRequest}})
 	}
 }
 
@@ -275,7 +291,7 @@ func (r *prMergeRunner) Run(_ context.Context, request execx.Request) (execx.Res
 		if body == "" {
 			body = prMergeHeadJSON
 		}
-		return execx.Result{ExitCode: r.viewExit, Stdout: []byte(body)}, nil
+		return execx.Result{Stdout: []byte(body)}, nil
 	case request.Name == "gh" && request.Args[0] == "api" && request.Args[1] == "graphql":
 		return execx.Result{}, errors.New("gh started for a read GitHub's API answers: gh " + strings.Join(request.Args, " "))
 	case request.Name == "gh" && request.Args[0] == "api":
@@ -302,11 +318,6 @@ func (r *prMergeRunner) Run(_ context.Context, request execx.Request) (execx.Res
 		return execx.Result{Stdout: []byte(origin + "\n")}, nil
 	}
 	return execx.Result{}, errors.New("unexpected command: " + request.Name)
-}
-
-// mergeQueueAnswer is GitHub's answer to the merge queue query.
-func mergeQueueAnswer(queue, queued bool) string {
-	return fmt.Sprintf(`{"data":{"repository":{"pullRequest":{"isMergeQueueEnabled":%t,"isInMergeQueue":%t}}}}`, queue, queued)
 }
 
 func (r *prMergeRunner) ran(name string, args ...string) bool {
@@ -466,11 +477,53 @@ func TestPRMergeWithoutDeleteBranchRunsOnlyTheMerge(t *testing.T) {
 	if exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", "", ""); exit != 0 {
 		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
 	}
-	if len(runner.requests) != 2 || !slices.Equal(runner.asked, []string{"POST graphql"}) {
-		t.Errorf("ran %v and asked GitHub's API %q, want the proof and the merge run and the merge queue asked", runner.requests, runner.asked)
+	if len(runner.requests) != 1 || !slices.Equal(runner.asked, []string{"POST graphql", "POST graphql"}) {
+		t.Errorf("ran %v and asked GitHub's API %q, want the merge run and the proof and the merge queue asked", runner.requests, runner.asked)
 	}
 	if !runner.ran("gh", "pr", "merge", "https://github.com/o/r/pull/13", "--merge", "--match-head-commit", prMergeHeadOID) {
 		t.Errorf("merge was not SHA-pinned: %v", runner.requests)
+	}
+}
+
+// A reopened pull request's head keeps its older run's jobs in the rollup
+// beside its newer run's: goblins pr merge merges on the newer run's success
+// and refuses on its failure, whatever the older run concluded (#2228). While
+// a closed pull request shares its head branch, that one's runs are on the
+// head too, so every run is judged.
+func TestPRMergeJudgesEachCheckByItsNewestRun(t *testing.T) {
+	job := func(run int, conclusion string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":"test (macos-latest)","workflowName":"go","workflowId":10,"workflowRunId":%d,"event":"pull_request","branch":"fix/x","status":"COMPLETED","conclusion":%q}`, run, conclusion)
+	}
+	cases := []struct {
+		name       string
+		associated string
+		rollup     string
+		wantExit   int
+		wantMerge  bool
+	}{
+		{"an older failed run and a newer green run merge", "[13]", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 0, true},
+		{"an older green run and a newer failed run do not", "[13]", job(100, "SUCCESS") + "," + job(200, "FAILURE"), 1, false},
+		{"an older failed run and a newer green run do not while a closed pull request shares the head branch", "[13,14]", job(100, "FAILURE") + "," + job(200, "SUCCESS"), 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			view := strings.Replace(prMergeHeadJSON, `{"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"SUCCESS"}`, tc.rollup, 1)
+			view = strings.Replace(view, `"number":13,`, `"number":13,"associatedPullRequests":`+tc.associated+`,`, 1)
+			runner := &prMergeRunner{viewStdout: view, localOid: prMergeHeadOID}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", "", "")
+
+			// Assert
+			if exit != tc.wantExit || runner.ran("gh", "pr", "merge") != tc.wantMerge {
+				t.Fatalf("exit=%d merged=%t stderr=%s, want exit %d and merged %t", exit, runner.ran("gh", "pr", "merge"), stderr.String(), tc.wantExit, tc.wantMerge)
+			}
+			if !tc.wantMerge && !strings.Contains(stderr.String(), "production gate: test (macos-latest) concluded FAILURE") {
+				t.Errorf("stderr=%q, want the newer run's failure named", stderr.String())
+			}
+		})
 	}
 }
 
@@ -489,8 +542,8 @@ func TestPRMergeCommandReadsGitHubThroughTheRuntimesAPI(t *testing.T) {
 	if exit != 0 {
 		t.Fatalf("exit=%d stderr=%s", exit, stderr.String())
 	}
-	if !slices.Equal(runner.asked, []string{"POST graphql"}) {
-		t.Errorf("asked GitHub's API %q, want the merge queue asked through it", runner.asked)
+	if !slices.Equal(runner.asked, []string{"POST graphql", "POST graphql"}) {
+		t.Errorf("asked GitHub's API %q, want the proof and the merge queue asked through it", runner.asked)
 	}
 	if !runner.ran("gh", "pr", "merge", "https://github.com/o/r/pull/13", "--merge", "--match-head-commit", prMergeHeadOID) {
 		t.Errorf("the merge did not run: %v", runner.requests)
