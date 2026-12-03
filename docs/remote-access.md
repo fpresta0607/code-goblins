@@ -88,7 +88,7 @@ Another PC of yours, or a server, can work for this board, so its goblins run th
 Sign its Tailscale in to your account, untagged, and turn remote access on on this PC.
 Then add it from here by the address you sign in to it with over SSH: type it under Devices in Settings, such as `you@desk`, and press **Add machine**, or run `goblins link add you@desk`.
 The board on this PC offers Add, and a phone does not, since this PC's SSH reaches the machine.
-Add runs `goblins link add` in a terminal of its own under the field, so you see each step it takes, and a failed add says why until the next.
+Add runs `goblins link add` in a terminal of its own under the field, so you see each step it takes, and a refused or failed add says why beside it for a moment.
 The board reaches it with your own SSH key and never asks for a password, so that machine must let your key in.
 On a Windows PC that runs another build of Code Goblins, or none, the board puts its own build there first, whose install starts Code Goblins there at sign-in.
 It then pairs the machine with a link it makes and never shows, so you carry nothing there.

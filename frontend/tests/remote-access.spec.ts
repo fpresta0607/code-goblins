@@ -329,7 +329,7 @@ test("on this PC, Add adds a machine by its SSH address in its own terminal unde
   // Assert
   await expect(section.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
   await expect(address).toHaveValue("");
-  await expect(section.getByRole("alert")).toHaveCount(0);
+  await expect(section.locator(".notice")).toHaveCount(0);
   await expect(section.getByRole("checkbox")).toHaveCount(0);
 });
 
@@ -340,7 +340,8 @@ test("an add that fails says why, keeps the address, and offers to take the mach
   await press.click();
   await push({ revision: 2, runs: [{ ...ADD, state: "running", terminal: true }] });
   await push({ revision: 3, runs: [{ ...ADD, state: "failed", terminal: false, exit_code: 1, output: HOST_KEY_CHANGED }] });
-  await expect(section.getByRole("alert")).toHaveText("Failed: " + HOST_KEY_CHANGED);
+  await expect(section.locator(".notice")).toHaveText(/^Failed: desk stops here: its SSH host key changed/);
+  await expect(section.getByRole("alert")).toHaveCount(0);
   await expect(address).toHaveValue("you@desk");
 
   // Act: he takes its new host key and adds it again.
@@ -349,7 +350,7 @@ test("an add that fails says why, keeps the address, and offers to take the mach
 
   // Assert
   await expect.poll(() => adds).toEqual([{ address: "you@desk", new_host_key: false }, { address: "you@desk", new_host_key: true }]);
-  await expect(section.getByRole("alert")).toHaveCount(0);
+  await expect(section.locator(".notice")).toHaveCount(0);
 });
 
 test("an add the board refuses says why and starts nothing", async ({ page }) => {
@@ -362,7 +363,8 @@ test("an add the board refuses says why and starts nothing", async ({ page }) =>
   await press.click();
 
   // Assert
-  await expect(section.getByRole("alert")).toHaveText(refusal);
+  await expect(section.locator(".notice")).toHaveText(/^stranger is not one of your own machines online/);
+  await expect(section.getByRole("alert")).toHaveCount(0);
   await expect(press).toBeEnabled();
   await expect(section.getByRole("region", { name: /^Terminal of / })).toHaveCount(0);
   await expect(section.getByRole("checkbox")).toHaveCount(0);
