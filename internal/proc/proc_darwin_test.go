@@ -226,12 +226,13 @@ func TestArgumentsReadsAProcessAgainWhileItsExecSetsThemUp(t *testing.T) {
 			replaceProcArgs(t, errno, 1)
 
 			// Act
+			age := time.Since(started)
 			arguments, err := Arguments(child.Process.Pid)
 
 			// Assert
-			// stall-accepted: a child a stall aged past its first second is past its start, which Arguments rightly reads only once, so the test skips rather than fails.
-			if since := time.Since(started); err != nil && since >= time.Second {
-				t.Skipf("the child was %s old when it was read, past the second Arguments reads a starting process again in", since.Round(time.Millisecond))
+			// stall-accepted: a child a stall aged past its first second before it was read is past its start, which Arguments rightly reads only once, so the test skips rather than fails.
+			if err != nil && age >= time.Second {
+				t.Skipf("the child was %s old when it was read, past the second Arguments reads a starting process again in", age.Round(time.Millisecond))
 			}
 			if err != nil || !slices.Equal(arguments, child.Args) {
 				t.Fatalf("Arguments = %q, %v; want %q", arguments, err, child.Args)
