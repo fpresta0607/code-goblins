@@ -30,6 +30,10 @@ type Buckets struct {
 	// which measures nothing.
 	Verification      int64  `json:"verification"`
 	VerificationStore string `json:"verification_store,omitempty"`
+	// Harnesses is what each harness's data folder holds outside the home,
+	// by harness, and the fleet's conversations among it; Total leaves it
+	// out.
+	Harnesses map[string]HarnessData `json:"harnesses,omitempty"`
 	// Incomplete names, as goblins runtime's table does, the buckets that held an
 	// entry the sweep could not read, whose bytes are then what it could
 	// count, not all they hold: "task <id> worktrees", "task <id> scratch",
