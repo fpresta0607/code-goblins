@@ -63,14 +63,14 @@ func TestGateFocusedRepairRecordsOnlyItsSelectedCommands(t *testing.T) {
 // and no failed test, runs the step's configured level, never every package,
 // says so in one line, and its report carries that level (#2176). On a project
 // whose hosted CI is its test evidence that level is changed, which still
-// runs, by name and once, the test the repair added, even when that test is
-// also the failed test the repair names.
+// runs, by name and in one command that runs it 3 times, the test the repair
+// added, even when that test is also the failed test the repair names.
 func TestGateFocusedRepairThatCannotNarrowRunsAndReportsTheConfiguredLevel(t *testing.T) {
 	hostedChange := map[string]string{
 		"b/regression_test.go": "package b\n\nimport \"testing\"\n\nfunc TestRegression(t *testing.T) {}\n",
 		"c/c_test.go":          "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
 	}
-	regression := []string{"go", "test", "-json", "-count=1", "-p", "2", "-timeout", "45m", "-run", "^(TestRegression)$", "example.com/m/b"}
+	regression := []string{"go", "test", "-json", "-count=3", "-p", "2", "-timeout", "45m", "-run", "^(TestRegression)$", "example.com/m/b"}
 	for _, test := range []struct {
 		name     string
 		evidence string
@@ -149,7 +149,7 @@ func TestGateFocusedRepairThatCannotNarrowRunsAndReportsTheConfiguredLevel(t *te
 				}
 			}
 			if test.named != nil && runs != 1 {
-				t.Errorf("commands = %v; want the repaired test run by name once, %v", commands, test.named)
+				t.Errorf("commands = %v; want the repaired test run by name in one command, %v", commands, test.named)
 			}
 		})
 	}

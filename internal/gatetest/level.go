@@ -9,9 +9,10 @@ import (
 type Level string
 
 const (
-	// Changed vets what the change requires and runs only the tests the
-	// change added or edited, by name, leaving every other test to CI: the
-	// Test step of a project whose hosted CI is its test evidence.
+	// Changed vets the packages that own a changed file or that a contract
+	// names for one and runs only the tests the change added or edited, by
+	// name, leaving every other vet and test to CI: the Test step of a
+	// project whose hosted CI is its test evidence.
 	Changed Level = "changed"
 	// Fast vets what the change reaches and runs the changed packages' quick
 	// tests: feedback while working, never what a merge requires.

@@ -53,7 +53,7 @@ func atVersionSix(t *testing.T, h home.Home, nm, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy.Version = 6
+	policy.Version, policy.Test = 6, ""
 	policy.AutoFix = pipeline.AutoFix{Review: 0, Test: 1, Lint: 1, Rebase: 1, CI: 1}
 	meta, err := state.ReadTaskMeta(h.State, id)
 	if err != nil {

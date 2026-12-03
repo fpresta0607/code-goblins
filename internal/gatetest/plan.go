@@ -50,8 +50,8 @@ type Plan struct {
 	Outside []Set
 	Unknown []string
 	// Vet and Tests are the packages Level vets and tests, as import paths
-	// or ./... for every package, and Left is each test run Level leaves to
-	// a broader level or to another platform, with why.
+	// or ./... for every package, and Left is each test or vet run Level
+	// leaves to a broader level, to CI or to another platform, with why.
 	Vet, Tests []string
 	Left       []Deferred
 	// Alone are the packages Level tests that the policy runs after Tests,
@@ -274,7 +274,7 @@ func build(found findings, asked Level) Plan {
 	}
 	alone := pathsIn(found.root, found.packages, policy.AlonePackages)
 	if plan.Level == Changed {
-		plan.Vet, plan.Named, plan.Left = changedScope(plan.Required, plan.Choices, plan.Everything, found.edited, alone)
+		plan.Vet, plan.Named, plan.Left = changedScope(plan.Required, plan.Why, plan.Choices, plan.Everything, found.edited, alone)
 	} else {
 		plan.Vet, plan.Tests, plan.Left = scope(plan.Level, plan.Choices, plan.Everything, slow)
 	}
