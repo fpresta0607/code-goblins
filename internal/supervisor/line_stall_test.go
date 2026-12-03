@@ -106,30 +106,121 @@ func TestAGapBetweenReadingsStartsTheLineStallsFiveMinutesAgain(t *testing.T) {
 	}
 }
 
-// MachineLineStall reads a line standing still from the machine's store,
-// naming the line's lock a live process has held long, and reads nothing
-// while a run holds the one turn's place or memory is short of the floor.
-func TestMachineLineStallReadsAFreeTurnWithARunWaitingAndMemoryEnough(t *testing.T) {
+// A run joins the heavy line only once it has taken the line's lock, so a
+// live process that keeps that lock while nobody is in line blocks every
+// later gate run before it joins (#2433). A turn free with the lock held a
+// minute or more and nobody in line wakes the CEO once after five minutes of
+// readings, not before, with the lock, its owner and how long it has been
+// held; the lock held under a minute wakes nobody.
+func TestALineLockHeldWithNobodyInLineWakesTheCEOOnceAfterFiveMinutes(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		available uint64
-		isStuck   bool
-		want      []string
+		name   string
+		held   time.Duration
+		isWoke bool
 	}{
-		{name: "the lock held long", available: 16 * gigabyte, isStuck: true, want: []string{"1 of 1 turns free and 1 in line, goblins gate test of a goblin closer to done first", "the line's lock (custody-mutation) has been held by pid"}},
-		{name: "no lock held", available: 16 * gigabyte, want: []string{"1 of 1 turns free and 1 in line"}},
-		{name: "memory short of the floor", available: gigabyte, isStuck: true},
+		{name: "held long", held: 41 * time.Minute, isWoke: true},
+		{name: "held under a minute", held: time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Arrange
-			heavyLine(t, 1, 2*gigabyte)
+			s, h := fleetService(t)
+			heavyLine(t, 1, 0)
 			store, err := verify.AdmissionDir()
 			if err != nil {
 				t.Fatal(err)
 			}
+			owner := keepLineLock(t, store, time.Now().Add(-tc.held))
+			s.Options.Dispatch = &Dispatch{
+				Memory: func() (Memory, error) {
+					return Memory{Available: 6 * gigabyte, CommitAvailable: 6 * gigabyte, Total: 32 * gigabyte}, nil
+				},
+				LineStall: MachineLineStall,
+			}
+			now := time.Date(2026, 12, 3, 11, 8, 0, 0, time.UTC)
+			read := func(readings int) int {
+				t.Helper()
+				before := len(lineStallWakes(t, h))
+				for range readings {
+					if err := s.checkFleet(t.Context(), now); err != nil {
+						t.Fatal(err)
+					}
+					now = now.Add(time.Minute)
+				}
+				return len(lineStallWakes(t, h)) - before
+			}
+
+			// Act
+			beforeFive := read(5)
+			atFive := read(1)
+			stillHeld := read(10)
+
+			// Assert
+			want := 0
+			if tc.isWoke {
+				want = 1
+			}
+			if beforeFive != 0 || atFive != want || stillHeld != 0 {
+				t.Fatalf("wakes: %d in the first five minutes, %d at five, %d while still held; want 0, %d, 0", beforeFive, atFive, stillHeld, want)
+			}
+			if !tc.isWoke {
+				return
+			}
+			detail := lineStallWakes(t, h)[0].Detail
+			for _, want := range []string{"heavy_line_stalled: for 5m0s", "1 of 1 turns free and 0 in line", fmt.Sprintf("the line's lock (custody-mutation) has been held by pid %d for 41m", owner.PID), "no run can join the line while it is held"} {
+				if !strings.Contains(detail, want) {
+					t.Errorf("wake %q lacks %q", detail, want)
+				}
+			}
+		})
+	}
+}
+
+// MachineLineStall reads a line no run moves in from the machine's store: a
+// turn free with a run waiting and memory enough, naming the line's lock a
+// live process has held long, or that lock held long whether or not a turn is
+// free, a run waits and memory covers it. It reads nothing while the only
+// turn is held, memory is short of the floor or nobody waits, unless the lock
+// is held long, and a lock held under a minute is not.
+func TestMachineLineStallReadsALineNoRunMovesIn(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		waiter     uint64
+		available  uint64
+		isTurnHeld bool
+		held       time.Duration
+		want       []string
+	}{
+		{name: "the lock held long", waiter: 2 * gigabyte, available: 16 * gigabyte, held: 41 * time.Minute, want: []string{"1 of 1 turns free and 1 in line, goblins gate test of a goblin closer to done first", "the line's lock (custody-mutation) has been held by pid"}},
+		{name: "no lock held", waiter: 2 * gigabyte, available: 16 * gigabyte, want: []string{"1 of 1 turns free and 1 in line"}},
+		{name: "memory short of the floor", waiter: 2 * gigabyte, available: gigabyte},
+		{name: "memory short of the floor with the lock held long", waiter: 2 * gigabyte, available: gigabyte, held: 41 * time.Minute, want: []string{"1 of 1 turns free and 1 in line", "no run can join the line while it is held"}},
+		{name: "the lock held long with nobody in line", available: 16 * gigabyte, held: 41 * time.Minute, want: []string{"1 of 1 turns free and 0 in line; the line's lock (custody-mutation) has been held by pid", "no run can join the line while it is held"}},
+		{name: "the only turn held", available: 16 * gigabyte, isTurnHeld: true},
+		{name: "the lock held long with the only turn held", available: 16 * gigabyte, isTurnHeld: true, held: 41 * time.Minute, want: []string{"0 of 1 turns free and 0 in line; the line's lock (custody-mutation) has been held by pid", "no run can join the line while it is held"}},
+		{name: "the lock held under a minute with nobody in line", available: 16 * gigabyte, held: 30 * time.Second},
+		{name: "nobody in line and no lock held", available: 16 * gigabyte},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			heavyLine(t, 1, tc.waiter)
+			store, err := verify.AdmissionDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.isTurnHeld {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				turn, err := verify.Admission{Dir: store, Available: func() (uint64, error) { return 64 * gigabyte, nil }, Who: "a heavy run", Estimate: gigabyte, Budget: time.Hour, Limit: time.Minute, Poll: 10 * time.Millisecond}.Wait(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// Registered before the lock's own cleanup, it runs after the
+				// lock is given back.
+				t.Cleanup(func() { _ = turn.Release() })
+			}
 			var owner *lock.Info
-			if tc.isStuck {
-				owner = keepLineLock(t, store, time.Now().Add(-41*time.Minute))
+			if tc.held > 0 {
+				owner = keepLineLock(t, store, time.Now().Add(-tc.held))
 			}
 
 			// Act
@@ -147,8 +238,8 @@ func TestMachineLineStallReadsAFreeTurnWithARunWaitingAndMemoryEnough(t *testing
 					t.Errorf("MachineLineStall = %q; want %q", stall, want)
 				}
 			}
-			if owner != nil && len(tc.want) > 0 && !strings.Contains(stall, fmt.Sprintf("pid %d for 41m", owner.PID)) {
-				t.Errorf("MachineLineStall = %q; want the lock's owner, pid %d, and its 41 minutes", stall, owner.PID)
+			if tc.held >= time.Minute && !strings.Contains(stall, fmt.Sprintf("pid %d for %dm", owner.PID, int(tc.held.Minutes()))) {
+				t.Errorf("MachineLineStall = %q; want the lock's owner, pid %d, and its %s", stall, owner.PID, tc.held)
 			}
 		})
 	}

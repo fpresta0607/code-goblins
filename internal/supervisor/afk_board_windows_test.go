@@ -828,6 +828,7 @@ func TestTheBoardReadsAnAFKSwitchAgainOnlyWhenItsFileChanges(t *testing.T) {
 			if err := step.change(); err != nil {
 				t.Fatal(err)
 			}
+			settle()
 			view, err := s.afkView(store.Snapshot())
 			if err != nil || view.State != step.state {
 				t.Fatalf("changed switch reads %+v, %v, want %s", view, err, step.state)

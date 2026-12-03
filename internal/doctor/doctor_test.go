@@ -55,7 +55,7 @@ func TestRunAllToolsPresent(t *testing.T) {
 		fakeTool(t, dir, name, name+" version 1.0.0", 0)
 	}
 	fakeTool(t, dir, "chrome-devtools-axi", "0.1.40-codegoblins.4", 0)
-	fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.19", 0)
+	fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.22", 0)
 	fakeTool(t, dir, "winget", "v1.9.25200", 0)
 	t.Setenv("PATH", dir)
 	t.Setenv("GOBLINS_HOME", t.TempDir()) // no .claude/settings.json: hook-pairing passes
@@ -78,8 +78,8 @@ func TestRunAllToolsPresent(t *testing.T) {
 	if checks[6].Err != "" || checks[6].Floor != "0.1.40-codegoblins.4" {
 		t.Errorf("checks[6] = %+v, want the Code Goblins build of chrome-devtools-axi at its 0.1.40-codegoblins.4 floor", checks[6])
 	}
-	if checks[7].Name != "lavish-axi" || checks[7].Err != "" || checks[7].Floor != "0.1.79-codegoblins.19" {
-		t.Errorf("checks[7] = %+v, want the Code Goblins build of lavish-axi at its 0.1.79-codegoblins.19 floor", checks[7])
+	if checks[7].Name != "lavish-axi" || checks[7].Err != "" || checks[7].Floor != "0.1.79-codegoblins.22" {
+		t.Errorf("checks[7] = %+v, want the Code Goblins build of lavish-axi at its 0.1.79-codegoblins.22 floor", checks[7])
 	}
 	if checks[8].Name != "winget" || checks[8].Err != "" || !checks[8].Installer {
 		t.Errorf("checks[8] = %+v, want winget as an installer-only check", checks[8])
@@ -101,7 +101,7 @@ func TestRunMissingWingetIsInstallerOnly(t *testing.T) {
 	}
 	fakeTool(t, dir, "gh-axi", "0.1.52", 0)
 	fakeTool(t, dir, "chrome-devtools-axi", "0.1.40-codegoblins.4", 0)
-	fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.19", 0)
+	fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.22", 0)
 	t.Setenv("PATH", dir)
 	t.Setenv("GOBLINS_HOME", t.TempDir())
 
@@ -143,8 +143,10 @@ func TestRunLavishBelowFloorOrMissingIsPresentationOnly(t *testing.T) {
 		{name: "the fork's build that sends each note on its own", version: "0.1.79-codegoblins.16", wantErr: true},
 		{name: "the fork's build before mobile tap recording", version: "0.1.79-codegoblins.17", wantErr: true},
 		{name: "the superseded mobile recording candidate", version: "0.1.79-codegoblins.18", wantErr: true},
-		{name: "the fork's build at floor", version: "0.1.79-codegoblins.19"},
-		{name: "the fork's later build of the floor's version", version: "0.1.79-codegoblins.20"},
+		{name: "the fork's build before a page's own options answer in line", version: "0.1.79-codegoblins.19", wantErr: true},
+		{name: "the fork's unreleased build before in-line choices", version: "0.1.79-codegoblins.21", wantErr: true},
+		{name: "the fork's build at floor", version: "0.1.79-codegoblins.22"},
+		{name: "the fork's later build of the floor's version", version: "0.1.79-codegoblins.23"},
 		{name: "the fork's build above floor", version: "lavish-axi v0.2.0-codegoblins.1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -210,7 +212,7 @@ func TestRunChromeDevtoolsAxiThatIsNotTheForkReleaseIsMissing(t *testing.T) {
 				fakeTool(t, dir, name, name+" ok", 0)
 			}
 			fakeTool(t, dir, "gh-axi", "0.1.52", 0)
-			fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.19", 0)
+			fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.22", 0)
 			if tc.version != "" {
 				fakeTool(t, dir, "chrome-devtools-axi", tc.version, 0)
 			}
@@ -265,7 +267,7 @@ func TestRunGhAxiBelowTheBodyFileFloorIsUnhealthy(t *testing.T) {
 				fakeTool(t, dir, name, name+" ok", 0)
 			}
 			fakeTool(t, dir, "chrome-devtools-axi", "0.1.40-codegoblins.4", 0)
-			fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.19", 0)
+			fakeTool(t, dir, "lavish-axi", "0.1.79-codegoblins.22", 0)
 			if tc.version != "" {
 				fakeTool(t, dir, "gh-axi", tc.version, 0)
 			}

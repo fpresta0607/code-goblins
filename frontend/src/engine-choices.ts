@@ -1,3 +1,4 @@
+import { shortModel } from "./model-name.ts";
 import type { HarnessPanel } from "./terminalStream.ts";
 
 export type EngineSetting = "model" | "effort";
@@ -17,10 +18,9 @@ export function effortTone(level: string): string {
 
 // MODES are the permission modes Claude Code 2.1.302 cycles with Shift+Tab, by
 // the words its footer names each with, the name the board gives it and its
-// tone, in the order the model pane lists them. Each mode has a colour of its
-// own, so he tells them apart at a glance, and no icon (the Overlord,
-// 2026-10-28: "I don't like that it has the same color for every mode, and
-// the icons are all the same").
+// tone. Each mode has a colour of its own, so he tells them apart at a glance,
+// and no icon (the Overlord, 2026-10-28: "I don't like that it has the same
+// color for every mode, and the icons are all the same").
 export const MODES = [
   { mode: "manual mode", name: "Manual", tone: "manual" },
   { mode: "accept edits", name: "Accept edits", tone: "edits" },
@@ -33,6 +33,52 @@ export const MODES = [
 // effortsInOrder sorts a harness's levels from the least to the most.
 export function effortsInOrder(levels: string[]): string[] {
   return [...levels].sort((first, second) => EFFORT_RANKS.indexOf(first) - EFFORT_RANKS.indexOf(second));
+}
+
+// The provider a pi model's id names before its last slash, and the window in
+// brackets an id such as claude-opus-5-5[1m] adds.
+const provider = (id: string) => /^.*\//.exec(id.trim())?.[0] ?? "";
+const modelWindow = (id: string) => /\[([^\]]*)\]$/.exec(id.trim())?.[1] ?? "";
+
+// A model's identity: its provider, its short name and its window, so a dated
+// and an undated id of one model are one, and the same model from two
+// providers, or with another window, two.
+const modelKey = (id: string) => provider(id) + shortModel(id) + "[" + modelWindow(id) + "]";
+
+// modelLabel is a model's name as the pane lists it: its short name, and the
+// window its name adds, such as 1M, so the two read apart (#3179).
+export function modelLabel(name: string): string {
+  const window = modelWindow(name);
+  return (shortModel(name) || name) + (window ? " " + window.toUpperCase() : "");
+}
+
+// modelsInOrder is a harness's models in the order the model pane lists them
+// (#3179): the one the session runs first, then the newest of each family,
+// then each family's older versions, newest first, the families in the
+// catalog's order. A family's name alone, as Fable beside Fable 5.2, sets one
+// of its versions, so it is left out while a version of it from the same
+// provider is listed, as is a second entry for a model already listed, unless
+// the session runs it.
+export function modelsInOrder<Model extends { id: string; name: string }>(models: Model[], running?: Model): Model[] {
+  const listedKeys = new Set(running ? [modelKey(running.id)] : []);
+  const parts = models.flatMap((model) => {
+    if (model !== running && listedKeys.has(modelKey(model.id))) return [];
+    listedKeys.add(modelKey(model.id));
+    const label = shortModel(model.name) || model.name;
+    const version = /\d+(?:\.\d+)*/.exec(label)?.[0];
+    const family = provider(model.id) + label.replace(version ?? "", " ").split(/[\s-]+/).filter(Boolean).join(" ").toLowerCase();
+    return [{ model, family, version: version ? version.split(".").map(Number) : null }];
+  });
+  const versioned = new Set(parts.filter((part) => part.version).map((part) => part.family));
+  const listed = parts.filter((part) => part.version || part.model === running || !versioned.has(part.family));
+  const newest = (first: { version: number[] | null }, second: { version: number[] | null }) => {
+    const [one, two] = [first.version ?? [], second.version ?? []];
+    const at = Array.from({ length: Math.max(one.length, two.length) }, (_, index) => index).find((index) => (one[index] ?? 0) !== (two[index] ?? 0));
+    return at === undefined ? 0 : (two[at] ?? 0) - (one[at] ?? 0);
+  };
+  const families = [...new Set(listed.map((part) => part.family))].map((family) => listed.filter((part) => part.family === family).sort(newest).map((part) => part.model));
+  const ordered = [...families.map((family) => family[0]), ...families.flatMap((family) => family.slice(1))];
+  return running ? [running, ...ordered.filter((model) => model !== running)] : ordered;
 }
 
 // engineCommand is the line that sets a session's model or effort in its

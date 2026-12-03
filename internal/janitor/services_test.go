@@ -25,6 +25,7 @@ func servicesConfig(t *testing.T, stop func(context.Context) ([]string, error)) 
 			t.Fatal(err)
 		}
 	}
+	markInstalled(t, root)
 	return Config{Home: h, Commands: execx.OSRunner{}, Settings: fleetconfig.Defaults(), Now: time.Now(), SelfPID: os.Getpid(), StopServices: stop}
 }
 

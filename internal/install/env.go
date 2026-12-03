@@ -7,8 +7,8 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/installbase"
 )
 
-// pathSeparator is the user PATH's entry separator.
-const pathSeparator = ";"
+// pathSeparator is the user PATH's entry separator: ; on Windows, : elsewhere.
+const pathSeparator = string(os.PathListSeparator)
 
 // pathEntries splits a raw PATH, dropping the empty segments a trailing or
 // doubled separator leaves behind.

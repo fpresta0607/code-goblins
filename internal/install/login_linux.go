@@ -8,11 +8,11 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
+	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/installbase"
 	"github.com/fpresta0607/code-goblins/internal/userunit"
 )
@@ -28,19 +28,23 @@ const unitWait = 30 * time.Second
 
 // unit is this home's user unit, which runs the home's goblins serve with the
 // PATH this process has, the home's programs first, since the user's manager
-// starts a unit with none of the folders a goblin's harness is in.
+// starts a unit with none of the folders a goblin's harness is in. An empty
+// entry, which would have serve run programs from its working folder, is
+// dropped.
 func (s Service) unit() (userunit.Unit, error) {
 	config, err := userunit.ConfigHome(os.Getenv)
 	if err != nil {
 		return userunit.Unit{}, fmt.Errorf("install: %w", err)
 	}
-	path := filepath.SplitList(os.Getenv("PATH"))
-	if !slices.Contains(path, s.bin()) {
-		path = append([]string{s.bin()}, path...)
+	path := []string{s.bin()}
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		if entry != "" && entry != s.bin() {
+			path = append(path, entry)
+		}
 	}
 	return userunit.Unit{
 		ConfigHome: config,
-		Program:    filepath.Join(s.bin(), "goblins"),
+		Program:    filepath.Join(s.bin(), home.Program),
 		Home:       s.Root,
 		Path:       strings.Join(path, string(os.PathListSeparator)),
 		State:      filepath.Join(s.Root, "state"),
@@ -110,13 +114,13 @@ func (s Service) removeStartAtLogin(report *reporter) error {
 	if err := removeUnit(ctx, unit, report); err != nil {
 		return err
 	}
-	turnedOff, err := unit.TurnOffLinger(ctx)
+	isTurnedOff, err := unit.TurnOffLinger(ctx)
 	if err != nil {
 		report.same("lingering", "left on, which the install had turned on: "+err.Error())
 		report.detail("sudo loginctl disable-linger " + userName() + " turns it off")
 		return nil
 	}
-	if turnedOff {
+	if isTurnedOff {
 		report.change("lingering", "turned off, as the install had turned it on")
 	}
 	return nil
@@ -130,8 +134,8 @@ func removeUnit(ctx context.Context, unit userunit.Unit, report *reporter) error
 	if err != nil || !isHere {
 		return err
 	}
-	removed, err := unit.Remove(ctx)
-	if !removed {
+	isRemoved, err := unit.Remove(ctx)
+	if !isRemoved {
 		if err != nil {
 			return fmt.Errorf("install: remove the user unit that starts Code Goblins at sign-in: %w", err)
 		}
@@ -191,23 +195,23 @@ func (s Service) keepStartAtLogin(report *reporter) error {
 		report.same("start at login", "kept the user unit that starts another Code Goblins home: "+other)
 		return nil
 	}
-	changed, err := unit.Enable(ctx)
+	isChanged, err := unit.Enable(ctx)
 	if err != nil {
 		report.same("start at login", "not set: "+err.Error())
 		return nil
 	}
-	if changed {
+	if isChanged {
 		report.change("start at login", "the user unit "+unit.File()+" starts goblins serve at sign-in")
 	} else {
 		report.same("start at login", "the user unit "+unit.File()+" starts goblins serve at sign-in")
 	}
 	report.detail("systemctl --user start " + userunit.Name + " starts it now")
-	turnedOn, err := unit.TurnOnLinger(ctx)
+	isTurnedOn, err := unit.TurnOnLinger(ctx)
 	switch {
 	case err != nil:
 		report.same("lingering", "not turned on, so the unit starts at sign-in and not at boot: "+err.Error())
 		report.detail("sudo loginctl enable-linger " + userName() + " has it start at boot")
-	case turnedOn:
+	case isTurnedOn:
 		report.change("lingering", "turned on, so the unit starts at boot and outlives the last logout")
 	default:
 		report.same("lingering", "already on, so the unit starts at boot")

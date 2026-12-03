@@ -16,14 +16,29 @@
 .home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 0 16px; }
 .home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .home-side:first-child { justify-content: flex-end; }
-.home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 88px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
+.home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
-.home-goblin > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-goblin > span:not(.goblin-avatar) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-goblin .goblin-avatar { width: 40px; height: 40px; }
 .home-goblin.waiting { color: var(--amber); }
 .home-goblin[aria-pressed="true"] { background: var(--glass-bg-hover); box-shadow: inset 0 0 0 1px var(--mint); }
 button.home-ceo { padding: 4px 8px; border: 0; border-radius: 12px; background: transparent; color: inherit; }
 button.home-ceo:hover, button.home-ceo:focus-visible { background: var(--glass-bg); }
+/* Under the name, its card's status dot and words, Waiting in the name's
+   amber (#3203). A goblin's 128 px holds Working 23h 59m and Waiting on the
+   CEO whole. */
+.home-goblin-state .status-dot { width: 6px; height: 6px; margin-right: 4px; vertical-align: 1px; }
+.home-goblin.waiting .status-dot { background: var(--amber); }
+
+/* An empty Home chat says what it is for in the middle of the conversation,
+   with the quick starts under the box, or under that line on a phone, each
+   shown only while the box is empty (#3203). A phone's give way while the box
+   has the keyboard, which leaves too little height for them over it. */
+.messages-empty.home-greeting { align-content: center; gap: 16px; padding: 16px; }
+.home-greeting p { margin: 0; color: #edf4f3; font-size: 1.25rem; font-weight: 700; text-align: center; }
+.home-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+.messages-view:has(.composer textarea:not(:placeholder-shown)) .home-starts,
+.messages-view:has(.composer textarea:focus) .home-greeting .home-starts { display: none; }
 
 .home-ceo { display: grid; justify-items: center; margin: 0 10px; }
 .home-ceo p { display: grid; justify-items: center; margin: 0; line-height: 1.2; }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/connections"
+	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
@@ -68,6 +70,7 @@ type connectorsReply struct {
 		BrowserLogins []browserLoginEntry `json:"browser_logins"`
 	} `json:"projects"`
 	Goblins []connections.Goblin `json:"goblins"`
+	CEO     *connections.CEO     `json:"ceo"`
 }
 
 // connectorBoard is a supervisor over the made-up projects acme and globex
@@ -323,6 +326,137 @@ func TestConnectorsRefreshChecksOnlyTheLevelNamed(t *testing.T) {
 			}
 			if b.fakes.total() != 1 {
 				t.Errorf("%d checks, want only the one asked for", b.fakes.total())
+			}
+		})
+	}
+}
+
+// The page's snapshots read the CEO's own session (#3200) from the record of
+// the conversation the board keeps for it, which its home's own folder holds,
+// only once a CEO is registered, and a refresh names the CEO as a level. The
+// board's own snapshot then counts the servers that session loaded.
+func TestConnectorsReadTheCEOsOwnSession(t *testing.T) {
+	// Arrange
+	b := newConnectorBoard(t, false)
+	userHome := t.TempDir()
+	b.service.Options.Tree = &fleettree.Reader{Home: userHome}
+	transcript := filepath.Join(ceoConversationFile(userHome, b.home), "ceo-session.jsonl")
+	writeFile(t, transcript, "{}\n")
+	var mu sync.Mutex
+	var asked []connections.CEOSession
+	b.service.connectors().ReadCEO = func(where connections.CEOSession, _ int64, _ connections.CEO, _ []connections.Item) (connections.CEO, []connections.Item, int64) {
+		mu.Lock()
+		asked = append(asked, where)
+		mu.Unlock()
+		return connections.CEO{Harness: where.Harness, IsConfirmed: true, Level: connections.Level{Items: []connections.Item{{ID: "loaded:github", Level: connections.LevelCEO, Group: connections.GroupLoaded, Kind: "mcp", Name: "github", Status: connections.StatusVerified, Grant: "disable"}}}}, nil, 0
+	}
+
+	// Act
+	unregisteredSession := b.service.connectorsCEO()
+	b.refresh(t, connections.RefreshCEO, "")
+	unregistered := b.read(t).CEO
+	registerNativeCEO(t, b.state, "claude", "ceo-session")
+	b.refresh(t, connections.RefreshCEO, "")
+	deadline := time.Now().Add(time.Minute)
+	reply := b.read(t)
+	for reply.CEO == nil || reply.CEO.Checking {
+		if time.Now().After(deadline) {
+			t.Fatal("the CEO was not read in a minute")
+		}
+		time.Sleep(time.Millisecond)
+		reply = b.read(t)
+	}
+
+	// Assert
+	if unregisteredSession != (connections.CEOSession{}) || unregistered != nil {
+		t.Errorf("with no CEO registered the snapshots read %+v and the page shows %+v", unregisteredSession, unregistered)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := connections.CEOSession{Harness: "claude", Transcript: transcript, Home: b.home}
+	if len(asked) == 0 || slices.ContainsFunc(asked, func(where connections.CEOSession) bool { return where != want }) {
+		t.Fatalf("read the CEO at %+v, want only at %+v", asked, want)
+	}
+	if len(reply.CEO.Items) != 1 || reply.CEO.Items[0].ID != "loaded:github" || reply.CEO.Items[0].Grant != "disable" || reply.CEO.CheckedAt.IsZero() {
+		t.Errorf("the page's CEO = %+v, want its one server, which a press turns off", reply.CEO)
+	}
+	board, err := b.service.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if board.CEOServersOn == nil || *board.CEOServersOn != 1 {
+		t.Errorf("the board's snapshot counts %v of the CEO's servers on, want its one", board.CEOServersOn)
+	}
+}
+
+// A board that reads no sessions (Options.Tree) reads a registered CEO's
+// servers from no record of its conversation, rather than failing for it.
+func TestConnectorsReadNoRecordOfTheCEOOnABoardThatReadsNoSessions(t *testing.T) {
+	// Arrange
+	b := newConnectorBoard(t, false)
+	registerNativeCEO(t, b.state, "claude", "ceo-session")
+
+	// Act
+	where := b.service.connectorsCEO()
+
+	// Assert
+	if want := (connections.CEOSession{Harness: "claude", Home: b.home}); where != want {
+		t.Errorf("the CEO is read at %+v, want %+v", where, want)
+	}
+}
+
+// The board's snapshot carries each session's count for the plug in its chat
+// (#3200): the servers its record says loaded with their tools, and none of
+// those still starting, failed, waiting for a sign-in or only given, and no
+// count while the record has not said which servers loaded.
+func TestSnapshotCountsTheServersEachSessionLoaded(t *testing.T) {
+	item := func(name, group, status string) connections.Item {
+		return connections.Item{ID: group + ":" + name, Group: group, Kind: "mcp", Name: name, Status: status}
+	}
+	session := connections.Level{Items: []connections.Item{
+		item("github", connections.GroupLoaded, connections.StatusVerified),
+		item("context7", connections.GroupLoaded, connections.StatusVerified),
+		item("stripe", connections.GroupLoaded, connections.StatusNotChecked),
+		item("sentry", connections.GroupFailed, connections.StatusFailed),
+		item("notion", connections.GroupNeedsSignIn, connections.StatusUnauthorized),
+		item("neon", "carried", connections.StatusSet),
+	}}
+	none := connections.Level{Items: []connections.Item{}}
+	cases := []struct {
+		name          string
+		goblin        *connections.Goblin
+		ceo           *connections.CEO
+		want, wantCEO string
+	}{
+		{"sessions that loaded servers", &connections.Goblin{Task: "acme-1", IsConfirmed: true, Level: session}, &connections.CEO{IsConfirmed: true, Level: session}, "2", "2"},
+		{"sessions that loaded none", &connections.Goblin{Task: "acme-1", IsConfirmed: true, Level: none}, &connections.CEO{IsConfirmed: true, Level: none}, "0", "0"},
+		{"records that have not said", &connections.Goblin{Task: "acme-1", Level: session}, &connections.CEO{Level: session}, "absent", "absent"},
+		{"no session read", nil, nil, "absent", "absent"},
+	}
+	said := func(count *int) string {
+		if count == nil {
+			return "absent"
+		}
+		return strconv.Itoa(*count)
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			view := connections.View{CEO: test.ceo}
+			if test.goblin != nil {
+				view.Goblins = []connections.Goblin{*test.goblin}
+			}
+			out := Snapshot{Tasks: []Task{{ID: "acme-1"}}}
+
+			// Act
+			out.setServersOn(view)
+
+			// Assert
+			if got := said(out.Tasks[0].ServersOn); got != test.want {
+				t.Errorf("the goblin's count = %s, want %s", got, test.want)
+			}
+			if got := said(out.CEOServersOn); got != test.wantCEO {
+				t.Errorf("the CEO's count = %s, want %s", got, test.wantCEO)
 			}
 		})
 	}

@@ -21,6 +21,18 @@
 .composer-input { display: grid; gap: 4px; min-width: 0; padding: 10px 6px 4px; border: 1px solid var(--glass-border-hover); border-radius: 18px; background: var(--field-bg); box-shadow: 0 4px 16px #0002; }
 /* Shell mode: a message that starts with ! runs in PowerShell once sent. */
 .composer-input[data-shell] { border-color: var(--red); }
+/* The session's permission mode, which Shift+Tab in the box steps as it does
+   in the terminal, colours the box's edge, each mode in its own colour, while
+   the terminal names one (#3180; the Overlord, 2026-12-02: "a shift + tab
+   toggle that chagnes the otulinne color fot eh message input box"); shell
+   mode's edge, which says what a send does, stays over it. */
+.composer[data-mode="manual"] { --mode-ink: #dce6e3; }
+.composer[data-mode="edits"] { --mode-ink: var(--purple); }
+.composer[data-mode="plan"] { --mode-ink: #7cc4f0; }
+.composer[data-mode="auto"] { --mode-ink: var(--mint); }
+.composer[data-mode="unasked"] { --mode-ink: var(--amber); }
+.composer[data-mode="bypass"] { --mode-ink: var(--red); }
+.composer[data-mode] .composer-input:not([data-shell]) { border-color: var(--mode-ink); }
 /* The caret is as tall as the line, so the line is the text's own height
    (line-height normal) and the room around it is padding: the caret is the
    height of the letters he types (the Overlord, 2026-10-27: "the cursor
@@ -48,12 +60,12 @@
 /* The row inside the box: adding files, Speech history and, on a phone,
    Clear message at its start, then the session's model with the effort it
    runs, the microphone and the usage pies at its end. The model's button
-   opens the one pane for the session's settings, its mode among them
-   (engine-pane.tsx), so no other control crowds the row (the Overlord,
-   2026-10-28: "you don't need an effort button inside the mobile view. It's
-   too crowded"). Every control keeps its full words, but for the model's
-   button where the row has no room for them, as on a 360 px phone or while
-   he dictates (below). */
+   opens the one pane for the session's model and effort (engine-pane.tsx),
+   and its mode shows under the box (below), so no other control crowds the
+   row (the Overlord, 2026-10-28: "you don't need an effort button inside the
+   mobile view. It's too crowded"). Every control keeps its full words, but
+   for the model's button where the row has no room for them, as on a 360 px
+   phone or while he dictates (below). */
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; container-type: inline-size; }
 .composer-row-start { position: relative; display: flex; align-items: center; gap: 2px; flex: none; }
 .composer-row-end { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
@@ -61,6 +73,8 @@
 .composer-control::before, .composer-input .voice-bubble::before { content: none; }
 .composer-control:hover, .composer-input .voice-bubble:hover { color: var(--bone); background: transparent; }
 .composer-control .icon, .composer-input .voice-bubble .icon { width: 18px; height: 18px; }
+/* The plug's count of the servers its session has on (#3200). */
+.composer-count { font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .composer-input .voice-bubble.recording { color: var(--amber); }
 .composer-file-input { display: none; }
 .composer-add-popover { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; display: grid; gap: 4px; min-width: 13rem; padding: 6px; border: 1px solid var(--glass-border-hover); border-radius: var(--radius); background: var(--hero-surface); box-shadow: var(--glass-shadow-hover); }
@@ -71,7 +85,7 @@
    takes no press, so whatever is under it stays as it was. A refusal looks
    the same, never drawn as a warning (the Overlord, 2026-10-30: "i ahte the
    yeyllow warnings"). */
-.composer-banner { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 6px 12px; border: 1px solid var(--glass-border-hover); border-radius: var(--radius); background: var(--hero-surface); box-shadow: var(--glass-shadow-hover); color: #edf4f3; font-size: .875rem; overflow-wrap: anywhere; translate: -50% 0; pointer-events: none; transition: opacity .4s ease; }
+.composer-banner { position: absolute; bottom: calc(100% + 6px); left: 50%; z-index: 3; width: max-content; max-width: calc(100% - 16px); margin: 0; padding: 6px 12px; border: 1px solid var(--glass-border-hover); border-radius: var(--radius); background: var(--hero-surface); box-shadow: var(--glass-shadow-hover); color: #edf4f3; font-size: .875rem; overflow-wrap: anywhere; white-space: pre-line; translate: -50% 0; pointer-events: none; transition: opacity .4s ease; }
 .composer-banner.leaving { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .composer-banner { transition: none; } }
 /* Send, and Stop in its place, sits at the end of the line he writes on, as
@@ -100,10 +114,14 @@
 /* Clear message is a phone's alone, beside Speech history (the Overlord,
    2026-11-03: "trash button only needed on mobile"; #1987). Its target is
    44 px, and it takes no more of the row's height than the controls beside
-   it. */
+   it. With it a phone's row holds +, the plug (#3200), Speech history and
+   Clear message, which leave no room for the model's name, in Home's wider
+   box as in a goblin's, so the model's button draws the harness's mark and
+   the effort rather than a cut name, and the model pane names the model. */
 .composer-clear { display: none; }
 @media (max-width: 40rem) {
   .composer-row .composer-clear { display: inline-flex; width: 44px; min-width: 44px; height: 44px; min-height: 44px; margin-block: -4px; }
+  .composer-row .engine-control:has(> .mark) > .engine-control-model { display: none; }
 }
 /* A narrow chat, a phone's or a narrow side panel's, gives the box the room
    its edge would take, so the whole row fits inside its border. */
@@ -111,10 +129,17 @@
   .composer-dock { padding-inline: 8px; }
 }
 
-/* A row narrower still draws its icon buttons a little tighter, so a long
-   model name stays whole. */
+/* A row narrower still draws its icon buttons a little tighter, and beside
+   the plug (#3200) has no room for the model's name on any screen, so its
+   button draws the harness's mark and the effort, as a phone's does. */
 @container (max-width: 340px) {
   .composer-row .composer-control, .composer-row .voice-bubble { min-width: 32px; padding-inline: 4px; }
+  .composer-row .engine-control:has(> .mark) > .engine-control-model { display: none; }
+}
+/* On the narrowest phones the plug's count gives way too, its number still in
+   the plug's name, so the effort stays whole. */
+@container (max-width: 300px) {
+  .composer-row .composer-count { display: none; }
 }
 
 /* The model's button leads with the mark of the session's harness, drawn
@@ -124,14 +149,32 @@
 /* While he dictates the microphone is its red dot and level bars, wider than
    the microphone (dictation-button.tsx), at the box's own size rather than
    the terminal's wider bubble (styles.css). Where the row then has no room,
-   as on a 360 px phone even before he dictates, the model's button gives
-   way, its name first and then its effort, each ending in an ellipsis, and
-   the row stays inside the box's border with the harness's mark, the usage
-   pies, the recording control and every other button whole (the Overlord,
-   2026-11-03: "Whenever I start the dictation, it gets clipped"; #1987). */
+   the model's button gives way, its name first and then its effort, each
+   ending in an ellipsis, and the row stays inside the box's border with the
+   harness's mark, the usage pies, the recording control and every other
+   button whole (the Overlord, 2026-11-03: "Whenever I start the dictation,
+   it gets clipped"; #1987). */
 .composer-input .voice-bubble.recording { min-width: 36px; }
 .composer-row .engine-control { flex: 0 1 auto; min-width: 0; }
 .engine-control > .mark { flex: none; }
 .engine-control-model, .engine-control > .effort-level { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .engine-control-model { flex-shrink: 100; }
 .composer-row-end > .usage-bar { flex: none; }
+
+/* Under the box, the session's permission mode in its words and its colour,
+   where the terminal's footer names it, and the terminal's gauge and notices
+   at the row's end (terminal-status.css). A press on the mode steps to the
+   next mode, as Shift+Tab in the box does, so a touch screen steps it too
+   (#3180). It is plain words, with no pill around them (#3209: "no pills"),
+   tinted under the pointer and ringed when the keyboard reaches it, as the
+   box's other controls are, and on a touch screen its padding makes it a full
+   44 px target.
+   The row stands for as long as the conversation does, so the status keeps
+   its place and is not read out again as the mode comes and goes, and takes
+   no room while it holds neither. */
+.composer-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.composer-foot:empty { display: none; }
+.composer-foot > .terminal-status { flex: 1 1 auto; min-width: 0; }
+.composer-mode { flex: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--mode-ink); font-size: .8125rem; font-weight: 600; }
+@media (hover: hover) { .composer-mode:hover { background: color-mix(in srgb, var(--mode-ink) 14%, transparent); } }
+@media (pointer: coarse) { .composer-mode { min-height: 44px; } }

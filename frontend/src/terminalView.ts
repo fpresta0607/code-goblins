@@ -3,7 +3,7 @@ import { drawOnGpu } from "./terminal-gpu";
 import { terminalDocument } from "./terminalDocument";
 import { copyText } from "./clipboard.ts";
 import { attachDictatedInput } from "./dictated-input";
-import { clipboardInput, imageKey, readClipboard, terminalKey } from "./terminal-keys";
+import { clipboardInput, imageKey, readClipboard, terminalKey, touchKeySequence, type TouchKey } from "./terminal-keys";
 import { FrameWriter } from "./terminalFrames";
 import { stripPasteEscapes, wheelLines } from "./terminalInput";
 import { ackDue, DEFAULT_FONT_SIZE, type FitEvent, type FitState, followFontSize, fontSizeFor, inputMessages, nextFit, panelFit, parseEntered, parseHeld, parseHistory, parseScreen, parseSize, parseStream, parseUnread, type ScreenState } from "./terminalStream";
@@ -321,6 +321,11 @@ export class TerminalView {
     if (!this.isSendable()) return false;
     this.term.input("\x1b", true);
     return true;
+  }
+
+  // pressKey presses a key of a touch screen's key row, as typing it would.
+  pressKey(key: TouchKey): void {
+    if (this.isSendable()) this.term.input(touchKeySequence(key, this.term.modes.applicationCursorKeysMode), true);
   }
 
   // pressImageKey presses the key the harness attaches this PC's clipboard

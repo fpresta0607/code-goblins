@@ -157,6 +157,7 @@ See the [handoff command reference](docs/commands/handoff.md).
 **Connectors** is a tab of **Settings**, the cog in the top bar, and shows what the fleet can reach, laid out as a plugins page: each connector is one row with its logo, its name and one quiet line of its status.
 A list of places sits at its left: **Needs a look**, which gathers only what failed or is out of place with the action that fixes it, then this PC, your own Claude and Codex, each project with the goblins working in it, and **Discover**, where **Add** puts a well-known service or another project's connector into a project.
 A switch narrows the page to one harness or account, Claude, Codex, Pi or OpenRouter, search looks through every place, and the page shows names and states, never a secret's value.
+In a chat, the plug in the message box, or `/mcp` typed there, lists that session's MCP servers with how many are on, each row one switch: a goblin's gives it the server or takes it back from its next terminal, and the CEO's turns the server on or off in its Claude Code at once.
 
 <p align="center">
   <img src="docs/images/connectors.webp" alt="Example Settings panel on its Connectors tab, with the places at the left, Needs a look, All, this PC, your own Claude and Codex, the projects with their goblins and Discover, beside the rows of every connector" width="1000" />

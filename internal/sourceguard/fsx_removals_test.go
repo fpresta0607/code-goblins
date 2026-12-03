@@ -1,4 +1,4 @@
-package fsx
+package sourceguard
 
 import (
 	"fmt"
@@ -10,14 +10,14 @@ import (
 )
 
 // Every folder a fleet program removes, a goblin's worktree among them, goes
-// through RemoveAll, which removes a link as a link. On 2026-10-11 three
+// through fsx.RemoveAll, which removes a link as a link. On 2026-10-11 three
 // cleanups failed with "Directory not empty" because `git worktree remove`
 // removed the files itself: Git for Windows takes a junction for a folder,
 // so it deleted what pnpm's junctions pointed at and stopped at one its own
 // deletion had left dangling, and it deletes whatever a junction out of the
 // worktree points at. So no fleet program runs `git worktree remove`, and a
-// raw os.RemoveAll named outside this package, called or not, is reported
-// with where it is.
+// raw os.RemoveAll named outside fsx, called or not, is reported with where
+// it is.
 func TestEveryFleetRemovalGoesThroughFsx(t *testing.T) {
 	for _, violation := range fleetViolations(t, removalsAround) {
 		t.Error(violation)

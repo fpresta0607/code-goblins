@@ -89,6 +89,7 @@ func comparable(t *testing.T, snapshot Snapshot) string {
 func TestASnapshotOfAnUnchangedFleetOpensNoFleetFileAgain(t *testing.T) {
 	// Arrange
 	s, _ := liveSizedFleet(t)
+	settle()
 	first, err := s.Snapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +122,7 @@ func TestASnapshotOfAnUnchangedFleetOpensNoFleetFileAgain(t *testing.T) {
 func TestASnapshotReadsAgainOnlyTheFileThatChanged(t *testing.T) {
 	// Arrange
 	s, h := liveSizedFleet(t)
+	settle()
 	if _, err := s.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +241,12 @@ func TestSnapshotReadsAChangedBacklogOnceForAllQueuedRows(t *testing.T) {
 	s := &Service{Store: store}
 	before, err := s.Snapshot()
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The snapshot wrote the queued tasks' names, which the next one reads
+	// again once they settled.
+	settle()
+	if _, err := s.Snapshot(); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, path, "## Queued\n- **first** - First task\n  New detail is longer.\n- **second** - Second task\n- **third** - Third task\n")

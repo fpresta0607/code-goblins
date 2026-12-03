@@ -33,6 +33,7 @@ import { useSwitchKeys } from "./useSwitchKeys";
 import { missingPageAction, unsentComment, updateAction } from "./boardUpdate";
 import { boardPage, usePageMissing } from "./board-page";
 import type { SettingsTab } from "./settings-panel";
+import { HOME, type Place } from "./connector-place";
 import { useWindowMove } from "./useWindowMove";
 import { useAppBadgeRenewal } from "./use-app-badge-renewal";
 import { updateSucceededRecently } from "./update-progress";
@@ -213,6 +214,12 @@ export function App() {
   // The Settings tab shown, from the cog or a goblin's Connectors link, while
   // Settings is open.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  // The place the Connectors tab opens at: Discover from a chat's Add
+  // connectors (#3200), its start from anywhere else, so closing Settings
+  // puts it back.
+  const [connectorsStart, setConnectorsStart] = useState<Place>(HOME);
+  const openConnectors = (start: Place = HOME) => { setConnectorsStart(start); setSettingsTab("Connectors"); };
+  const closeSettings = () => { setSettingsTab(null); setConnectorsStart(HOME); };
   // awaitingStart is the Start the Overlord made, until its task is up or a
   // snapshot of it shows it failed.
   const [awaitingStart, setAwaitingStart] = useState<AcceptedStart | null>(null);
@@ -485,10 +492,12 @@ export function App() {
   // an upload, a Send landing or a failed Send to retry, stays until that work
   // ends. A hold keeps the box too, since a gate hold delays delivery only,
   // never composing or queueing, in Classic as in Modern (the Overlord,
-  // 2026-10-24, #3202): the terminal's own keys stay held.
+  // 2026-10-24, #3202): the terminal's own keys stay held. A goblin that takes
+  // messages, paused, resuming or starting, has Classic too: its terminal says
+  // why there is no screen, with its box under it, which queues what he
+  // writes (#3235).
   const takesTyping = !!task && takesMessages(task);
-  const hasTerminalInPlace = !!terminalKey && !takesTyping;
-  const classicInPlace = styleOf(terminalKey) === "classic" && hasTerminalInPlace;
+  const classicInPlace = !!terminalKey && styleOf(terminalKey) === "classic";
   // Reading back in a terminal that cannot take input opens its recorded
   // conversation in the terminal's place and leaves the saved style alone. The
   // conversation stays mounted under the terminal, so the session, its
@@ -515,7 +524,7 @@ export function App() {
   // The deck owns the box for a paused goblin without a conversation, and for
   // a CEO with no terminal, which a message starts.
   const deckOwnsBox = !messagesSource && (ceoShown ? !!snapshot && ceoView(snapshot).kind === "empty" : !!task && takesMessages(task));
-  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? shouldClassicKeepBox : shouldKeepComposer);
+  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (takesTyping || (classicInPlace ? shouldClassicKeepBox : shouldKeepComposer));
   const boxOnScreen = messagesShown || queuedBox;
   if (boxOnScreen && composerTerminal !== terminalKey) setComposerTerminal(terminalKey);
   const composerDock = queuedBox || !messagesSource ? classicDock : messageDock;
@@ -673,15 +682,13 @@ export function App() {
   // header (#1987) while the Chat view shows a conversation both styles can
   // draw: Modern hands the keyboard to the box, and Terminal to the terminal,
   // or to the box while a hold or work of its own keeps it under the
-  // terminal. A goblin
-  // that takes messages draws no terminal in their place, so while its
-  // conversation shows it has no Terminal to offer.
+  // terminal.
   const shownStyle: ChatStyle = terminalShown ? "classic" : "modern";
-  const styleChoice = messagesSource && (terminalShown || messagesShown && !takesTyping) ? {
+  const styleChoice = messagesSource && (terminalShown || messagesShown) ? {
     shown: shownStyle,
     onChoose: (style: ChatStyle) => {
       chooseStyle(style);
-      if (style === "modern" || shouldClassicKeepBox) setBoxFocus((prior) => prior + 1);
+      if (style === "modern" || shouldClassicKeepBox || takesTyping) setBoxFocus((prior) => prior + 1);
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;
@@ -771,7 +778,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
@@ -789,19 +796,19 @@ export function App() {
           {snapshot && messagesSource && messagesSource === messagesOpened && <RowOpener value={rowOpener}><MessagesView key={snapshot.instance + messagesSource} query={messagesSource} instance={snapshot.instance} pages={messagePages}
             name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
-            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected}
+            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome ? compact ? "phone" : "desktop" : undefined}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
-            box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown}
+            box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown} onConnectors={openConnectors}
               focus={boxOnScreen ? boxFocus : 0} />, composerTarget)} /></RowOpener>}
           <div ref={setStageSlot} className="deck-slot" />
           {snapshot && showsPanel && terminalOpened && createPortal(<Suspense fallback={terminalShown || homeTerminal ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover"><LoadingLine text="Connecting to the terminal" /></div></div></div> : null}>
-            <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown || homeTerminal} behind={messagesShown && !homeTerminal} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined}
+            <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown || homeTerminal} behind={messagesShown && !homeTerminal} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined} onConnectors={openConnectors}
               onOwner={task && snapshot.sessions.some((session) => ownsTaskSession(session, task)) ? () => { setSelected({ task: task.id }); setSelectionEpoch((epoch) => epoch + 1); } : undefined} />
           </Suspense>, deckHost)}
         </div>
         <div ref={setClassicDock} className="classic-queue" hidden={!queuedBox} />
-        {snapshot && !messagesSource && !deckOwnsBox && createPortal(<Composer key={terminalKey} isWorking={isWorking} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} onActive={reportComposerActivity} isShown={boxOnScreen} isTerminalShown={terminalShown}
+        {snapshot && !messagesSource && !deckOwnsBox && createPortal(<Composer key={terminalKey} isWorking={isWorking} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} onActive={reportComposerActivity} isShown={boxOnScreen} isTerminalShown={terminalShown} onConnectors={openConnectors}
           focus={boxOnScreen ? boxFocus : 0} />, composerTarget)}
         </div>
         {panelWide && !child && <div ref={setSide} className="panel-side" />}
@@ -821,8 +828,8 @@ export function App() {
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,
         which Settings would cover, so Settings closes for it. */}
-    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact && !firstRun} tab={settingsTab} onTab={setSettingsTab}
-      onClose={() => setSettingsTab(null)} onTour={() => { setSettingsTab(null); startTour(); }} onRepair={(key) => { setSettingsTab(null); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
+    {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact && !firstRun} tab={settingsTab} connectorsStart={connectorsStart} onTab={setSettingsTab}
+      onClose={closeSettings} onTour={() => { closeSettings(); startTour(); }} onRepair={(key) => { closeSettings(); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;
 }

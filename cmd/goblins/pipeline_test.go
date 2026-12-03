@@ -510,8 +510,8 @@ func TestPipelineRefusesATaskWithNoGateByItsModeAndRoute(t *testing.T) {
 		command string
 		want    []string
 	}{
-		{name: "run on a direct-PR task", mode: "direct-PR", command: "run", want: []string{`task task runs in mode "direct-PR"`, "goblins pr check", "gh pr ready"}},
-		{name: "migrate a direct-PR task", mode: "direct-PR", command: "migrate", want: []string{`task task runs in mode "direct-PR"`, "goblins pr check", "gh pr ready"}},
+		{name: "run on a direct-PR task", mode: "direct-PR", command: "run", want: []string{`task task runs in mode "direct-PR"`, "goblins pr check", "opens it ready once its head is final"}},
+		{name: "migrate a direct-PR task", mode: "direct-PR", command: "migrate", want: []string{`task task runs in mode "direct-PR"`, "goblins pr check", "opens it ready once its head is final"}},
 		{name: "run on a local-only task", mode: "local-only", command: "run", want: []string{`task task runs in mode "local-only"`, "goblins merge-local task"}},
 		{name: "migrate a local-only task", mode: "local-only", command: "migrate", want: []string{`task task runs in mode "local-only"`, "goblins merge-local task"}},
 		{name: "run on a gated task with no snapshot", mode: "no-mistakes", command: "run", want: []string{"task lacks a spawn-time policy; existing tasks require an explicit migration decision"}},
