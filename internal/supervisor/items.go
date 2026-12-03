@@ -59,6 +59,10 @@ func boardItems(d Database) Items {
 		}
 		items.Reviews[i] = r
 	}
+	// The cards that tasks on other machines raised there show beside the
+	// board's own.
+	items.Questions = append(items.Questions, d.RemoteQuestions...)
+	items.Reviews = append(items.Reviews, d.RemoteReviews...)
 	// The board sees what runs and how it went, never the process or digest.
 	items.Runs = make([]Run, len(d.Runs))
 	for i, r := range d.Runs {

@@ -22,9 +22,11 @@ func WorkingDirectory(pid int) (string, error) {
 }
 
 // Arguments returns the arguments pid was started with, as the kernel keeps
-// them, each one whole.
+// them, each one whole. A process part-way through its exec reads as
+// unreadable (EIO, or EINVAL) until its exec has set them up, so such a
+// reading is read again as startedWhileStarting says.
 func Arguments(pid int) ([]string, error) {
-	arguments, _, err := startedWith(pid)
+	arguments, _, err := startedWhileStarting(pid, func([]string) bool { return true })
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCommandLineUnreadable, err)
 	}
@@ -36,26 +38,35 @@ func Arguments(pid int) ([]string, error) {
 // Environment is private input to a scoped connection check. Callers must
 // verify process ownership and must never serialize or log this value.
 // A process part-way through its exec reads as having no environment, or
-// not at all, so a process this user started less than a second ago that
-// reads so is read again until it is a second old, for at most a second; a
-// process that has exited is an error, never an empty environment.
+// not at all, so such a reading is read again as startedWhileStarting says;
+// a process that has exited is an error, never an empty environment.
 func Environment(pid int) ([]string, error) {
+	_, environment, err := startedWhileStarting(pid, func(environment []string) bool { return len(environment) > 0 })
+	if err != nil {
+		return nil, fmt.Errorf("process environment unavailable: %v", err)
+	}
+	return environment, nil
+}
+
+// startedWhileStarting reads what pid was started with (startedWith), and
+// reads it again while the reading fails or isWhole says it is not yet the
+// process's own and pid is a process this user started less than a second
+// ago, until it is a second old, for at most a second: its exec may still be
+// setting them up. A process that has exited is an error.
+func startedWhileStarting(pid int, isWhole func(environment []string) bool) (arguments, environment []string, err error) {
 	deadline := time.Now().Add(time.Second)
 	for {
-		_, environment, readErr := startedWith(pid)
-		if readErr == nil && len(environment) > 0 {
-			return environment, nil
+		arguments, environment, readErr := startedWith(pid)
+		if readErr == nil && isWhole(environment) {
+			return arguments, environment, nil
 		}
 		process, err := readProcess(pid)
 		if err != nil {
-			return nil, fmt.Errorf("process environment unavailable: %v", err)
+			return nil, nil, err
 		}
 		now := time.Now()
 		if !isStartingAs(process, uint32(os.Getuid()), now) || now.After(deadline) {
-			if readErr != nil {
-				return nil, fmt.Errorf("process environment unavailable: %v", readErr)
-			}
-			return environment, nil
+			return arguments, environment, readErr
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -76,11 +87,17 @@ func isStartingAs(process unix.KinfoProc, user uint32, now time.Time) bool {
 // (kern.procargs2), which only a process of the same user, or root, may
 // read.
 func startedWith(pid int) (arguments, environment []string, err error) {
-	raw, err := unix.SysctlRaw("kern.procargs2", pid)
+	raw, err := readProcArgs(pid)
 	if err != nil {
 		return nil, nil, err
 	}
 	return parseStartedWith(raw)
+}
+
+// readProcArgs is the kernel's record of what pid was started with, which a
+// test replaces to read as a process part-way through its exec does.
+var readProcArgs = func(pid int) ([]byte, error) {
+	return unix.SysctlRaw("kern.procargs2", pid)
 }
 
 // parseStartedWith reads what kern.procargs2 gives: the count of arguments

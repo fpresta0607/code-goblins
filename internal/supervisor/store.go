@@ -3,6 +3,7 @@
 package supervisor
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -190,9 +191,15 @@ type Database struct {
 	Issues        []string              `json:"issues"`
 	Questions     []Question            `json:"questions"`
 	QuestionFloor time.Time             `json:"question_floor,omitempty"`
-	Activity      []BoardActivity       `json:"activity"`
-	Reviews       []Review              `json:"reviews,omitempty"`
-	Runs          []Run                 `json:"runs,omitempty"`
+	// RemoteQuestions and RemoteReviews are the cards that tasks on the
+	// machines working for this board raised there, as their machines last
+	// said: the board shows them beside its own, and sends his presses on
+	// them back.
+	RemoteQuestions []Question      `json:"remote_questions,omitempty"`
+	RemoteReviews   []Review        `json:"remote_reviews,omitempty"`
+	Activity        []BoardActivity `json:"activity"`
+	Reviews         []Review        `json:"reviews,omitempty"`
+	Runs            []Run           `json:"runs,omitempty"`
 	// CEOAnswers are answers the CEO gave over the pipe whose question could
 	// not take them yet: still arriving, or held by the Overlord's own board
 	// answer on its way. Only the pipe adds to them, so each is proven.
@@ -343,6 +350,23 @@ func (s *Store) save() error {
 	return nil
 }
 
+// setRemoteCards keeps the cards that tasks on other machines raised there,
+// once they changed.
+func (s *Store) setRemoteCards(questions []Question, reviews []Review) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was, err := json.Marshal([]any{s.db.RemoteQuestions, s.db.RemoteReviews})
+	if err != nil {
+		return err
+	}
+	is, err := json.Marshal([]any{questions, reviews})
+	if err != nil || bytes.Equal(was, is) {
+		return err
+	}
+	s.db.RemoteQuestions, s.db.RemoteReviews = questions, reviews
+	return s.save()
+}
+
 func (s *Store) Snapshot() Database {
 	s.readers.RLock()
 	defer s.readers.RUnlock()
@@ -381,6 +405,8 @@ func cloneDatabase(d Database) Database {
 	d.Seen = slices.Clone(d.Seen)
 	d.Issues = slices.Clone(d.Issues)
 	d.Questions = slices.Clone(d.Questions)
+	d.RemoteQuestions = slices.Clone(d.RemoteQuestions)
+	d.RemoteReviews = slices.Clone(d.RemoteReviews)
 	d.Activity = slices.Clone(d.Activity)
 	d.QueuedSends = slices.Clone(d.QueuedSends)
 	d.HeldNotices = slices.Clone(d.HeldNotices)

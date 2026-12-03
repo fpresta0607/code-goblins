@@ -105,6 +105,9 @@ type Review struct {
 	Reason        string     `json:"reason,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
+	// Machine is the machine working for this board whose task raised the
+	// item there; it is empty for this board's own.
+	Machine string `json:"machine,omitempty"`
 }
 
 func validReview(r Review) error {

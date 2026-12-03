@@ -99,7 +99,7 @@ func TestScoringAsksAFailedItemAgainAndSpendsWhatAnotherModelsRunCounted(t *test
 	server, calls := scoringStub(t, map[string]string{"one": chatReply("debug", 0.9)})
 	record := filepath.Join(t.TempDir(), "calls.jsonl")
 	item := Item{ID: "a", Input: "one", Label: "debug"}
-	input := InputHash(testQuestion.Use, "one")
+	input := InputHash(testQuestion, "one")
 	for _, earlier := range []Record{
 		{Use: "kind", Input: input, Asked: "test/model", CountedUSD: 0.25, Answer: Answer{Outcome: Failed, Reason: "rate-limited"}},
 		{Use: "kind", Input: input, Asked: "other/model", CountedUSD: 1, Answer: Answer{Outcome: Answered, Value: "scout", Proposed: "scout", Certainty: 1}},
@@ -115,6 +115,29 @@ func TestScoringAsksAFailedItemAgainAndSpendsWhatAnotherModelsRunCounted(t *test
 	// Assert
 	if err != nil || *calls != 1 || report.RightAnswered != 1 || report.SpentUSD != 1.5 {
 		t.Errorf("report = %+v, %v after %d calls; want the item asked again of this model and $1.50 counted", report, err, *calls)
+	}
+}
+
+func TestScoringAsksARewordedQuestionAgainButNotTheSameOne(t *testing.T) {
+	// Arrange
+	server, calls := scoringStub(t, map[string]string{"one": chatReply("debug", 0.9)})
+	record := filepath.Join(t.TempDir(), "calls.jsonl")
+	items := []Item{{ID: "a", Input: "one", Label: "debug"}}
+	if _, err := scoring(server, record, 5).Run(context.Background(), items); err != nil {
+		t.Fatal(err)
+	}
+	same := scoring(server, record, 5)
+	reworded := scoring(server, record, 5)
+	reworded.Question.Options = []Option{{Value: "debug", Meaning: "find and fix a bug whose cause is unknown"}, testQuestion.Options[1]}
+
+	// Act
+	_, sameErr := same.Run(context.Background(), items)
+	callsAfterSame := *calls
+	_, rewordedErr := reworded.Run(context.Background(), items)
+
+	// Assert
+	if sameErr != nil || rewordedErr != nil || callsAfterSame != 1 || *calls != 2 {
+		t.Errorf("calls = %d after the same question and %d after a reworded one (%v, %v); want 1 then 2", callsAfterSame, *calls, sameErr, rewordedErr)
 	}
 }
 
@@ -153,7 +176,7 @@ func TestScoringCountsTheWorstCaseForACallThatReportsNoCostAndNeverRecordsTheKey
 	if err != nil || report.Failed != 1 || report.SpentUSD != 0.25 {
 		t.Errorf("report = %+v, %v; want one failure counted at its worst case", report, err)
 	}
-	if readErr != nil || strings.Contains(string(data), testKey) || strings.Contains(strings.ToLower(string(data)), "private brief text") || !strings.Contains(string(data), `"input_sha256":"`+InputHash("kind", "private brief text")+`"`) {
+	if readErr != nil || strings.Contains(string(data), testKey) || strings.Contains(strings.ToLower(string(data)), "private brief text") || !strings.Contains(string(data), `"input_sha256":"`+InputHash(testQuestion, "private brief text")+`"`) {
 		t.Errorf("record = %s, %v; want the input's hash and neither the key nor the text", data, readErr)
 	}
 }

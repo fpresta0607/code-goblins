@@ -6,8 +6,9 @@
 
 Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
-An answer below the floor, 0.6 unless the settings name another, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, a timeout, an unreachable server, a reply too long, or a reply outside the question's answers.
+An answer below the floor, 0.6 unless the settings name another, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, no answer within 10 seconds, an unreachable server, a reply too long, or a reply outside the question's answers.
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
+While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch.md#model-routing) says.
 
 It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
 No key ships with the product and none is read from anywhere else.
@@ -15,12 +16,12 @@ A `decide` block no question could be asked with, such as one that names a model
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
 
-Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
+Each question is recorded as one JSON line in the home's `state/decide/calls.jsonl`: when, the question, the task a spawn or a resume's reroute asked it for, the SHA-256 of what was sent and never the text itself, the answer, the certainty, the tokens and the cost the reply reported.
 The key goes only in the request's authorization header and is never recorded or printed.
 
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
-Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet, so a run stopped at the budget continues where it stopped and an item that failed is asked again.
+Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet in the question's present words, so a run stopped at the budget continues where it stopped, and an item that failed, or a question reworded since, is asked again.
 A reused answer is judged again against this run's floor.
 `--worst-usd` is what one call may cost at most and has no default, so each run states its own bound.
 Every call the record holds, of any model, counts against `--budget-usd` at the cost its reply reported, or at `--worst-usd` when it reported none, and no call is made that could cross it.
