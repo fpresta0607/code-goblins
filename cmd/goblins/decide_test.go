@@ -243,10 +243,15 @@ func TestDecideScoreReusesTheRecordsAnswersAndReportsTheirMedianAndNinetiethPerc
 func TestDecideRefusesWhatItCannotAskBeforeAnyCall(t *testing.T) {
 	h := testHome(t)
 	server, asked := decideStub(t, "debug", 0.9)
+	t.Setenv("GOBLINS_DECIDE_TEST_KEY", decideTestKey)
+	writeTestFile(t, filepath.Join(h.Data, "routing.json"), `{"decide":{"model":"test/model","key_env":"GOBLINS_DECIDE_TEST_KEY","base_url":"`+server.URL+`"}}`)
 	set := filepath.Join(h.Root, "kind.jsonl")
 	writeTestFile(t, set, `{"id":"1","input":"Fix the crash.","label":"bugfix"}`+"\n")
+	triageSet := filepath.Join(h.Root, "triage.jsonl")
+	writeTestFile(t, triageSet, `{"id":"1","input":"{\"repository\":\"acme/widgets\",\"number\":7,\"title\":\"The list sorts by id\"}","label":"open"}`+"\n"+`{"id":"2","input":"Fix the crash.","label":"open"}`+"\n")
 	record := filepath.Join(h.Root, "calls.jsonl")
 	score := []string{"score", "kind", "--set", set, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--base-url", server.URL}
+	scoreTriage := []string{"score", "triage", "--set", triageSet, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--base-url", server.URL, "--budget-usd", "1", "--worst-usd", "0.25"}
 	for _, test := range []struct {
 		name       string
 		args       []string
@@ -254,7 +259,9 @@ func TestDecideRefusesWhatItCannotAskBeforeAnyCall(t *testing.T) {
 		wantStderr string
 	}{
 		{name: "nothing to ask", args: nil, wantExit: 2, wantStderr: "usage: goblins decide"},
-		{name: "an unknown use", args: []string{"triage", "--brief", set}, wantExit: 2, wantStderr: "usage: goblins decide"},
+		{name: "an unknown use", args: []string{"skills"}, wantExit: 2, wantStderr: "usage: goblins decide"},
+		{name: "a score of an unknown use", args: []string{"score", "skills", "--set", set, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--budget-usd", "1", "--worst-usd", "0.25", "--base-url", server.URL}, wantExit: 2, wantStderr: "usage: goblins decide"},
+		{name: "a triage score on an input that is no case", args: scoreTriage, wantExit: 1, wantStderr: "item 2: not a triage case"},
 		{name: "kind with no brief", args: []string{"kind"}, wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a score with no budget", args: append(score, "--worst-usd", "0.25"), wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a score with no worst case", args: append(score, "--budget-usd", "1"), wantExit: 2, wantStderr: "usage: goblins decide"},
