@@ -28,7 +28,7 @@ func TestTaskResourcesHoldAStreamGoblinsHost(t *testing.T) {
 	record := hosttest.RunStream(t, stateDir, meta.ID, false)
 
 	// Act
-	resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, pipeline.Reader{Root: filepath.Join(directory, "gate")})
+	resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, "", pipeline.Reader{Root: filepath.Join(directory, "gate")})
 
 	// Assert
 	if err != nil {
