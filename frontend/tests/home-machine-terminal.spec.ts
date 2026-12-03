@@ -188,9 +188,11 @@ test.describe("on a desktop", () => {
     await addTile(page, "Terminal on laptop");
     await expect(machine(page).getByText("Opening a terminal on laptop")).toBeVisible();
 
-    // Act
+    // Act: watch for End from before the press, since an End that does not
+    // wait goes out during it.
+    const closing = page.waitForRequest((request) => request.url().endsWith("/api/machine-terminals/close"), { timeout: 1000 }).then(() => true, () => false);
     await machine(page).getByRole("button", { name: "End the terminal on laptop", exact: true }).click();
-    const isClosedWhileOpening = await page.waitForRequest((request) => request.url().endsWith("/api/machine-terminals/close"), { timeout: 1000 }).then(() => true, () => false);
+    const isClosedWhileOpening = await closing;
     finishOpening();
 
     // Assert
