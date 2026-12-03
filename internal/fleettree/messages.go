@@ -64,13 +64,16 @@ type Block struct {
 	Kind string `json:"kind"`
 	Text string `json:"text,omitempty"`
 	// CallID, Tool and Subject are a call's id, its tool and what it was
-	// called on; State is CallRunning until its result is written.
-	CallID  string `json:"call_id,omitempty"`
-	Tool    string `json:"tool,omitempty"`
-	Subject string `json:"subject,omitempty"`
-	Input   string `json:"input,omitempty"`
-	State   string `json:"state,omitempty"`
-	Result  string `json:"result,omitempty"`
+	// called on; State is CallRunning until its result is written, and
+	// Started when the harness recorded the call, from which the board says
+	// how long one still running has run (#3188).
+	CallID  string    `json:"call_id,omitempty"`
+	Tool    string    `json:"tool,omitempty"`
+	Subject string    `json:"subject,omitempty"`
+	Input   string    `json:"input,omitempty"`
+	State   string    `json:"state,omitempty"`
+	Started time.Time `json:"started,omitzero"`
+	Result  string    `json:"result,omitempty"`
 	// Spilled is the size in bytes of a result too large for the
 	// conversation, which Claude Code saved to a file of its own, and Result
 	// then the start of that file.
@@ -968,7 +971,7 @@ func (l *messageLog) reply(entry messageEntry, id string, offset int64) {
 		case block.Type == "thinking" && strings.TrimSpace(block.Thinking) != "":
 			added = append(added, Block{Kind: BlockThinking, Text: bounded(block.Thinking, messageTextLimit)})
 		case block.Type == "tool_use":
-			call := Block{Kind: BlockCall, CallID: block.ID, Tool: block.Name, Subject: bounded(callSubject(block.Input, entry.Cwd), agentLineLimit), State: CallRunning, Plan: callPlan(block.Name, block.Input)}
+			call := Block{Kind: BlockCall, CallID: block.ID, Tool: block.Name, Subject: bounded(callSubject(block.Input, entry.Cwd), agentLineLimit), State: CallRunning, Started: entry.Timestamp, Plan: callPlan(block.Name, block.Input)}
 			if block.Name == "Agent" || block.Name == "Task" {
 				var input struct {
 					SubagentType string `json:"subagent_type"`

@@ -20,6 +20,12 @@ Where `GOBLINS_HOME` names another folder that holds a fleet's state, such as a 
 A home a release before the rename set up, found by `GOBLINS_HOME` or else the old build's setting for it, is first moved to goblins' names as `goblins update` moves one, with a board serving there stopped for the move; one that does not move is left as it was, its board restarted on the build before, and the install fails.
 A `GOBLINS_HOME` naming a folder with no state is taken over, and that folder leaves PATH.
 It also makes Windows start Code Goblins at login, in the tray, which after a restart brings back the CEO and the goblins that were working, unless Start at login was turned off; `--start-at-login off` or `on` sets that choice, which the home keeps in `state\start-at-login` and the board's switch and the window's tray change too.
+On Linux, Start at login is the systemd user unit `~/.config/systemd/user/code-goblins.service`, which runs the home's `goblins serve` with `GOBLINS_HOME` and the PATH the install ran with, since a user unit otherwise gets only the system's folders.
+The install enables the unit without starting it, as a `goblins serve` already running for the home would hold it; `systemctl --user start code-goblins.service` starts it now, and systemd stops it with SIGTERM, which `goblins serve` takes as it takes Ctrl-C.
+It also turns lingering on, so the unit starts at boot and keeps running after the last logout, as a server reached over SSH needs; where logind refuses, as it can over SSH, the unit still starts at sign-in and the install names the `sudo loginctl enable-linger` that turns it on.
+A unit that starts another home is left as it is, and the board's switch refuses to take it over.
+Turning Start at login off removes the unit and leaves lingering on, since turning it off would stop the user's manager, and the board serving the switch, on a server with no one signed in.
+`--uninstall` removes the unit when it starts this home, and turns lingering off only where an install turned it on.
 `--projects-root <dir>` records the folder that holds your checkouts as `GOBLINS_PROJECTS_ROOT`, beside `GOBLINS_HOME` at user scope and never in this repository, which is what lets `--project` take a bare name; a plain re-install keeps whatever is recorded.
 Idempotent.
 It adds Code Goblins to Windows' Installed apps, whose Uninstall opens the desktop window's uninstall, and `--uninstall` runs [goblins uninstall](uninstall.md).

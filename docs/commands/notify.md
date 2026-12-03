@@ -33,6 +33,9 @@ A done report may carry up to three lessons the next goblin in its repository sh
 A fourth lesson, a lesson that spans lines, holds a control character or cites nothing, a cite no status line of the task matches, a `--cites` before any `--lesson` and a lesson on any report but a done are refused before anything is recorded.
 The lessons never join the done line: each is recorded under `state/lessons` as a candidate with the status lines it cites, and the report prints their ids.
 `goblins drain` lists each candidate on one line until the CEO accepts or rejects it with [`goblins memory lesson`](memory.md).
+A `--blocked` question a ruling settles adds `--ruling <ruling id>`, from what [`goblins rulings "<question>"`](rulings.md) showed: the ruling must not be retired, must not come from a question that always waits for the CEO, its question must share words with this one, and its choice must be one of the question's options, and the question itself must be none that always waits and no helper's, or the notify is refused before anything is recorded.
+The line it adds never counts against the card's limits on the question's own words.
+The question then carries a line after its first that names the ruling, its choice, its date and the question it answered, and the supervisor answers with that choice within a minute.
 A `--done` or `--failed` report that wakes the CEO, or reaches a helper's parent, also records what each role of the task's run spent since its previous such report, or its spawn, and prints the roles it recorded and what it could not read.
 A report made again, which wakes nobody, records nothing, and a measurement that fails is said without failing the report.
 [Model routing](../contract/dispatch-routing.md#model-routing) says what a record holds, and `goblins doctor` prints each role's totals.

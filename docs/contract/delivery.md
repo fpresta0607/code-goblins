@@ -38,8 +38,10 @@ Intake never migrates, restarts or repairs a running validation.
 **One validation owner.**
 
 The selected path owns its rigor.
-Simple work runs its defined project checks and required CI through the existing direct-PR or local-only route.
-Do not attach an independent model review, serial manual clean-verdict gate or second unchanged baseline.
+Direct-PR and local-only work follows the simple rule: the worker merges the default branch, runs by name the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff for bugs, with the code-review skill where its harness has one, fixes what it finds and folds stale docs into the same commit.
+A direct-PR worker then opens the pull request itself, saying why, what changed, before and after and what it checked, and GitHub's checks judge it once, with no gate run and no line; a local-only worker, which no CI checks, runs `goblins verify` and commits for a local landing.
+That self-audit is no gate: attach no independent model review, manual clean-verdict gate or second unchanged baseline.
+Every path keeps the hard rules: existing tests stay, never `--yes`, a red check is a stop, and merging needs the Supreme Overlord's word as the prime directives set it.
 If the change needs independent validation, select no-mistakes instead of inventing another gate.
 Under no-mistakes, the same implementation worker drives `goblins pipeline run` and `respond` through every synchronous return.
 The pipeline alone owns review, repair, tests, documentation and publication; any focused independent question belongs within that contract.
@@ -47,8 +49,7 @@ The CEO still inspects the concrete change and relevant proof before delivery.
 
 Once validation starts, new product requirements normally become follow-up work.
 Corrections needed for accepted behavior, equivalent behavioral test replacements and accurate documentation remain in scope, including their smallest downstream changes.
-The worker never hand-edits, commits, pushes or starts another run while the active pipeline owns the branch.
-The one exception is a failure the task's frozen policy hands back: from pipeline policy version 7 the gate repairs no Test, Lint or CI failure, and the worker commits one correction of exactly the findings `goblins pipeline run` returns on the run's head.
+The worker never hand-edits, commits, pushes or starts another run while the active pipeline owns the branch, except the handed-back correction Finding authority describes.
 An explicit instruction invalidating the entire change uses the existing supported custody procedure under the CEO's direction, preserving history and spent allowances.
 This contract adds no native recovery procedure or authority over another task's run.
 

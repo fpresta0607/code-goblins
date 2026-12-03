@@ -12,6 +12,17 @@ This contract continues in [Watched processes and worker wakes](supervision-watc
   When its eight-hour wait ends with nothing queued, it rewakes you to end a turn, which re-arms it, so an idle CEO is never left with no hook watching.
   Every monitor scan and orphan sweep, in `goblins serve` and in `goblins watch`, is cut off after three minutes, and the gate status call it makes after thirty seconds, so a subprocess that never answers cannot stop the heartbeat while the watcher keeps its lock, which would leave supervision off with nothing able to take it over (`internal/watch/reconcile_budget_test.go`).
 - A missing or stale endpoint means inspect with `goblins peek`, then steer or relaunch - never kill work.
+- **You run nothing long in your own session, so nothing you run can hold it** (#3216, #3218).
+  Each long `goblins` command of yours records a job and returns within two seconds: `goblins pipeline run`, `respond`, `validate-authored` and `validate-terminal`, `goblins pr train`, `goblins memory sync`, `goblins memory lesson accept` and every `goblins memory scope` but `--list`.
+  The job runs the command hidden and detached, under the supervisor's custody, for up to two hours for a gate command, six for a train and thirty minutes for memory, and is ended at its limit with everything it started.
+  How it ended reaches you as one `job` wake, with its exit, its last words and the log that holds its whole output.
+  The same command again while its job runs finds that job and starts nothing more, so a retry never doubles one.
+  The board shows each job with its age and how to end it: `goblins job stop <id>` ends it with everything it started and wakes you once.
+  Read a gate run with `goblins pipeline status <task> [--run <run>]`, which reads what the gate recorded with no lock and never waits on the daemon.
+  Give any other long or heavy work to a goblin.
+  A Claude Code CEO's pre-tool hooks refuse a shell you run in the background and name these forms; Codex and pi give a CEO's hooks no hold on a tool call, so there the rule is yours to keep.
+  On a system that cannot start a job detached the command runs in place, and says so.
+  A goblin's own pipeline commands, a gate agent's and the command a job runs all run in place as before.
 - **`goblins drain` is how you learn a goblin finished.
   Not `goblins peek`.** Goblins already push terminal outcomes into the wake queue with [`goblins notify`](../commands/notify.md).
   On 2026-08-19 the CEO polled panes roughly eighty times to infer state that was sitting unread in the queue the whole time - two goblins had already filed correct `--done` notifies with their PR URLs.
@@ -36,7 +47,7 @@ This contract continues in [Watched processes and worker wakes](supervision-watc
   A goblin that has not notified and is not in the hook's list still exists.
 - **The gate daemon is the authoritative "needs a decision" signal, not the pane.** `no-mistakes axi status` in a goblin's worktree reports `awaiting_agent` and an awaiting-findings count while the goblin is still mid-turn; pane text does not.
 - **A gate run parked before the goblin's newest report wakes you once and holds no card.** A run waiting on a decision holds its task's card at Blocked only while the goblin has reported nothing since it parked; one that parked earlier, as on a branch the goblin has since left, leaves the card to that report and wakes you once as a `check` wake keyed by the task, starting `parked_run:`, naming the branch, run, step and when it parked.
-  Act on it with `goblins pipeline respond <task> --branch <branch>`, or read it with `no-mistakes axi status --run <id>`; the run parking again, at another step or in a later round, wakes you again.
+  Act on it with `goblins pipeline respond <task> --branch <branch>`, or read it with `goblins pipeline status <task> --run <id>`; the run parking again, at another step or in a later round, wakes you again.
   A run parked on the branch of one of the task's extra worktrees never sets its phase: the board names it on the task's card by its branch and step ([the native board guide](../native-board.md)).
 - **A stale wake means the goblin's own evidence stopped, not that its turn is old.** Before the monitor raises `busy_turn_over_age`, `awaiting_answer` or `unchanged_idle`, it reads the goblin's family tree, the reader the board's tree reads through: the goblin's harness transcript (Claude, Codex and Pi: the session Herdr reports, the session the board recorded for its generation, or for Claude Code the session its own running process records, never the newest file in its folder), the transcripts and activity of the sub-agents, background shells and monitors under it, and the processes its harness started after launching (tool commands, background jobs, monitor loops; its MCP servers start with it and never count), with the runs it left detached in the background, such as a test suite a script started, that carry its terminal's mark or work in or run a program from its task's folders, so a goblin counts as working while any child works.
   A server, a browser or a machine service such as the no-mistakes daemon never counts as its work.
