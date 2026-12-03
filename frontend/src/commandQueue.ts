@@ -398,8 +398,9 @@ export function doneLine(item: Item, actions: Action[]): string {
     return item.question.status === "succeeded" ? "Complete" : "Not yet delivered to " + asker;
   }
   if (item.kind !== "review" || item.review.state !== "answered") return settledLabel(item, actions);
-  if (answeredElsewhere(item)) return "Complete";
   const asker = item.review.task ? "the goblin" : "the CEO";
+  // A page answer never marks delivered: its reason says once whoever asked has it.
+  if (answeredElsewhere(item)) return item.review.answered_in !== "page" || item.review.reason.endsWith(" has it.") ? "Complete" : "Not yet delivered to " + asker;
   switch (answerOutcome(item.review, actions)) {
     case "failed": case "uncertain": return settledLabel(item, actions);
     case "pending": return "Not yet delivered to " + asker;

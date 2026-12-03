@@ -344,20 +344,23 @@ test("a review he answered on its own page reads as answered by him there, with 
       answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the CEO relays it to the goblin.", updated_at: "2026-09-30T23:29:38Z" }),
     review("ceo-plan", "", "2026-09-30T23:21:00Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the CEO has it." }),
     review("canvas-before-after", "canvas", "2026-10-17T18:09:52Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; the goblin has it.", answer: "Looks right.\nShip it." }),
+    review("queued-theme-8", "theme", "2026-09-30T23:22:00Z", "answered", { answered_by: "overlord", answered_in: "page", reason: "You answered on its page; your answer is queued for the goblin's next tool call." }),
     review("waiting-notes-2", "notes", "2026-09-30T23:00:00Z", "withdrawn", { reason: "notes reported again: working: tests" }),
     review("r1", "steward", "2026-09-24T00:15:00Z", "answered", { answer: "Go with B", answer_id: "z", delivered: true }),
   ] });
   // What he wrote there is in History with who has it (the Overlord,
   // 2026-10-17: it "moves to History with what he sent").
-  const cases: [string, string, boolean][] = [
-    ["review:waiting-theme-7", "You answered on its page; the CEO relays it to the goblin.", true],
-    ["review:ceo-plan", "You answered on its page; the CEO has it.", true],
-    ["review:canvas-before-after", "You answered on its page; the goblin has it. You wrote: Looks right.\nShip it.", true],
+  // Its green line says Complete only once whoever asked has his answer.
+  const cases: [string, string, boolean, string][] = [
+    ["review:waiting-theme-7", "You answered on its page; the CEO relays it to the goblin.", true, "Not yet delivered to the goblin"],
+    ["review:queued-theme-8", "You answered on its page; your answer is queued for the goblin's next tool call.", true, "Not yet delivered to the goblin"],
+    ["review:ceo-plan", "You answered on its page; the CEO has it.", true, "Complete"],
+    ["review:canvas-before-after", "You answered on its page; the goblin has it. You wrote: Looks right.\nShip it.", true, "Complete"],
   ];
-  for (const [key, label, elsewhere] of cases) {
+  for (const [key, label, elsewhere, line] of cases) {
     const item = itemFor(snapshot, key)!;
     assert.equal(settledLabel(item, snapshot.actions), label, key);
-    assert.equal(doneLine(item, snapshot.actions), "Complete", key);
+    assert.equal(doneLine(item, snapshot.actions), line, key);
     assert.deepEqual(settledIcon(item, snapshot.actions), { icon: "check-double", tone: "succeeded" }, key);
     assert.equal(answeredElsewhere(item), elsewhere, key);
   }
