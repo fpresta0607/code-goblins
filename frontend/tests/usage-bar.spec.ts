@@ -58,8 +58,10 @@ for (const session of SESSIONS) {
 
 // The Overlord, 2026-10-28: "The usage circle goes in place of the arrow in
 // the box", the end of the controls row, where Send sat before it moved onto
-// the line he writes on.
-for (const [label, width, isNamed] of [["a desktop panel", 1440, true], ["a phone", 390, false]] as const) {
+// the line he writes on. A wide panel's row has room for the pie's name; a
+// 1440 px desktop's side panel gives that room to the plug (#3200), as a
+// phone's row does.
+for (const [label, width, isNamed] of [["a wide desktop panel", 1920, true], ["a 1440 px desktop's side panel", 1440, false], ["a phone", 390, false]] as const) {
   test(`the usage pies end the box's controls row after the microphone, inside its border, on ${label}`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 844 });

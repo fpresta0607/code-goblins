@@ -376,7 +376,7 @@ func TestSnapshotsReadBackAfterARestart(t *testing.T) {
 	}
 }
 
-// A view of nothing is empty lists, never null.
+// A view of nothing is empty lists, never null, and no CEO read.
 func TestAnEmptyViewHasEmptyListsNotNull(t *testing.T) {
 	// Arrange
 	e := newTestEnvironment(t)
@@ -387,7 +387,7 @@ func TestAnEmptyViewHasEmptyListsNotNull(t *testing.T) {
 	text := asJSON(t, snapshots.Read())
 
 	// Assert
-	if text != `{"machine":{"items":[],"checked_at":"0001-01-01T00:00:00Z","checking":false},"projects":[],"goblins":[]}` {
+	if text != `{"machine":{"items":[],"checked_at":"0001-01-01T00:00:00Z","checking":false},"projects":[],"goblins":[],"ceo":null}` {
 		t.Fatalf("view = %s", text)
 	}
 }
