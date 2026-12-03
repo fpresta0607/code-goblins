@@ -55,7 +55,7 @@ func (s *Service) acceptCEOItem(pid int, connected time.Time, req runPipeRequest
 		return nil
 	case req.Kind == "answer" && req.Answer != nil:
 		answer := *req.Answer
-		answer.ByDefault = false
+		answer.ByDefault, answer.Ruling = false, ""
 		return s.Store.recordCEOAnswer(answer)
 	case req.Kind == "credential" && req.Credential != nil:
 		r := *req.Credential

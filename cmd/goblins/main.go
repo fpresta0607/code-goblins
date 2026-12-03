@@ -166,6 +166,7 @@ commands:
   goblins helper merge <parent-id>   the goblin merges its helper's branch into its own with a merge commit, in its own worktree, and retires the helper; a conflict is left for it to resolve and commit, and asked again it only retires the helper; it stays the one who opens the pull request
   goblins question --id <stable-id> --text "<user question>" [--option "<choice>"]... [--recommend "<exact-choice>"]   registered CEO opens a user decision modal with Other; the answer returns as one normal native message, not a native prompt-tool response
   goblins answer <question-id|wake-seq> --option <choice> [--note "<text>"]   registered CEO answers a goblin's blocked question: delivered like goblins send (queued for a working goblin's next tool call counts as delivered), the notify retired, and the choice, who and when recorded for the board
+  goblins rulings "<question>" | --all | --retire <ruling-id> --reason "<why>"   the shared log of the answers goblins' questions got: a goblin looks up the rulings that match its case before it asks, and names one that settles it with goblins notify --blocked ... --ruling <ruling-id>; --all lists every ruling, and --retire is the CEO's alone
   goblins answer <question-id> --option <choice> [--note "<text>"] --record-only [--in <where>]   registered CEO records on the board a choice already given another way, for a goblin's notify already acknowledged or answered, and sends nothing; --in names where the Overlord gave it, such as chat, which the CEO's own question needs, and the card reads as his answer there
   goblins review --id <stable-id> --title "<what to look at>" [--task <id>] [--image <path>]... [--lavish <url|html-file> [--reopen]] | --id <stable-id> --withdraw "<reason>" [--task <id>] | --clear <stable-id> --reason "<why>"   report an item that stays in the Command Center until the Overlord answers or clears it, or withdraw your own, or as the registered primary CEO clear any open item, audited; a Scrawl page named by its HTML file is polled by the supervisor, so the Overlord's feedback on it reaches the CEO as a review wake
   goblins page check <html-file> [--out <folder>]   check a Scrawl page you wrote without your own browser: a hidden Chrome draws its review session at a desktop and a phone width, saves a picture of the page at each beside it, lists every layout issue lavish-axi's gate found, as his Layout issues inbox shows them, and closes; exit 1 when it finds any
@@ -932,6 +933,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runQuestion(args[1:], stdout, stderr, runtime)
 	case "answer":
 		return runAnswer(args[1:], stdout, stderr, runtime)
+	case "rulings":
+		return runRulings(args[1:], stdout, stderr)
 	case "register":
 		return runRegister(args[1:], stdout, stderr, runtime)
 	case "present":

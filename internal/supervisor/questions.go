@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/lock"
+	"github.com/fpresta0607/code-goblins/internal/memory"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -71,6 +72,10 @@ type Question struct {
 	// as long as config/fleet.json allows (#3172). The CEO's own answer
 	// replaces it at any time.
 	AnsweredByDefault bool `json:"answered_by_default,omitempty"`
+	// AnsweredRuling is the ruling a goblin's question named, which the
+	// supervisor applied on the CEO's behalf (#3173). The CEO's own answer
+	// replaces it at any time.
+	AnsweredRuling string `json:"answered_ruling,omitempty"`
 	// ChangeID is the Overlord's board action changing the CEO's answer to
 	// his own, and ReplacedAnswer the CEO's choice it replaced once the
 	// goblin has his.
@@ -476,8 +481,11 @@ type ceoAnswer struct {
 	// ByDefault is the supervisor's own answer with the goblin's
 	// recommendation. It is kept with an answer that waits for its question,
 	// and cleared from every one the CEO's pipe carries.
-	ByDefault bool      `json:"by_default,omitempty"`
-	At        time.Time `json:"at"`
+	ByDefault bool `json:"by_default,omitempty"`
+	// Ruling is the ruling the supervisor applied as the answer, which the
+	// question named. Like ByDefault, the CEO's pipe never carries it.
+	Ruling string    `json:"ruling,omitempty"`
+	At     time.Time `json:"at"`
 	// Awaiting is set when the answer was typed into the goblin's terminal
 	// while it was in a turn and its harness has not yet been seen taking it:
 	// the question stays on its way until the goblin's own record of the
@@ -539,7 +547,7 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 	id := ref
 	if isQueued {
 		record = pending[i]
-		isChange = by == wake.AnsweredByCEO && record.AnsweredBy == wake.AnsweredByDefault
+		isChange = by == wake.AnsweredByCEO && wake.IsTakenForCEO(record.AnsweredBy)
 		if record.Answered != "" && !isChange {
 			return "", false, fmt.Errorf("notify %d was already answered: %s", seq, record.Answered)
 		}
@@ -559,9 +567,9 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 	onBoard := err == nil
 	switch {
 	case !isQueued:
-		// The drain retired the notify. Only an answer taken by default is
-		// still the CEO's to change, named by its question's ID.
-		if by != wake.AnsweredByCEO || !onBoard || !q.AnsweredByDefault || q.Seq != seq {
+		// The drain retired the notify. Only an answer taken by default or
+		// by a ruling is still the CEO's to change, named by its question's ID.
+		if by != wake.AnsweredByCEO || !onBoard || !q.isTakenForCEO() || q.Seq != seq {
 			return "", false, fmt.Errorf("notify %d is not waiting: it was never raised or the CEO already handled it", seq)
 		}
 		asked, choices, isChange = q.Text, q.Options, true
@@ -574,21 +582,29 @@ func (c *CEOConnection) answerGoblin(ctx context.Context, ref, option, note, by,
 		}
 	case err != nil:
 		return "", false, fmt.Errorf("question %s has not reached the board yet (%v); try again in a moment", id, err)
-	case isChange && !q.AnsweredByDefault:
+	case isChange && !q.isTakenForCEO():
 		return "", false, fmt.Errorf("the Overlord changed the answer to %s on the board; nothing was sent", id)
 	case isChange && q.Status == "running":
-		return "", false, fmt.Errorf("the answer to %s taken by default is still on its way to the goblin; change it once the board shows it landed. Nothing was sent", id)
+		how := "by default"
+		if q.AnsweredRuling != "" {
+			how = "by ruling " + q.AnsweredRuling
+		}
+		return "", false, fmt.Errorf("the answer to %s taken %s is still on its way to the goblin; change it once the board shows it landed. Nothing was sent", id, how)
 	}
 	if chosen, err = pickAnswer(asked, choices, option); err != nil {
 		return "", false, err
 	}
-	if q.AnswerID != "" && q.Status != "failed" && !q.AnsweredByDefault {
+	if q.AnswerID != "" && q.Status != "failed" && !q.isTakenForCEO() {
 		return "", false, fmt.Errorf("the Overlord is answering %s on the board (its answer is %s); nothing was sent", id, q.Status)
 	}
 	answer := withNote(chosen, note)
 	text := fmt.Sprintf("decision %d: %s", seq, answer)
 	if isChange {
-		explain = "This is the CEO's own answer and replaces the one taken by default: act on it, undoing or redoing what that one started."
+		taken := "the one taken by default"
+		if q.AnsweredRuling != "" {
+			taken = "the one taken by ruling " + q.AnsweredRuling
+		}
+		explain = "This is the CEO's own answer and replaces " + taken + ": act on it, undoing or redoing what that one started."
 	}
 	if explain != "" {
 		text += " " + explain
@@ -1099,7 +1115,7 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 	switch q := s.db.Questions[i]; {
 	case q.Status == "queued":
 		return errAnswerWaits
-	case !slices.Contains([]string{"pending", "superseded", "failed"}, q.Status) && !answeredByAck(q) && !q.AnsweredByDefault:
+	case !slices.Contains([]string{"pending", "superseded", "failed"}, q.Status) && !answeredByAck(q) && !q.isTakenForCEO():
 		return errors.New("its question already closed as " + q.Status)
 	}
 	q, at := &s.db.Questions[i], a.At
@@ -1130,7 +1146,7 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 	if a.Option == "" {
 		q.AnswerKind = "other"
 	}
-	q.AnsweredOption, q.AnsweredBy, q.AnsweredAt, q.AnsweredAway, q.AnsweredByDefault = a.Option, "ceo", &at, a.Away, a.ByDefault
+	q.AnsweredOption, q.AnsweredBy, q.AnsweredAt, q.AnsweredAway, q.AnsweredByDefault, q.AnsweredRuling = a.Option, "ceo", &at, a.Away, a.ByDefault, a.Ruling
 	if awaiting != nil {
 		// Typed and submitted into the goblin's terminal while it was in a
 		// turn: the question stays open on its way, watched by the same
@@ -1148,17 +1164,66 @@ func (s *Store) applyCEOAnswer(a ceoAnswer) error {
 		if a.ByDefault {
 			q.Message = "Taken by default: the goblin's own recommendation, once the CEO left it unanswered."
 		}
+		if a.Ruling != "" {
+			q.Message = "By ruling " + a.Ruling + ", the earlier answer to the same case that the goblin named."
+		}
 	}
 	if a.In != "" {
 		q.Message, q.AnsweredBy, q.AnsweredIn = "You answered in "+a.In+"; the CEO recorded it.", "overlord", a.In
 		s.closePageQuestionAsks(*q, "overlord", "You answered its question in "+a.In+": "+a.Answer)
 	} else if a.ByDefault {
 		s.closePageQuestionAsks(*q, "ceo", "Taken by default, the goblin's own recommendation: "+a.Answer)
+	} else if a.Ruling != "" {
+		s.closePageQuestionAsks(*q, "ceo", "Taken by ruling "+a.Ruling+": "+a.Answer)
 	} else {
 		s.closePageQuestionAsks(*q, "ceo", "The CEO answered its question: "+a.Answer)
 	}
 	s.closeFollowUps(*q, q.AnsweredBy, at)
+	switch {
+	case a.Ruling != "":
+		// An answer that applied a ruling is that ruling, not another one.
+	case a.ByDefault:
+		s.recordRuling(*q, wake.AnsweredByDefault, at)
+	case a.In != "":
+		s.recordRuling(*q, wake.AnsweredByOverlord, at)
+	default:
+		s.recordRuling(*q, wake.AnsweredByCEO, at)
+	}
 	return nil
+}
+
+// isTakenForCEO reports whether the supervisor answered q in the CEO's
+// place, by default or by a ruling, which the CEO may still change.
+func (q Question) isTakenForCEO() bool { return q.AnsweredByDefault || q.AnsweredRuling != "" }
+
+// recordRuling keeps the answer that closed goblin question q, given by by
+// at at, as a ruling the next goblin with the same case may name (#3173).
+// The ruling holds the question's first line, before its detail lines,
+// and its kind is read from the whole question. A ruling that cannot be kept
+// is told on the board, and the answer stands. The caller holds the store
+// lock.
+func (s *Store) recordRuling(q Question, by string, at time.Time) {
+	if !strings.HasPrefix(q.ID, "notify-") || q.Answer == "" {
+		return
+	}
+	choice, reason := q.AnsweredOption, ""
+	if choice == "" {
+		choice = q.Answer
+	} else {
+		reason = strings.TrimPrefix(strings.TrimPrefix(q.Answer, choice), ". ")
+	}
+	if by == wake.AnsweredByDefault {
+		reason = "Taken by default: the goblin's own recommendation, once the CEO left it unanswered."
+	}
+	project := ""
+	if meta, err := state.ReadTaskMeta(s.Home.State, q.Task); err == nil {
+		project = filepath.Base(meta.Project)
+	}
+	asked, _, _ := strings.Cut(q.Text, "\n")
+	ruling := memory.Ruling{Kind: QuestionKind(q.Text, q.Options), Question: strings.TrimSpace(asked), Options: q.Options, Choice: choice, Reason: reason, By: by, QuestionID: q.ID, Task: q.Task, Project: project, AnsweredAt: at}
+	if err := memory.RecordRuling(s.Home.State, ruling); err != nil {
+		s.issue("The answer to " + q.ID + " stands, but it could not be kept as a ruling: " + err.Error())
+	}
 }
 
 // issue records a bounded diagnostic for the board, keeping the last 20.

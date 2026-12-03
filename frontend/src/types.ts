@@ -655,6 +655,9 @@ export interface Question {
   // answered_by_default marks the goblin's own recommendation, which the
   // supervisor took for the CEO once the question waited too long for it.
   answered_by_default: boolean;
+  // answered_ruling is the ruling the goblin's question named, which the
+  // supervisor applied for the CEO, empty for none.
+  answered_ruling: string;
   // change_refused is why another machine did not take his change.
   change_refused: string;
   // mail is a message the question gives him to send himself, null for none.
@@ -987,7 +990,7 @@ function itemLists(v: Record<string, unknown>) {
     questions: array(v.questions).map((value) => {
       const q = object(value);
       return { id: string(q.id), identity: string(q.identity), text: string(q.text), options: strings(q.options), recommended: string(q.recommended), answer: string(q.answer), answer_kind: string(q.answer_kind), created_at: string(q.created_at), answer_id: string(q.answer_id), status: string(q.status), message: string(q.message), answered_option: string(q.answered_option), answered_by: string(q.answered_by), answered_at: string(q.answered_at), task: string(q.task), image_count: number(q.image_count), generation: string(q.generation), answered_in: string(q.answered_in),
-        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), answered_by_default: q.answered_by_default === undefined ? false : boolean(q.answered_by_default), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
+        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), answered_by_default: q.answered_by_default === undefined ? false : boolean(q.answered_by_default), answered_ruling: q.answered_ruling === undefined ? "" : string(q.answered_ruling), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
     }),
     reviews: array(v.reviews).map((value) => {
       const r = object(value);

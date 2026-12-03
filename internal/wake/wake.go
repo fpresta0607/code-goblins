@@ -879,6 +879,9 @@ func renderDecision(w io.Writer, rec Record, verb, question string, options []st
 		case AnsweredByDefault:
 			_, err := fmt.Fprintf(w, "       answered: taken by default, its own recommendation once it waited for you: %s; the goblin has it, so ack it normally, or change it with `goblins answer notify-%s-%d --option \"<another choice>\"`\n", terminalText(rec.Answered), terminalText(rec.Key), rec.Seq)
 			return err
+		case AnsweredByRuling:
+			_, err := fmt.Fprintf(w, "       answered: taken by the ruling its question names: %s; the goblin has it, so ack it normally, or change it with `goblins answer notify-%s-%d --option \"<another choice>\"`\n", terminalText(rec.Answered), terminalText(rec.Key), rec.Seq)
+			return err
 		}
 		_, err := fmt.Fprintf(w, "       answered: %s: %s; the goblin has it, so ack it normally\n", who, terminalText(rec.Answered))
 		return err
