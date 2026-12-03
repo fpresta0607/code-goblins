@@ -1849,6 +1849,7 @@ No harness writes a text block before it ends, so the words of one long answer a
 
 Modern Chat's working spot, the end of the reply in progress, draws a session's working state as one indicator, drawn in the board's own CSS in the harness's colour: a helix of seven rows of two dots that fades into sixteen cells lighting in Bayer order and back every 8 seconds (the Overlord, 2026-10-30: "i prefered the helix").
 Every part of it moves by transform and opacity alone, which the compositor draws without the page's main thread, and it runs only while a turn runs and its conversation shows, never behind the terminal or the Task view.
+A goblin whose session ended, as a paused one's did, draws none and its box offers no Stop, whatever the stream last said of its turn: one paused mid-turn never wrote that turn's end, so its stream still says the turn runs (the Overlord, 2026-12-03: "paused goblins shoudl not have the animaiton ditehr  if paused"; #3235).
 For a while it was a still halftone that breathed as one, after a panel at rest kept the main thread 44 percent busy (2026-10-28: "32 animations??? remvoe like all but the streaming one").
 Measured on that build with a snapshot each second, about 30 of the 36 ms of main-thread work each second came from its 32 CSS animations, 50 style recalculations a second, and about 5 from the one-second clock that drew the working spot again and the redraws of the queued messages on every snapshot, which stay gone.
 The animations reached the main thread because Chrome wakes it at every turn of a CSS animation while anything in the page listens for animationiteration, as React's root always does, so the indicator animates by element.animate, which raises no such event.
@@ -1884,6 +1885,8 @@ A hold keeps the box under Classic's terminal, since a gate hold delays delivery
 A hold that starts while the terminal has the keyboard hands it to the box, so no key goes unheard into a terminal that takes none.
 A box a hold kept under the terminal stays while it holds the words he wrote there, so a hold that lets go while he writes takes neither his draft nor his keyboard away, while a box its own work kept still goes once that work ends.
 A box with work of its own stays under Classic's terminal as [The message box](#the-message-box) describes.
+A goblin paused, resuming or starting offers Terminal too (the Overlord, 2026-12-03: "also wont let me change to temrinal either"; #3235): its terminal place is still, a paused one's reading Session paused, why it paused as its card says, and that its terminal closed when it paused, so there is no screen to show until Resume starts it again.
+Its message box stays under that place and takes the keyboard there, since it queues what he writes for the goblin.
 The session's picture in the panel's header opens the choice of style, Modern chat or Terminal, with the style shown checked (#1987).
 Modern chat saves Modern and shows the conversation with the keyboard in its box; Terminal saves Classic and hands the keyboard to the terminal, or to the box while a hold or work of its own keeps it under the terminal; the style already shown changes nothing.
 The box itself keeps no choice of style.
