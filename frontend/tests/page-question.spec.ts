@@ -20,7 +20,7 @@ test("a goblin's open review page is one card with the page's own words, never i
   await expect(dialog.getByText(/May I build item 4/)).toHaveCount(0);
   await expect(dialog.getByRole("radio")).toHaveCount(0);
   await expect(dialog.getByRole("link", { name: "Open review" })).toHaveCount(1);
-  await expect(dialog.getByRole("link", { name: "Open review" })).toHaveAttribute("href", "http://127.0.0.1:4387/session/ec2ef7d06dddccbb");
+  await expect(dialog.getByRole("link", { name: "Open review" })).toHaveAttribute("href", "/api/scrawl-link?url=" + encodeURIComponent("http://127.0.0.1:4387/session/ec2ef7d06dddccbb"));
   await expect(dialog.locator(".page-preview iframe")).toHaveAttribute("src", "/api/reviews/waiting-cg-board-polish-3584/preview");
   await expect(dialog.getByText(/Waiting for your answer|conversation box|closes this card/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close the Command Center" }).click();
