@@ -23,7 +23,6 @@ const CUSTODY_GIT_PHASE_VARIABLE = "GOBLINS_TEST_CUSTODY_GIT_PHASE"
 
 // TestMain runs this test binary as a git that never answers when it is
 // started under that name, the stand-in for a git slowed past its deadline,
-// as the stand-in ssh to another machine when started as ssh (sshStandIn),
 // as a process holding the watcher lock when started as one, and as
 // hosttest's stand-in Claude Code on stream-json pipes. Asked for
 // its version, the stand-in git answers at once, which is how a test starts
@@ -35,9 +34,6 @@ const CUSTODY_GIT_PHASE_VARIABLE = "GOBLINS_TEST_CUSTODY_GIT_PHASE"
 // checkout instead of failing.
 func TestMain(m *testing.M) {
 	hosttest.RunStreamChild()
-	if name := filepath.Base(os.Args[0]); strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), "ssh") {
-		os.Exit(sshStandIn(os.Args[1:]))
-	}
 	if name := filepath.Base(os.Args[0]); strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), "git") {
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			fmt.Println("git version stand-in")

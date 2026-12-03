@@ -13,35 +13,34 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
+	"github.com/fpresta0607/code-goblins/internal/standin"
 )
 
-// sshOnPath puts this test binary first on PATH as ssh.exe, which TestMain
-// runs as sshStandIn.
-func sshOnPath(t *testing.T) {
+// sshOnPath puts the repository's stand-in program first on PATH as ssh.exe,
+// doing what rules say, and returns the file it records each start in, as
+// its name and arguments.
+func sshOnPath(t *testing.T, rules ...standin.Rule) string {
 	t.Helper()
-	program, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	programBytes, err := os.ReadFile(program)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ssh.exe"), programBytes, 0o700); err != nil {
-		t.Fatal(err)
+	standin.Put(t, filepath.Join(dir, "ssh.exe"))
+	starts := filepath.Join(t.TempDir(), "ssh-starts.txt")
+	for _, variable := range standin.Env(starts, rules...) {
+		name, value, _ := strings.Cut(variable, "=")
+		t.Setenv(name, value)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return starts
 }
 
 // The Overlord opens a real terminal on his laptop from Home (#3208): the
-// board runs ssh to its name on his tailnet in a terminal it hosts, what he
-// types there reaches the shell and its answers come back, opening it again
-// shows the same terminal, and End ends it and closes its view.
+// board runs ssh to its name on his tailnet, once, with the keepalive and a
+// log of its own, in a terminal it hosts, whose view draws what ssh prints,
+// opening it again shows the same terminal, and End ends it and closes its
+// view.
 func TestHisBoardOpensATerminalOnHisOtherMachine(t *testing.T) {
 	// Arrange
 	store, h := testStore(t)
-	sshOnPath(t)
+	starts := sshOnPath(t, standin.Rule{Any: true, Stdout: "owner@laptop:~$ ", Hold: true})
 	s := &Service{Store: store, Instance: "instance", done: make(chan struct{}), Options: Options{
 		RemoteAccess: &remoteaccess.Manager{State: h.State, Target: "http://127.0.0.1:4310", Commands: &remoteCommands{}},
 		Machines:     OSMachineLauncher{HostCommand: runHostCommand(t)},
@@ -73,18 +72,21 @@ func TestHisBoardOpensATerminalOnHisOtherMachine(t *testing.T) {
 	first, firstErr := host.ReadRecord(dir, "machine-laptop")
 	view := openNativeView(t, server, "machine=laptop&token=instance")
 	view.ackAll()
-	view.waitFor(t, "ssh stand-in to laptop.example.ts.net")
-	view.send(t, websocket.MessageBinary, "hello laptop\r")
-	view.waitFor(t, "you typed hello laptop")
+	view.waitFor(t, "owner@laptop:~$")
 	again, _ := ask("/api/machine-terminals/open")
 	second, secondErr := host.ReadRecord(dir, "machine-laptop")
 	ended, endedBody := ask("/api/machine-terminals/close")
 	closed := view.waitForClose(t)
 	_, goneErr := host.ReadRecord(dir, "machine-laptop")
+	started, startedErr := os.ReadFile(starts)
 
 	// Assert
 	if opened != http.StatusOK || firstErr != nil {
 		t.Fatalf("open = %d %s with its record %v, want 200 and a terminal hosted", opened, openedBody, firstErr)
+	}
+	want := "ssh -E " + machineSSHLog(dir, "machine-laptop") + " -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -t laptop.example.ts.net\r\n"
+	if startedErr != nil || string(started) != want {
+		t.Errorf("ssh started as %q (%v), want it started once as %q", started, startedErr, want)
 	}
 	if again != http.StatusOK || secondErr != nil || second.HostPID != first.HostPID {
 		t.Errorf("a second open = %d with host %d (%v), want 200 and the first terminal's host %d", again, second.HostPID, secondErr, first.HostPID)
@@ -98,13 +100,12 @@ func TestHisBoardOpensATerminalOnHisOtherMachine(t *testing.T) {
 }
 
 // A machine that refuses ssh leaves a terminal that ended at once, and its
-// view closes saying why in ssh's own words, so the tile can offer to open
-// it again rather than a blank terminal.
+// view closes saying why in ssh's own words, from the log the board gave it,
+// so the tile can offer to open it again rather than a blank terminal.
 func TestATerminalOnAMachineThatRefusesSSHSaysWhy(t *testing.T) {
 	// Arrange
 	store, h := testStore(t)
-	sshOnPath(t)
-	t.Setenv(SSH_REFUSED_VARIABLE, "1")
+	sshOnPath(t, standin.Rule{Any: true, Exit: 255})
 	s := &Service{Store: store, Instance: "instance", done: make(chan struct{}), Options: Options{
 		RemoteAccess: &remoteaccess.Manager{State: h.State, Target: "http://127.0.0.1:4310", Commands: &remoteCommands{}},
 		Machines:     OSMachineLauncher{HostCommand: runHostCommand(t)},
@@ -123,6 +124,10 @@ func TestATerminalOnAMachineThatRefusesSSHSaysWhy(t *testing.T) {
 	}
 	_ = response.Body.Close()
 	eventually(t, "the refused terminal ending", func() bool { return !s.isMachineTerminalOpen("laptop") })
+	// What ssh logs there for a machine that refuses it.
+	if err := os.WriteFile(machineSSHLog(machineTerminalDir(h.State), "machine-laptop"), []byte("ssh: connect to host laptop.example.ts.net port 22: Connection refused\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	// Act
 	conn, _, err := dialNative(server, "machine=laptop&token=instance", server.URL)

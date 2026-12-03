@@ -1,14 +1,11 @@
 package supervisor
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 
@@ -17,40 +14,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
-
-// SSH_REFUSED_VARIABLE makes the stand-in ssh find its machine refusing the
-// connection.
-const SSH_REFUSED_VARIABLE = "GOBLINS_TEST_SSH_REFUSED"
-
-// sshStandIn is the ssh this test binary plays when started under that name,
-// as ssh -E log -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -t
-// address, and refuses to start without the keepalive: it says where it was
-// asked to connect, answers each line typed with what was typed, and ends at
-// exit or at the end of its input. Told the machine refuses, it logs that as
-// ssh does and ends.
-func sshStandIn(args []string) int {
-	if len(args) != 8 || !slices.Equal(args, []string{"-E", args[1], "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-t", args[7]}) {
-		fmt.Fprintln(os.Stderr, "usage: ssh -E log -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -t address")
-		return 255
-	}
-	log, address := args[1], args[7]
-	if os.Getenv(SSH_REFUSED_VARIABLE) != "" {
-		if err := os.WriteFile(log, []byte("ssh: connect to host "+address+" port 22: Connection refused\r\n"), 0o600); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-		}
-		return 255
-	}
-	fmt.Println("ssh stand-in to " + address)
-	lines := bufio.NewScanner(os.Stdin)
-	for lines.Scan() {
-		line := strings.TrimSpace(lines.Text())
-		if line == "exit" {
-			return 0
-		}
-		fmt.Println("you typed " + line)
-	}
-	return 0
-}
 
 // machineLauncher stands in for the board's ssh: it records each terminal it
 // was asked to open, and opens none.
