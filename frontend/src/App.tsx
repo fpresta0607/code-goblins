@@ -61,6 +61,7 @@ import { AfkOnDialog } from "./afk-on-dialog";
 import { LinkFallback } from "./link-fallback";
 import { useAfkToggle } from "./useAfkToggle";
 import { useBoardAddress } from "./use-board-address";
+import { LoadingLine } from "./loading-line";
 import goblinApp from "/assets/goblin-app.png";
 
 // The terminals load xterm, so the deck arrives the first time one is shown.
@@ -650,7 +651,10 @@ export function App() {
             corner of desktop", and his mobile corrections of 2026-11-04). */}
         {!connected && <Notice tone="warning">{connection}</Notice>}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
-        {!paneOpen && !compact && <button onClick={() => setPaneOpen(true)}>Open {selected ? "details" : "CEO"}</button>}
+        {/* The CEO opens from its bar on the Board and its card on the
+            canvas, its one way to open there, so the top bar opens only
+            the details of what is selected (#3207). */}
+        {!paneOpen && !compact && !!selected && <button onClick={() => setPaneOpen(true)}>Open details</button>}
       </div>
     </header>
     {updated && <Notice form="box" actions={<button className="primary" onClick={() => location.reload()}>Reload</button>}>The board was updated.</Notice>}
@@ -662,10 +666,10 @@ export function App() {
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
     </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={panelWide || fillsPhone || isHomeShown}>
-        {!snapshot || !cardStart ? <div className="empty-state" role="status"><h2>Connecting to the supervisor</h2><p>Loading tasks and native sessions.</p></div>
+        {!snapshot || !cardStart ? <LoadingLine text="Connecting to the supervisor" isCentered />
           : isHome ? null
           : view === "Board" ? <Board afkToggle={afkToggle} presentations={presentations} snapshot={snapshot} layout={boardLayout} selected={task?.id} selectedChild={child?.id} selectedTrain={train?.id} now={now} freshNow={freshNow} onSelect={selectTask} onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onSelectTrain={(train, source) => select({ train: train.id }, source)} onOpenCeo={openCeo} onOpenCommand={() => setCommandFocus({ key: "", at: Date.now() })} onStartCeo={() => setFirstRunChoice("")} />
-            : <Suspense fallback={<p className="loading" role="status">Loading Orchestration…</p>}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
+            : <Suspense fallback={<LoadingLine text="Loading Orchestration" isCentered />}>{compact ? <Lineage onOpenCeo={openCeo} afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} project="" selected={!child && selectedSession ? { session: selectedSession.id } : selected} onSelect={select} onOpenScreen={openScreen} />
               : <Orchestration afkToggle={afkToggle} presentations={presentations} effects={effects} snapshot={snapshot} now={now} freshNow={freshNow} connected={connected}
                 selected={child ? "child:" + child.id : selectedSession ? "session:" + selectedSession.id : selected?.task ? "task:" + selected.task : ""}
                 onSelect={(node, source) => select(node.session ? { session: node.session.id } : node.task ? { task: node.task.id } : {}, source)}
@@ -697,7 +701,7 @@ export function App() {
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown}
               focus={boxOnScreen ? boxFocus : 0} />, composerTarget)} /></RowOpener>}
-          {snapshot && showsPanel && terminalOpened && <Suspense fallback={terminalShown ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover" role="status"><span className="terminal-spinner" aria-hidden="true" /><p>Connecting to the terminal</p></div></div></div> : null}>
+          {snapshot && showsPanel && terminalOpened && <Suspense fallback={terminalShown ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover"><LoadingLine text="Connecting to the terminal" /></div></div></div> : null}>
             <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown} behind={messagesShown} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined}
               onOwner={task && snapshot.sessions.some((session) => ownsTaskSession(session, task)) ? () => { setSelected({ task: task.id }); setSelectionEpoch((epoch) => epoch + 1); } : undefined} />
           </Suspense>}

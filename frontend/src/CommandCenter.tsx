@@ -33,6 +33,7 @@ import { HistoryStoredCard } from "./history-stored-card";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { ChangeCard } from "./ChangeCard";
 import { goblinName } from "./task-words";
+import { LoadingLine } from "./loading-line";
 
 // A sent item's check shows this long before the next item.
 const DONE_MS = 750;
@@ -474,7 +475,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
         {(settled.length > 0 || snapshot.history_count > 0) && <Disclosure kind="inbox-history" open={isHistoryOpen} onOpenChange={setHistoryOpen}
           title={<>History <span className="column-count">{Math.max(settled.length, snapshot.history_count)}</span></>}>
           {history.error ? <button className="icon-button raised retry-read" aria-label="Retry" onClick={history.reload}><Icon name="refresh" /></button>
-            : !history.data && <p className="loading" role="status">Loading History…</p>}
+            : !history.data && <LoadingLine text="Loading History" />}
           <ul className="inbox-list">{settled.map((candidate) => {
             const mark = settledIcon(candidate, snapshot.actions);
             const who = candidate.kind === "question" ? answerMark(candidate.question) : "";
