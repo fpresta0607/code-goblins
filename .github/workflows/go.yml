@@ -434,6 +434,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
+      # A spec can build its fixture with go test, as afk.spec.ts does.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24.13.0'
@@ -448,7 +453,7 @@ jobs:
           npx playwright install chromium --only-shell
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install WebKit for a named iPhone spec
-        if: contains(needs.plan.outputs.browser_specs, 'tests/iphone-')
+        if: contains(needs.plan.outputs.browser_specs, 'iphone-')
         timeout-minutes: 10
         working-directory: frontend
         shell: pwsh

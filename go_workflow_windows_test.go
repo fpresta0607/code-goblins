@@ -252,8 +252,10 @@ func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 
 // A pull request's own run whose plan names browser specs runs those alone in
 // one job, in every project each belongs to, with WebKit installed only for a
-// named iPhone spec. TestGoWorkflowJobsStartOnlyAsThePlanSays holds that the
-// job starts in the sharded browser job's place.
+// named iPhone spec and every tool the sharded browser job sets up, such as Go
+// for a spec that builds its fixture with go test.
+// TestGoWorkflowJobsStartOnlyAsThePlanSays holds that the job starts in the
+// sharded browser job's place.
 func TestGoWorkflowRunsTheSpecsThePlanNamesInOneJob(t *testing.T) {
 	// Arrange
 	jobs := goWorkflowJobs(t)
@@ -279,8 +281,20 @@ func TestGoWorkflowRunsTheSpecsThePlanNamesInOneJob(t *testing.T) {
 			webkit = append(webkit, step)
 		}
 	}
-	if len(webkit) != 1 || webkit[0].If != "contains(needs.plan.outputs.browser_specs, 'tests/iphone-')" || webkit[0].TimeoutMinutes == 0 {
+	if len(webkit) != 1 || webkit[0].If != "contains(needs.plan.outputs.browser_specs, 'iphone-')" || webkit[0].TimeoutMinutes == 0 {
 		t.Errorf("browser-named installs WebKit in %v, want one bounded step that runs only when the plan names an iPhone spec", webkit)
+	}
+	uses := func(job string) []string {
+		var found []string
+		for _, step := range recordSteps(t, job) {
+			if step.Uses != "" && !slices.Contains(found, step.Uses) {
+				found = append(found, step.Uses)
+			}
+		}
+		return found
+	}
+	if sharded, own := uses("browser"), uses("browser-named"); !slices.Equal(own, sharded) {
+		t.Errorf("browser-named uses %q, want the actions the browser job uses, %q", own, sharded)
 	}
 }
 
@@ -845,12 +859,19 @@ func TestGoWorkflowsRequiredCheckPassesOnlyWhenEveryJobSucceeded(t *testing.T) {
 	// withNamed has the plan name the browser specs specs and gives the job
 	// that runs them result.
 	withNamed := func(specs, result, results string) string {
-		var parsed map[string]map[string]any
+		type job struct {
+			Result  string            `json:"result"`
+			Outputs map[string]string `json:"outputs"`
+		}
+		var parsed map[string]job
 		if err := json.Unmarshal([]byte(results), &parsed); err != nil {
 			t.Fatal(err)
 		}
-		parsed["plan"]["outputs"].(map[string]any)["browser_specs"] = specs
-		parsed["browser-named"] = map[string]any{"result": result, "outputs": map[string]any{}}
+		if parsed["plan"].Outputs == nil {
+			t.Fatalf("the plan in %s has no outputs", results)
+		}
+		parsed["plan"].Outputs["browser_specs"] = specs
+		parsed["browser-named"] = job{Result: result, Outputs: map[string]string{}}
 		changed, err := json.Marshal(parsed)
 		if err != nil {
 			t.Fatal(err)
