@@ -389,6 +389,12 @@ func (e Engine) ci(ctx context.Context, t Train) (string, []Check, []Check, stri
 	if !view.completeChecks() {
 		return "unproven", nil, nil, view.MergeStateStatus, fmt.Errorf("merge train %s: GitHub returned an incomplete check rollup for %s", t.ID, url)
 	}
+	// A run that did not create every job (UnfinishedRuns) has not finished
+	// testing the head: the train waits, as for checks still running, until a
+	// rerun finishes it or RunDeadline passes.
+	if len(view.UnfinishedRuns()) > 0 {
+		return "pending", view.Checks(), nil, view.MergeStateStatus, nil
+	}
 	checks := view.Checks()
 	var prChecks []Check
 	attestation, _ := nativeAttestation(checks)

@@ -1409,8 +1409,11 @@ type ghPullRequest struct {
 	HeadRefOid  string
 	// Checks is the head's check rollup less the workflows' draft job's
 	// check, which reads whether the pull request is a draft and tests
-	// nothing (train.DraftStateCheck), whatever it concluded.
+	// nothing (train.DraftStateCheck), whatever it concluded, and less each
+	// check a newer run of it superseded. Unfinished holds the workflow runs
+	// on the head that did not create every job, whose jobs all passed.
 	Checks            []ghCheck
+	Unfinished        []train.UnfinishedRun
 	Mergeable         string
 	IsDraft           bool
 	ReviewDecision    string
@@ -1428,6 +1431,7 @@ type ghPullRequest struct {
 func ghPullRequestOf(pr train.GraphPullRequest) ghPullRequest {
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
 	read.Author.Login = pr.Author.Login
+	read.Unfinished = pr.UnfinishedRuns()
 	for _, entry := range pr.NewestChecks() {
 		check := entry.Check()
 		read.Checks = append(read.Checks, ghCheck{Kind: check.Kind, Name: check.Name, Context: check.Context, Status: check.Status, Conclusion: check.Conclusion, State: check.State, CompletedAt: check.CompletedAt, StartedAt: check.StartedAt, DetailsURL: check.DetailsURL, TargetURL: check.TargetURL, WorkflowName: entry.WorkflowName()})
@@ -1698,6 +1702,9 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 			limited = append(limited, check.name())
 		}
 	}
+	for _, run := range pr.Unfinished {
+		parts = append(parts, "unfinished="+run.URL)
+	}
 	isUnstarted := isRunningWorkflows && !hasWorkflow
 	if !isUnstarted {
 		delete(w.Unstarted, pr.URL)
@@ -1743,6 +1750,8 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 		detail += fmt.Sprintf("no workflow ran for this head in %s, only %s reported, and a workflow's skipped check ran nothing (%d of %d failed)%s; next: check why its workflows did not start, such as a path filter, a skipped trigger or a workflow that does not run on ready_for_review, before merging it (%s)", workflowStartGrace, strings.Join(reported, ", "), len(failed), len(pr.Checks), once, pr.URL)
 	case len(limited) == len(pr.Checks):
 		detail += fmt.Sprintf("no check ran on it%s; next: leave it until a check runs on it, since there is nothing yet that tested it (%s)", once, pr.URL)
+	case len(failed) == 0 && len(pr.Unfinished) > 0:
+		detail += fmt.Sprintf("%s, so nothing proves this head yet%s; next: rerun that run in full with gh run rerun and leave the pull request unmerged until it passes (%s)", pr.Unfinished[0], once, pr.URL)
 	case len(failed) == 0:
 		detail += fmt.Sprintf("all %d passed%s; next: check the base and the merge ref's first parent, then merge it with a merge commit if its work is done (%s)", len(pr.Checks)-len(limited), once, pr.URL)
 	default:

@@ -66,6 +66,9 @@ func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
 		hosted.State = "failed"
 	case running:
 		hosted.State, hosted.Link = "pending", runningLink
+	case len(pr.Unfinished) > 0:
+		hosted.State, hosted.Link = "failed", pr.Unfinished[0].URL
+		hosted.Failed = append(hosted.Failed, "CI run "+pr.Unfinished[0].Workflow+" (did not create every job)")
 	case cancelled:
 		hosted.State = "cancelled"
 	default:
