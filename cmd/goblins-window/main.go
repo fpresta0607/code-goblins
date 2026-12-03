@@ -176,7 +176,7 @@ func main() {
 		}
 	}
 	size := windowSize
-	if workArea, err := primaryWorkArea(); err != nil {
+	if workArea, err := openingWorkArea(); err != nil {
 		log.Printf("the window opens at %v, which may not fit its screen: %v", size, err)
 	} else {
 		size = fitWorkArea(windowSize, workArea)
