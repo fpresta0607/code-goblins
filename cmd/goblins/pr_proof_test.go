@@ -229,6 +229,41 @@ func TestVerifyPRReadyPassesOverTheDraftStateCheck(t *testing.T) {
 	}
 }
 
+// A CI run that concluded failure while every job it created passed never
+// created the rest, as in the GitHub Actions outage of 2026-11-09, so the gate
+// refuses its head however green its checks read (#2229). A run that concluded
+// success proves the head, and neither a cancelled draft run the ready run
+// superseded, nor one whose jobs were all skipped, nor a run whose failure a
+// newer run fixed is such a run.
+func TestVerifyPRReadyRefusesARunThatDidNotCreateEveryJob(t *testing.T) {
+	job := func(name string, run int, conclusion, suite string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":"CI","workflowId":5,"workflowRunId":%d,"event":"pull_request","branch":"fix/x","status":"COMPLETED","conclusion":%q,"suiteStatus":"COMPLETED","suiteConclusion":%q,"workflowRunUrl":"https://github.com/o/r/actions/runs/%d"}`, name, run, conclusion, suite, run)
+	}
+	for _, tc := range []struct {
+		name, checks, want string
+	}{
+		{"a run that concluded failure with only green jobs", job("lint", 42671310647, "SUCCESS", "FAILURE") + "," + job("test", 42671310647, "SUCCESS", "FAILURE"), "CI run CI did not create every job: it concluded failure"},
+		{"a run that failed to start some jobs", job("lint", 42671310647, "SUCCESS", "STARTUP_FAILURE"), "did not create every job"},
+		{"a run that concluded success", job("lint", 42671310647, "SUCCESS", "SUCCESS") + "," + job("test", 42671310647, "SUCCESS", "SUCCESS"), ""},
+		{"a run that concluded success after a cancelled draft run", job("lint", 42671300000, "CANCELLED", "CANCELLED") + "," + job("lint", 42671310647, "SUCCESS", "SUCCESS"), ""},
+		{"a cancelled run whose jobs were all skipped", job("lint", 42671300000, "SKIPPED", "CANCELLED") + "," + job("test", 42671310647, "SUCCESS", "SUCCESS"), ""},
+		{"a run that failed for a reason a newer run fixed", job("test", 42671300000, "FAILURE", "FAILURE") + "," + job("lint", 42671300000, "SUCCESS", "FAILURE") + "," + job("test", 42671310647, "SUCCESS", "SUCCESS") + "," + job("lint", 42671310647, "SKIPPED", "SUCCESS"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			view := strings.Replace(readyPRView(tc.checks), `"number":1,`, `"number":1,"headRefName":"fix/x","associatedPullRequests":[1],`, 1)
+
+			// Act
+			_, err := verifyPRReady(context.Background(), "https://github.com/o/r/pull/1", nil, githubtest.Client(proofPullRequest{stdout: view}))
+
+			// Assert
+			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("err=%v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 // A reopened pull request, or one whose merge ref GitHub recomputed after the
 // base moved, starts a new pull_request run on the same head, and the older
 // run's jobs stay in the head's rollup. Only each check's newest pull_request
