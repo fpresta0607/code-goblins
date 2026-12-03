@@ -67,13 +67,20 @@ const scrawlSpinWindow = 30 * time.Second
 // (#3277).
 const scrawlRearmSpan = 30 * time.Minute
 
+// scrawlQuietGap is the longest gap between two quiet or stopped readings
+// that still counts as one quiet stretch. The check reads every minute, so a
+// longer gap is a stretch nobody read, such as an unreadable server, a
+// stopped supervisor or a sleeping machine, and proves no quiet.
+const scrawlQuietGap = 5 * time.Minute
+
 // scrawlSpinWake is the Scrawl server the CEO was last woken for as
-// spinning, by its pid and start, and since when the readings have found it
-// quiet or stopped, zero while it spins.
+// spinning, by its pid and start, with the first and the latest of the
+// unbroken run of quiet or stopped readings since, both zero while it spins.
 type scrawlSpinWake struct {
 	PID        int       `json:"pid"`
 	Start      time.Time `json:"start"`
 	QuietSince time.Time `json:"quiet_since,omitzero"`
+	QuietAt    time.Time `json:"quiet_at,omitzero"`
 }
 
 // SharedServices is the state of every service the fleet shares, as the
@@ -365,19 +372,24 @@ func readScrawl(probes *SharedProbes, w *fleetWakes, now time.Time) SharedServic
 
 // wakeScrawlSpin wakes the CEO once when the Scrawl server reads spinning,
 // and again only for a spin the CEO can act on anew: one of another server,
-// such as a restarted one, or one after the server read quiet or stopped for
-// scrawlRearmSpan. The reading w.Scrawl holds is the server service read.
+// such as a restarted one, or one after the server read quiet or stopped,
+// reading after reading, for scrawlRearmSpan. The reading w.Scrawl holds is
+// the server service read.
 func (s *Service) wakeScrawlSpin(w *fleetWakes, service SharedService) error {
 	woken := &w.ScrawlSpin
 	switch service.State {
 	case "running", "stopped":
-		if woken.PID != 0 && woken.QuietSince.IsZero() {
+		if woken.PID == 0 {
+			return nil
+		}
+		if woken.QuietSince.IsZero() || service.CheckedAt.Sub(woken.QuietAt) > scrawlQuietGap {
 			woken.QuietSince = service.CheckedAt
 		}
+		woken.QuietAt = service.CheckedAt
 	case "spinning":
 		isSameServer := woken.PID == w.Scrawl.PID && woken.Start.Equal(w.Scrawl.Start)
-		if isSameServer && (woken.QuietSince.IsZero() || service.CheckedAt.Sub(woken.QuietSince) < scrawlRearmSpan) {
-			woken.QuietSince = time.Time{}
+		if isSameServer && woken.QuietAt.Sub(woken.QuietSince) < scrawlRearmSpan {
+			woken.QuietSince, woken.QuietAt = time.Time{}, time.Time{}
 			return nil
 		}
 		detail := fmt.Sprintf("shared_busy: the Scrawl server is spinning: %s. It still serves reviews and each check measures it again; whether to restart it is the CEO's to decide, never a goblin's. A later spin wakes you again only from another server or after it reads quiet for %d minutes.", service.Detail, int(scrawlRearmSpan/time.Minute))
