@@ -310,12 +310,12 @@ func TestCleanupChecksTheIssuesItsTaskNamesAndKillDoesNot(t *testing.T) {
 // branch is read beside a saved run too, so a goblin that ran again after its
 // saved run ended, as after a resume or a failed pause, is refused while its
 // newer run is open, and a saved run the gate no longer holds leaves the
-// branch to name the run. A resumed goblin's saved run is read by its id as a
+// branch to name the run. While the folder names no branch, that branch is
+// the saved run's own, as the kill reads it. A resumed goblin's saved run is read by its id as a
 // paused one's is. A gate with no database names no run, as it names none to
 // the stop, while a lifecycle record that cannot be read refuses as a gate
-// that cannot be read does. A refusal where goblins kill cannot find the run, the
-// worktree gone or no longer a Git worktree, names the abort that ends it
-// (#2246).
+// that cannot be read does. Every refusal of an open run names only goblins
+// kill, which finds the run whatever state the worktree is in (#2246).
 func TestCleanupReadsTheTaskBranchsGateRunBeforeRetiringIt(t *testing.T) {
 	if _, err := exec.LookPath("sqlite3"); err != nil {
 		t.Fatal("sqlite3 is needed for the gate fixture")
@@ -350,16 +350,18 @@ func TestCleanupReadsTheTaskBranchsGateRunBeforeRetiringIt(t *testing.T) {
 			{name: "a force archive of a folder whose worktree record Git no longer holds", status: "running", isForceArchive: true, isWorktreeRecordGone: true},
 			{name: "a paused task whose saved run completed", status: "completed", phase: "paused"},
 			{name: "a paused task whose saved run is still open", status: "running", phase: "paused", want: []string{"goblins kill g1"}},
-			{name: "a force archive of a paused task whose worktree is gone and whose saved run is open", status: "running", isForceArchive: true, isWorktreeGone: true, phase: "paused", want: []string{"goblins kill g1", "no-mistakes axi abort --run run-1"}},
+			{name: "a force archive of a paused task whose worktree is gone and whose saved run is open", status: "running", isForceArchive: true, isWorktreeGone: true, phase: "paused", want: []string{"goblins kill g1"}},
 			{name: "a force archive of a paused task whose worktree is gone and whose saved run completed", status: "completed", isForceArchive: true, isWorktreeGone: true, phase: "paused"},
-			{name: "a force archive of a paused task whose folder is no longer a Git worktree", status: "running", isForceArchive: true, isNotAWorktree: true, phase: "paused", want: []string{"goblins kill g1", "no-mistakes axi abort --run run-1"}},
-			{name: "a paused task whose empty folder is no longer a Git worktree", status: "running", isNotAWorktree: true, phase: "paused", want: []string{"goblins kill g1", "no-mistakes axi abort --run run-1"}},
+			{name: "a force archive of a paused task whose folder is no longer a Git worktree", status: "running", isForceArchive: true, isNotAWorktree: true, phase: "paused", want: []string{"goblins kill g1"}},
+			{name: "a paused task whose empty folder is no longer a Git worktree", status: "running", isNotAWorktree: true, phase: "paused", want: []string{"goblins kill g1"}},
 			{name: "a force archive of a paused task whose worktree is gone and whose gate cannot be read", isForceArchive: true, isWorktreeGone: true, phase: "paused", isGateUnreadable: true, want: []string{"cannot be read"}},
 			{name: "a resumed task whose saved run completed and whose branch's newer run is open", status: "running", phase: "running", saved: "run-0", want: []string{"gate run run-1", "goblins kill g1"}},
 			{name: "a failed pause whose saved run completed and whose branch's newer run is open", status: "running", phase: "failed", saved: "run-0", want: []string{"gate run run-1", "goblins kill g1"}},
-			{name: "a force archive of a resumed task whose worktree is gone and whose saved run is open", status: "running", isForceArchive: true, isWorktreeGone: true, phase: "running", want: []string{"goblins kill g1", "no-mistakes axi abort --run run-1"}},
-			{name: "a resumed task whose empty folder is no longer a Git worktree and whose saved run is open", status: "running", isNotAWorktree: true, phase: "running", want: []string{"goblins kill g1", "no-mistakes axi abort --run run-1"}},
+			{name: "a force archive of a resumed task whose worktree is gone and whose saved run is open", status: "running", isForceArchive: true, isWorktreeGone: true, phase: "running", want: []string{"goblins kill g1"}},
+			{name: "a resumed task whose empty folder is no longer a Git worktree and whose saved run is open", status: "running", isNotAWorktree: true, phase: "running", want: []string{"goblins kill g1"}},
 			{name: "a paused task whose saved run the gate no longer holds and whose branch's run is open", status: "running", phase: "paused", saved: "run-9", want: []string{"gate run run-1", "goblins kill g1"}},
+			{name: "a force archive of a failed pause whose worktree is gone, whose saved run completed and whose branch's newer run is open", status: "running", isForceArchive: true, isWorktreeGone: true, phase: "failed", saved: "run-0", want: []string{"gate run run-1", "goblins kill g1"}},
+			{name: "a failed pause whose empty folder is no longer a Git worktree, whose saved run completed and whose branch's newer run is open", status: "running", isNotAWorktree: true, phase: "failed", saved: "run-0", want: []string{"gate run run-1", "goblins kill g1"}},
 			{name: "a paused task whose gate holds no database", phase: "paused", isGateMissing: true},
 			{name: "a force archive of a task whose lifecycle record cannot be read and whose worktree is gone", status: "running", isForceArchive: true, isWorktreeGone: true, isRecordUnreadable: true, want: []string{"cannot be read"}},
 		} {
@@ -458,6 +460,9 @@ INSERT INTO runs(id,repo_id,branch,status,head_sha,last_pushed_sha,intent,worktr
 					if err == nil || !strings.Contains(err.Error(), want) || metaErr != nil {
 						t.Fatalf("cleanup = %q, %v, task record %v; want it refused saying %q with the task kept", output, err, metaErr, want)
 					}
+				}
+				if strings.Contains(err.Error(), "no-mistakes axi abort") {
+					t.Errorf("cleanup = %v, want the refusal to name only goblins kill", err)
 				}
 				if _, err := os.Stat(meta.Worktree); !tc.isWorktreeGone && err != nil {
 					t.Fatalf("worktree after a refused cleanup: %v, want it kept", err)

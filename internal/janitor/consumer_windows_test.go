@@ -183,7 +183,7 @@ func TestDetachedConsumerCustodySurvivesSupplierCleanup(t *testing.T) {
 			} else if isEnding || isLeft {
 				t.Fatalf("%s consumer selected by supplier cleanup: ending=%t left=%t", phase, isEnding, isLeft)
 			}
-			resources, err := lifecycle.TaskResources(ctx, h, meta, pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
+			resources, err := lifecycle.TaskResources(ctx, h, meta, "", pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
 			if err != nil {
 				t.Fatal(err)
 			}

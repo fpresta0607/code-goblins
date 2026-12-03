@@ -509,6 +509,128 @@ INSERT INTO runs(id,repo_id,branch,status,head_sha,last_pushed_sha,intent,worktr
 	}
 }
 
+// goblins kill retires a paused task whose worktree is gone, or whose folder
+// lost its .git link, while its project checkout stays: the worktree names no
+// branch to find the gate run by, so the kill finds the run its pause saved,
+// by its id, and aborts the newest run on that run's branch, once its head is
+// pinned in the gate repository and fetched into the project checkout. A
+// resumed goblin's run and a run started after the saved one ended are found
+// the same way. Before, the kill refused with "read the task branch before
+// identifying its gate", with or without a saved run, and the cleanup refused
+// around the open run, so only the gate's own abort retired the task (issue
+// #2246).
+func TestKillAbortsTheSavedRunOfAPausedTaskWhoseWorktreeNamesNoBranch(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Fatal("sqlite3 is needed for the gate fixture")
+	}
+	for _, tc := range []struct {
+		name, action, phase, saved string
+		isWorktreeGone             bool
+	}{
+		{name: "a worktree gone with its saved run open", action: "pause", phase: "paused", saved: "run-1", isWorktreeGone: true},
+		{name: "a folder that lost its .git link with its saved run open", action: "pause", phase: "paused", saved: "run-1"},
+		{name: "a resumed goblin's worktree gone with its run open", action: "resume", phase: "running", saved: "run-1", isWorktreeGone: true},
+		{name: "a failed pause's worktree gone whose saved run ended before a newer one started", action: "pause", phase: "failed", saved: "run-0", isWorktreeGone: true},
+		{name: "a worktree gone with no saved run", action: "pause", phase: "paused", isWorktreeGone: true},
+		{name: "a folder that lost its .git link with no saved run", action: "pause", phase: "paused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: the task's branch holds a commit the gate's run
+			// validates, the gate repository holds that head as the daemon's
+			// does, and the stand-in no-mistakes ends the run it is told to
+			// abort, as the gate does.
+			h, meta := killedTask(t)
+			git := func(dir string, args ...string) string {
+				t.Helper()
+				command := exec.Command("git", args...)
+				command.Dir = dir
+				output, err := command.Output()
+				if err != nil {
+					t.Fatalf("git %v: %v", args, err)
+				}
+				return strings.TrimSpace(string(output))
+			}
+			git(meta.Worktree, "switch", "-q", "-c", "fix/g1")
+			git(meta.Worktree, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "gate fix")
+			head := git(meta.Worktree, "rev-parse", "HEAD")
+			gateRoot := t.TempDir()
+			t.Setenv("NM_HOME", gateRoot)
+			t.Setenv("GOBLINS_VERIFY_DIR", t.TempDir())
+			bare := filepath.Join(gateRoot, "repos", "repo-1.git")
+			git(meta.Worktree, "clone", "-q", "--bare", meta.Worktree, bare)
+			gateDatabase := filepath.Join(gateRoot, "state.sqlite")
+			schema := fmt.Sprintf(`CREATE TABLE repos(id TEXT,working_path TEXT);
+CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,last_pushed_sha TEXT,intent TEXT,worktree_dir TEXT,created_at INTEGER,submitted_head_sha TEXT,custody_returned_at INTEGER,review_approved_head_sha TEXT,pr_url TEXT,pr_state TEXT,ci_ready_at INTEGER,terminal_head_verified_at INTEGER);
+INSERT INTO repos VALUES('repo-1','%s');
+INSERT INTO runs(id,repo_id,branch,status,head_sha,last_pushed_sha,intent,worktree_dir,created_at) VALUES('run-0','repo-1','fix/g1','completed','%[2]s','','keep the gate fixes','',0);
+INSERT INTO runs(id,repo_id,branch,status,head_sha,last_pushed_sha,intent,worktree_dir,created_at) VALUES('run-1','repo-1','fix/g1','running','%[2]s','','keep the gate fixes','',1);`, strings.ReplaceAll(filepath.ToSlash(meta.Project), "'", "''"), head)
+			if tc.saved == "" {
+				schema = `CREATE TABLE repos(id TEXT,working_path TEXT);
+CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,last_pushed_sha TEXT,intent TEXT,worktree_dir TEXT,created_at INTEGER,submitted_head_sha TEXT,custody_returned_at INTEGER,review_approved_head_sha TEXT,pr_url TEXT,pr_state TEXT,ci_ready_at INTEGER,terminal_head_verified_at INTEGER);`
+			}
+			if output, err := exec.Command("sqlite3", gateDatabase, schema).CombinedOutput(); err != nil {
+				t.Fatalf("create gate fixture: %v %s", err, output)
+			}
+			bin := t.TempDir()
+			calls := filepath.Join(t.TempDir(), "no-mistakes-calls.txt")
+			script := "@echo off\r\necho %* >> \"" + calls + "\"\r\nsqlite3 \"%NM_HOME%\\state.sqlite\" \"UPDATE runs SET status='cancelled' WHERE id='%4'\"\r\n"
+			if err := os.WriteFile(filepath.Join(bin, "no-mistakes.cmd"), []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			at := time.Now().UTC().Add(-time.Hour)
+			var pause *state.PauseCondition
+			if tc.phase == "paused" {
+				pause = &state.PauseCondition{Reason: "overlord", At: at}
+			}
+			if err := state.WriteLifecycle(h.State, state.Lifecycle{ID: meta.ID, Generation: meta.SpawnGen, RequestGeneration: meta.SpawnGen, Operation: tc.action + "-1", Action: tc.action, Phase: tc.phase, Started: at, Updated: at, Pause: pause, GateRun: tc.saved, GateHead: head, NoticeSent: true}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.isWorktreeGone {
+				if err := os.RemoveAll(meta.Worktree); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.Remove(filepath.Join(meta.Worktree, ".git")); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			record, err := defaultTaskLifecycle(t.Context(), h, lifecycle.Request{ID: meta.ID, Generation: meta.SpawnGen, Operation: "kill-1", Action: "stop", Reason: "Requested by the operator", IsWatched: true}, "")
+
+			// Assert
+			if err != nil || record.Phase != "stopped" {
+				t.Fatalf("the kill = phase %q, %v, want the task retired\nproblems: %s", record.Phase, err, strings.Join(record.Problems, "; "))
+			}
+			if _, err := state.ReadTaskMeta(h.State, meta.ID); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the task record after the kill: %v, want it retired", err)
+			}
+			aborts, err := os.ReadFile(calls)
+			if tc.saved == "" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("no-mistakes calls = %q, %v, want none for a task with no gate run", aborts, err)
+				}
+				return
+			}
+			if err != nil || strings.TrimSpace(string(aborts)) != "axi abort --run run-1" {
+				t.Errorf("no-mistakes calls = %q, %v, want the saved run aborted by its id", aborts, err)
+			}
+			status, err := exec.Command("sqlite3", gateDatabase, "SELECT status FROM runs WHERE id='run-1'").Output()
+			if err != nil || strings.TrimSpace(string(status)) != "cancelled" {
+				t.Errorf("the saved run after the kill = %q, %v, want it ended", status, err)
+			}
+			pin := "refs/heads/archive/pause-run-1-" + head
+			for _, repository := range []string{bare, meta.Project} {
+				if pinned := git(repository, "rev-parse", "--verify", "--quiet", pin); pinned != head {
+					t.Errorf("%s in %s = %q, want the run's head %s pinned", pin, repository, pinned, head)
+				}
+			}
+			if stopped := strings.Join(record.Stopped, "; "); !strings.Contains(stopped, "validation run run-1") {
+				t.Errorf("the kill stopped %q, want it to name the saved run", record.Stopped)
+			}
+		})
+	}
+}
+
 // A pause that failed while its goblin still runs never took effect, so a
 // Resume refuses it: a goblin on stream-json pipes runs while its stream
 // session's host answers, as a terminal goblin runs while its terminal's
