@@ -5,7 +5,7 @@ import { ORIGIN } from "./tests/site.ts";
 // Only the runner's own command line holds the test filters: its workers
 // load this config again with none.
 if (process.argv[2] === "test" && !process.env.CI) {
-  const refusal = localRunRefusal(process.argv.slice(3), process.cwd());
+  const refusal = localRunRefusal(process.argv.slice(3), import.meta.dirname);
   if (refusal) throw new Error(refusal);
 }
 
