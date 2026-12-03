@@ -1,0 +1,20 @@
+/* A shipped card is the question card's box with the check where an asker's
+   face would be, a pill that says whether it is live, and its lines in a list. */
+.shipped-card .shipped-mark { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid var(--glass-border); border-radius: 50%; color: var(--mint); }
+.shipped-card .shipped-mark .icon { width: 22px; height: 22px; }
+.shipped-card .shipped-source { min-width: 0; overflow-wrap: anywhere; }
+.shipped-status { display: inline-flex; align-items: center; gap: 8px; justify-self: start; margin: 0; padding: 4px 12px; border: 1px solid var(--glass-border); border-radius: 999px; font-weight: 700; }
+.shipped-status::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.shipped-status.on { color: var(--mint); }
+.shipped-status.wait { color: var(--amber); }
+.shipped-status.bad { color: var(--red); }
+.shipped-status.off { color: var(--muted); }
+.shipped-why, .shipped-behind { margin: 0; color: var(--muted); }
+.shipped-changes { display: grid; gap: 8px; margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.shipped-more { justify-self: start; }
+.shipped-card .disclosure > summary { padding: 4px 0; font-family: inherit; font-size: 1rem; font-weight: 600; }
+.shipped-card .disclosure-content { padding-bottom: 0; }
+.shipped-details { display: grid; gap: 6px; margin: 0; padding-left: 20px; color: var(--muted); font-size: .95rem; overflow-wrap: anywhere; }
+.shipped-pulls a, .shipped-pulls span { margin-right: 8px; }
+/* Opened from History a card shows under its row's line. */
+.history-detail .shipped-card { margin-top: 8px; }

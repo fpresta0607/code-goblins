@@ -1280,3 +1280,30 @@ func TestNotifyInstructionTellsAShipGoblinWhereItsTicketIsNamed(t *testing.T) {
 		t.Errorf("a helper, which opens no pull request, is told of the ticket:\n%s", helper)
 	}
 }
+
+// The Command Center's shipped card shows what changed for the people who use
+// a project, in one line each pull request's body carries under a For you
+// heading, so a ship goblin is told to write it.
+func TestNotifyInstructionTellsAShipGoblinToWriteTheForYouLine(t *testing.T) {
+	// Arrange
+	taskTmp := filepath.Join(`C:\home\state`, "tasktmp", "task-7")
+	for _, test := range []struct {
+		name string
+		meta state.TaskMeta
+		want bool
+	}{
+		{"a ship goblin with a ticket", state.TaskMeta{ID: "task-7", Kind: "ship", TaskTmp: taskTmp}, true},
+		{"a ship goblin with no ticket folder", state.TaskMeta{ID: "task-7", Kind: "ship"}, true},
+		{"a helper opens no pull request", state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7", TaskTmp: taskTmp}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			instruction := notifyInstruction(test.meta)
+
+			// Assert
+			if got := strings.Contains(instruction, `"## For you" heading`); got != test.want {
+				t.Errorf("instruction names the For you heading = %t, want %t:\n%s", got, test.want, instruction)
+			}
+		})
+	}
+}
