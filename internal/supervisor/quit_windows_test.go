@@ -3,6 +3,7 @@ package supervisor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"os"
@@ -240,6 +241,77 @@ func TestAQuitGoesOnWhenAGoblinDoesNotPause(t *testing.T) {
 	}
 	if record, err := state.ReadLifecycle(h.State, "first-goblin"); err != nil || record.Phase != "paused" || record.Pause.Reason != "quit" {
 		t.Errorf("first-goblin = %+v, %v, want it paused for the quit", record, err)
+	}
+}
+
+// A quit asks the gate daemon to stop its own runs after every working goblin
+// paused and before the heavy line's runs end, since a gate's Test step runs
+// in that line: ended under a running daemon it read as a failed test, and
+// the daemon itself was ended by its pid with the fleet (#3206). The quit
+// says what came of the ask, and goes on when the daemon does not stop.
+func TestAQuitStopsTheGateDaemonBeforeItEndsTheHeavyLinesRuns(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		isStopped bool
+		err       error
+		said      string
+	}{
+		{name: "stopped", isStopped: true, said: "Paused for the quit: first-goblin. The gate daemon stopped its own runs, so each gate run parked at a decision still waits there. Ended in the machine's heavy line:"},
+		{name: "none ran", said: "Paused for the quit: first-goblin. Ended in the machine's heavy line:"},
+		{name: "refused", err: errors.New("no-mistakes daemon stop --force exited 1: access denied"), said: "Paused for the quit: first-goblin. The gate daemon did not stop when asked: no-mistakes daemon stop --force exited 1: access denied. Ended in the machine's heavy line:"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			s, h, log, _ := quitBoard(t)
+			hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+			s.Options.StopGateDaemon = func(context.Context) (bool, error) {
+				log.add("stop the gate daemon")
+				return c.isStopped, c.err
+			}
+
+			// Act
+			askTheBoard(t, s, "POST", "/api/quit", "{}", nil)
+			quit := awaitQuitState(t, s, "ended")
+
+			// Assert
+			events := log.recorded()
+			if want := []string{"pause first-goblin", "stop the gate daemon", "end the heavy line's runs", "end the fleet"}; !slices.Equal(events[1:], want) {
+				t.Errorf("the quit did %v, want the CEO told, then %v", events, want)
+			}
+			if !strings.Contains(quit.Report, c.said) {
+				t.Errorf("the quit said %q, want %q", quit.Report, c.said)
+			}
+		})
+	}
+}
+
+// A quit waits for the comeback's start of the gate daemon to end before it
+// pauses anyone and stops the daemon, so it never stops a daemon still
+// starting (#3206).
+func TestAQuitWaitsForTheGateDaemonsStartBeforeItStopsTheDaemon(t *testing.T) {
+	// Arrange
+	s, h, log, _ := quitBoard(t)
+	hostedGoblin(t, h, "first-goblin", time.Now().UTC())
+	s.Options.StopGateDaemon = func(context.Context) (bool, error) {
+		log.add("stop the gate daemon")
+		return true, nil
+	}
+	s.starts.Lock()
+	s.isGateComingBack = true
+	s.starts.Unlock()
+
+	// Act
+	askTheBoard(t, s, "POST", "/api/quit", "{}", nil)
+	time.Sleep(time.Second)
+	s.starts.Lock()
+	log.add("the gate daemon's start ended")
+	s.isGateComingBack = false
+	s.starts.Unlock()
+	awaitQuitState(t, s, "ended")
+
+	// Assert
+	if want := []string{"the gate daemon's start ended", "the CEO was told before pausing first-goblin", "pause first-goblin", "stop the gate daemon", "end the heavy line's runs", "end the fleet"}; !slices.Equal(log.recorded(), want) {
+		t.Errorf("the quit did %v, want %v", log.recorded(), want)
 	}
 }
 
