@@ -24,22 +24,19 @@ export function ScheduleList({ snapshot, now, selected, onSelect }: {
   return <section className="task-group schedule-list" aria-label="Scheduled">
     <h3 className="column-divider">Scheduled<span className="column-count">{rows.length}</span></h3>
     <ul>
-      {rows.map((row) => {
-        const title = row.task?.goblin_name ? row.task.goblin_title : "";
-        return <li key={row.key}>
+      {rows.map((row) => <li key={row.key}>
           <button className={"schedule-row" + (row.task && row.task.id === selected ? " selected" : "")} onClick={(event) => row.task ? onSelect(row.task, event.currentTarget) : setIsOpen(true)}>
             {row.task ? <Avatar persona={personaFor(row.task)} /> : <span className="schedule-mark" aria-hidden="true"><span className={"schedule-dot " + (row.when === "Paused" ? "paused" : "ask")} /></span>}
             <span className="schedule-copy">
               <span className="schedule-head">
-                <span className="schedule-name">{row.task?.goblin_name || row.name}</span>
+                <span className="schedule-name">{row.name}</span>
                 <span className={"schedule-when" + (row.when === "Paused" ? " paused" : "")}>{row.kind === "Task" ? "Starts " + row.when : row.when === "Paused" ? "Paused" : "Next " + row.when}</span>
               </span>
-              {title && <span className="schedule-title">{title}</span>}
+              {row.title && <span className="schedule-title">{row.title}</span>}
               <span className="schedule-sub"><span className="schedule-kind">{row.kind}</span>{row.task ? row.task.project : row.ask?.last ? `Last: ${row.ask.last.result}, ${startsAt(row.ask.last.at, now)}` : "Not run yet"}</span>
             </span>
           </button>
-        </li>;
-      })}
+        </li>)}
     </ul>
     {isOpen && createPortal(<ScheduledAsksPanel asks={snapshot.scheduled_asks ?? []} onClose={() => setIsOpen(false)} />, document.body)}
   </section>;

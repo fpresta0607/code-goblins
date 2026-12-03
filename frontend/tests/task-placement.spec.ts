@@ -136,22 +136,26 @@ for (const style of ["modern", "classic"]) {
         await expect(row.locator(".schedule-name"), name).toHaveText(name);
         await expect(row.locator(".schedule-title"), name).toHaveText(title);
         const layout = await row.evaluate((button) => {
-          const lines = (element: Element) => {
-            const range = document.createRange();
-            range.selectNodeContents(element);
-            return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+          // The lines a range of text is drawn on, by their tops: a word
+          // broken across two lines draws on two.
+          const lines = (range: Range) => new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+          const textOf = (selector: string) => {
+            const text = button.querySelector(selector)?.firstChild;
+            if (!(text instanceof Text)) throw new Error(`${selector} holds no text`);
+            return text;
           };
-          // A word broken across two lines draws in two boxes.
           const brokenWords = [".schedule-name", ".schedule-title"].flatMap((selector) => {
-            const text = button.querySelector(selector)!.firstChild!;
-            return [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+            const text = textOf(selector);
+            return [...text.data.matchAll(/\S+/g)].filter((word) => {
               const range = document.createRange();
-              range.setStart(text, word.index!);
-              range.setEnd(text, word.index! + word[0].length);
-              return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1;
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              return lines(range) > 1;
             }).map((word) => word[0]);
           });
-          return { nameLines: lines(button.querySelector(".schedule-name")!), brokenWords };
+          const name = document.createRange();
+          name.selectNodeContents(textOf(".schedule-name"));
+          return { nameLines: lines(name), brokenWords };
         });
         expect(layout, name).toEqual({ nameLines: 1, brokenWords: [] });
       }
