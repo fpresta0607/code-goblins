@@ -576,6 +576,9 @@ summary { cursor: pointer; }
    centered in the room it has (#3219). */
 .loading-line { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 0; color: var(--muted); }
 .loading-line.centered { flex: 1 1 auto; justify-content: center; padding: 24px 12px; text-align: center; }
+/* The connection's pill, alone before the first snapshot, in the middle of
+   the screen (see App, #3360). */
+.connection-wait { position: fixed; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%); }
 .loading-spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #1d3a32; border-top-color: var(--mint); animation: loading-spin .8s linear infinite; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 /* Reduced motion stops every other animation (below); the spinner keeps

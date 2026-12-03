@@ -182,16 +182,25 @@ test("Home loads no view it does not show: the canvas behind it stays empty and 
   expect(fetchedViews).toHaveLength(1);
 });
 
-for (const [width, height] of [[1440, 900], [390, 844]]) {
-  test(`at ${width} px Home says the board is connecting to the supervisor under the usual top bar until its first snapshot arrives`, async ({ page }, testInfo) => {
+// The Overlord, 2026-12-03, on his phone over the VPN: "reconntecting with no
+// home view in phoen vpn pill doesnt look and fomrat correctly make sure its
+// minimal and small and centered in screen" (#3360).
+for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {
+  test(`at ${width} px, until its first snapshot arrives, the board shows one small connection pill centered on the screen under the usual top bar`, async ({ page }, testInfo) => {
     // Arrange: no supervisor answers, so the first snapshot never comes.
     await page.setViewportSize({ width, height });
 
     // Act
     await page.goto("/");
 
-    // Assert
-    await expect(page.getByRole("status").filter({ hasText: "Connecting to the supervisor" })).toBeVisible();
+    // Assert: the one pill, small and in the middle of the screen.
+    const pill = page.getByRole("status").filter({ hasText: /^(Connecting|Reconnecting)$/ });
+    await expect(pill).toHaveCount(1);
+    await expect(page.locator(".topbar").getByRole("status")).toHaveCount(0);
+    const shown = (await pill.boundingBox())!;
+    expect(Math.abs(shown.x + shown.width / 2 - width / 2), "centered across").toBeLessThanOrEqual(2);
+    expect(Math.abs(shown.y + shown.height / 2 - height / 2), "centered down").toBeLessThanOrEqual(2);
+    expect(shown.width, "small").toBeLessThanOrEqual(200);
     await expect(home(page)).toBeHidden();
     await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toBeVisible();
     await expect(page.locator(".topbar")).not.toHaveClass(/\bhome-row\b/);
