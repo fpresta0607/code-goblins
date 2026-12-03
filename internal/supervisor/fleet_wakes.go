@@ -122,8 +122,8 @@ type fleetWakes struct {
 	// whether the CEO was told.
 	HeldResumes map[string]heldResumeSince `json:"held_resumes,omitempty"`
 	// LineStallSince is when the readings in a row began that found the heavy
-	// line standing still, a turn free with runs waiting and memory enough,
-	// and LineStallWoke says the CEO was told of them.
+	// line standing still, a turn free with runs waiting and memory enough, or
+	// its lock held long, and LineStallWoke says the CEO was told of them.
 	LineStallSince time.Time          `json:"line_stall_since,omitzero"`
 	LineStallWoke  bool               `json:"line_stall_woke,omitempty"`
 	RootReadings   []rootStartReading `json:"root_readings,omitempty"`
@@ -540,15 +540,17 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 }
 
 // lineStallAfter is how long the heavy line stands still, a turn free with
-// runs waiting and memory enough, before the CEO is woken: longer than any
-// run takes to see its turn and take it.
+// runs waiting and memory enough, or its lock held long, before the CEO is
+// woken: longer than any run takes to see its turn and take it.
 const lineStallAfter = 5 * time.Minute
 
 // checkLineStall wakes the CEO once when the readings in a row have found the
 // heavy line standing still for lineStallAfter, as on 2026-11-11 when one
 // process kept the line's lock for over 40 minutes while goblins gate turns read
-// "turn: free" (#2377). It wakes again only after a reading finds the line
-// moving, waiting on memory or unread.
+// "turn: free" (#2377), or one keeps it with nobody in line or the only turn
+// held, when no run can join the line or give its turn back (#2433). It wakes
+// again only after a reading finds the line moving, waiting on memory or a
+// turn with the lock not held long, or unread.
 func (s *Service) checkLineStall(w *fleetWakes, memory Memory, now time.Time) error {
 	dispatch := s.Options.Dispatch
 	if dispatch == nil || dispatch.LineStall == nil {
@@ -1409,8 +1411,11 @@ type ghPullRequest struct {
 	HeadRefOid  string
 	// Checks is the head's check rollup less the workflows' draft job's
 	// check, which reads whether the pull request is a draft and tests
-	// nothing (train.DraftStateCheck), whatever it concluded.
+	// nothing (train.DraftStateCheck), whatever it concluded, and less each
+	// check a newer run of it superseded. Unfinished holds the workflow runs
+	// on the head that did not create every job, whose jobs all passed.
 	Checks            []ghCheck
+	Unfinished        []train.UnfinishedRun
 	Mergeable         string
 	IsDraft           bool
 	ReviewDecision    string
@@ -1428,6 +1433,7 @@ type ghPullRequest struct {
 func ghPullRequestOf(pr train.GraphPullRequest) ghPullRequest {
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
 	read.Author.Login = pr.Author.Login
+	read.Unfinished = pr.UnfinishedRuns()
 	for _, entry := range pr.NewestChecks() {
 		check := entry.Check()
 		read.Checks = append(read.Checks, ghCheck{Kind: check.Kind, Name: check.Name, Context: check.Context, Status: check.Status, Conclusion: check.Conclusion, State: check.State, CompletedAt: check.CompletedAt, StartedAt: check.StartedAt, DetailsURL: check.DetailsURL, TargetURL: check.TargetURL, WorkflowName: entry.WorkflowName()})
@@ -1713,6 +1719,9 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 			limited = append(limited, check.name())
 		}
 	}
+	for _, run := range pr.Unfinished {
+		parts = append(parts, "unfinished="+run.URL)
+	}
 	isUnstarted := isRunningWorkflows && !hasWorkflow
 	if !isUnstarted {
 		delete(w.Unstarted, pr.URL)
@@ -1776,6 +1785,8 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 		detail += fmt.Sprintf("no workflow ran for this head in %s, only %s reported, and a workflow's skipped check ran nothing (%d of %d failed)%s%s; next: check why its workflows did not start, such as a path filter, a skipped trigger or a workflow that does not run on ready_for_review, before merging it (%s)", workflowStartGrace, strings.Join(reported, ", "), len(failed), len(pr.Checks), unreadRuns, once, pr.URL)
 	case len(limited) == len(pr.Checks):
 		detail += fmt.Sprintf("no check ran on it%s; next: leave it until a check runs on it, since there is nothing yet that tested it (%s)", once, pr.URL)
+	case len(failed) == 0 && len(pr.Unfinished) > 0:
+		detail += fmt.Sprintf("%s, so nothing proves this head yet%s; next: rerun that run in full with gh run rerun and leave the pull request unmerged until it passes (%s)", pr.Unfinished[0], once, pr.URL)
 	case len(failed) == 0:
 		detail += fmt.Sprintf("all %d passed%s; next: check the base and the merge ref's first parent, then merge it with a merge commit if its work is done (%s)", len(pr.Checks)-len(limited), once, pr.URL)
 	default:

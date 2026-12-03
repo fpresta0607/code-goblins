@@ -700,6 +700,50 @@ func TestCIFinishedJudgesEachCheckByItsNewestRun(t *testing.T) {
 	}
 }
 
+// A CI run that concluded failure while every job it created passed never
+// created the rest, as no-mistakes run 42671310647 did in the GitHub Actions
+// outage of 2026-11-09, when ci_finished said "all 12 passed; next: ... merge
+// it" (#2229). ci_finished says the run did not create every job, with no
+// merge suggestion, and the card shows it failed; a run that concluded
+// success still reads all passed.
+func TestCIFinishedSaysARunThatDidNotCreateEveryJobIsNotGreen(t *testing.T) {
+	job := func(name, suite string) string {
+		return fmt.Sprintf(`{"__typename":"CheckRun","name":%q,"workflowName":"CI","workflowId":5,"workflowRunId":42671310647,"event":"pull_request","branch":"feat/wakes","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2026-11-09T18:29:00Z","suiteStatus":"COMPLETED","suiteConclusion":%q,"workflowRunUrl":"https://github.com/o/r/actions/runs/42671310647"}`, name, suite)
+	}
+	for _, test := range []struct {
+		suite, want, card string
+	}{
+		{"FAILURE", "CI run CI did not create every job: it concluded failure", "failed"},
+		{"CANCELLED", "CI run CI did not create every job: it concluded cancelled", "failed"},
+		{"SUCCESS", "all 2 passed", "passed"},
+	} {
+		t.Run(test.suite, func(t *testing.T) {
+			s, h := fleetService(t)
+			project := t.TempDir()
+			liveGoblin(t, h, "cg-wakes", project)
+			if err := state.AppendStatus(h.State, "cg-wakes", "done: PR https://github.com/o/r/pull/209"); err != nil {
+				t.Fatal(err)
+			}
+			forge := forgeFor(project, "cg-wakes")
+			forge.branch, forge.runs = "feat/wakes", "[]"
+			forge.pulls = strings.Replace(rollupWith("d6e1d19caa", "MERGEABLE", job("lint", test.suite), job("test (ubuntu-latest)", test.suite)), `"number":209,`, `"number":209,"associatedPullRequests":[209],`, 1)
+			s.Options.CI = forge
+			s.Options.GitHub = githubtest.Client(forge)
+			now := time.Date(2026, 11, 9, 18, 29, 0, 0, time.UTC)
+
+			woke := pollForge(t, s, h, &now)
+			card := cardChecks(t, s, "cg-wakes", now.Add(ciPollEvery))
+
+			if len(woke) != 1 || !strings.Contains(woke[0].Detail, test.want) || test.card == "failed" && strings.Contains(woke[0].Detail, "merge it") {
+				t.Fatalf("ci_finished = %+v, want one wake saying %q", woke, test.want)
+			}
+			if card["state"] != test.card {
+				t.Fatalf("card = %v, want %s", card, test.card)
+			}
+		})
+	}
+}
+
 // rollupWith is pull request 209 at head with mergeable and checks.
 func rollupWith(head, mergeable string, checks ...string) string {
 	return `[{"number":209,"url":"https://github.com/o/r/pull/209","headRefName":"feat/wakes","headRefOid":"` + head + `","mergeable":"` + mergeable + `","statusCheckRollup":[` + strings.Join(checks, ",") + `]}]`

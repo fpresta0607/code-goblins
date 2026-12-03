@@ -8,7 +8,8 @@ description: Use when selecting delivery at intake, starting or supervising vali
 # CEO delivery
 
 In a source checkout, read `docs/contract/delivery.md` at the repository root before acting at this trigger.
-In an installed home, run `goblins help contract delivery` to retrieve this build's complete procedure from the same policy source.
+In an installed home, run `goblins help contract delivery` to retrieve this build's procedure from the same policy source.
+The contract continues in the files its first section names; read each of them too before acting.
 The installed file is also at `docs/contract/delivery.md` under `GOBLINS_HOME`.
 A legacy tracked-checkout home keeps its own contract; do not infer activation from a newer binary or shared skill alone.
 Follow only the steps applicable to the current role and authorized task.

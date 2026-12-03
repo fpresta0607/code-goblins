@@ -14,14 +14,15 @@ import (
 // pull request in GitHub's GraphQL API: the fields PullRequest holds, the
 // pull requests in any state whose head its head branch is, and the check
 // rollup of its head as gh's own query asks for it, with the branch each check
-// suite ran for, which NewestChecks reads. The head branch's pull requests are
+// suite ran for, which NewestChecks reads, and how its workflow run ended,
+// which UnfinishedRuns reads. The head branch's pull requests are
 // a nested connection, which GitHub charges once for every pull request a
 // list may return: a dry run of listPullRequestsQuery on 3 Dec 2026 cost 5
 // points with it and 4 without.
 const pullRequestFields = `number url title headRefName headRefOid baseRefName isDraft isCrossRepository mergeable reviewDecision author{login} headRef{associatedPullRequests(first:2,states:[OPEN,CLOSED,MERGED]){nodes{number}}} labels(first:100){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{...on LabeledEvent{label{name}}}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage endCursor} nodes{` + rollupEntry + `}}}}}}`
 
 // rollupEntry selects one entry of a head's check rollup.
-const rollupEntry = `__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} branch{name} workflowRun{id databaseId runAttempt event file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}`
+const rollupEntry = `__typename ...on CheckRun{id databaseId name status conclusion startedAt completedAt detailsUrl checkSuite{id databaseId app{databaseId} commit{oid} repository{nameWithOwner} branch{name} status conclusion workflowRun{id databaseId runAttempt event url file{path repositoryName} workflow{id databaseId name}}}} ...on StatusContext{context state targetUrl createdAt}`
 
 const listPullRequestsQuery = `query($owner:String!,$name:String!,$base:String,$head:String){repository(owner:$owner,name:$name){pullRequests(states:OPEN,baseRefName:$base,headRefName:$head,first:100,orderBy:{field:CREATED_AT,direction:DESC}){nodes{` + pullRequestFields + `}}}}`
 
@@ -120,11 +121,16 @@ type GraphCheck struct {
 		Branch *struct {
 			Name string `json:"name"`
 		} `json:"branch"`
+		// Status and Conclusion are the suite's, which for a GitHub Actions
+		// suite are its workflow run's.
+		Status      string `json:"status"`
+		Conclusion  string `json:"conclusion"`
 		WorkflowRun *struct {
 			NodeID     string `json:"id"`
 			DatabaseID int64  `json:"databaseId"`
 			RunAttempt int    `json:"runAttempt"`
 			Event      string `json:"event"`
+			URL        string `json:"url"`
 			File       *struct {
 				Path           string `json:"path"`
 				RepositoryName string `json:"repositoryName"`
@@ -241,6 +247,9 @@ func (p GraphPullRequest) Checks() Checks {
 // LandsHeld is left for the reader that knows the repository to set.
 func (p GraphPullRequest) PullRequest() PullRequest {
 	pr := PullRequest{Number: p.Number, URL: p.URL, Title: p.Title, HeadRefName: p.HeadRefName, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, IsDraft: p.IsDraft, IsCrossRepository: p.IsCrossRepository, Mergeable: p.Mergeable, ReviewDecision: p.ReviewDecision, Labels: p.Labels.Nodes, Checks: p.Checks(), IsCheckRollupIncomplete: !p.completeChecks()}
+	for _, run := range p.UnfinishedRuns() {
+		pr.UnfinishedRuns = append(pr.UnfinishedRuns, run.String())
+	}
 	pr.Author.Login = p.Author.Login
 	pr.HasCarriedHold = isHeld(pr) || slices.ContainsFunc(p.Labelled.Nodes, func(event labelEvent) bool { return strings.EqualFold(event.Label.Name, HoldLabel) })
 	return pr

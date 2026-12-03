@@ -320,13 +320,15 @@ type Service struct {
 	awaitedPulls  map[string]string
 	rootStarts    map[rootStart]rootStartReading
 	isReadingRoot bool
-	// historyErr is what the last history refresh met, and ceoWakeErr,
+	// historyErr is what the last history refresh met, settleErr what the
+	// last look at the deliveries that await their reader met, and ceoWakeErr,
 	// fleetErr and pushErr what every typed CEO wake, every fleet wake
 	// reading and every app badge push met since the last recovery cycle; the
 	// loop reports them with its next recovery cycle. ciUnreadable is why each watched repository's CI
 	// cannot be read, as of the last fleet reading; publish joins it into
 	// whatever it publishes for as long as the failure lasts.
 	historyErr   error
+	settleErr    error
 	ceoWakeErr   error
 	fleetErr     error
 	pushErr      error
@@ -713,6 +715,12 @@ func (s *Service) run(ctx context.Context) {
 		}
 	}()
 	defer func() { s.cancel(); <-workerDone }()
+	settleDone := make(chan struct{})
+	go func() {
+		defer close(settleDone)
+		s.keepSettlingDeliveries(ctx, settleEvery)
+	}()
+	defer func() { s.cancel(); <-settleDone }()
 	pipeDone := make(chan struct{})
 	go func() {
 		defer close(pipeDone)
@@ -1017,7 +1025,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 		reconcileErr = errors.Join(reconcileErr, s.Store.followCEO(ceo.identity), s.retellRuns(ctx))
 	}
 	reconcileErr = errors.Join(reconcileErr, s.Store.supersedeQuestions())
-	reconcileErr = errors.Join(reconcileErr, s.submitHandedBack(ctx), s.takeBackLeftTyped(ctx), s.Store.settleDeliveries(time.Now().UTC(), s.lookAtTerminal))
+	reconcileErr = errors.Join(reconcileErr, s.takeBackLeftTyped(ctx))
 	reconcileErr = errors.Join(reconcileErr, s.Store.settleQueuedSends(time.Now().UTC(), s.lookAtQueuedSend))
 	reconcileErr = errors.Join(reconcileErr, s.applyEngineChoices(ctx, time.Now().UTC()))
 	reconcileErr = errors.Join(reconcileErr, s.holdForOverlord(time.Now().UTC()))
@@ -1036,7 +1044,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 			reconcileErr = errors.Join(reconcileErr, s.tellWaitCycles(snapshot), s.tellParkedRuns(snapshot))
 		}
 		s.mu.Lock()
-		reconcileErr = errors.Join(reconcileErr, s.historyErr, s.ceoWakeErr, s.fleetErr, s.pushErr)
+		reconcileErr = errors.Join(reconcileErr, s.historyErr, s.settleErr, s.ceoWakeErr, s.fleetErr, s.pushErr)
 		s.ceoWakeErr, s.fleetErr, s.pushErr = nil, nil, nil
 		s.mu.Unlock()
 		reconcileErr = errors.Join(reconcileErr, s.Store.pruneReviews(time.Now()))
@@ -1781,6 +1789,10 @@ type Task struct {
 	// short time ago, which its card shows as Browser active (#2537).
 	Browser      bool `json:"browser,omitempty"`
 	BrowserInUse bool `json:"browser_in_use,omitempty"`
+	// ServersOn is how many MCP servers the goblin's own session record says
+	// loaded, the count on its chat's plug (#3200); absent while the board
+	// has not read which servers that session loaded.
+	ServersOn *int `json:"servers_on,omitempty"`
 	// ReportedAt is when the goblin wrote its latest report, so the board
 	// can tell whether it reported since an answer it was given.
 	ReportedAt time.Time `json:"reported_at"`
@@ -1931,6 +1943,9 @@ type Snapshot struct {
 	// CEO is registered or its registration names no session: an older CEO's
 	// session, ended or not, never stands in for the CEO that runs.
 	CEOSession string `json:"ceo_session,omitempty"`
+	// CEOServersOn is the CEO's own count of the MCP servers its session
+	// record says loaded, as a task's ServersOn is its goblin's.
+	CEOServersOn *int `json:"ceo_servers_on,omitempty"`
 	// CEOConversationLeft names the conversation the CEO could not resume
 	// when it last came back, and is empty when it came back on its own.
 	CEOConversationLeft string `json:"ceo_conversation_left"`
@@ -2023,6 +2038,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Release = s.release
 	out.Scheduling = s.scheduling
 	poolGrowth := s.poolGrowth
+	connectors := s.connectionSnapshots
 	if s.localReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.localReadErr.Error())
 	}
@@ -2611,6 +2627,9 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	if len(out.Decisions) > 100 {
 		out.Decisions = out.Decisions[len(out.Decisions)-100:]
+	}
+	if connectors != nil {
+		out.setServersOn(connectors.Read())
 	}
 	inbox, err := os.ReadDir(nativehook.SpoolDir(s.Store.Home.State))
 	if err != nil {

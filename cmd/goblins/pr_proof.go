@@ -113,6 +113,9 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner, githu
 			return prProof{}, fmt.Errorf("production gate: %s concluded %s", name, emptyAs(conclusion, "unknown"))
 		}
 	}
+	if unfinished := view.UnfinishedRuns(); len(unfinished) > 0 {
+		return prProof{}, fmt.Errorf("production gate: %s; refusing an unverified merge", unfinished[0])
+	}
 	// A draft's run skips its jobs, so a pull request just marked ready
 	// shows them until its ready run registers: skipped and neutral checks
 	// alone tested nothing, and neither did a deploy the host rate limited.

@@ -45,11 +45,12 @@ const TITLED_HERE = new Set<Place["kind"]>(["all", "discover"]);
 // Claude, Codex or the OpenRouter keys, and goblins wear the board's pictures.
 // Where the page is wide the places connectors live stay at its left; on a
 // phone the list is the home and each place opens as its own page. The page
-// and its search open from the saved snapshot at once and start nothing.
-export function ConnectorsPage({ snapshot, onRepair }: { snapshot: Snapshot; onRepair: (key: string) => void }) {
+// and its search open from the saved snapshot at once and start nothing. It
+// opens at start, as Discover from a chat's Add connectors (#3200).
+export function ConnectorsPage({ snapshot, start = HOME, onRepair }: { snapshot: Snapshot; start?: Place; onRepair: (key: string) => void }) {
   const running = useMemo(() => snapshot.tasks.filter((task) => task.generation && !task.archived), [snapshot.tasks]);
   const { view, isUnreadable, isCapped, feedback, repair, actions, readAgain } = useConnectors(running, snapshot.runs || [], snapshot.instance, onRepair);
-  const [place, setPlace] = useState<Place>(HOME);
+  const [place, setPlace] = useState<Place>(start);
   const [search, setSearch] = useState("");
   const [forgetting, setForgetting] = useState<{ login: BrowserLogin; project: string; task: string; generation: string }>();
   const [removing, setRemoving] = useState<ConnectorRow>();

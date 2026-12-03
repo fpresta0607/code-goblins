@@ -1,0 +1,43 @@
+/* The chat's connectors pane (#3200): it opens above the box's row from the
+   plug at its start, on the surface every popup of the chat wears (popup.css),
+   as wide as the box allows up to 24rem, and scrolls inside itself past half
+   the window with no scroll bar drawn. A search tops it once it lists more
+   than eight servers. Its rows are the Connectors tab's, drawn smaller: a
+   logo, the name, one quiet line, a failure's reason whole under it, and the
+   board's switch at the row's end after a Reconnect where there is one, the
+   whole row the switch, its track lit green while the switch is on. Two ways
+   to the Connectors tab under a line close it: Add connectors and Manage
+   connectors. */
+.connectors-pane { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; display: grid; align-content: start; width: min(24rem, calc(100cqw - 4px)); max-height: min(30rem, 55dvh); padding: 6px; overflow: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.connectors-pane:focus-visible { outline: none; }
+.connectors-pane-note, .connectors-pane-foot { margin: 2px 8px 6px; color: var(--muted); font-size: .8125rem; line-height: 1.4; }
+.connectors-pane-foot { margin-top: 6px; }
+.connectors-pane .connectors-search { justify-self: stretch; width: auto; min-height: 36px; margin: 2px 4px 6px; padding: 0 10px; gap: 8px; border-radius: 6px; }
+.connectors-pane .connectors-search .icon { width: 16px; height: 16px; }
+.connectors-pane-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--glass-border); }
+.connectors-pane-ways button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: #edf4f3; font-size: .875rem; font-weight: 600; box-shadow: none; }
+.connectors-pane-ways button:hover, .connectors-pane-ways button:focus-visible { background: var(--glass-bg-hover); }
+.connectors-pane-ways .icon { width: 16px; height: 16px; color: var(--muted); }
+.connectors-pane .connector-section { margin: 0; }
+.connectors-pane .connector-section + .connector-section { margin-top: 6px; }
+.connectors-pane .connector-section-head { margin: 4px 8px 2px; }
+.connectors-pane .connector-section-head h3 { margin: 0; color: var(--muted); font-size: .6875rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.connectors-pane .connector-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.connectors-pane .connector-row { grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; min-height: 44px; padding: 6px 8px; border-bottom: 0; border-radius: 8px; }
+.connectors-pane .connector-row:hover { background: var(--glass-bg-hover); }
+.connectors-pane .connector-row .connector-logo { width: 28px; height: 28px; border-radius: 8px; }
+.connectors-pane .connector-row .connector-logo img { width: 18px; height: 18px; }
+.connectors-pane .connector-open { font-size: .875rem; }
+.connectors-pane .connector-open:disabled { cursor: default; opacity: 1; }
+.connectors-pane .connector-quiet { gap: 6px; font-size: .8125rem; }
+.connectors-pane .connector-dot { width: 7px; height: 7px; }
+.connectors-pane .connector-reason { min-width: 0; color: var(--muted); font-size: .8125rem; line-height: 1.35; overflow-wrap: anywhere; }
+.connector-row-end { display: inline-flex; align-items: center; gap: 8px; }
+.connector-reconnect { position: relative; z-index: 1; min-height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--glass-bg-hover); color: #edf4f3; font-size: .8125rem; font-weight: 600; box-shadow: none; }
+.connector-reconnect:disabled { color: var(--muted); cursor: default; }
+.connector-row-switch { display: inline-flex; align-items: center; pointer-events: none; }
+.connector-row:has(.connector-open[aria-checked="true"]) .afk-toggle-track { border-color: var(--accent-green); background: var(--accent-green); }
+.connector-row:has(.connector-open[aria-checked="true"]) .afk-toggle-thumb { transform: translateX(14px); background: #03130c; }
+.connector-row:has(.connector-open[aria-checked="true"]) .afk-toggle-track > .card-start-spinner { left: 16px; }
+.connector-row:has(.connector-open:disabled) .connector-row-switch { opacity: .45; }
+.connector-row:has(.connector-open[aria-busy="true"]) .connector-row-switch { opacity: 1; }
