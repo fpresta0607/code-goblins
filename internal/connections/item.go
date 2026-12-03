@@ -1,10 +1,11 @@
 // Package connections reads what the Connectors page shows, on three levels:
-// this PC and its accounts, each project, and each goblin. The machine is
+// this PC and its accounts, each project, and each goblin, and what the
+// chat's connectors pane shows of the CEO's own session. The machine is
 // checked once and each project once however many goblins it has, in the
-// background; a goblin is read from its own session record, never by starting
-// a harness. What a check finds is kept as a snapshot, and reading the
-// snapshot starts nothing. Names and states only: no credential's value is
-// read into, kept in or returned by any of it.
+// background; a goblin and the CEO are read from their own session records,
+// never by starting a harness. What a check finds is kept as a snapshot, and
+// reading the snapshot starts nothing. Names and states only: no credential's
+// value is read into, kept in or returned by any of it.
 package connections
 
 import (
@@ -13,12 +14,13 @@ import (
 	"unicode"
 )
 
-// The four levels an item belongs to.
+// The five levels an item belongs to.
 const (
 	LevelPC      = "pc"
 	LevelAccount = "account"
 	LevelProject = "project"
 	LevelGoblin  = "goblin"
+	LevelCEO     = "ceo"
 )
 
 // The statuses an item reads, a closed set.
@@ -48,6 +50,9 @@ const (
 	// StatusEverywhere is a credential-like variable of this PC's user
 	// environment, which every terminal and goblin carries with no grant.
 	StatusEverywhere = "everywhere"
+	// StatusDisabled is a server its harness turned off for the folder its
+	// session runs in, which its /mcp turns on again.
+	StatusDisabled = "disabled"
 )
 
 // The groups an item is listed under, by level.
@@ -62,6 +67,8 @@ const (
 	GroupMCP              = "mcp"
 	GroupLoaded           = "loaded"
 	GroupFailed           = "failed"
+	GroupNeedsSignIn      = "needs_sign_in"
+	GroupDisabled         = "disabled"
 	GroupCarried          = "carried"
 	GroupNotGiven         = "not_given"
 )
@@ -90,7 +97,8 @@ type Item struct {
 	Tools []string `json:"tools,omitempty"`
 	// Actions are the repairs offered: store:NAME, login or cli.
 	Actions []string `json:"actions,omitempty"`
-	// Grant is what a goblin's row offers: grant, revoke, or nothing.
+	// Grant is what a press on a session's row does: a goblin's grant or
+	// revoke, the CEO's enable or disable, which its /mcp takes, or nothing.
 	Grant     string    `json:"grant,omitempty"`
 	CheckedAt time.Time `json:"checked_at"`
 }
@@ -133,11 +141,25 @@ type Goblin struct {
 	Level
 }
 
-// View is every level as the snapshots hold it.
+// CEO is what the CEO's own session holds (#3200): the servers its session
+// record says loaded, failed, are still starting or wait for a sign-in, each
+// named as its config names it, and those its Claude Code turned off for the
+// fleet's home.
+type CEO struct {
+	Harness string `json:"harness"`
+	// IsConfirmed is whether its session record said which servers loaded.
+	IsConfirmed bool   `json:"is_confirmed"`
+	Note        string `json:"note"`
+	Level
+}
+
+// View is every level as the snapshots hold it. CEO is nil while no CEO is
+// registered to read.
 type View struct {
 	Machine  Level     `json:"machine"`
 	Projects []Project `json:"projects"`
 	Goblins  []Goblin  `json:"goblins"`
+	CEO      *CEO      `json:"ceo"`
 }
 
 // validName is whether a name read from a configuration or a record is one

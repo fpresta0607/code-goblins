@@ -37,7 +37,7 @@ func (e Environment) ReadGoblin(meta state.TaskMeta, transcript string, from int
 			break
 		}
 		goblin.IsConfirmed = true
-		goblin.Items = append(goblin.Items, session.items()...)
+		goblin.Items = append(goblin.Items, session.items(LevelGoblin)...)
 	case "codex":
 		goblin.Note = "Codex does not record which servers loaded: it has the Codex user config's servers on the Account level."
 	case "pi":

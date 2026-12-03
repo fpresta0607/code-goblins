@@ -42,7 +42,7 @@ Object has been destroyed` to its Electron log and sends that error to its own e
 Its code registers the window and its cleanup before a close can reach it, so its tray still opens a new dashboard when asked.
 With the setting turned off the window process starts with no `--name=dashboard`, and goblins closes nothing.
 
-While compose up builds and starts the stack, the start holds the floor itself, as cg-services-pd-build's watch beside it did on 2026-10-11.
+While compose up builds and starts the stack, the start holds the floor itself.
 It reads free memory and free commit every 2 seconds, and the first reading under the memory floor ends compose up with everything it started, so its build and nothing else, and the start then stops what it started as any failed start does.
 Every 10 seconds, one relief at a time, it hands the file cache of Docker's virtual machine back with `wsl.exe -d docker-desktop -u root -- sh -c "sync && echo 3 > /proc/sys/vm/drop_caches"`.
 A build fills that cache with every file it writes, and Windows counts all of it as used until the virtual machine hands it back, slowly: PrecisionDocs' second build reached the floor on 2026-10-10 in a burst of file copies alone.
@@ -53,7 +53,6 @@ A start whose compose up fails, rather than one goblins ended at the floor, firs
 For each container that ran and stopped, keeps restarting or runs without passing its health check, it saves the state `docker inspect` reads, with the health check's last output, and the last 500 lines of `docker logs`, both streams in the order written.
 A read docker cannot give, as of a log its logging driver does not keep, is said in its place, and the other containers are saved all the same.
 They go to `services-<project>-<time>.log` in the task's folder under `state\tasktmp\`, and the start's failure names that file, or says why nothing could be saved.
-On 2026-10-20 a backend came up unhealthy twice, and each stop left nothing to read why.
 
 A start measures the drop in free memory while the stack, and the engine when it started that too, came up, a stop measures the rise, and the record keeps the larger, so the next start is admitted on what the stack really costs.
 A start cut short, as the floor ends one part way through a build or as its process is ended from outside, never measures itself, and Docker's virtual machine gives its memory back slowly, so the stop that follows also measures the drop from the memory read before that start began.
