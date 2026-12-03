@@ -32,19 +32,21 @@ const editedTestRuns = 3
 // change itself touches, the tests edited names, by name, editedTestRuns
 // times each, package by package, one at a time for a package the policy runs
 // alone, and each vet and test run of the required level it leaves to CI,
-// which vets and tests every package before the merge.
-func changedScope(required Level, choices []Choice, everything bool, edited map[string][]string, alone map[string]bool) (vet []string, named []Step, left []Deferred) {
-	_, tests, _ := scope(required, choices, everything, nil)
+// which vets and tests every package before the merge. why is the reason the
+// change requires that level.
+func changedScope(required Level, why string, choices []Choice, everything bool, edited map[string][]string, alone map[string]bool) (vet []string, named []Step, left []Deferred) {
+	requiredVet, tests, _ := scope(required, choices, everything, nil)
 	var vetLeft []Deferred
-	for _, choice := range choices {
-		if choice.Imports != "" {
-			vetLeft = append(vetLeft, Deferred{Check: "go vet of " + choice.ImportPath, Why: "imports " + choice.Imports})
-			continue
-		}
-		vet = append(vet, choice.ImportPath)
+	if slices.Contains(requiredVet, "./...") {
+		vetLeft = append(vetLeft, Deferred{Check: "go vet of every package", Why: why})
 	}
-	if everything {
-		vetLeft = append(vetLeft, Deferred{Check: "go vet of every package", Why: "go.mod or go.sum changed"})
+	for _, choice := range choices {
+		switch {
+		case choice.Imports == "":
+			vet = append(vet, choice.ImportPath)
+		case slices.Contains(requiredVet, choice.ImportPath):
+			vetLeft = append(vetLeft, Deferred{Check: "go vet of " + choice.ImportPath, Why: "imports " + choice.Imports})
+		}
 	}
 	for _, importPath := range slices.Sorted(maps.Keys(edited)) {
 		names := edited[importPath]

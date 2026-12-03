@@ -274,7 +274,7 @@ func build(found findings, asked Level) Plan {
 	}
 	alone := pathsIn(found.root, found.packages, policy.AlonePackages)
 	if plan.Level == Changed {
-		plan.Vet, plan.Named, plan.Left = changedScope(plan.Required, plan.Choices, plan.Everything, found.edited, alone)
+		plan.Vet, plan.Named, plan.Left = changedScope(plan.Required, plan.Why, plan.Choices, plan.Everything, found.edited, alone)
 	} else {
 		plan.Vet, plan.Tests, plan.Left = scope(plan.Level, plan.Choices, plan.Everything, slow)
 	}

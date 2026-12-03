@@ -568,7 +568,7 @@ A level asked for runs instead, such as `affected` to reproduce what CI found; a
 
 `changed` is the level of a project whose hosted CI is its test evidence.
 It vets the packages that own a changed file and the packages a contract names for one, and runs only the test functions the change added or edited, read from the Go source at the merge base and at HEAD, each package's with `-count=3 -run '^(TestA|TestB)$'`, so a test that passes only sometimes fails here rather than first in CI.
-A test whose function did not change, a test helper and `TestMain` are not run here, and neither is the vet of a package that only imports a changed one, or of every package after `go.mod` or `go.sum` changed.
+A test whose function did not change, a test helper and `TestMain` are not run here, and neither is the vet of a package that only imports a changed one, or of every package when the change requires the full level, such as after `go.mod` or `go.sum` changed.
 Its plan names each of those with `left to CI:`, since CI vets and tests every package before the merge.
 Nothing is skipped: what this level leaves, CI runs on the pull request and in the merge train, and the CI step stays the judge, with no approval by hand.
 

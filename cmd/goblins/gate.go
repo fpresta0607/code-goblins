@@ -201,7 +201,8 @@ func approvedHeads(ctx context.Context) ([]string, error) {
 // and leaves a report only for the test step. With no --level or --focused,
 // test runs fast, or changed when its environment says the project's hosted
 // CI is its test evidence (testEvidenceVariable), as goblins gate turn tells a
-// gate's Test step of such a project; lint vets at the required level, or
+// gate's Test step of such a project for a task whose frozen policy runs the
+// changed-files check; lint vets at the required level, or
 // takes a goblins gate test run's matching vet pass in its place (testVetPass). CI
 // checks the level the
 // change requires: the changed packages, the packages that
@@ -612,8 +613,9 @@ func runGateCommand(command []string, dir string, env []string, stdout, stderr i
 }
 
 // testEvidenceVariable is the variable goblins gate turn gives a gate's Test step
-// of a project whose record names its test evidence, as hosted-ci, which has
-// goblins gate test run the changed level when it is given no other.
+// of a project whose record names its test evidence, as hosted-ci, for a task
+// whose frozen policy runs the changed-files check, which has goblins gate
+// test run the changed level when it is given no other.
 const testEvidenceVariable = "GOBLINS_TEST_EVIDENCE"
 
 // gateAgentLineLimit is the longest a run that a gate's agent started waits
