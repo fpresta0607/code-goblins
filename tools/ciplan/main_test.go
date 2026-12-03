@@ -15,9 +15,11 @@ import (
 const table = `{"frontend":{"paths":["frontend/**"],"packages":["./internal/boardweb"]},"browser":{"paths":["frontend/**"]},"go":[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]}`
 
 // The workflow starts the go jobs unless the plan's go output is the empty
-// list, written exactly [], and the frontend and browser jobs when theirs is
-// exactly true: a plan that left the go jobs out and wrote null, or wrote
-// nothing, would start them or fail the run.
+// list, written exactly [], the frontend and browser jobs when theirs is
+// exactly true, and the Linux and macOS jobs unless theirs is exactly false:
+// a plan that left the go jobs out and wrote null, or wrote nothing, would
+// start them or fail the run. The Linux and macOS jobs test every package
+// when the plan names none of theirs, and none when it names the empty list.
 func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 	jobTable, err := parseTable(table)
 	if err != nil {
@@ -29,12 +31,13 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 		why   string
 		want  string
 	}{
-		"every job":                             {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go, OtherSystems: true}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\nbrowser_specs=\nother_systems=true\n"},
-		"the board alone":                       {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true}, nil, "no spec covers frontend/package.json", "go=[]\nfrontend=true\nbrowser=true\neverything=false\nbrowser_specs=\nother_systems=false\n"},
-		"the board alone, with its specs named": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Browser: true}, []string{"tests/afk.spec.ts (changed)", "tests/home.spec.ts (the critical path)"}, "", "go=[]\nfrontend=false\nbrowser=true\neverything=false\nbrowser_specs=tests/afk.spec.ts tests/home.spec.ts\nother_systems=false\n"},
-		"one go job":                            {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:]}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=false\n"},
-		"one go job and the other systems":      {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:], OtherSystems: true}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=true\n"},
-		"nothing, as for a document":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages"}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=false\n"},
+		"every job":                             {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go, Linux: true, MacOS: true}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\nbrowser_specs=\nlinux=true\nlinux_packages=\nmacos=true\nmacos_packages=\n"},
+		"the board alone":                       {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true, LinuxPackages: []string{}, MacOSPackages: []string{}}, nil, "no spec covers frontend/package.json", "go=[]\nfrontend=true\nbrowser=true\neverything=false\nbrowser_specs=\nlinux=false\nlinux_packages=[]\nmacos=false\nmacos_packages=[]\n"},
+		"the board alone, with its specs named": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Browser: true, LinuxPackages: []string{}, MacOSPackages: []string{}}, []string{"tests/afk.spec.ts (changed)", "tests/home.spec.ts (the critical path)"}, "", "go=[]\nfrontend=false\nbrowser=true\neverything=false\nbrowser_specs=tests/afk.spec.ts tests/home.spec.ts\nlinux=false\nlinux_packages=[]\nmacos=false\nmacos_packages=[]\n"},
+		"one go job on Windows and Linux":       {gatetest.Jobs{Why: "the change reaches 2 of the module's packages", Go: []gatetest.Shard{{Shard: "rest", Packages: "./internal/fsx"}}, Linux: true, LinuxPackages: []string{"./internal/train"}, MacOSPackages: []string{}}, nil, "", `go=[{"shard":"rest","packages":"./internal/fsx"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nlinux=true\nlinux_packages=[\"./internal/train\"]\nmacos=false\nmacos_packages=[]\n"},
+		"Linux alone":                           {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Linux: true, LinuxPackages: []string{"./internal/train"}, MacOSPackages: []string{}}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nlinux=true\nlinux_packages=[\"./internal/train\"]\nmacos=false\nmacos_packages=[]\n"},
+		"every system, macOS testing none":      {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[:1], Linux: true, LinuxPackages: []string{"./internal/conpty"}, MacOS: true, MacOSPackages: []string{}}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nlinux=true\nlinux_packages=[\"./internal/conpty\"]\nmacos=true\nmacos_packages=[]\n"},
+		"nothing, as for a document":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", LinuxPackages: []string{}, MacOSPackages: []string{}}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nlinux=false\nlinux_packages=[]\nmacos=false\nmacos_packages=[]\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -47,7 +50,7 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 			if err != nil || outputs.String() != test.want {
 				t.Errorf("the plan wrote %q (%v), want %q", outputs.String(), err, test.want)
 			}
-			for _, job := range []string{"go (conpty)", "go (rest)", "frontend", "browser", "linux and macos"} {
+			for _, job := range []string{"go (conpty)", "go (rest)", "frontend", "browser", "linux", "macos"} {
 				if !strings.Contains(reasons.String(), "ci plan: "+job+": ") {
 					t.Errorf("the plan does not say whether %s runs:\n%s", job, &reasons)
 				}

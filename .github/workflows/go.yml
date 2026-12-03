@@ -46,8 +46,16 @@ env:
   #   read.
   # - a go job runs when the change reaches one of its packages: a package
   #   that changed, one that imports it, or one whose tests read a changed
-  #   file under config/verify.json. The rest job runs when the change
-  #   reaches any package at all, since it also vets and builds all of them.
+  #   file under config/verify.json. The rest job tests only the reached
+  #   packages Linux cannot stand in for, and runs when there is one: a
+  #   package whose Windows build differs from Linux's, one a file of which
+  #   asks runtime.GOOS, one in LINUX_EXCEPT and one holding a test in
+  #   PORT_LAYER_SKIPS.
+  # - linux runs when the change reaches any package, since it vets every
+  #   package for Linux and Windows, and tests the reached packages Linux
+  #   builds outside LINUX_EXCEPT. macos runs when the change reaches a
+  #   package macOS builds otherwise than Linux, and tests those outside
+  #   MACOS_EXCEPT.
   #
   # A change to a workflow, to config/verify.json, to tools/ciplan or a
   # package it imports, to go.mod or go.sum, or to a file the policy does not
@@ -112,6 +120,174 @@ env:
         {"shard": "rest", "except": "./cmd/goblins ./internal/spawn ./internal/supervisor ./internal/conpty ./internal/cirunner ./internal/browserlogin ./cmd/goblins-setup"}
       ]
     }
+  # The packages whose tests wait on a later layer of the port, which the
+  # linux job leaves out: 3 brings process trees, file replacements and the
+  # home, 4 sockets and path comparison, 5 native terminals, 6 watching, 7
+  # hooks without PowerShell and the gate's shell, 8 the installer and the
+  # updater, and 9 dictation.
+  LINUX_EXCEPT: >-
+    ./internal/cleanup
+    ./internal/connections
+    ./internal/digest
+    ./internal/doctor
+    ./internal/fleet
+    ./internal/fleettree
+    ./internal/fsx
+    ./internal/harnessmap
+    ./internal/install
+    ./internal/layout
+    ./internal/memory
+    ./internal/pathguard
+    ./internal/pipeline
+    ./internal/sandbox
+    ./internal/startwatch
+    ./internal/update
+    ./internal/voice
+    ./internal/watch
+  # The packages the macos job leaves out: LINUX_EXCEPT's, and
+  # internal/supervisor, which comes off it as it came off LINUX_EXCEPT,
+  # with the tests that wait on a later layer skipped by name.
+  MACOS_EXCEPT: >-
+    ./internal/cleanup
+    ./internal/connections
+    ./internal/digest
+    ./internal/doctor
+    ./internal/fleet
+    ./internal/fleettree
+    ./internal/fsx
+    ./internal/harnessmap
+    ./internal/install
+    ./internal/layout
+    ./internal/memory
+    ./internal/pathguard
+    ./internal/pipeline
+    ./internal/sandbox
+    ./internal/startwatch
+    ./internal/supervisor
+    ./internal/update
+    ./internal/voice
+    ./internal/watch
+  # The tests of a package off LINUX_EXCEPT that still wait on a later
+  # layer, by name, one group a layer: each layer's pull request deletes its
+  # group as it lands. The linux and macos jobs skip them.
+  PORT_LAYER_SKIPS: |
+    # Layer 6, watching and readings: the browser sign-in, the memory
+    # readings, the process listing and what it reads of a process, and
+    # when a folder was made.
+    TestABoardHearsACEORecordGoStaleWhileItsSessionStands
+    TestABrowserIsLentOnTheProjectsOwnLoginHeadlessAndReachingOnlyItsProvidersHosts
+    TestACEOsMessagesOpenedWhileItIsAwayWaitForIt
+    TestACEOsPagesAndPicturesAskedForWhileItIsAwayAreRefused
+    TestACEOsRecordThatNamesAConversationItNeverWroteIsReported
+    TestACardFetchMeetingASignInLeavesHisSignInCardToSaySo
+    TestACardFetchThatStoppedSaysWhyOnTheCard
+    TestAFetchCarriesOnByItselfOnceHeSignsIn
+    TestAFetchCarriesOnOnceASignInWindowAsSlowToGoAsOnThisMachineIsGone
+    TestAFetchCarryingOnAfterHisSignInShowsOnTheCardAsRunning
+    TestAFetchInTheGoblinsOwnBrowserLiftsItsSealWhenTheReadFails
+    TestAFetchInTheGoblinsOwnBrowserSealsItOnlyWhileItReads
+    TestAFetchLeavesNamesTheRecipeDoesNotReadOrTheVaultHoldsForTheCard
+    TestAFetchMeetingASignInPageFilesHisCardAndClosesItsBrowser
+    TestAFetchMeetingASignInPageRecordsItsLoginSignedOut
+    TestAFetchReadsOnTheAccountTheProjectNames
+    TestAFetchRefusesWhatItMustNotReadAndStoresNothing
+    TestAFetchStoresTheRequestsKeysInTheVaultAndAnswersOnlyTheirNames
+    TestAFetchThatStoppedAfterHisSignInSaysWhyOnTheCard
+    TestAGateRunNamesItsOwnerDespiteTheInheritedTask
+    TestAGoblinWithNoBrowserSealCanStillFetch
+    TestAGoblinsConnectionsListTheLoginsItsProjectMayUse
+    TestALoginCannotBeLentAgainWhenItsBrowserDidNotClose
+    TestALoginLentToOneTaskIsRefusedToAnotherUntilItIsGivenBack
+    TestALoginThatSignsOutAfterEachFetchEndsTheSessionOnceAnUnconfirmedCloseIsGone
+    TestALoginThatSignsOutAfterEachFetchEndsTheSessionWhenTheLentBrowserItReadInCloses
+    TestALoginThatSignsOutAfterEachFetchKeepsNoSession
+    TestALoginWhoseBrowserIsStillClosingIsLentOnlyOnceItIsGone
+    TestALoginWhoseChromeExitedIsClosedBeforeItIsLentAgain
+    TestALoginWhoseCloseWasUnconfirmedIsLentAgainOnceItsChromeIsGone
+    TestARecoveryCycleKeepsTheCEOOnTheLiveConversation
+    TestAStoppingBrokerEndsItsProcessesEvenWhenTheRegistryCannotBeRead
+    TestAStoppingSupervisorClosesItsBrowsersAndLendsNoMore
+    TestBrowserAttachRequiresItsDeclaredServicesEffectiveGrant
+    TestBrowserFailedRegistrySaveRetainsFailedCleanupOwnership
+    TestBrowserFailedStartupRetainsAnUnclosedReturnedProcess
+    TestBrowserLaunchCannotLendAfterCancellationRevocationOrTaskReplacement
+    TestBrowserRevocationStopsRenewalAndSweepClosesButReleaseStillWorks
+    TestBrowserShutdownReportsUnconfirmedCleanupAndRetainsOwnership
+    TestBrowserSignInClickBoundsTheWindowLifetime
+    TestBrowserSignInDoesNotOpenTwiceAfterAStartupSaveFailure
+    TestBrowserSignInFailedStartupKeepsItsUnclosedWindowFenced
+    TestBrowserSignInLookThatRunsOutOfTimeLeavesTheWindowOpen
+    TestBrowserSignInOpenRequiresALocalCurrentClick
+    TestBrowserSignInPageFailureClosesItsWindowWithoutPublishingPageText
+    TestBrowserSignInRespectsAnotherTasksBrowserAndCard
+    TestBrowserSignInRevokedGrantRefusesTheClickAndClosesAnOpenWindow
+    TestBrowserSignInSuccessfulCloseSurvivesACardSaveFailure
+    TestBrowserSignInWindowCanBeRetriedAfterItCloses
+    TestBrowserSignInWindowEndsWhenItsTaskIsReplaced
+    TestBrowserSignInWindowOpensOnlyForLocalClickAndCompletes
+    TestBrowserSignInWindowStartingWhileItsTaskChangesIsNotKept
+    TestBrowserSignInWindowWhoseCloseFailsStaysFencedAndIsReportedOnce
+    TestEachProjectGetsALoginOfItsOwn
+    TestGivingABrowserBackClosesItAndRecordsTheLoginUsed
+    TestNamingAnotherProjectsAccountReachesItsLoginOnlyOnceThatProjectNamesIt
+    TestNoTaskBorrowsALoginWhileAFetchDrivesIt
+    TestNotifyDoneNamesWhatTheGoblinLeftRunning
+    TestProjectsNamingOneAccountShareItsLoginAndOthersKeepTheirOwn
+    TestServeDispatchReadsWhichGoblinsHoldATurn
+    TestSignOutAndForgetAreRefusedWhereTheyMustNotAct
+    TestSignOutEndsTheSessionAndKeepsTheLoginWhileForgetDropsIt
+    TestTheBoardsDevToolsRouteAnswersOnlyTheOwnersProcesses
+    TestTheCEOsConversationRecordFollowsTheLiveSession
+    TestTheCEOsMessagesWaitForItThroughARestart
+    TestTheCardsFetchStoresTheKeysOnHisClickOnThisPC
+    TestTheHeavyLineReadsOnlyTheSlotsHoldersAsItsHolders
+    TestTheMachinesHeavyLineIsReadFromItsAdmissionStore
+    TestTheMachinesHeavyLineWeighsTheDockerOfTheRunAtItsHead
+    TestTheSameTaskAskingAgainKeepsItsBrowserAndRenewsItsLease
+    TestTheSweepClosesABrowserPastItsLeaseOrWhoseTaskLeft
+    TestTheSweepKeepsABrowserInUseAndForgetsOneAStoppedSupervisorLeft
+    TestVerifyNamesWhatACommandLeftRunning
+    TestVerifyRecordsEachCommandAsAMeasuredExecution
+    # Layer 7, end to end: folders opened with xdg-open, the shell without
+    # Windows PowerShell, and a goblin's gate runs, sandbox and cleanup.
+    TestACleanupOfAPausedGoblinHandsItsKeptMessagesToTheCEO
+    TestAKillOfAPausedGoblinHandsItsKeptMessagesToTheCEOOnce
+    TestASandboxRunThatLeftItsContainerLeavesNoEarlierWalkTrusted
+    TestCleanupChecksTheIssuesItsTaskNamesAndKillDoesNot
+    TestCleanupReadsTheTaskBranchsGateRunBeforeRetiringIt
+    TestGateTestStepOfASandboxTaskRunsInItsContainer
+    TestGateTurnDetachKeepsItsLowPriority
+    TestGateTurnDetachKeepsItsWait
+    TestGateTurnDetachStartsTheRunHiddenWithItsPidAndLog
+    TestGateTurnDetachTellsAGoblinWhoseProjectsCIRunsEveryTestOnce
+    TestGateTurnExecutionLimitEndsAStalledCommand
+    TestGateTurnRunsASandboxTasksTestStepInItsContainer
+    TestHostCommandsTrustTheWalkASandboxRunEndedWith
+    TestKillStillArchivesThroughItsOwnCleanup
+    TestNotifyCarriesACommandForTheOverlordToRun
+    TestOpenCardPathOpensAPathNamedInAnotherCase
+    TestOpenCardPathOpensFileExplorerAtAPathTheCardNames
+    TestOpenCardPathRefusesANamedPathThatCannotOpen
+    TestRunRequestCommandRefusesBeforeRecordingAnything
+    TestRunShellPathFindsExactlyTheNamedShell
+    TestSandboxRunRunsTheCommandInItsContainerAndRemovesIt
+    # Layer 8, the installer and the updater: install, uninstall, the
+    # home's move and doctor's checks of what install puts in place.
+    TestHomeMoveDryRunChangesNothingAndApplyMakesItsPlan
+    TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
+    TestInstallKeepsTheAnswerToTheDevDriveOffer
+    TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
+    TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
+    TestRunDoctorFixSaysWhenNoHarnessIsBehind
+    TestRunDoctorIsHealthyWithoutHerdrOrKimi
+    TestRunDoctorNamesAChromeDevtoolsAxiThatIsNotTheForkRelease
+    TestRunDoctorNamesEachHarnessVersionBesideTheNewest
+    TestRunDoctorNamesMissingCommandCenterRulesAndStaysHealthy
+    TestRunDoctorReportsAMissingWingetAndStaysHealthy
+    TestRunDoctorReportsPresentationUnavailableAndStaysHealthy
+    TestUninstallChangesNothingUnlessThePersonSaysYes
+    TestUninstallRefusesToRunInACodeGoblinsTerminal
+    TestUninstallRemovesTheHomeAndKeepsTheFleetData
 
 # The work runs as parallel jobs so a run takes as long as its slowest job,
 # not the sum: the frontend's checks, the board's browser tests in shards,
@@ -161,6 +337,10 @@ jobs:
       browser: ${{ steps.plan.outputs.browser }}
       everything: ${{ steps.plan.outputs.everything }}
       browser_specs: ${{ steps.plan.outputs.browser_specs }}
+      linux: ${{ steps.plan.outputs.linux }}
+      linux_packages: ${{ steps.plan.outputs.linux_packages }}
+      macos: ${{ steps.plan.outputs.macos }}
+      macos_packages: ${{ steps.plan.outputs.macos_packages }}
       reused: ${{ steps.plan.outputs.run }}
     env:
       # A pull request's own run, which may leave a job out. A merge train
@@ -208,6 +388,8 @@ jobs:
               'go=[]' >> $env:GITHUB_OUTPUT
               'frontend=false' >> $env:GITHUB_OUTPUT
               'browser=false' >> $env:GITHUB_OUTPUT
+              'linux=false' >> $env:GITHUB_OUTPUT
+              'macos=false' >> $env:GITHUB_OUTPUT
               'everything=false' >> $env:GITHUB_OUTPUT
               exit 0
             }
@@ -217,6 +399,8 @@ jobs:
           "go=$(ConvertTo-Json -InputObject @($jobs.go) -Compress)" >> $env:GITHUB_OUTPUT
           'frontend=true' >> $env:GITHUB_OUTPUT
           'browser=true' >> $env:GITHUB_OUTPUT
+          'linux=true' >> $env:GITHUB_OUTPUT
+          'macos=true' >> $env:GITHUB_OUTPUT
           'everything=true' >> $env:GITHUB_OUTPUT
 
   frontend:
@@ -515,7 +699,7 @@ jobs:
       - name: Check the Windows resource objects
         if: matrix.shard == 'rest'
         shell: pwsh
-        run: |
+        run: &resource-objects |
           foreach ($program in 'cmd/goblins', 'cmd/goblins-window', 'cmd/goblins-setup') {
             Push-Location $program
             go run github.com/tc-hib/go-winres@v0.3.3 make --in winres.json --arch amd64,arm64
@@ -667,16 +851,21 @@ jobs:
         run: go build ./cmd/goblins
 
   # Every package built and vetted for Linux, the first system after Windows
-  # (#2366), and the tests of every package but those in EXCEPT run there, so
-  # a change that breaks the Linux build, or a test outside the list, fails
-  # here. A package in EXCEPT waits on a later layer of the port, which takes
-  # it out of the list as it lands. It starts whenever the go jobs do, since
-  # it builds every package as the rest job does, and with cgo off, so the
-  # runner needs no C compiler: the desktop window and the setup window,
-  # which Wails builds through cgo on Linux, build only on Windows.
+  # (#2366), and the tests of every package but those in LINUX_EXCEPT run
+  # there, so a change that breaks the Linux build, or a test outside the
+  # list, fails here. A package in LINUX_EXCEPT waits on a later layer of the
+  # port, which takes it out of the list as it lands. It builds with cgo off,
+  # so the runner needs no C compiler: the desktop window and the setup
+  # window, which Wails builds through cgo on Linux, build only on Windows.
+  # A pull request's own run starts it when the change reaches any package
+  # and tests only the reached ones the plan names: the quickest job, it
+  # stands in for the rest job on a package Windows builds as Linux does, so
+  # it also vets every package for Windows, builds the binary for it and
+  # checks its resource objects, as the rest job does when it starts. No
+  # Windows package uses cgo, so that build is the one Windows makes.
   linux:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.go != '[]' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.linux != 'false' }}
     name: linux
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -691,6 +880,15 @@ jobs:
       - name: Build every package for Linux
         run: go build ./...
       - run: go vet ./...
+      - name: Vet every package for Windows and build the binary
+        run: |
+          go vet ./...
+          go build -o /dev/null ./cmd/goblins
+        env:
+          GOOS: windows
+      - name: Check the Windows resource objects
+        shell: pwsh
+        run: *resource-objects
       # The fleet runs SQLite's own command line program, which the runner
       # image carries, and a test that finds no sqlite3 skips itself, so the
       # job proves it is there before any test runs.
@@ -699,160 +897,28 @@ jobs:
       - name: Run Go tests with isolated CEO state
         shell: bash
         run: |
-          except=$(go list $EXCEPT)
-          packages=$(go list ./... | grep -vxF "$except")
-          skip="^($(grep -v '^#' <<< "$SKIP" | paste -sd '|'))\$"
+          if [ -n "$TESTS" ]; then
+            dirs=$(jq -r '.[]' <<< "$TESTS")
+            if [ -z "$dirs" ]; then
+              echo 'The change reaches no package this job tests.'
+              exit 0
+            fi
+            packages=$(go list $dirs)
+          else
+            except=$(go list $LINUX_EXCEPT)
+            packages=$(go list ./... | grep -vxF "$except")
+          fi
+          skip="^($(grep -v '^#' <<< "$PORT_LAYER_SKIPS" | paste -sd '|'))\$"
           # tools/citest runs go test -count=1 on the packages, and runs a
           # test that failed once more, by its name, as the go jobs do.
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
           "$citest" -job linux -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
         env:
-          # The packages whose tests wait on a later layer of the port: 3
-          # brings process trees, file replacements and the home, 4
-          # sockets and path comparison, 5 native terminals, 6 watching, 7
-          # hooks without PowerShell and the gate's shell, 8 the installer
-          # and the updater, and 9 dictation.
-          EXCEPT: >-
-            ./internal/cleanup
-            ./internal/connections
-            ./internal/digest
-            ./internal/doctor
-            ./internal/fleet
-            ./internal/fleettree
-            ./internal/fsx
-            ./internal/harnessmap
-            ./internal/install
-            ./internal/layout
-            ./internal/memory
-            ./internal/pathguard
-            ./internal/pipeline
-            ./internal/sandbox
-            ./internal/startwatch
-            ./internal/update
-            ./internal/voice
-            ./internal/watch
-          # The tests of a package off EXCEPT that still wait on a later
-          # layer, by name, one group a layer: each layer's pull request
-          # deletes its group as it lands. The macos job skips the same names.
-          SKIP: &port-layer-skips |
-            # Layer 6, watching and readings: the browser sign-in, the memory
-            # readings, the process listing and what it reads of a process, and
-            # when a folder was made.
-            TestABoardHearsACEORecordGoStaleWhileItsSessionStands
-            TestABrowserIsLentOnTheProjectsOwnLoginHeadlessAndReachingOnlyItsProvidersHosts
-            TestACEOsMessagesOpenedWhileItIsAwayWaitForIt
-            TestACEOsPagesAndPicturesAskedForWhileItIsAwayAreRefused
-            TestACEOsRecordThatNamesAConversationItNeverWroteIsReported
-            TestACardFetchMeetingASignInLeavesHisSignInCardToSaySo
-            TestACardFetchThatStoppedSaysWhyOnTheCard
-            TestAFetchCarriesOnByItselfOnceHeSignsIn
-            TestAFetchCarriesOnOnceASignInWindowAsSlowToGoAsOnThisMachineIsGone
-            TestAFetchCarryingOnAfterHisSignInShowsOnTheCardAsRunning
-            TestAFetchInTheGoblinsOwnBrowserLiftsItsSealWhenTheReadFails
-            TestAFetchInTheGoblinsOwnBrowserSealsItOnlyWhileItReads
-            TestAFetchLeavesNamesTheRecipeDoesNotReadOrTheVaultHoldsForTheCard
-            TestAFetchMeetingASignInPageFilesHisCardAndClosesItsBrowser
-            TestAFetchMeetingASignInPageRecordsItsLoginSignedOut
-            TestAFetchReadsOnTheAccountTheProjectNames
-            TestAFetchRefusesWhatItMustNotReadAndStoresNothing
-            TestAFetchStoresTheRequestsKeysInTheVaultAndAnswersOnlyTheirNames
-            TestAFetchThatStoppedAfterHisSignInSaysWhyOnTheCard
-            TestAGateRunNamesItsOwnerDespiteTheInheritedTask
-            TestAGoblinWithNoBrowserSealCanStillFetch
-            TestAGoblinsConnectionsListTheLoginsItsProjectMayUse
-            TestALoginCannotBeLentAgainWhenItsBrowserDidNotClose
-            TestALoginLentToOneTaskIsRefusedToAnotherUntilItIsGivenBack
-            TestALoginThatSignsOutAfterEachFetchEndsTheSessionOnceAnUnconfirmedCloseIsGone
-            TestALoginThatSignsOutAfterEachFetchEndsTheSessionWhenTheLentBrowserItReadInCloses
-            TestALoginThatSignsOutAfterEachFetchKeepsNoSession
-            TestALoginWhoseBrowserIsStillClosingIsLentOnlyOnceItIsGone
-            TestALoginWhoseChromeExitedIsClosedBeforeItIsLentAgain
-            TestALoginWhoseCloseWasUnconfirmedIsLentAgainOnceItsChromeIsGone
-            TestARecoveryCycleKeepsTheCEOOnTheLiveConversation
-            TestAStoppingBrokerEndsItsProcessesEvenWhenTheRegistryCannotBeRead
-            TestAStoppingSupervisorClosesItsBrowsersAndLendsNoMore
-            TestBrowserAttachRequiresItsDeclaredServicesEffectiveGrant
-            TestBrowserFailedRegistrySaveRetainsFailedCleanupOwnership
-            TestBrowserFailedStartupRetainsAnUnclosedReturnedProcess
-            TestBrowserLaunchCannotLendAfterCancellationRevocationOrTaskReplacement
-            TestBrowserRevocationStopsRenewalAndSweepClosesButReleaseStillWorks
-            TestBrowserShutdownReportsUnconfirmedCleanupAndRetainsOwnership
-            TestBrowserSignInClickBoundsTheWindowLifetime
-            TestBrowserSignInDoesNotOpenTwiceAfterAStartupSaveFailure
-            TestBrowserSignInFailedStartupKeepsItsUnclosedWindowFenced
-            TestBrowserSignInLookThatRunsOutOfTimeLeavesTheWindowOpen
-            TestBrowserSignInOpenRequiresALocalCurrentClick
-            TestBrowserSignInPageFailureClosesItsWindowWithoutPublishingPageText
-            TestBrowserSignInRespectsAnotherTasksBrowserAndCard
-            TestBrowserSignInRevokedGrantRefusesTheClickAndClosesAnOpenWindow
-            TestBrowserSignInSuccessfulCloseSurvivesACardSaveFailure
-            TestBrowserSignInWindowCanBeRetriedAfterItCloses
-            TestBrowserSignInWindowEndsWhenItsTaskIsReplaced
-            TestBrowserSignInWindowOpensOnlyForLocalClickAndCompletes
-            TestBrowserSignInWindowStartingWhileItsTaskChangesIsNotKept
-            TestBrowserSignInWindowWhoseCloseFailsStaysFencedAndIsReportedOnce
-            TestEachProjectGetsALoginOfItsOwn
-            TestGivingABrowserBackClosesItAndRecordsTheLoginUsed
-            TestNamingAnotherProjectsAccountReachesItsLoginOnlyOnceThatProjectNamesIt
-            TestNoTaskBorrowsALoginWhileAFetchDrivesIt
-            TestNotifyDoneNamesWhatTheGoblinLeftRunning
-            TestProjectsNamingOneAccountShareItsLoginAndOthersKeepTheirOwn
-            TestServeDispatchReadsWhichGoblinsHoldATurn
-            TestSignOutAndForgetAreRefusedWhereTheyMustNotAct
-            TestSignOutEndsTheSessionAndKeepsTheLoginWhileForgetDropsIt
-            TestTheBoardsDevToolsRouteAnswersOnlyTheOwnersProcesses
-            TestTheCEOsConversationRecordFollowsTheLiveSession
-            TestTheCEOsMessagesWaitForItThroughARestart
-            TestTheCardsFetchStoresTheKeysOnHisClickOnThisPC
-            TestTheHeavyLineReadsOnlyTheSlotsHoldersAsItsHolders
-            TestTheMachinesHeavyLineIsReadFromItsAdmissionStore
-            TestTheMachinesHeavyLineWeighsTheDockerOfTheRunAtItsHead
-            TestTheSameTaskAskingAgainKeepsItsBrowserAndRenewsItsLease
-            TestTheSweepClosesABrowserPastItsLeaseOrWhoseTaskLeft
-            TestTheSweepKeepsABrowserInUseAndForgetsOneAStoppedSupervisorLeft
-            TestVerifyNamesWhatACommandLeftRunning
-            TestVerifyRecordsEachCommandAsAMeasuredExecution
-            # Layer 7, end to end: folders opened with xdg-open, the shell without
-            # Windows PowerShell, and a goblin's gate runs, sandbox and cleanup.
-            TestACleanupOfAPausedGoblinHandsItsKeptMessagesToTheCEO
-            TestAKillOfAPausedGoblinHandsItsKeptMessagesToTheCEOOnce
-            TestASandboxRunThatLeftItsContainerLeavesNoEarlierWalkTrusted
-            TestCleanupChecksTheIssuesItsTaskNamesAndKillDoesNot
-            TestCleanupReadsTheTaskBranchsGateRunBeforeRetiringIt
-            TestGateTestStepOfASandboxTaskRunsInItsContainer
-            TestGateTurnDetachKeepsItsLowPriority
-            TestGateTurnDetachKeepsItsWait
-            TestGateTurnDetachStartsTheRunHiddenWithItsPidAndLog
-            TestGateTurnDetachTellsAGoblinWhoseProjectsCIRunsEveryTestOnce
-            TestGateTurnExecutionLimitEndsAStalledCommand
-            TestGateTurnRunsASandboxTasksTestStepInItsContainer
-            TestHostCommandsTrustTheWalkASandboxRunEndedWith
-            TestKillStillArchivesThroughItsOwnCleanup
-            TestNotifyCarriesACommandForTheOverlordToRun
-            TestOpenCardPathOpensAPathNamedInAnotherCase
-            TestOpenCardPathOpensFileExplorerAtAPathTheCardNames
-            TestOpenCardPathRefusesANamedPathThatCannotOpen
-            TestRunRequestCommandRefusesBeforeRecordingAnything
-            TestRunShellPathFindsExactlyTheNamedShell
-            TestSandboxRunRunsTheCommandInItsContainerAndRemovesIt
-            # Layer 8, the installer and the updater: install, uninstall, the
-            # home's move and doctor's checks of what install puts in place.
-            TestHomeMoveDryRunChangesNothingAndApplyMakesItsPlan
-            TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
-            TestInstallKeepsTheAnswerToTheDevDriveOffer
-            TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
-            TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
-            TestRunDoctorFixSaysWhenNoHarnessIsBehind
-            TestRunDoctorIsHealthyWithoutHerdrOrKimi
-            TestRunDoctorNamesAChromeDevtoolsAxiThatIsNotTheForkRelease
-            TestRunDoctorNamesEachHarnessVersionBesideTheNewest
-            TestRunDoctorNamesMissingCommandCenterRulesAndStaysHealthy
-            TestRunDoctorReportsAMissingWingetAndStaysHealthy
-            TestRunDoctorReportsPresentationUnavailableAndStaysHealthy
-            TestUninstallChangesNothingUnlessThePersonSaysYes
-            TestUninstallRefusesToRunInACodeGoblinsTerminal
-            TestUninstallRemovesTheHomeAndKeepsTheFleetData
+          # The packages a pull request's own run tests here, as a JSON
+          # list, which can be empty. Every other run names none and tests
+          # every package outside LINUX_EXCEPT.
+          TESTS: ${{ needs.plan.outputs.linux_packages }}
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
@@ -865,13 +931,16 @@ jobs:
           retention-days: 14
 
   # Every package built and vetted for macOS (#2535), and the tests of every
-  # package but those in EXCEPT run there, as the linux job does for Linux.
-  # It builds with cgo on, as macOS needs for libproc, with the compiler the
-  # runner carries. Its EXCEPT holds the packages whose macOS port comes with
-  # a later layer of the port, which takes them out as it lands.
+  # package but those in MACOS_EXCEPT run there, as the linux job does for
+  # Linux. It builds with cgo on, as macOS needs for libproc, with the
+  # compiler the runner carries. MACOS_EXCEPT holds the packages whose macOS
+  # port comes with a later layer of the port, which takes them out as it
+  # lands. A pull request's own run starts it when the change reaches a
+  # package macOS builds otherwise than Linux, and tests only those the plan
+  # names: the linux job stands in for it on every other package.
   macos:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.go != '[]' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.macos != 'false' }}
     name: macos
     runs-on: macos-latest
     timeout-minutes: 45
@@ -891,40 +960,26 @@ jobs:
       - name: Run Go tests with isolated CEO state
         shell: bash
         run: |
-          except=$(go list $EXCEPT)
-          packages=$(go list ./... | grep -vxF "$except")
+          if [ -n "$TESTS" ]; then
+            dirs=$(jq -r '.[]' <<< "$TESTS")
+            if [ -z "$dirs" ]; then
+              echo 'The change reaches no package this job tests.'
+              exit 0
+            fi
+            packages=$(go list $dirs)
+          else
+            except=$(go list $MACOS_EXCEPT)
+            packages=$(go list ./... | grep -vxF "$except")
+          fi
           # macOS's paste reads standard input only when it is named.
-          skip="^($(grep -v '^#' <<< "$SKIP" | paste -sd '|' -))\$"
+          skip="^($(grep -v '^#' <<< "$PORT_LAYER_SKIPS" | paste -sd '|' -))\$"
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
           "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
         env:
-          # The packages whose tests wait on a later layer of the port, as
-          # the linux job's do, and internal/supervisor, which comes off it as
-          # it came off the linux job's, with the tests that wait on a later
-          # layer skipped by name.
-          EXCEPT: >-
-            ./internal/cleanup
-            ./internal/connections
-            ./internal/digest
-            ./internal/doctor
-            ./internal/fleet
-            ./internal/fleettree
-            ./internal/fsx
-            ./internal/harnessmap
-            ./internal/install
-            ./internal/layout
-            ./internal/memory
-            ./internal/pathguard
-            ./internal/pipeline
-            ./internal/sandbox
-            ./internal/startwatch
-            ./internal/supervisor
-            ./internal/update
-            ./internal/voice
-            ./internal/watch
-          # The linux job's tests that wait on a later layer, by name.
-          SKIP: *port-layer-skips
+          # The packages a pull request's own run tests here, as the linux
+          # job's are named.
+          TESTS: ${{ needs.plan.outputs.macos_packages }}
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
@@ -937,20 +992,22 @@ jobs:
           retention-days: 14
 
   # The check branch protection requires. It runs whatever happened above,
-  # but in a run of a draft and in one whose event saw a draft and that was
-  # cancelled, which it leaves as it leaves a draft's: such a run has a
-  # concurrency group of its own, so only a newer push whose event also saw
-  # a draft cancels it, or a person, and the head it stopped testing has a
-  # newer run or none that counts. It fails unless the plan succeeded and
-  # every job it started
-  # succeeded: a job that failed or was cancelled is not a pass, and neither
-  # is one that was skipped unless the plan left it out. Only a pull
+  # but in a run of a draft and in a run that was cancelled. A newer push to
+  # the pull request cancels its older run, and the older head no longer
+  # counts: this job is skipped there, so that run ends at once, where
+  # waiting for a runner to fail it held the newer run pending in their
+  # concurrency group for as long as the queue for runners. A run a person
+  # cancels leaves this check skipped, which GitHub's merge box counts as a
+  # pass, but its cancelled jobs fail the merge train's read of the head, so
+  # the head cannot land. It fails unless the plan succeeded and every job it
+  # started succeeded: a job that failed or was cancelled is not a pass, and
+  # neither is one that was skipped unless the plan left it out. Only a pull
   # request's own run may leave a job out: in a merge train's run and every
   # other, a job that did not succeed fails the check whatever the plan said,
   # but for a push whose plan found a pull request run that passed its exact
   # tree on the same main, which leaves every job out.
   test:
-    if: ${{ always() && needs.draft.outputs.draft != 'true' && (needs.draft.result == 'skipped' || !cancelled()) }}
+    if: ${{ !cancelled() && needs.draft.outputs.draft != 'true' }}
     needs: [draft, plan, frontend, browser, browser-named, go, linux, macos]
     runs-on: ubuntu-latest
     permissions:
@@ -977,13 +1034,14 @@ jobs:
           }
           if ($env:OWN_RUN -eq 'true' -and $plan.result -eq 'success') {
             $said = $plan.outputs
-            if ($said.frontend -notin 'true', 'false' -or $said.browser -notin 'true', 'false' -or "$($said.go)" -notmatch '^\[.*\]$') {
-              throw "The plan did not say which jobs to start: frontend '$($said.frontend)', browser '$($said.browser)', go '$($said.go)'"
+            if ($said.frontend -notin 'true', 'false' -or $said.browser -notin 'true', 'false' -or $said.linux -notin 'true', 'false' -or $said.macos -notin 'true', 'false' -or "$($said.go)" -notmatch '^\[.*\]$') {
+              throw "The plan did not say which jobs to start: frontend '$($said.frontend)', browser '$($said.browser)', linux '$($said.linux)', macos '$($said.macos)', go '$($said.go)'"
             }
             if ($said.frontend -eq 'false') { $leftOut += 'frontend' }
             if ($said.browser -eq 'false') { $leftOut += 'browser' }
-            # The Linux and macOS builds start when the go jobs do.
-            if ($said.go -eq '[]') { $leftOut += 'go', 'linux', 'macos' }
+            if ($said.linux -eq 'false') { $leftOut += 'linux' }
+            if ($said.macos -eq 'false') { $leftOut += 'macos' }
+            if ($said.go -eq '[]') { $leftOut += 'go' }
             "left out by the plan: $($leftOut -join ', ')"
           }
           # One browser job runs the specs a pull request's own run names,

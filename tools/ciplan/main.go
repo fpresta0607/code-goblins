@@ -10,13 +10,18 @@
 // come from JOBS in the environment, which the go workflow keeps beside its
 // jobs.
 //
+// The Linux and macOS jobs' exceptions and skips come from LINUX_EXCEPT,
+// MACOS_EXCEPT and PORT_LAYER_SKIPS beside it.
+//
 // It writes the workflow's outputs to standard output, go as the JSON list
-// of the Go jobs, frontend and browser as true or false, everything as true
-// when the run starts every job, which lets a run that passed record its
-// tree for a push to reuse (tools/pushreuse), browser_specs as the browser
-// specs the run names, and other_systems as true when the Linux and macOS
-// jobs run, and what it decided and why to standard error. Run it from the
-// repository, on the merge of a pull request into its base:
+// of the Go jobs, frontend, browser, linux and macos as true or false,
+// everything as true when the run starts every job, which lets a run that
+// passed record its tree for a push to reuse (tools/pushreuse),
+// browser_specs as the browser specs the run names, and linux_packages and
+// macos_packages as the JSON list of the packages the Linux and macOS jobs
+// test, or nothing when they test every package, and what it decided and why
+// to standard error. Run it from the repository, on the merge of a pull
+// request into its base:
 //
 //	go run ./tools/ciplan -base HEAD^1 >> $GITHUB_OUTPUT
 package main
@@ -43,13 +48,14 @@ const planner = "./tools/ciplan"
 func main() {
 	base := flag.String("base", "HEAD^1", "the commit the change is measured from")
 	flag.Parse()
-	if err := run(*base, os.Getenv("JOBS"), os.Stdout, os.Stderr); err != nil {
+	ports := gatetest.ParsePorts(os.Getenv("LINUX_EXCEPT"), os.Getenv("MACOS_EXCEPT"), os.Getenv("PORT_LAYER_SKIPS"))
+	if err := run(*base, os.Getenv("JOBS"), ports, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "ciplan:", err)
 		os.Exit(1)
 	}
 }
 
-func run(base, table string, stdout, stderr io.Writer) error {
+func run(base, table string, ports gatetest.Ports, stdout, stderr io.Writer) error {
 	jobTable, err := parseTable(table)
 	if err != nil {
 		return err
@@ -64,7 +70,7 @@ func run(base, table string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	jobs := gatetest.ChooseJobs(plan, jobTable, planner)
+	jobs := gatetest.ChooseJobs(plan, jobTable, ports, planner)
 	var specs []string
 	var why string
 	if jobs.Browser && !jobs.Everything {
@@ -95,7 +101,7 @@ const maxNamedSpecs = 40
 func browserSpecs(dir string, plan gatetest.Plan, table gatetest.JobTable) (specs []string, why string, err error) {
 	outside := plan
 	outside.Changed = slices.DeleteFunc(slices.Clone(plan.Changed), func(file string) bool { return strings.HasPrefix(file, "frontend/") })
-	if gatetest.ChooseJobs(outside, table, planner).Browser {
+	if gatetest.ChooseJobs(outside, table, gatetest.Ports{}, planner).Browser {
 		return nil, "the change reaches what the browser jobs read outside the board", nil
 	}
 	specs, _, uncovered, err := gatetest.BrowserSpecs(dir, plan.Changed)
@@ -161,11 +167,15 @@ func write(jobs gatetest.Jobs, specs []string, why string, plan gatetest.Plan, t
 		fmt.Fprintf(stderr, "ci plan: go (%s): %s\n", shard.Shard, verdict(running[shard.Shard]))
 	}
 	fmt.Fprintf(stderr, "ci plan: frontend: %s\nci plan: browser: %s\n", verdict(jobs.Frontend), verdict(jobs.Browser))
-	if jobs.OtherSystems {
-		fmt.Fprintln(stderr, "ci plan: linux and macos: run")
-	} else {
-		fmt.Fprintln(stderr, "ci plan: linux and macos: left out, the change touches no file the Windows build leaves out, and the merge train runs them")
+	linuxPackages, err := packageList(jobs.LinuxPackages)
+	if err != nil {
+		return err
 	}
+	macOSPackages, err := packageList(jobs.MacOSPackages)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stderr, "ci plan: linux: %s\nci plan: macos: %s\n", systemVerdict(jobs.Linux, jobs.LinuxPackages), systemVerdict(jobs.MacOS, jobs.MacOSPackages))
 	files := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		fmt.Fprintf(stderr, "  browser spec %s\n", spec)
@@ -178,8 +188,30 @@ func write(jobs gatetest.Jobs, specs []string, why string, plan gatetest.Plan, t
 	case jobs.Browser && len(specs) == 0:
 		fmt.Fprintln(stderr, "  every browser spec runs")
 	}
-	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\nbrowser_specs=%s\nother_systems=%t\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything, strings.Join(files, " "), jobs.OtherSystems)
+	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\nbrowser_specs=%s\nlinux=%t\nlinux_packages=%s\nmacos=%t\nmacos_packages=%s\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything, strings.Join(files, " "), jobs.Linux, linuxPackages, jobs.MacOS, macOSPackages)
 	return err
+}
+
+// packageList writes the packages a Linux or macOS job tests as a JSON list,
+// or nothing when it tests every package.
+func packageList(packages []string) (string, error) {
+	if packages == nil {
+		return "", nil
+	}
+	list, err := json.Marshal(packages)
+	return string(list), err
+}
+
+func systemVerdict(runs bool, packages []string) string {
+	switch {
+	case !runs:
+		return "left out, the change reaches no package it builds otherwise than another job"
+	case packages == nil:
+		return "runs, testing every package"
+	case len(packages) == 0:
+		return "runs to build and vet, and tests none of the packages the change reaches"
+	}
+	return "runs, testing " + strings.Join(packages, " ")
 }
 
 func verdict(runs bool) string {

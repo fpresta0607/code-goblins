@@ -2,9 +2,7 @@ package gatetest
 
 import (
 	"fmt"
-	gobuild "go/build"
-	"path"
-	"path/filepath"
+	"maps"
 	"slices"
 	"strings"
 
@@ -53,9 +51,34 @@ type Jobs struct {
 	Frontend   bool
 	Browser    bool
 	Go         []Shard
-	// OtherSystems says the Linux and macOS jobs, which build and test the Go
-	// packages on those systems, run as well as the Go jobs.
-	OtherSystems bool
+	// Linux and MacOS say whether the Linux and macOS jobs run, and
+	// LinuxPackages and MacOSPackages the packages each tests, written ./dir:
+	// nil when it tests every package outside its exceptions, as it does in a
+	// run that starts every job.
+	Linux, MacOS                 bool
+	LinuxPackages, MacOSPackages []string
+}
+
+// Ports are what the Linux and macOS jobs leave out, as the workflow lists
+// them: the packages each tests nowhere yet, written ./dir, and the tests the
+// Linux job skips by name. A pull request's own run tests on Windows what
+// the Linux job leaves out.
+type Ports struct {
+	LinuxExcept, MacOSExcept []string
+	LinuxSkips               []string
+}
+
+// ParsePorts reads the workflow's lists: each exception list as packages
+// apart by spaces or lines, and the skips one test name a line, where a line
+// that starts with # says why.
+func ParsePorts(linuxExcept, macOSExcept, linuxSkips string) Ports {
+	ports := Ports{LinuxExcept: strings.Fields(linuxExcept), MacOSExcept: strings.Fields(macOSExcept)}
+	for line := range strings.Lines(linuxSkips) {
+		if name := strings.TrimSpace(line); name != "" && !strings.HasPrefix(name, "#") {
+			ports.LinuxSkips = append(ports.LinuxSkips, name)
+		}
+	}
+	return ports
 }
 
 // workflowFolder holds the workflows: one decides what every run does.
@@ -71,21 +94,25 @@ const workflowFolder = ".github/"
 // changes the rule itself, which is a workflow, the policy, or the planner or
 // a package it imports. What the rule cannot be sure of widens the run.
 //
-// Otherwise a Go job runs when the change reaches one of its packages, and
-// the job that tests every other package runs when the change reaches any
-// package at all, since it also vets and builds all of them. The frontend
+// Otherwise the run tests the packages the change reaches, as the merge
+// train tests every package before anything lands. The Linux job, the
+// quickest, runs when the change reaches any package: it builds and vets
+// every package and tests each reached one it builds, outside its
+// exceptions. A Windows job of its own packages runs when the change reaches
+// one of them, and the job that tests every other package tests only the
+// reached ones Linux cannot stand in for: those whose Windows build differs
+// from Linux's, those Linux leaves out, and those holding a test it skips.
+// The macOS job runs when the change reaches a package whose macOS build
+// differs from Linux's, and tests those outside its exceptions. The frontend
 // and browser jobs run when a file their rule names changed or the change
-// reaches a package their rule names. The Linux and macOS jobs run beside
-// the Go jobs only when the change touches a file the Windows build leaves
-// out and theirs read: the Windows jobs test the rest, and the merge train
-// runs them on every change before it lands.
-func ChooseJobs(plan Plan, table JobTable, planner string) Jobs {
+// reaches a package their rule names.
+func ChooseJobs(plan Plan, table JobTable, ports Ports, planner string) Jobs {
 	reached := map[string]bool{}
 	for _, choice := range plan.Choices {
 		reached["."+strings.TrimPrefix(choice.ImportPath, plan.Module)] = true
 	}
 	everything := func(why string) Jobs {
-		return Jobs{Everything: true, Why: why, Frontend: true, Browser: true, Go: slices.Clone(table.Go), OtherSystems: true}
+		return Jobs{Everything: true, Why: why, Frontend: true, Browser: true, Go: slices.Clone(table.Go), Linux: true, MacOS: true}
 	}
 	switch {
 	case plan.Required == Full:
@@ -103,49 +130,44 @@ func ChooseJobs(plan Plan, table JobTable, planner string) Jobs {
 		Frontend: table.Frontend.reads(plan.Changed, reached, isFolded),
 		Browser:  table.Browser.reads(plan.Changed, reached, isFolded),
 	}
+	dirs := slices.Sorted(maps.Keys(reached))
+	builds := map[string]systems{}
+	for _, dir := range dirs {
+		builds[dir] = readSystems(plan.Root, dir, ports.LinuxSkips)
+	}
 	for _, shard := range table.Go {
-		own := strings.Fields(shard.Packages)
-		if shard.Except != "" && len(reached) > 0 || slices.ContainsFunc(own, func(dir string) bool { return reached[dir] }) {
+		if shard.Except == "" {
+			if slices.ContainsFunc(strings.Fields(shard.Packages), func(dir string) bool { return reached[dir] }) {
+				jobs.Go = append(jobs.Go, shard)
+			}
+			continue
+		}
+		others := strings.Fields(shard.Except)
+		var windows []string
+		for _, dir := range dirs {
+			if !slices.Contains(others, dir) && (builds[dir].isWindowsApart || slices.Contains(ports.LinuxExcept, dir)) {
+				windows = append(windows, dir)
+			}
+		}
+		if len(windows) > 0 {
+			shard.Packages, shard.Except = strings.Join(windows, " "), ""
 			jobs.Go = append(jobs.Go, shard)
 		}
 	}
-	jobs.OtherSystems = len(jobs.Go) > 0 && slices.ContainsFunc(plan.Changed, func(file string) bool { return onlyOtherSystemsBuild(plan.Root, file) })
+	jobs.Linux, jobs.LinuxPackages = len(dirs) > 0, []string{}
+	jobs.MacOSPackages = []string{}
+	for _, dir := range dirs {
+		if builds[dir].isLinux && !slices.Contains(ports.LinuxExcept, dir) {
+			jobs.LinuxPackages = append(jobs.LinuxPackages, dir)
+		}
+		if builds[dir].isMacOSApart {
+			jobs.MacOS = true
+			if builds[dir].isMacOS && !slices.Contains(ports.MacOSExcept, dir) {
+				jobs.MacOSPackages = append(jobs.MacOSPackages, dir)
+			}
+		}
+	}
 	return jobs
-}
-
-// The systems the Linux and macOS jobs build for, each with cgo as its job
-// sets it, and the Windows the Go jobs build for, taken with cgo off whatever
-// its runner allows, so a file only a cgo build reads counts as one Windows
-// leaves out, which widens the run.
-var (
-	windowsBuild = buildFor("windows", "amd64", false)
-	otherBuilds  = []gobuild.Context{buildFor("linux", "amd64", false), buildFor("darwin", "arm64", true)}
-)
-
-func buildFor(system, arch string, isCgo bool) gobuild.Context {
-	context := gobuild.Default
-	context.GOOS, context.GOARCH, context.CgoEnabled = system, arch, isCgo
-	return context
-}
-
-// onlyOtherSystemsBuild reports whether file, a slash path from root, is a
-// Go file the Linux or macOS build reads and the Windows build leaves out, by
-// its name, as proc_linux.go, or its build line. A Go file it cannot read, as
-// a deleted one, counts as such, since what the rule cannot be sure of widens
-// the run.
-func onlyOtherSystemsBuild(root, file string) bool {
-	if path.Ext(file) != ".go" {
-		return false
-	}
-	dir, name := filepath.Join(root, filepath.FromSlash(path.Dir(file))), path.Base(file)
-	isWindows, err := windowsBuild.MatchFile(dir, name)
-	if err != nil {
-		return true
-	}
-	return !isWindows && slices.ContainsFunc(otherBuilds, func(context gobuild.Context) bool {
-		isBuilt, err := context.MatchFile(dir, name)
-		return err != nil || isBuilt
-	})
 }
 
 // reads reports whether a change to changed that reaches the packages in
