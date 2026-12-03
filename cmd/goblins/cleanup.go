@@ -26,11 +26,9 @@ removing the worktree and pruning its Git administrative entry.
 Refuses dirty worktrees, active agents, ambiguous identity, the primary
 checkout, and a task whose gate run, which a pause leaves running, is still
 open or cannot be read: goblins kill <id> aborts that run after keeping its
-commits and retires the task. While the task's worktree is gone or no longer
-a Git worktree, goblins kill cannot find the run (issue #2246), so end it with
-no-mistakes axi abort --run <run> and run the cleanup again. It holds the
-task against every other command while it runs, so a pause, a resume, a
-kill or a switch of the task that starts meanwhile is refused, and it is
+commits and retires the task, whatever state the task's worktree is in. It
+holds the task against every other command while it runs, so a pause, a
+resume, a kill or a switch of the task that starts meanwhile is refused, and it is
 refused itself, before it removes anything, while one of those is in flight.
 
 It refuses as well, naming each, while an issue the task names is still
@@ -53,8 +51,8 @@ still refuses a pane with a live agent, a gate run that is still open or
 cannot be read, and an open issue, as cleanup does. A paused task's run is
 the one its pause saved, read whatever state the worktree is in; the
 worktree's branch's run is read as well while the folder is still a Git
-worktree, so a worktree gone, or a folder no longer a Git worktree, with no
-saved run names no run.
+worktree, and else the saved run's branch's, so a worktree gone, or a folder
+no longer a Git worktree, with no saved run names no run.
 `
 
 // cleanupRequest is one retirement of a task: goblins cleanup's, which keeps

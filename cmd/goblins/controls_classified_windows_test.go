@@ -30,6 +30,7 @@ var staysAtNormal = map[string]string{
 	"accounts":          "records an account and files a card nothing waits on",
 	"openrouter-cap":    "sets two numbers nothing waits on",
 	"decide":            "asks a model one question over the network, which takes seconds",
+	"careful":           "runs one read-only review over the network, which takes minutes",
 	"start-hook":        "records one accepted file nothing waits on",
 	"home":              "hashes and moves a whole home",
 	"memory":            "validates and hashes memory sources without controlling a running task",

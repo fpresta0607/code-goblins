@@ -66,3 +66,27 @@ func TestBriefDeliveryNamesTheModeReadinessValidated(t *testing.T) {
 		})
 	}
 }
+
+// Only a careful: yes line of the Delivery section marks a task careful, not
+// careful: no, no line, or the line quoted in the task's own text (#3269).
+func TestIsCarefulReadsOnlyTheDeliverySectionsYes(t *testing.T) {
+	for _, test := range []struct {
+		name, brief string
+		isCareful   bool
+	}{
+		{name: "careful: yes", brief: "## Task\nWork.\n## Delivery\ncareful: yes\n", isCareful: true},
+		{name: "careful: no", brief: "## Task\nWork.\n## Delivery\ncareful: no\n"},
+		{name: "no careful line", brief: "## Task\nWork.\n## Delivery\nmode: direct-PR\n"},
+		{name: "the line in the task's text", brief: "## Task\ncareful: yes\n## Delivery\nmode: direct-PR\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			isCareful := IsCareful([]byte(test.brief))
+
+			// Assert
+			if isCareful != test.isCareful {
+				t.Errorf("IsCareful = %t, want %t", isCareful, test.isCareful)
+			}
+		})
+	}
+}
