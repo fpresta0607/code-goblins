@@ -123,10 +123,20 @@ func (refused messagesRefused) Error() string { return refused.reason }
 // while no CEO runs in a native terminal.
 var ceoNotRunning = messagesRefused{404, "No CEO is running in a native terminal."}
 
-// ceoAway is what a CEO's chat says while its stream finds the CEO running
-// in no terminal, as between the end of one of its processes and the start
-// of the next under the same registration (#3188).
+// ceoAway is what a CEO's chat says while its stream finds the CEO away
+// (isCEOAway), as between the end of one of its processes and the start of
+// the next under the same registration (#3188).
 const ceoAway = "The CEO is not running in its terminal now. The chat picks its session up again once it is back."
+
+// isCEOAway says whether a read of the session a request for messages names
+// finds the CEO away: running in no terminal, or in one but naming no
+// conversation yet, as it does until it registers. Its stream waits for it
+// then, and says it is back only with the conversation it names, never over
+// an empty one (#3188). A goblin's session, whose identity names its task, is
+// never away.
+func isCEOAway(session messagesSession, err error) bool {
+	return errors.Is(err, ceoNotRunning) || err == nil && session.Identity.Task == "" && session.Identity.Session == ""
+}
 
 // noMessages is why a session of a harness whose record the board cannot read
 // as messages answers: any harness but Claude Code, Codex and pi.
@@ -272,9 +282,10 @@ func (h *HTTP) messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, err := locate()
-	// A CEO's stream that opens between two of its processes, as one renewed
-	// every ten minutes may, waits for the next as an open one does (#3188).
-	if errors.Is(err, ceoNotRunning) && query.Get("stream") == "1" {
+	// A CEO's stream that opens while the CEO is away, as one renewed every
+	// ten minutes may between two of its processes, waits for it as an open
+	// one does (#3188).
+	if query.Get("stream") == "1" && isCEOAway(session, err) {
 		h.streamMessages(w, r, locate, session, query.Get("task"), ceoAway)
 		return
 	}
@@ -408,12 +419,12 @@ const unreadMessages = "The session's messages cannot be read"
 // it says itself; nothing infers staleness from how long the stream was
 // silent. The same event keeps the connection alive.
 //
-// The CEO running in no terminal is away rather than gone, as between the end
-// of one of its processes and the start of the next under the same
-// registration: an away event says why, the stream waits for the next process,
-// and an empty away event says the CEO is back, the page following it when its
-// conversation is another (#3188). away is why the CEO is away as the stream
-// opens, or empty.
+// The CEO running in no terminal, or naming no conversation yet, is away
+// rather than gone (isCEOAway), as between the end of one of its processes and
+// the registration of the next: an away event says why, the stream waits for
+// the next process, and an empty away event says the CEO is back once it names
+// a conversation, the page following it when that conversation is another
+// (#3188). away is why the CEO is away as the stream opens, or empty.
 func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate func() (messagesSession, error), session messagesSession, task, away string) {
 	select {
 	case h.messageSlots <- struct{}{}:
@@ -540,7 +551,7 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 			return
 		case <-check.C:
 			located, err := locate()
-			if errors.Is(err, ceoNotRunning) {
+			if isCEOAway(located, err) {
 				if away == "" && !send("away", ceoAway) {
 					return
 				}

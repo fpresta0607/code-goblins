@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -131,5 +132,42 @@ func TestACEOsMessagesOpenedWhileItIsAwayWaitForIt(t *testing.T) {
 	}
 	if !strings.Contains(page, "words from before") {
 		t.Fatalf("the page once the CEO is back: %s", page)
+	}
+}
+
+// Only a CEO's stream waits for it while it is away, since only a stream goes
+// on once the CEO is back: its newest page, the page before a message and a
+// picture asked for meanwhile are refused, as they were before #3188.
+func TestACEOsPagesAndPicturesAskedForWhileItIsAwayAreRefused(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	userHome := t.TempDir()
+	registerNativeCEO(t, h.State, "claude", "live-session")
+	writeFile(t, filepath.Join(runningCEOHarness(t, h.State, userHome, h.Root), "live-session.jsonl"), ceoLine("u1", "words from before"))
+	service := &Service{Store: store, Instance: "board-token", Options: Options{Tree: &fleettree.Reader{Home: userHome}}}
+	handler := NewHTTP(service, "127.0.0.1:50000", nil)
+	// No stream can open, so a request answered as a stream says so at once
+	// rather than waiting for the CEO.
+	handler.messageSlots = make(chan struct{})
+	awayCEO(t, h.State)
+
+	for _, test := range []struct{ name, query string }{
+		{"its newest page", "ceo=ceo&token=board-token"},
+		{"the page before a message", "ceo=ceo&token=board-token&before=1&conversation=c"},
+		{"a picture", "ceo=ceo&token=board-token&picture=0.0&conversation=c"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest("GET", "http://127.0.0.1:50000/api/messages?"+test.query, nil)
+			request.RemoteAddr = "127.0.0.1:50001"
+			handler.ServeHTTP(response, request)
+
+			// Assert
+			var refused struct{ Error string }
+			if response.Code != 404 || json.Unmarshal(response.Body.Bytes(), &refused) != nil || refused.Error != "No CEO is running in a native terminal." {
+				t.Errorf("GET %s while the CEO is away = %d %s; want 404, no CEO is running in a native terminal", test.query, response.Code, response.Body)
+			}
+		})
 	}
 }

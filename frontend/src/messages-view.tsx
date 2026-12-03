@@ -998,7 +998,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               return ended
                 ? <QueuedMessage key={message.id} action={ended} liveAction={ended} instance={instance} name={name} variant="pane" row={message.id} onPutAway={putAwayRow} />
                 : <MessageRow key={message.id} message={message} openFolds={openFolds.get(message.id) ?? NO_FOLDS} onFold={foldRow}
-                  harness={harness} isTurnEnd={ends.has((message.members?.at(-1)?.message ?? message).id)} onRun={runCode} written={writtenBlocks(message, held.messages, held.isWorking)}
+                  harness={harness} isTurnEnd={ends.has((message.members?.at(-1)?.message ?? message).id)} isTurnRunning={report?.state === "running"} onRun={runCode} written={writtenBlocks(message, held.messages, held.isWorking)}
                   task={message.kind === "reply" && message.blocks.some((block) => block.kind === "call" && block.agent) ? held.task : undefined} picture={picture} keptFile={keptFile} onChild={openChild} />;
             }),
           ])}</PictureOpener>

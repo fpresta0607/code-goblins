@@ -191,6 +191,46 @@ func TestACodexCallIsReadRunningUntilItsOutputLands(t *testing.T) {
 	}
 }
 
+// A call Codex recorded after its reply began keeps its own time, which the
+// board says how long one still running has run from (#3188), whichever kind
+// of call Codex wrote.
+func TestACodexCallKeepsWhenCodexRecordedIt(t *testing.T) {
+	called := at.Add(75 * time.Second)
+	for _, test := range []struct {
+		name string
+		call object
+	}{
+		{"a custom tool's call", codexCall("call-1", "exec", "text(await tools.exec_command({cmd:\"go test ./...\"}));")},
+		{"a function's call", codexLine("response_item", object{"type": "function_call", "call_id": "call-1", "name": "shell", "arguments": `{"command":["go","test","./..."]}`})},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			home := t.TempDir()
+			test.call["timestamp"] = called.Format(time.RFC3339Nano)
+			path := codexRollout(t, home, "01a16c37-1768-7270-8f61-76f09c77c962",
+				codexMeta("01a16c37-1768-7270-8f61-76f09c77c962", workDir),
+				codexTurnContext("gpt-6-astra"),
+				codexUserSaid("Run the tests."),
+				codexAgentSaid("Running the tests."),
+				test.call,
+			)
+			reader := Reader{Home: home}
+
+			// Act
+			page := readCodex(t, &reader, path)
+
+			// Assert
+			if len(page.Messages) != 2 || len(page.Messages[1].Blocks) != 2 {
+				t.Fatalf("the conversation reads as %+v; want the prompt, then a reply of its text and its call", page.Messages)
+			}
+			reply, call := page.Messages[1], page.Messages[1].Blocks[1]
+			if call.Kind != BlockCall || call.State != CallRunning || !call.Started.Equal(called) || !reply.At.Equal(at) {
+				t.Fatalf("the reply reads as %+v; want it begun at %s, and its running call started at %s", reply, at, called)
+			}
+		})
+	}
+}
+
 // A Codex edit shows the diff Codex recorded for it, as a Claude Code edit
 // does, for a file it changed and one it wrote.
 func TestACodexEditShowsTheDiffItRecorded(t *testing.T) {

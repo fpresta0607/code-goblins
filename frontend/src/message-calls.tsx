@@ -20,14 +20,15 @@ import type { Task, TreeNode } from "./types";
 // in the reply and thinking by its place, never by fold: a fold is open while
 // any step in it was open, its own row or the fold it stood in, so a row he
 // opened stays open in the fold it joins, and a fold he opened stays open as
-// a call on either side finishes and joins it.
-export function MessageCalls({ steps, task, picture, onChild, fold }: {
+// a call on either side finishes and joins it. isTurnRunning is whether the
+// session's turn runs, as its stream says.
+export function MessageCalls({ steps, task, picture, onChild, fold, isTurnRunning }: {
   steps: ReplyStep[]; task?: Task; picture: (id: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
-  fold: (key: string) => { open: boolean; onOpenChange: (isOpen: boolean) => void };
+  fold: (key: string) => { open: boolean; onOpenChange: (isOpen: boolean) => void }; isTurnRunning: boolean;
 }) {
   const key = ({ at, block }: ReplyStep) => block.kind === "call" ? "call:" + (block.call_id || at) : "thinking:" + at;
   const row = (step: ReplyStep, state: ReturnType<typeof fold>) => step.block.kind === "call"
-    ? <MessageCall key={key(step)} call={step.block} task={task} picture={picture} onChild={onChild} {...state} />
+    ? <MessageCall key={key(step)} call={step.block} task={task} picture={picture} onChild={onChild} isTurnRunning={isTurnRunning} {...state} />
     : <MessageThinking key={key(step)} text={step.block.text} {...state} />;
   return <div className="message-steps">{callRuns(steps).map((run) => {
     if (run.kind === "step") return row(run.step, fold(key(run.step)));

@@ -28,7 +28,8 @@ const RESULTS: Partial<Record<CallState, Omit<TerminalResult, "icon">>> = { runn
 // its outcome, before them the thumbnails of the pictures it read, took or
 // produced (CallPictures), a quiet static mark while it runs so the end of the reply in
 // progress stays the conversation's one animation, beside how long it has run
-// (CallClock, #3188), with its state's word for a reader. A connector's call wears that connector's logo and reads as its
+// while its session's turn runs (CallClock, #3188), so a call its harness
+// ended without a result counts no time, with its state's word for a reader. A connector's call wears that connector's logo and reads as its
 // name and its tool in words, as Supabase · List projects, and a tool search
 // wears a wrench and says how many tools it loaded (#2302). The line opens in
 // the board's one Disclosure, which mounts what it holds only while it is
@@ -48,10 +49,11 @@ const RESULTS: Partial<Record<CallState, Omit<TerminalResult, "icon">>> = { runn
 // goblin works. Otherwise it says the call's own description, kind and state,
 // with nothing to open. A call that wrote a plan is that plan's
 // checklist card. Whether its fold is open is the
-// view's to keep (open, onOpenChange).
-export function MessageCall({ call, task, picture, onChild, open, onOpenChange }: {
+// view's to keep (open, onOpenChange), and whether its session's turn runs is
+// the stream's word (isTurnRunning).
+export function MessageCall({ call, task, picture, onChild, open, onOpenChange, isTurnRunning }: {
   call: MessageBlock; task?: Task; picture: (id: string) => string; onChild: (child: TreeNode, source: HTMLElement) => void;
-  open: boolean; onOpenChange: (isOpen: boolean) => void;
+  open: boolean; onOpenChange: (isOpen: boolean) => void; isTurnRunning: boolean;
 }) {
   if (call.agent) {
     const node = call.agent.node;
@@ -84,7 +86,7 @@ export function MessageCall({ call, task, picture, onChild, open, onOpenChange }
     <span className="call-end">
       <CallPictures pictures={callPictures([call], picture)} />
       {call.edit && <><span className="call-added">+{call.edit.added}</span><span className="call-removed">−{call.edit.removed}</span></>}
-      {call.state === "running" && call.started && <CallClock since={call.started} />}
+      {isTurnRunning && call.state === "running" && call.started && <CallClock since={call.started} />}
       <span className={"call-mark " + call.state}>{mark && <Icon name={mark} />}</span>
       {STATE_WORDS[call.state] && <span className="sr-only">{STATE_WORDS[call.state]}</span>}
     </span>

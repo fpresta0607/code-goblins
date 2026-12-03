@@ -638,6 +638,7 @@ test("a call under way says how long it has run, until it ends", async ({ page }
 
   // Act
   await sendMessages(page, [reply(11, { ...call, state: "running" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "running", newest: 11, head: 11 });
 
   // Assert
   await expect(running.locator(".call-clock")).toHaveText("1m 15s");
@@ -649,6 +650,29 @@ test("a call under way says how long it has run, until it ends", async ({ page }
 
   // Assert
   await expect(running.locator(".call-clock")).toHaveCount(0);
+});
+
+// A call whose harness ended before it wrote the call's result, as one a
+// crash cut off, stays running in the session's record for good. Once the
+// stream says its turn ended it counts no time, so it never reads as a
+// command that ran for hours.
+test("a call left running when its turn ended says no time beside it", async ({ page }) => {
+  // Arrange
+  await page.clock.install({ time: new Date("2026-10-22T09:00:30Z") });
+  await open(page);
+  await openGoblin(page);
+  const left = list(page, "Zeke - Touch Wrangler").locator(".message-call").filter({ hasText: "phone-terminal.spec.ts" });
+  await page.clock.pauseAt(new Date("2026-10-22T09:01:15Z"));
+  await sendMessages(page, [reply(11, { kind: "call", tool: "Bash", subject: "npx playwright test phone-terminal.spec.ts", state: "running", started: "2026-10-22T09:00:00Z" })]);
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "running", newest: 11, head: 11 });
+  await expect(left.locator(".call-clock")).toHaveText("1m 15s");
+
+  // Act
+  await send(page, "session", { conversation: "fixture-conversation", turn: "m9", state: "ended", newest: 11, head: 11 });
+
+  // Assert
+  await expect(left.locator(".call-clock")).toHaveCount(0);
+  await expect(left.locator(".call-mark")).toHaveClass(/\brunning\b/);
 });
 
 // The Overlord, 2026-10-28: "after a queued message is sent, you don't have
@@ -740,6 +764,29 @@ for (const { where, why, fields } of [
     await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(why);
   });
 }
+
+// #3188: a message the board typed into a turn, once its harness's record
+// lists the prompt that names it, is that message's one row, held by the
+// session itself: it says under its Queued what its session does with it,
+// which is its description too, never the board's own word on the message.
+test("a message its harness holds says under Queued that its session takes it at its next tool call, which is its description too", async ({ page }) => {
+  // Arrange
+  await open(page);
+  await openGoblin(page);
+  const words = "also check the iPad";
+  const held = list(page, "Zeke - Touch Wrangler").locator(".queued-message.pane").filter({ hasText: words });
+  const holds = "Its session takes it at its next tool call, or as its turn ends.";
+  await send(page, "snapshot", { ...SNAPSHOT, revision: 2, actions: [{ id: "a1", kind: "message", task_id: "cg-touch", text: words, status: "running", awaiting: { task: "cg-touch", since: at, is_held: true }, message: "Queued in the goblin's session. The goblin takes it at its next tool call, or as its current turn ends.", created_at: at, updated_at: at }] });
+
+  // Act
+  await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{ id: "q1", at, source: "overlord", text: words, action: "a1" }] });
+
+  // Assert
+  await expect(held).toHaveCount(1);
+  await expect(held.locator(".queued-state")).toHaveText("Queued");
+  await expect(held.locator(".queued-why")).toHaveText(holds);
+  await expect(held.locator(".queued-bubble")).toHaveAccessibleDescription(holds);
+});
 
 test("a stream's first page shows what the harness already holds, the CEO's words as the CEO's, in a conversation with no message yet", async ({ page }) => {
   // Arrange
