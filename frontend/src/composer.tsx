@@ -13,6 +13,7 @@ import { EnginePane } from "./engine-pane";
 import { ConnectorsPane } from "./connectors-pane";
 import { HarnessMark } from "./harness-mark";
 import { HarnessPanel } from "./harness-panel";
+import { START_MESSAGE } from "./home-starts";
 import { Icon } from "./Icon";
 import { clipboardPicture, filesOf, inlinePictures, keptFiles, pastedPictures, pastedTextLine } from "./kept-files";
 import { isHarnessHeld, isPendingMessage, messagesTo, takesMessages } from "./messages";
@@ -899,6 +900,19 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     };
     window.addEventListener(TAKE_BACK_MESSAGE, takeBack);
     return () => window.removeEventListener(TAKE_BACK_MESSAGE, takeBack);
+  });
+  // A quick start on an empty Home chat puts its words in the CEO's empty box,
+  // with the caret after them, for him to finish or send (home-starts.tsx).
+  useEffect(() => {
+    const start = (event: Event) => {
+      const text: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      if (typeof text !== "string" || task || draft || isSending) return;
+      write(() => text);
+      setCaret(text.length);
+      requestAnimationFrame(() => { field.current?.setSelectionRange(text.length, text.length); field.current?.focus(); });
+    };
+    window.addEventListener(START_MESSAGE, start);
+    return () => window.removeEventListener(START_MESSAGE, start);
   });
   // What a press on one of this session's queued messages could not do says
   // so over the box, as the box's own refusals do, but only there: it is no
