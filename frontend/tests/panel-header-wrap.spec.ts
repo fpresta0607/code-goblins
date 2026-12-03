@@ -130,7 +130,9 @@ for (const [where, viewport, deviceScaleFactor] of VIEWS) {
         const listed = await detailsHeader.evaluate((details) => [...details.querySelectorAll<HTMLElement>(".panel-actions > a, .panel-actions > button")].filter((action) => action.checkVisibility()).map((action) => action.getAttribute("aria-label") || action.textContent!.trim()));
         expect(listed).toEqual(where === "a phone" ? PHONE_BUTTONS : BUTTONS);
         expect(report.broken).toEqual([]);
-        if (pane === 360 || where === "a phone") expect(report.nameLines, "the row has too little room for it").toBeGreaterThan(1);
+        // At 685 px his paused goblin's row holds the picture's choice of chat
+        // style, as a working goblin's does (#3235), and its name wraps.
+        if (pane === 360 || pane === 685 || where === "a phone") expect(report.nameLines, "the row has too little room for it").toBeGreaterThan(1);
         else expect(report.nameLines, "the row has room for it").toBe(1);
         expect(report.isOneRow).toBe(true);
         expect(report.cut).toEqual([]);
