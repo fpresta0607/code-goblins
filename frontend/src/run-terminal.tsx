@@ -4,6 +4,7 @@ import { boardPage } from "./board-page";
 import { Icon } from "./Icon";
 import type { Run } from "./types";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
+import { LoadingLine } from "./loading-line";
 
 // The terminal loads xterm, so it arrives the first time a command's terminal
 // is shown, as the terminal deck does: the Workspace settings' fixes and the
@@ -33,7 +34,7 @@ export function RunTerminal({ run, instance, connected }: { run: Run; instance: 
     }
   };
   return <section className="run-live">
-    <Suspense fallback={<p className="loading" role="status">Connecting to the terminal…</p>}>
+    <Suspense fallback={<LoadingLine text="Connecting to the terminal" isCentered />}>
       <HostTerminal query={"run=" + encodeURIComponent(run.id)} harness="" label={"Terminal of " + run.title} reportAs={"the terminal of the command " + run.title} instance={instance} visible={connected} shown focus={1} hasMicrophone={false} />
     </Suspense>
     <div className="run-live-actions">
