@@ -615,7 +615,7 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for {
-			screen, err := host.ReadScreen(record)
+			screen, err := h.Service.readScreen(record)
 			if err != nil || isSettled(screens, screen) {
 				return
 			}
@@ -686,15 +686,17 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 					// The answer releases the deliveries the Enter held, so it
 					// waits until the screen shows what they must find: once
 					// the Enter went, the words gone from the prompt line, as a
-					// harness draws them away late, and once an Enter whose
-					// keys the relay typed was refused, the words drawn there,
-					// since keys the harness has not read yet show nothing, and
-					// a delivery typed behind them joined them, which its own
-					// Enter then sent as one message (#2848's review).
+					// harness draws them away late, which a read taken as it
+					// redraws, torn or showing them twice, does not show
+					// (#2978), and once an Enter whose keys the relay typed
+					// was refused, the words drawn there, since keys the
+					// harness has not read yet show nothing, and a delivery
+					// typed behind them joined them, which its own Enter then
+					// sent as one message (#2848's review).
 					switch {
 					case isPressed:
 						awaitScreen(shown, func(screens harness.Screens, screen []string) bool {
-							return !screens.ComposerHoldsPartOf(screen, text)
+							return !screens.IsTorn(screen) && !screens.ComposerHoldsPartOf(screen, text) && !screens.ComposerHoldsAllOf(screen, text)
 						})
 					case isTyped:
 						awaitScreen(shown, func(screens harness.Screens, screen []string) bool {
