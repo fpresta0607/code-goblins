@@ -42,6 +42,7 @@ func TestACycleReadsTheFleetWakesAgainOnlyOnceTheyChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	settle()
 	first := shown()
 	recorded(790)
 	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
