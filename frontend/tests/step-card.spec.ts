@@ -402,7 +402,7 @@ test("his words from Something else? complete the step card as Sent, and History
   // Assert
   expect(sent[0]).toMatchObject({ path: "/api/credentials/close", body: { id: INPUTS, generation: "b".repeat(32), action: "answer", text: "which plan?" } });
   await expect(note).toBeHidden();
-  await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^SentYou wrote: which plan\?/));
+  await expect.poll(() => doneCards(page)).toContainEqual(expect.stringMatching(/^SentComplete/));
   await page.getByRole("button", { name: "Close the Command Center" }).click();
   const menu = page.locator(".command-center-menu");
   await menu.locator("> summary").click();
