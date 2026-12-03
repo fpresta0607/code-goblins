@@ -1,46 +1,42 @@
-/* Modern Chat's one pane for a session's settings: it opens above the box's
-   row, right-aligned with it, on the surface every popup of the chat wears
-   (popup.css), and scrolls inside itself past a third of the window. A
-   model's efforts come out on the same surface, in a column at the list's
-   left level with that model's row, never moving the list, and scroll with
-   it, as one scroll holds both (the Overlord, 2026-11-24: "make model
-   selector ui more conencted rather than two seperate paenls"); the list
-   and its efforts share the box's width, so both fit on a phone. The list
-   keeps to the pane's foot, so efforts taller than it run from the pane's
-   top down to the list's foot, with the spare surface above the list; its
-   top margin, not its alignment, keeps it there, so a list taller than the
-   pane takes none and still scrolls from its top. */
-.engine-panes { --pane-width: min(13rem, 56cqw); --efforts-width: min(9rem, calc(100cqw - var(--pane-width) - 16px)); position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; display: flex; flex-direction: row-reverse; align-items: flex-start; width: var(--pane-width); max-height: min(24rem, 50dvh); overflow: auto; overscroll-behavior: contain; }
+/* Modern Chat's one pane for a session's model and effort: it opens above
+   the box's row, right-aligned with it, on the surface every popup of the
+   chat wears (popup.css). Its list of models and, beside it on the same
+   surface, the efforts of the model he points at read as one control of two
+   columns as tall as each other (#3179; the Overlord, 2026-11-24: "make model
+   selector ui more conencted rather than two seperate paenls"): the efforts
+   from the pane's top, in rows for the most efforts any model lists or for
+   up to five models (engine-pane.tsx), and the list in that height,
+   scrolling inside itself, its edge faded where it goes on, the titles of
+   both as tall, so their rows meet level. A harness whose models have no
+   efforts has the list alone, scrolling past a third of the window. The
+   list and its efforts share the box's width, so both fit on a phone. */
+.engine-panes { --pane-width: min(13rem, 56cqw); --efforts-width: min(9rem, calc(100cqw - var(--pane-width) - 16px)); --choice-height: 36px; position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 3; display: flex; flex-direction: row-reverse; width: var(--pane-width); max-height: min(24rem, 50dvh); overflow: hidden; }
 .engine-panes.has-efforts { width: calc(var(--pane-width) + var(--efforts-width)); }
-.engine-pane { display: grid; flex: 1 1 0; gap: 2px; min-width: 0; margin-top: auto; padding: 6px; }
-.engine-panes.has-efforts > .engine-pane { border-left: 1px solid var(--glass-border); }
+.engine-pane { display: grid; align-content: start; flex: 1 1 0; gap: 2px; min-width: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 32px; }
+.engine-panes.has-efforts > .engine-pane { contain: size; }
 .engine-pane:focus-visible { outline: none; }
+/* A list that goes on past an edge fades there, as a folded long message
+   does (messages-view.css), and a model the keyboard moves to scrolls clear
+   of the fade (scroll-padding-block above). */
+.engine-pane.more-below { mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent); }
+.engine-pane.more-above { mask-image: linear-gradient(to top, #000 calc(100% - 32px), transparent); }
+.engine-pane.more-above.more-below { mask-image: linear-gradient(to bottom, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .engine-pane-title { display: flex; align-items: center; gap: 8px; margin: 2px 6px 6px; color: var(--muted); font-size: .75rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .engine-pane-title .mark { width: 16px; height: 16px; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .engine-pane-title .mark svg, .engine-pane-title .mark .icon { width: 14px; height: 14px; }
 .engine-pane-note { margin: 4px 8px 8px; color: var(--muted); font-size: .875rem; }
 .engine-pane > .loading-line { padding: 4px 8px 8px; font-size: .875rem; }
 .engine-pane-retry { justify-self: start; margin: 4px 8px 8px; }
-.engine-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: #edf4f3; text-align: left; }
+/* What is chosen wears its check alone, and what he points at, the keyboard
+   is on or whose efforts are out wears the lit patch (#3179). */
+.engine-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: var(--choice-height); padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: #edf4f3; text-align: left; }
 .engine-choice:hover, .engine-choice:focus-visible, .engine-choice[aria-expanded="true"] { background: var(--glass-bg-hover); box-shadow: 0 0 0 1px var(--glass-border-hover) inset; }
-.engine-choice[aria-checked="true"] { background: var(--glass-bg-hover); }
 .engine-choice > .icon { grid-column: 2; width: 16px; height: 16px; color: var(--mint); }
 .engine-choice-label { min-width: 0; overflow: hidden; font-size: .875rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.engine-flyout { display: grid; flex: none; gap: 2px; width: var(--efforts-width); padding: 6px; }
-/* The permission mode, under a rule at the pane's foot: one choice per mode
-   the harness cycles, each in its own colour, the one it runs filled. */
-.engine-modes { display: grid; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--glass-border); }
-.engine-mode-choices { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px 2px; }
-.engine-mode { --mode-ink: var(--muted); min-height: 30px; padding: 4px 10px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--mode-ink); font-size: .8125rem; font-weight: 600; box-shadow: none; }
-.engine-mode:hover, .engine-mode:focus-visible { border-color: var(--glass-border-hover); background: var(--glass-bg-hover); }
-.engine-mode[aria-checked="true"] { border-color: currentColor; background: color-mix(in srgb, var(--mode-ink) 14%, transparent); }
-.engine-mode.mode-manual { --mode-ink: #dce6e3; }
-.engine-mode.mode-edits { --mode-ink: var(--purple); }
-.engine-mode.mode-plan { --mode-ink: #7cc4f0; }
-.engine-mode.mode-auto { --mode-ink: var(--mint); }
-.engine-mode.mode-unasked { --mode-ink: var(--amber); }
-.engine-mode.mode-bypass { --mode-ink: var(--red); }
-@media (pointer: coarse) { .engine-choice { min-height: 44px; } .engine-mode { min-height: 36px; } }
+/* The rule between the efforts and the list is the efforts' own edge, so the
+   list's faded edge leaves it whole. */
+.engine-flyout { display: grid; align-content: start; flex: none; gap: 2px; width: var(--efforts-width); padding: 6px; border-right: 1px solid var(--glass-border); overflow-y: auto; overscroll-behavior: contain; }
+@media (pointer: coarse) { .engine-panes { --choice-height: 44px; } }
 
 /* An effort is coloured by its level in Code Goblins' palette, wherever the
    chat names it, as Claude Code colours its own: the least dull, then light,

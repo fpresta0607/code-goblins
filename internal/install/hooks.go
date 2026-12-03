@@ -106,7 +106,7 @@ func Hooks(root string) []Hook {
 		{Name: "stop-autoarm", Event: "Stop", Timeout: 28800, AsyncRewake: true},
 	}
 	for i := range hooks {
-		hooks[i].Command = filepath.Join(root, home.BinDir, "goblins.exe")
+		hooks[i].Command = filepath.Join(root, home.BinDir, home.Program)
 		hooks[i].Args = []string{"hook", hooks[i].Name}
 	}
 	return hooks
@@ -122,7 +122,7 @@ func Hooks(root string) []Hook {
 func NativeHooks(root, stateDir string) []Hook {
 	var hooks []Hook
 	for _, event := range nativehook.Events("claude") {
-		hooks = append(hooks, Hook{Name: "native-hook", Event: event, Command: filepath.Join(root, home.BinDir, "goblins.exe"), Args: []string{"native-hook", "claude", "--home", root, "--state", stateDir}, Timeout: nativehook.TimeoutSeconds})
+		hooks = append(hooks, Hook{Name: "native-hook", Event: event, Command: filepath.Join(root, home.BinDir, home.Program), Args: []string{"native-hook", "claude", "--home", root, "--state", stateDir}, Timeout: nativehook.TimeoutSeconds})
 	}
 	return hooks
 }
@@ -348,7 +348,7 @@ func HookName(entry map[string]any) (name string, ok bool) {
 		return name, found
 	}
 	args, _ := entry["args"].([]any)
-	if len(args) != 2 || args[0] != "hook" || !strings.EqualFold(filepath.Base(command), "goblins.exe") {
+	if len(args) != 2 || args[0] != "hook" || !strings.EqualFold(filepath.Base(command), home.Program) {
 		return "", false
 	}
 	name, ok = args[1].(string)

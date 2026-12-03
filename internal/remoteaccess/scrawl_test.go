@@ -264,6 +264,31 @@ func TestScrawlOnlyRewritesVerifiedSessionLinks(t *testing.T) {
 	}
 }
 
+// Issue #3236: the board reads a closed review's export from the Scrawl
+// server on this PC, whichever verified address the review's link names, and
+// never from an address it does not know.
+func TestALocalScrawlLinkIsTheVerifiedSessionOnThisPCsScrawlServer(t *testing.T) {
+	// Arrange
+	m, c, _ := scrawlFixture(t, http.NotFoundHandler())
+	m.Commands = &fakeTailscale{}
+	u, _ := url.Parse(c.ScrawlTarget)
+
+	for raw, want := range map[string]string{
+		"http://100.64.5.6:" + u.Port() + "/session/one":  c.ScrawlTarget + "/session/one",
+		"http://[::1]:" + u.Port() + "/session/one":       c.ScrawlTarget + "/session/one",
+		"http://100.64.5.7:" + u.Port() + "/session/one":  "",
+		"http://example.com:" + u.Port() + "/session/one": "",
+	} {
+		// Act
+		link, err := m.LocalScrawlLink(context.Background(), raw)
+
+		// Assert
+		if want == "" && err == nil || want != "" && (err != nil || link != want) {
+			t.Errorf("LocalScrawlLink(%q) = %q (%v), want %q", raw, link, err, want)
+		}
+	}
+}
+
 func TestScrawlEnvironmentKeepsNetworkLocalWithoutGlobalChanges(t *testing.T) {
 	got := LocalScrawlEnvironment([]string{"Path=keep", "LAVISH_AXI_HOST=100.64.1.1", "lavish_axi_link_url=https://elsewhere.example", "LAVISH_AXI_ALLOWED_HOSTS=*", "LAVISH_AXI_STATE_DIR=kept"})
 	if !slices.Equal(got, []string{"Path=keep", "LAVISH_AXI_STATE_DIR=kept", "LAVISH_AXI_HOST=127.0.0.1"}) {

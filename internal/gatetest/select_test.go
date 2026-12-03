@@ -12,6 +12,12 @@ func pkg(path string, imports ...string) Package {
 	return Package{ImportPath: "example.com/repo/" + path, Dir: filepath.Join(root, filepath.FromSlash(path)), Imports: imports}
 }
 
+// withTests is p with tests that import the given packages.
+func withTests(p Package, imports ...string) Package {
+	p.TestImports = imports
+	return p
+}
+
 var repo = []Package{
 	pkg("internal/herdr"),
 	pkg("internal/monitor", "example.com/repo/internal/herdr"),
@@ -139,7 +145,10 @@ func TestSelectGivesARootPackageOnlyItsOwnFiles(t *testing.T) {
 // only from its tests, is.
 func TestSelectTakesTheImportersOfADeletedPackage(t *testing.T) {
 	// Arrange
-	packages := append([]Package{pkg("internal/legacy", "example.com/repo/internal/retired")}, repo...)
+	packages := append([]Package{
+		pkg("internal/legacy", "example.com/repo/internal/retired"),
+		withTests(pkg("internal/archive"), "example.com/repo/internal/retired"),
+	}, repo...)
 
 	// Act
 	choices, everything := Select(root, "example.com/repo", []string{"internal/retired/old.go", "internal/retired/old_test.go"}, packages)
@@ -149,8 +158,70 @@ func TestSelectTakesTheImportersOfADeletedPackage(t *testing.T) {
 	for _, choice := range choices {
 		got = append(got, choice.String())
 	}
-	if want := []string{"example.com/repo/internal/legacy (imports example.com/repo/internal/retired)"}; everything || !slices.Equal(got, want) {
+	want := []string{"example.com/repo/internal/archive (imports example.com/repo/internal/retired)", "example.com/repo/internal/legacy (imports example.com/repo/internal/retired)"}
+	if everything || !slices.Equal(got, want) {
 		t.Errorf("Select = %q, everything %v; want %q", got, everything, want)
+	}
+}
+
+// A change to a package's code alters the build of every package that
+// imports it from its code, directly or not, and so reaches them. A change to
+// its tests alone alters no other package's build and reaches none. A
+// package whose tests import an altered one is tested, and leads no further,
+// since its own build did not change.
+func TestSelectSpreadsOnlyAChangeToCodeThroughImporters(t *testing.T) {
+	packages := []Package{
+		pkg("a"),
+		pkg("b", "example.com/repo/a"),
+		withTests(pkg("c"), "example.com/repo/a"),
+		pkg("d", "example.com/repo/c"),
+		pkg("e", "example.com/repo/b"),
+	}
+	reached := []Choice{
+		{ImportPath: "example.com/repo/a"},
+		{ImportPath: "example.com/repo/b", Imports: "example.com/repo/a"},
+		{ImportPath: "example.com/repo/c", Imports: "example.com/repo/a"},
+		{ImportPath: "example.com/repo/e", Imports: "example.com/repo/b"},
+	}
+	for name, test := range map[string]struct {
+		files []string
+		want  []Choice
+	}{
+		"a change to tests alone": {
+			files: []string{"a/a_test.go"},
+			want:  []Choice{{ImportPath: "example.com/repo/a"}},
+		},
+		"a change to tests whose package's tests import another": {
+			files: []string{"c/c_test.go"},
+			want:  []Choice{{ImportPath: "example.com/repo/c"}},
+		},
+		"a change to code reaches a test importer, which leads no further": {
+			files: []string{"a/a.go"},
+			want:  reached,
+		},
+		"a testdata file counts as code, since an embed pattern may hold it": {
+			files: []string{"a/testdata/case.json"},
+			want:  reached,
+		},
+		"a package whose tests changed still leads on when its code imports a changed one": {
+			files: []string{"a/a.go", "b/b_test.go"},
+			want: []Choice{
+				{ImportPath: "example.com/repo/a"},
+				{ImportPath: "example.com/repo/b"},
+				{ImportPath: "example.com/repo/c", Imports: "example.com/repo/a"},
+				{ImportPath: "example.com/repo/e", Imports: "example.com/repo/b"},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act
+			choices, everything := Select(root, "example.com/repo", test.files, packages)
+
+			// Assert
+			if everything || !slices.Equal(choices, test.want) {
+				t.Errorf("Select = %v, everything %v; want %v", choices, everything, test.want)
+			}
+		})
 	}
 }
 

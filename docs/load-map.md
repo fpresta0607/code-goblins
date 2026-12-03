@@ -68,6 +68,7 @@ From its first act the hook runs one priority class above normal, as the fleet's
 **MCP.**
 The CEO's session gets servers from `~/.claude.json` (user and per-project), the project's `.mcp.json` once approved, enabled plugins, and claude.ai connectors.
 A Claude goblin is launched with `--strict-mcp-config --mcp-config <file>`, so it gets exactly the servers in that file and none of the user, plugin or claude.ai servers.
+The one exception is a plugin's browser sign-in connector it is given that is signed in on this PC, Mobbin by default, which rides a second `--mcp-config` under the name Claude Code keeps its sign-in by ([Credentials by need](contract/authentication-credentials.md#credentials-by-need)).
 
 **Auto-memory.**
 Claude keeps a per-repository memory index (`MEMORY.md` under `~/.claude/projects/<repository>/memory/`) and loads it every session.
@@ -141,7 +142,7 @@ Everything in the user rows above still loads for a goblin; spawn adds the follo
 2. **The pane environment.** `GOBLINS_ROLE=goblin`, `GOBLINS_HOME`, `GOBLINS_STATE_OVERRIDE`, `TEMP`, `TMPDIR` and `GOTMPDIR` in the task's scratch folder, `TMP` in `scratch\.tmp`, the folder every goblin shares, since Git Bash makes the `TMP` of its first shell `/tmp` for every shell of the user, the shared cache roots, and the credentials of the services the task's brief names, which ride the terminal's environment rather than being typed.
    Its `PATH` begins with the task's codex guard folder, `state\codex-guard\<id>`, which the supervisor arms while Codex's included allowance is used up, so a `codex` the goblin starts by name is refused rather than billed to paid credits ([Pausing and automatic resume](contract/dispatch-pausing.md#pausing-and-automatic-resume)).
    After it comes the home's `caches\crawler\bin`, so every goblin, whatever its harness, finds `goblin-crawl`, the [crawler connector](crawler.md), unless its brief writes `connectors: none`.
-3. **The launch.** Claude: `--dangerously-skip-permissions --strict-mcp-config [--mcp-config <file>]`, drawn in the interface the operator's `tui` setting names, as the CEO is, with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, so Claude Code does not end a goblin's background shells for low memory, among them its queued `goblins gate turn`: the line ends the run it lets use the machine's spare memory instead ([docs/pipeline.md](pipeline.md#any-command-in-the-line)).
+3. **The launch.** Claude: `--dangerously-skip-permissions --strict-mcp-config [--mcp-config <file>] [--mcp-config <connectors>]`, drawn in the interface the operator's `tui` setting names, as the CEO is, with `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, so Claude Code does not end a goblin's background shells for low memory, among them its queued `goblins gate turn`: the line ends the run it lets use the machine's spare memory instead ([docs/pipeline.md](pipeline.md#any-command-in-the-line)).
    Codex: `--no-daemon --dangerously-bypass-approvals-and-sandbox -c tui.copy_on_select=always`, so it runs its own app-server under the terminal that started it instead of joining a shared background one an earlier session left running, and it draws on its own full screen and copies what a drag selects when the button is released.
    `--no-daemon` is passed only where the installed Codex's help (`codex --help`, which spawn reads to validate it) lists it, since a Codex without it would refuse the launch.
    Pi: `--tui-mode fullscreen`, where its help offers it, so it draws on its own full screen too.
@@ -150,6 +151,7 @@ Everything in the user rows above still loads for a goblin; spawn adds the follo
 4. **MCP.** The token-authenticated subset of the project's `.mcp.json`, written under the task's temporary directory: Claude receives it by flag, and Codex and Pi do not use it.
    A server whose entry holds a value, in a command server's `env` map or in a header, is in it only when the task's record names the server: its brief named it on its `mcp:` line or `goblins auth grant <id> --mcp <server>` added it since, and `goblins auth revoke <id> --mcp <server>` has not taken it out.
    A relaunch writes it again from the project's file.
+   A Claude goblin is also handed `connectors.json` beside it, the plugins' browser sign-in connectors it is given that are signed in on this PC ([Credentials by need](contract/authentication-credentials.md#credentials-by-need)).
    Spawn also leaves a copy at the worktree's `.mcp.json` when that path is free, which no harness the fleet runs now reads.
 5. **The first message.** "Read the brief at <path> and follow it exactly," followed by the task's [frozen delivery selection](contract/delivery.md#delivery), when present, how to report with `goblins notify` and, in `no-mistakes` mode, the task's frozen pipeline policy.
 
