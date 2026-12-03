@@ -45,6 +45,7 @@ A test that is about Windows itself, such as one of consoles, junctions or drive
 A pull request's own run starts only the jobs its change can alter, which the `plan` job chooses with `tools/ciplan`, and a merge train's run and a run on `main` start every job.
 A pull request must keep green every job its run starts: the one required check, `test`, passes only when the plan and every job it started passed.
 A test that fails in CI runs once more in its job (`tools/citest` for Go, Playwright's own retry for the browser tests): one that passes then is named as a Failed once warning on the `test` check, and one that fails twice fails the job, so fix a test named there rather than leaning on its second try.
+A rerun of a Go job that failed that way runs only the tests that failed twice, three rounds that must all pass, in place of the job's share.
 A new package needs no change to `.github/workflows/go.yml`, because the `rest` job tests every package no other job names.
 A new job does: `JOBS` at the top of that file says what can change each job's result, the plan answers for each job, and `test` counts it, and the workflow's own tests fail until all three agree.
 A browser spec or a unit test of the board that reads a file outside `frontend` must have that file listed under the job's paths in `JOBS`, which `frontend/src/outside-reads.test.ts` checks.
