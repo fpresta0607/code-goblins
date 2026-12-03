@@ -40,7 +40,7 @@ const authUsage = `usage: goblins auth <project> [--check|--fix] [--env]
        goblins auth list [--project <p>]
        goblins auth copy <NAME> --to <project> [--from <project>]   (copy a stored value into a project scope; the source is left in place)
        goblins auth grant <task-id> <service> [<service>...]   give a running task the credentials of more of its project's services, by name
-       goblins auth grant <task-id> --mcp <server> [<server>...]   give a running task MCP servers whose entry in the project's .mcp.json holds a value, by name
+       goblins auth grant <task-id> --mcp <server> [<server>...]   give a running task MCP servers whose entry in the project's .mcp.json holds a value, or a plugin's browser sign-in connector (plugin:<plugin>:<server>), by name
        goblins auth grant <task-id> --codex-credits   authorize a running task to spend paid Codex credits, so its codex guard lets Codex start while Codex's included allowance is used up
        goblins auth revoke <task-id> <service> [<service>...]   take services out of a task's record, so no later terminal of it carries them
        goblins auth revoke <task-id> --mcp <server> [<server>...]   take MCP servers out of a task's record, so no later terminal of it is given them
@@ -822,8 +822,9 @@ func refreshProjectAuth(ctx context.Context, runtime commandRuntime, scope strin
 // and in a gate agent's.
 //
 // With --mcp the names are MCP servers of the project's .mcp.json whose entry
-// holds a value. A harness reads its servers when it starts, so the task is
-// given them at its next terminal.
+// holds a value, or browser sign-in connectors of the plugins installed on
+// this PC, plugin:<plugin>:<server>. A harness reads its servers when it
+// starts, so the task is given them at its next terminal.
 //
 // With --codex-credits it authorizes the task to spend paid Codex credits, on
 // the Overlord's word: its codex guard lets Codex start while Codex's
@@ -935,7 +936,7 @@ func runAuthRevoke(args []string, stdout, stderr io.Writer, runtime commandRunti
 			return 1
 		}
 		fmt.Fprintf(stdout, "revoked the MCP servers %s from %s. Its record names %s\n", strings.Join(names, ", "), id, namesOrNone(named))
-		fmt.Fprintf(stdout, "A harness reads its MCP servers when it starts, so the one %s is running now keeps them until it ends. Its next terminal is given none of them whose entry in the project's .mcp.json holds a value: `goblins switch %s --restart` starts one now\n", id, id)
+		fmt.Fprintf(stdout, "A harness reads its MCP servers when it starts, so the one %s is running now keeps them until it ends. Its next terminal is given none of them whose entry in the project's .mcp.json holds a value, and no connector among them that config/fleet.json does not give every Claude goblin: `goblins switch %s --restart` starts one now\n", id, id)
 		return 0
 	}
 	item, carried, err := runtime.authRefresher(h).Revoke(context.Background(), id, names)

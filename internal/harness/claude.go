@@ -39,8 +39,12 @@ func (claudeAdapter) Build(spec LaunchSpec) (Launch, error) {
 	// subset of the project's own .mcp.json, materialized under the task's
 	// temporary directory rather than inside the checkout. OAuth connectors
 	// are filtered out by construction, because a goblin can never complete
-	// their browser flow. Claude is the only adapter that reads
-	// LaunchSpec.MCPConfig, so this filter covers claude goblins alone.
+	// their browser flow. The one exception is a plugin's connector the
+	// goblin is given that is signed in on this PC: it rides a second
+	// --mcp-config under the name Claude Code keeps its sign-in by, so the
+	// goblin uses that sign-in with no browser step. Claude is the only
+	// adapter that reads LaunchSpec.MCPConfig and ConnectorConfig, so this
+	// filter covers claude goblins alone.
 	// Project credentials ride in through the injected environment instead.
 	launch.Args = []string{"--dangerously-skip-permissions", "--strict-mcp-config"}
 	if hasValue(spec.Settings) {
@@ -48,6 +52,9 @@ func (claudeAdapter) Build(spec LaunchSpec) (Launch, error) {
 	}
 	if hasValue(spec.MCPConfig) {
 		launch.Args = append(launch.Args, "--mcp-config", spec.MCPConfig)
+	}
+	if hasValue(spec.ConnectorConfig) {
+		launch.Args = append(launch.Args, "--mcp-config", spec.ConnectorConfig)
 	}
 	if hasValue(spec.Model) {
 		launch.Args = append(launch.Args, "--model", spec.Model)
