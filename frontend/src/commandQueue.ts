@@ -392,6 +392,29 @@ export function settledLabel(item: Item, actions: Action[]): string {
   }
 }
 
+// doneLine is a finished card's green line (#3113): Complete when his answer
+// arrived, or a short word on where it is. His whole answer stays in History,
+// as settledLabel says it, one press away.
+export function doneLine(item: Item, actions: Action[]): string {
+  if (item.kind === "question") {
+    const asker = item.question.task ? "the goblin" : "the CEO";
+    if (questionOutcome(item.question) !== "answered") return settledLabel(item, actions);
+    return item.question.status === "succeeded" ? "Complete" : "Not yet delivered to " + asker;
+  }
+  if (item.kind !== "review" || item.review.state !== "answered") return settledLabel(item, actions);
+  const asker = item.review.task ? "the goblin" : "the CEO";
+  // A page answer never marks delivered: its reason says once whoever asked has it.
+  if (answeredElsewhere(item)) return item.review.answered_in !== "page" || item.review.reason.endsWith(" has it.") ? "Complete" : "Not yet delivered to " + asker;
+  switch (answerOutcome(item.review, actions)) {
+    case "failed": case "uncertain": return settledLabel(item, actions);
+    case "pending": return "Not yet delivered to " + asker;
+    case "handing": return "Not yet delivered to the CEO";
+    case "handed": return "Sent to the CEO";
+    case "unrecorded": return "Delivery no longer recorded";
+    case "delivered": return "Complete";
+  }
+}
+
 export function settledIcon(item: Item, actions: Action[]): { icon: IconName; tone: string } {
   if (item.kind === "browser-signin") return item.signin.state === "signed_in" ? { icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.signin.state };
   if (item.kind === "credential") return item.request.state === "granted" || item.request.state === "saved" || item.request.state === "done" || item.request.state === "answered" ?{ icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.request.state };
