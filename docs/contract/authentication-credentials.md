@@ -41,7 +41,7 @@ Any command a goblin starts can read what its terminal carries and spend with it
   `goblins brief` writes the line as `mcp: none` and lists the servers it could name.
 - A server whose entry holds no value passes as before, and a server that authenticates by `bearerTokenEnvVar` stays under the `credentials:` line, since it reaches a goblin only when its terminal carries that variable.
 - The spawn names each server it withheld so and the line that grants one, such as ``mcp: withheld 2 servers whose entry holds a value (linear, supabase), grant one with `goblins auth grant <id> --mcp <server>` ``, and its instruction tells the goblin the same.
-  A name the project's `.mcp.json` does not define refuses the spawn and says which names it does define, and `--yolo` does not clear it.
+  A name the project's `.mcp.json` does not define, other than a plugin's connector an installed plugin defines (below), refuses the spawn and says which names it does define, and `--yolo` does not clear it.
 - The task's record names the servers it was given so (`mcp=` in `state/<id>.meta`, names only).
   `goblins auth grant <id> --mcp <server>` adds one and `goblins auth revoke <id> --mcp <server>` takes one out, and both are yours to run.
   A harness reads its MCP servers when it starts, so either reaches the goblin at its next terminal: `goblins switch <id> --restart`.
