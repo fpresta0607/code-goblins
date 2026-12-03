@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
@@ -81,6 +83,59 @@ func (r Reader) Daemon(ctx context.Context) (Daemon, error) {
 	}
 	daemon.LiveRuns = len(runs)
 	return daemon, nil
+}
+
+// healthLimit bounds a health call that its context leaves unbounded.
+const healthLimit = 2 * time.Minute
+
+// Health asks the gate daemon for its health over its own endpoint, as
+// no-mistakes asks it before every request, and returns once the daemon
+// says it is ok. It starts no process, so the supervisor can time the reply
+// as often as it samples the machine.
+func (r Reader) Health(ctx context.Context) error {
+	conn, err := dialNativeScope(ctx, filepath.Join(r.Root, "socket"))
+	if err != nil {
+		return fmt.Errorf("pipeline: the gate daemon's endpoint cannot be reached: %w", err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(healthLimit)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("pipeline: bound the health call: %w", err)
+	}
+	request := struct {
+		JSONRPC          string   `json:"jsonrpc"`
+		Method           string   `json:"method"`
+		Params           struct{} `json:"params"`
+		ID               int64    `json:"id"`
+		DeadlineUnixNano int64    `json:"deadline_unix_nano"`
+	}{JSONRPC: "2.0", Method: "health", ID: 1, DeadlineUnixNano: deadline.UnixNano()}
+	if err := json.NewEncoder(conn).Encode(request); err != nil {
+		return fmt.Errorf("pipeline: send the health call: %w", err)
+	}
+	reply, err := bufio.NewReader(conn).ReadBytes('\n')
+	if err != nil {
+		return fmt.Errorf("pipeline: read the health reply: %w", err)
+	}
+	var response struct {
+		Result *struct {
+			Status string `json:"status"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	switch err := decodeScopeJSON(reply, &response); {
+	case err != nil:
+		return fmt.Errorf("pipeline: the health reply is unreadable: %w", err)
+	case response.Error != nil:
+		return fmt.Errorf("pipeline: the gate daemon refused the health call: %s", response.Error.Message)
+	case response.Result == nil || response.Result.Status != "ok":
+		return errors.New("pipeline: the gate daemon's health reply says it is not ok")
+	}
+	return nil
 }
 
 // daemonHealthMissed is no-mistakes' refusal when the daemon missed the
