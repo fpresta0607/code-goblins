@@ -330,7 +330,7 @@ func TestAGateRunParkedBeforeTheNewestReportHoldsNoCard(t *testing.T) {
 				t.Fatalf("%d parked_run wakes %+v, want %d", len(wakes), wakes, test.wantWakes)
 			}
 			for _, record := range wakes {
-				for _, want := range []string{runID, "feat/primary", "test step", parkedAt.Format(time.RFC3339), "goblins pipeline respond task-1 --branch feat/primary", "no-mistakes axi status --run " + runID} {
+				for _, want := range []string{runID, "feat/primary", "test step", parkedAt.Format(time.RFC3339), "goblins pipeline respond task-1 --branch feat/primary", "goblins pipeline status task-1 --run " + runID} {
 					if !strings.Contains(record.Detail, want) {
 						t.Errorf("wake %q does not name %q", record.Detail, want)
 					}

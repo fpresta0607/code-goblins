@@ -304,7 +304,8 @@ func TestMemoryReadyLeavesOutTheTaskBeingStarted(t *testing.T) {
 // timesOut makes every read of it run out of time, and githubCalls counts
 // what GitHub was asked of it. viewer is the account the token is of, o by
 // default. runListTimeouts is how many more listings of the repository's
-// push runs time out, as they did under the fleet's load.
+// push runs time out, as they did under the fleet's load, and
+// refusesHeadRuns makes GitHub fail every listing of one head's runs.
 type fakeForge struct {
 	mu              sync.Mutex
 	repo            string
@@ -322,6 +323,7 @@ type fakeForge struct {
 	listCalls       int
 	runListDirs     []string
 	runListTimeouts int
+	refusesHeadRuns bool
 	viewer          string
 	// checkouts are the other checkouts whose origin was read, by the
 	// repository each names.
@@ -566,6 +568,10 @@ func (f *fakeForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				githubtest.TimeOut(w)
 				return
 			}
+			if f.refusesHeadRuns && r.URL.Query().Has("head_sha") {
+				githubtest.Refuse(w, http.StatusBadGateway, "Bad Gateway")
+				return
+			}
 			runs = f.runs
 		}
 		answer(func(runs []byte) (any, error) { return githubtest.WorkflowRuns(runs) }, runs)
@@ -778,30 +784,73 @@ func TestAConflictingPullRequestSaysItsWorkflowsCannotRun(t *testing.T) {
 
 // A workflow can skip a pull request, by a path filter or a condition, so a
 // head no workflow reports for still finishes: after a bounded wait it says
-// that no workflow ran, never that all of its checks passed.
+// that no workflow ran, never that all of its checks passed. A run that waits
+// for runners has no check runs yet either, so before it says so it looks up
+// the head's runs: one that has not started raises no wake, and the card says
+// it waits for runners (#3280). A run that finished, or one of another head,
+// is no reason to wait, and neither is a waiting run beside a check that
+// failed. A run list that cannot be read is read again on the next polls,
+// and only after a second grace does the head wake, saying so.
 func TestCIFinishedSaysWhenNoWorkflowRanForAHead(t *testing.T) {
-	s, h := fleetService(t)
-	project := t.TempDir()
-	runsWorkflows(t, project)
-	liveGoblin(t, h, "cg-wakes", project)
-	forge := forgeFor(project, "cg-wakes")
-	forge.branch, forge.runs = "feat/wakes", "[]"
-	forge.pulls = rollupWith("ed99ac3f00", "MERGEABLE", scanPassedRun)
-	s.Options.CI = forge
-	s.Options.GitHub = githubtest.Client(forge)
-	now := time.Date(2026, 10, 7, 3, 48, 0, 0, time.UTC)
+	run := func(status, head string) string {
+		return `[{"databaseId":47052159590,"workflowName":"go","status":"` + status + `","conclusion":"","headSha":"` + head + `","url":"https://github.com/o/r/actions/runs/47052159590"}]`
+	}
+	scanFailedRun := strings.Replace(scanPassedRun, `"SUCCESS"`, `"FAILURE"`, 1)
+	for _, test := range []struct {
+		name, runs, check string
+		isUnreadable      bool
+		isWaiting         bool
+	}{
+		{"no run", "[]", scanPassedRun, false, false},
+		{"a run that finished", `[{"databaseId":47052159590,"workflowName":"go","status":"completed","conclusion":"cancelled","headSha":"ed99ac3f00","url":"https://github.com/o/r/actions/runs/47052159590"}]`, scanPassedRun, false, false},
+		{"another head's queued run", run("queued", "0be1a2c3d4"), scanPassedRun, false, false},
+		{"a queued run beside a check that failed", run("queued", "ed99ac3f00"), scanFailedRun, false, false},
+		{"a run list that cannot be read", run("queued", "ed99ac3f00"), scanPassedRun, true, false},
+		{"a queued run", run("queued", "ed99ac3f00"), scanPassedRun, false, true},
+		{"a pending run", run("pending", "ed99ac3f00"), scanPassedRun, false, true},
+		{"a waiting run", run("waiting", "ed99ac3f00"), scanPassedRun, false, true},
+		{"a requested run", run("requested", "ed99ac3f00"), scanPassedRun, false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s, h := fleetService(t)
+			project := t.TempDir()
+			runsWorkflows(t, project)
+			liveGoblin(t, h, "cg-wakes", project)
+			forge := forgeFor(project, "cg-wakes")
+			forge.branch, forge.runs = "feat/wakes", test.runs
+			forge.pulls = rollupWith("ed99ac3f00", "MERGEABLE", test.check)
+			forge.refusesHeadRuns = test.isUnreadable
+			s.Options.CI = forge
+			s.Options.GitHub = githubtest.Client(forge)
+			now := time.Date(2026, 10, 7, 3, 48, 0, 0, time.UTC)
+			first := now.Add(ciPollEvery)
 
-	var woke []wake.Record
-	for poll := 0; poll < 10 && len(woke) == 0; poll++ {
-		woke = pollForge(t, s, h, &now)
-	}
-	if len(woke) != 1 || !strings.Contains(woke[0].Detail, "no workflow ran") || strings.Contains(woke[0].Detail, "all 1 passed") {
-		t.Fatalf("a head no workflow ran for = %+v, want one wake saying no workflow ran", woke)
-	}
-	for poll := 0; poll < 3; poll++ {
-		if again := pollForge(t, s, h, &now); len(again) != 0 {
-			t.Fatalf("the same head woke again: %+v", again)
-		}
+			var woke []wake.Record
+			for poll := 0; poll < 20 && len(woke) == 0; poll++ {
+				woke = pollForge(t, s, h, &now)
+			}
+			if test.isWaiting {
+				if err := state.AppendStatus(h.State, "cg-wakes", "done: PR https://github.com/o/r/pull/209"); err != nil {
+					t.Fatal(err)
+				}
+				card := cardChecks(t, s, "cg-wakes", now.Add(ciPollEvery))
+				if len(woke) != 0 || card["state"] != "waiting" || card["link"] != "https://github.com/o/r/actions/runs/47052159590" {
+					t.Fatalf("a head whose only run waits for runners woke %+v with card %v, want no wake and a card waiting on that run", woke, card)
+				}
+				return
+			}
+			if len(woke) != 1 || !strings.Contains(woke[0].Detail, "no workflow ran") || strings.Contains(woke[0].Detail, "all 1 passed") {
+				t.Fatalf("a head no workflow ran for = %+v, want one wake saying no workflow ran", woke)
+			}
+			if test.isUnreadable && (!strings.Contains(woke[0].Detail, "workflow runs could not be read") || now.Sub(first) < 2*workflowStartGrace) {
+				t.Fatalf("a head whose runs could not be read woke at %s after its first poll with %q, want a wake saying so only after %s", now.Sub(first), woke[0].Detail, 2*workflowStartGrace)
+			}
+			for poll := 0; poll < 3; poll++ {
+				if again := pollForge(t, s, h, &now); len(again) != 0 {
+					t.Fatalf("the same head woke again: %+v", again)
+				}
+			}
+		})
 	}
 }
 

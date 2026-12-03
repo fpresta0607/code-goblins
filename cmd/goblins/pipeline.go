@@ -36,10 +36,10 @@ import (
 
 func runPipeline(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "goblins pipeline: config-drift, config-apply, migrate, run, respond, recover, handback, terminal-preflight, validate-authored or validate-terminal required")
+		fmt.Fprintln(stderr, "goblins pipeline: config-drift, config-apply, migrate, run, respond, status, recover, handback, terminal-preflight, validate-authored or validate-terminal required")
 		return 2
 	}
-	if args[0] != "config-drift" && args[0] != "config-apply" && args[0] != "migrate" && args[0] != "run" && args[0] != "respond" && args[0] != "recover" && args[0] != "handback" && args[0] != "terminal-preflight" && args[0] != "validate-authored" && args[0] != "validate-terminal" {
+	if args[0] != "config-drift" && args[0] != "config-apply" && args[0] != "migrate" && args[0] != "run" && args[0] != "respond" && args[0] != "status" && args[0] != "recover" && args[0] != "handback" && args[0] != "terminal-preflight" && args[0] != "validate-authored" && args[0] != "validate-terminal" {
 		fmt.Fprintln(stderr, "goblins pipeline: unknown command")
 		return 2
 	}
@@ -108,6 +108,9 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	id := args[1]
 	if err := state.ValidTaskID(id); err != nil {
 		return err
+	}
+	if args[0] == "status" {
+		return pipelineStatus(ctx, h, reader, commands, id, args[2:], time.Now(), out)
 	}
 	flags := flag.NewFlagSet("pipeline", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -727,10 +730,10 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			// code, since the caller's next command is the reattachment.
 			live := stillRunningGateRun(ctx, reader, meta.Project, branch)
 			where := "the run"
-			statusCommand := "no-mistakes axi status"
+			statusCommand := "goblins pipeline status " + meta.ID
 			if live != "" {
 				where = "run " + live
-				statusCommand = "no-mistakes axi status --run " + live
+				statusCommand += " --run " + live
 			}
 			return fmt.Errorf("pipeline: the gate's bounded hold ended with no decision, which is not a gate failure and leaves %s working on %s. Repeat this command to reattach to that run on the same branch, head and intent, starting no new run and resetting no review budget, or read it with %s and answer its next gate with goblins pipeline respond %s", where, branch, statusCommand, meta.ID)
 		}
@@ -877,20 +880,20 @@ func daemonReplyMissed(ctx context.Context, reader pipeline.Reader, meta state.T
 	}
 	run, err := reader.Interruption(ctx, meta.Project, branch)
 	if err != nil && !errors.Is(err, pipeline.ErrNoProgress) {
-		return fmt.Errorf("%s. The run on %s could not be read (%v), so check it with no-mistakes axi status before you act again", busy, branch, err)
+		return fmt.Errorf("%s. The run on %s could not be read (%v), so check it with goblins pipeline status %s before you act again", busy, branch, err, meta.ID)
 	}
 	isLive := err == nil && !run.IsTerminal()
 	switch {
 	case command == "respond" && isLive:
-		return fmt.Errorf("%s. Your answer may have reached run %s, so read it with no-mistakes axi status --run %s before you answer again", busy, run.ID, run.ID)
+		return fmt.Errorf("%s. Your answer may have reached run %s, so read it with goblins pipeline status %s --run %s before you answer again", busy, run.ID, meta.ID, run.ID)
 	case isLive:
 		return fmt.Errorf("%s. Run %s already holds %s, so repeating this command in a few minutes reattaches to it and starts no second run", busy, run.ID, branch)
 	case command == "run" && isHealthMissed:
 		return fmt.Errorf("%s. No run was created on %s, so repeating this command in a few minutes starts it", busy, branch)
 	case command == "run":
-		return fmt.Errorf("%s. No run is on %s yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read no-mistakes axi status until a run is on %s and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there", busy, branch, branch)
+		return fmt.Errorf("%s. No run is on %s yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read goblins pipeline status %s until a run is on %s and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there", busy, branch, meta.ID, branch)
 	}
-	return fmt.Errorf("%s. %s holds no live run now, so read it with no-mistakes axi status before you act again", busy, branch)
+	return fmt.Errorf("%s. %s holds no live run now, so read it with goblins pipeline status %s before you act again", busy, branch, meta.ID)
 }
 
 // stillRunningGateRun is the gate run still working on the branch, and empty

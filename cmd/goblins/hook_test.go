@@ -273,6 +273,38 @@ func TestRunHookPretoolArmAllowsInPrimaryHome(t *testing.T) {
 	}
 }
 
+// The CEO's session refuses a shell in the background by either shell, with a
+// message naming the form each long job takes, and runs one in the
+// foreground (#3216, #3218).
+func TestRunHookPretoolShellRefusesTheCEOABackgroundShell(t *testing.T) {
+	for _, test := range []struct {
+		hook, input string
+		wantExit    int
+	}{
+		{"pretool-bash", `{"command":"goblins pr train code-goblins","run_in_background":true}`, 2},
+		{"pretool-powershell", `{"command":"goblins memory sync","run_in_background":true}`, 2},
+		{"pretool-bash", `{"command":"git status","run_in_background":false}`, 0},
+		{"pretool-powershell", `{"command":"git status"}`, 0},
+	} {
+		t.Run(test.input, func(t *testing.T) {
+			// Arrange
+			newCEOHome(t)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runHook(test.hook, strings.NewReader(`{"session_id":"s","tool_name":"Bash","tool_input":`+test.input+`}`), &stdout, &stderr)
+
+			// Assert
+			if exit != test.wantExit || stdout.Len() != 0 {
+				t.Fatalf("%s exited %d with stdout %q, want %d and none; stderr=%s", test.hook, exit, stdout.String(), test.wantExit, stderr.String())
+			}
+			if refused := stderr.String(); test.wantExit == 2 && (!strings.Contains(refused, "[background-shell]") || !strings.Contains(refused, "goblins pipeline status") || !strings.Contains(refused, "goblins job stop")) {
+				t.Fatalf("the refusal says %q, want it to name the forms of a long job", refused)
+			}
+		})
+	}
+}
+
 func TestRunHookPretoolArmInertWithoutState(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("# home"), 0o644); err != nil {

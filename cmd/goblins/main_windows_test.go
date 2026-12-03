@@ -33,6 +33,10 @@ func runWindowsTestProgram() (int, bool) {
 	if len(os.Args) > 2 && os.Args[1] == ownConsoleTestProgram {
 		return runOwnConsoleTestProgram(os.Args[2:]), true
 	}
+	// The test of a CEO job's real start runs this binary as the job's runner.
+	if len(os.Args) > 2 && os.Args[1] == ceoJobTestRunner {
+		return runCEOJobTestRunner(os.Args[2:]), true
+	}
 	treetest.Run()
 	return 0, false
 }
