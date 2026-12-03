@@ -8,4 +8,4 @@ Run it again after resume or compaction to validate current authority; a saved d
 Without a curated catalog it retains legacy authority in full and explicitly reports overruns.
 The current-state projection stays bounded in either case and reuses one sample under a shared two-second terminal-read budget.
 The SessionStart hook prints a brief one, within what Claude Code hands a session whole, and writes this long one to `state/session-digest.md` for the CEO to read next.
-Run by hand it takes the session lock only in [the CEO's own session](../contract/supervision.md#the-ceos-own-session), and anywhere else prints the read-only digest and takes nothing
+Run by hand it takes the session lock only in [the CEO's own session](../contract/supervision-session.md#the-ceos-own-session), and anywhere else prints the read-only digest and takes nothing

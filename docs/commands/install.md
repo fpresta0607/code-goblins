@@ -3,7 +3,7 @@
 `goblins install [--projects-root <dir>] [--dev-drive on\|off] [--uninstall]`
 
 Wire a CEO home into the machine so `goblins` runs from any folder: `GOBLINS_HOME` and PATH at user scope.
-It writes no CEO hook into the user's `~/.claude/settings.json`: a Claude Code CEO's terminal starts with its hooks ([the CEO's own session](../contract/supervision.md#the-ceos-own-session)), so a session he opens himself runs none of them and is never supervised, guarded or woken.
+It writes no CEO hook into the user's `~/.claude/settings.json`: a Claude Code CEO's terminal starts with its hooks ([the CEO's own session](../contract/supervision-session.md#the-ceos-own-session)), so a session he opens himself runs none of them and is never supervised, guarded or woken.
 Where a build before 2026-10 merged them into that file, where every Claude Code session of the user ran them, it takes them out (his own hooks are kept, the file is backed up first).
 In the same write it adds allow rules for the commands that only put an item in front of the Supreme Overlord in the Command Center and run no command of their caller's, `Bash(goblins <command> *)` and `PowerShell(goblins <command> *)` for `question`, `run-request`, `review`, `present`, `deliver` and `auth request`, because Claude Code's auto mode resolves such a narrow rule before its classifier, unless `autoMode.classifyAllShell` is on, and the classifier otherwise can refuse filing a card and leave him nothing to see.
 Filing a run item runs nothing: its command runs only once Run is pressed for it.
