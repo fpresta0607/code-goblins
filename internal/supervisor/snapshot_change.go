@@ -144,7 +144,7 @@ func changeOfKeys(held, next map[string]json.RawMessage) (boardChange, bool) {
 // and what nearly every build moves, its meters, which a stream sends as a
 // change of their own, so a board takes a reading without parsing the fleet it
 // holds again (#1611).
-var readingKeys = []string{"at", "revision", "memory", "disk", "processors", "gpu"}
+var readingKeys = []string{"at", "revision", "memory", "disk", "processors", "gpu", "resources"}
 
 // takeReadings takes the readings out of a snapshot's keys.
 func takeReadings(keys map[string]json.RawMessage) map[string]json.RawMessage {
