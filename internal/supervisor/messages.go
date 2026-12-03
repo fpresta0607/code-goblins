@@ -578,7 +578,7 @@ func withdrawFromResume(stateDir, task, text string) (err error) {
 func (s *Service) messageToCEO(a Action, why string) error {
 	var handed error
 	if a.Kind == "send" {
-		_, handed = wake.Append(s.Store.Home.State, "notify", a.TaskID, bounded(fmt.Sprintf("line not delivered: %s. You sent it with goblins send, and the board took it back out of the goblin's queue with a message the Overlord took back, so send it again if it still holds: %s", why, a.Text), 4000))
+		handed = tellLostSend(s.Store.Home.State, "send-lost/"+a.ID, a.TaskID, a.Text, why)
 	} else {
 		handed = handToCEO(s.Store.Home.State, a.TaskID, why, a.Text)
 	}
@@ -589,6 +589,45 @@ func (s *Service) messageToCEO(a Action, why string) error {
 		s.publish(err)
 	}
 	return fmt.Errorf("%w: %s; the CEO has it", ErrRejected, why)
+}
+
+// tellLostSend tells the CEO, once for identity, on task's notify wake, of
+// line, one goblins send typed into that goblin's queue that the board took
+// back out of it with a message he took back to type it again (#3337), and
+// why it may not have reached the goblin: the board shows no such line, so the
+// CEO, who sent it, sends it again if it still holds.
+func tellLostSend(stateDir, identity, task, line, why string) error {
+	return wake.AppendFirstAndPublish(stateDir, identity, "notify", task, bounded(fmt.Sprintf("line may not have reached %s: %s. You sent it with goblins send, and the board took it back out of the goblin's queue with a message the Overlord took back, to type it again, so send it again if its session does not show it: %s", task, why, line), 4000))
+}
+
+// tellLostSends tells the CEO of each line goblins send typed that the board
+// typed again (#3337) and that ended failed or in doubt, as tellLostSend
+// does, and then lets it go, since nothing else reads it.
+func (s *Service) tellLostSends() error {
+	var lost []Action
+	s.Store.mu.Lock()
+	for _, a := range s.Store.db.Actions {
+		if a.Kind == "send" && (a.Status == "failed" || a.Status == "uncertain") {
+			lost = append(lost, a)
+		}
+	}
+	s.Store.mu.Unlock()
+	var told []string
+	var problems []error
+	for _, a := range lost {
+		if err := tellLostSend(s.Store.Home.State, "send-lost/"+a.ID, a.TaskID, a.Text, a.Message); err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		told = append(told, a.ID)
+	}
+	if len(told) == 0 {
+		return errors.Join(problems...)
+	}
+	s.Store.mu.Lock()
+	defer s.Store.mu.Unlock()
+	s.Store.db.Actions = slices.DeleteFunc(s.Store.db.Actions, func(a Action) bool { return slices.Contains(told, a.ID) })
+	return errors.Join(append(problems, s.Store.save())...)
 }
 
 // handToCEO puts a message to task that its goblin could not take on the
