@@ -589,7 +589,8 @@ An optional `goos` restricts the guard to that operating system; other platforms
 It omits a guard's separate run only for a quick package the change itself reaches, which runs whole with the guard among its tests.
 A slow package, or one the change reaches through an import, runs its guard first and its own tests later, so the cheap guard runs before slow packages.
 
-A change reaches the packages that own a changed file, the packages that import one of those directly or transitively from their code or tests, and the packages a contract of the policy names for a changed file.
+A change reaches the packages that own a changed file, the packages whose code imports one whose code may have changed, directly or transitively, the packages whose tests import any of those, and the packages a contract of the policy names for a changed file.
+A change to a package's `_test.go` files alone alters no other package's build, so it reaches no importer, and neither does a package only its tests reach.
 A package owns Go build inputs (`.go`, `.s`, `.c`, `.h` or `.syso`) directly in its directory, the files under its `testdata` folder and the files its embed patterns cover, even deleted files, so a doc the binary embeds selects the package that embeds it and a doc nothing embeds selects none.
 A changed Go build input gone from a directory with no package names a deleted or moved package, which is not tested, but every package that still imports it directly or transitively is.
 One still in the checkout there, such as a file every build on this system excludes, is one the policy does not account for unless `outside` lists it (#2644).

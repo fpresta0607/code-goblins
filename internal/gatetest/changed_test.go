@@ -49,7 +49,7 @@ func TestReadAtTheChangedLevelRunsOnlyTheTestsTheChangeAddedOrEdited(t *testing.
 			required: Affected,
 			vet:      []string{"example.com/m/a"},
 			named:    []string{"go test -json -count=3 -p 2 -timeout 45m -run ^(TestA)$ example.com/m/a"},
-			left:     []string{"the other tests of example.com/m/a (CI runs them before the merge)", "tests of example.com/m/b (CI runs them before the merge)", "go vet of example.com/m/b (imports example.com/m/a)"},
+			left:     []string{"the other tests of example.com/m/a (CI runs them before the merge)"},
 		},
 		{
 			name:     "a comment and a helper alone",
