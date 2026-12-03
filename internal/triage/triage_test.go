@@ -10,8 +10,11 @@ func TestStateShowsTheIssueItsMergedPullRequestsAndItsNeighboursWithClosingKeywo
 	// Arrange
 	c := Case{
 		Repository: "acme/widgets", Number: 7, Title: "The list sorts by id", Body: "It should sort by name.",
-		MergedPullRequests: []PullRequest{{Number: 9, Title: "fix(list): sort by name", MergedAt: "2026-11-30T10:00:00Z", Body: "Fixes #7 by sorting on the name.", Files: []string{"list.go", "list_test.go"}}},
-		SimilarIssues:      []Issue{{Number: 3, Title: "Sort the list by name", State: "OPEN"}},
+		MergedPullRequests: []PullRequest{
+			{Number: 9, Title: "fix(list): sort by name", MergedAt: "2026-11-30T10:00:00Z", Body: "Fixes #7 by sorting on the name.", Files: []string{"list.go", "list_test.go"}},
+			{Number: 10, Title: "test(list): cover the order", MergedAt: "2026-12-01T10:00:00Z", Body: "Closes: acme/widgets#7 with a test.\nResolves https://github.com/acme/widgets/issues/7 as well."},
+		},
+		SimilarIssues: []Issue{{Number: 3, Title: "Sort the list by name", State: "OPEN"}},
 	}
 
 	// Act
@@ -21,14 +24,17 @@ func TestStateShowsTheIssueItsMergedPullRequestsAndItsNeighboursWithClosingKeywo
 	for _, want := range []string{
 		"Issue acme/widgets#7: The list sorts by id\n\nIt should sort by name.\n",
 		"#9, merged 2026-11-30T10:00:00Z: fix(list): sort by name\nFiles: list.go, list_test.go\n[closing reference removed] by sorting on the name.\n",
+		"#10, merged 2026-12-01T10:00:00Z: test(list): cover the order\n[closing reference removed] with a test.\n[closing reference removed] as well.\n",
 		"#3 (open): Sort the list by name\n",
 	} {
 		if !strings.Contains(state, want) {
 			t.Errorf("state = %q, want it to hold %q", state, want)
 		}
 	}
-	if strings.Contains(state, "Fixes #7") {
-		t.Errorf("state = %q, want the closing keyword removed", state)
+	for _, closing := range []string{"Fixes #7", "Closes", "Resolves", "issues/7"} {
+		if strings.Contains(state, closing) {
+			t.Errorf("state = %q, want the closing keyword %q removed", state, closing)
+		}
 	}
 }
 
@@ -69,7 +75,7 @@ func TestStateSaysNoneWhereACaseHasNoPullRequestOrNeighbour(t *testing.T) {
 	}
 }
 
-func TestStateOfReadsACaseFromItsJSONAndRefusesOtherText(t *testing.T) {
+func TestStateOfReadsACaseFromItsJSON(t *testing.T) {
 	// Arrange
 	c := Case{Repository: "acme/widgets", Number: 7, Title: "t", Body: "b"}
 	data, err := json.Marshal(c)
@@ -78,15 +84,38 @@ func TestStateOfReadsACaseFromItsJSONAndRefusesOtherText(t *testing.T) {
 	}
 
 	// Act
-	state, stateErr := StateOf(string(data))
-	_, refusedErr := StateOf("# a brief, not a case")
+	state, err := StateOf(string(data))
 
 	// Assert
-	if stateErr != nil || state != c.State() {
-		t.Errorf("StateOf = %q, %v; want the case's state", state, stateErr)
+	if err != nil || state != c.State() {
+		t.Errorf("StateOf = %q, %v; want the case's state", state, err)
 	}
-	if refusedErr == nil || !strings.Contains(refusedErr.Error(), "not a triage case") {
-		t.Errorf("err = %v, want text that is no case refused", refusedErr)
+}
+
+func TestStateOfRefusesWhatIsNoCase(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		input string
+	}{
+		{name: "a brief", input: "# a brief, not a case"},
+		{name: "null", input: "null"},
+		{name: "an empty object", input: "{}"},
+		{name: "no repository", input: `{"number":7,"title":"t"}`},
+		{name: "no number", input: `{"repository":"acme/widgets","title":"t"}`},
+		{name: "no title", input: `{"repository":"acme/widgets","number":7}`},
+		{name: "a misspelled key", input: `{"repository":"acme/widgets","number":7,"title":"t","mergedPullRequests":[{"number":9}]}`},
+		{name: "a misspelled pull request key", input: `{"repository":"acme/widgets","number":7,"title":"t","merged_pull_requests":[{"number":9,"mergedAt":"2026-11-30T10:00:00Z"}]}`},
+		{name: "a second case after it", input: `{"repository":"acme/widgets","number":7,"title":"t"} {"repository":"acme/widgets","number":8,"title":"u"}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Act
+			state, err := StateOf(test.input)
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), "not a triage case") {
+				t.Errorf("StateOf = %q, %v; want %q refused", state, err, test.input)
+			}
+		})
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 const issueQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){
 number title body state
 closedByPullRequestsReferences(first:10,includeClosedPrs:true){nodes{...pull}}
-timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{...on CrossReferencedEvent{source{...pull}}}}
+timelineItems(last:100,itemTypes:[CROSS_REFERENCED_EVENT]){nodes{...on CrossReferencedEvent{source{...pull}}}}
 }}}
 fragment pull on PullRequest{number title body merged mergedAt repository{nameWithOwner} files(first:25){nodes{path}}}`
 
@@ -48,7 +48,7 @@ func Fetch(ctx context.Context, github *githubapi.Client, repository string, num
 	}
 	var answer struct {
 		Repository struct {
-			Issue *struct {
+			Issue struct {
 				Number int    `json:"number"`
 				Title  string `json:"title"`
 				Body   string `json:"body"`
@@ -68,9 +68,6 @@ func Fetch(ctx context.Context, github *githubapi.Client, repository string, num
 		return Case{}, fmt.Errorf("issue %s#%d could not be read: %w", repository, number, err)
 	}
 	issue := answer.Repository.Issue
-	if issue == nil {
-		return Case{}, fmt.Errorf("issue %s#%d was not found", repository, number)
-	}
 	if issue.State != "OPEN" {
 		return Case{}, fmt.Errorf("issue %s#%d is %s, and triage reads open issues only", repository, number, strings.ToLower(issue.State))
 	}

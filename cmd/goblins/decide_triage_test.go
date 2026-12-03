@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,12 @@ func triageGitHub(t *testing.T, queries *[]string) http.Handler {
 	})
 }
 
+// triageSent is what goblins decide triage sends about acme/widgets#7 as
+// triageGitHub answers it.
+const triageSent = "Issue acme/widgets#7: The list sorts by id\n\nIt should sort by name.\n\n" +
+	"Merged pull requests that mention it:\n\n#9, merged 2026-11-30T10:00:00Z: fix(list): sort by name\nsorts by name\n\n" +
+	"Issues nearest it by its words:\n#3 (open): Sort the list by name\n"
+
 func TestDecideTriageProposesWhatToReadAndChangesNothing(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -60,10 +67,17 @@ func TestDecideTriageProposesWhatToReadAndChangesNothing(t *testing.T) {
 
 			// Act
 			exit, stdout, stderr := runDecideCommand(t, runtime, "triage", "acme/widgets#7")
+			records, err := decide.ReadRecords(filepath.Join(h.State, "decide", "calls.jsonl"))
 
 			// Assert
 			if exit != test.wantExit || stdout != test.wantOutput || stderr != "" || len(*calls) != 1 {
-				t.Errorf("exit %d, stdout %q, stderr %q after %d calls; want %d and %q", exit, stdout, stderr, len(*calls), test.wantExit, test.wantOutput)
+				t.Fatalf("exit %d, stdout %q, stderr %q after %d calls; want %d and %q", exit, stdout, stderr, len(*calls), test.wantExit, test.wantOutput)
+			}
+			if (*calls)[0] != triageSent {
+				t.Errorf("sent %q, want the case %q", (*calls)[0], triageSent)
+			}
+			if err != nil || len(records) != 1 || records[0].Use != "triage" || records[0].Item != "acme/widgets#7" || records[0].Input != decide.InputHash(triage.Question(), triageSent) {
+				t.Errorf("records = %+v, %v; want one triage record of acme/widgets#7 with the hash of what was sent", records, err)
 			}
 			for _, query := range queries {
 				if strings.Contains(query, "mutation") {
@@ -88,6 +102,52 @@ func TestDecideTriageRefusesWhatIsNoIssueReference(t *testing.T) {
 				t.Errorf("exit %d, stderr %q; want the usage", exit, stderr)
 			}
 		})
+	}
+}
+
+func TestDecideScoreTriageSendsEachCaseAsTriageWouldAndHoldsARecordedAnswerToTheTriageFloor(t *testing.T) {
+	// Arrange
+	h := testHome(t)
+	server, asked := decideStub(t, "open", 0.9)
+	t.Setenv("GOBLINS_DECIDE_TEST_KEY", decideTestKey)
+	fixedCase := `{"repository":"acme/widgets","number":7,"title":"The list sorts by id","body":"It should sort by name.","merged_pull_requests":[{"number":9,"title":"fix(list): sort by name","merged_at":"2026-11-30T10:00:00Z","body":"Fixes #7 by sorting on the name.","files":["list.go"]}],"similar_issues":[]}`
+	fixedSent := "Issue acme/widgets#7: The list sorts by id\n\nIt should sort by name.\n\n" +
+		"Merged pull requests that mention it:\n\n#9, merged 2026-11-30T10:00:00Z: fix(list): sort by name\nFiles: list.go\n[closing reference removed] by sorting on the name.\n\n" +
+		"Issues nearest it by its words:\nnone\n"
+	openCase := `{"repository":"acme/widgets","number":8,"title":"The list loses its filter","body":"It forgets the filter on reload."}`
+	openSent := "Issue acme/widgets#8: The list loses its filter\n\nIt forgets the filter on reload.\n\n" +
+		"Merged pull requests that mention it:\nnone\n\n" +
+		"Issues nearest it by its words:\nnone\n"
+	var lines []string
+	for _, item := range []decide.Item{{ID: "fixed", Input: fixedCase, Label: triage.AlreadyFixed}, {ID: "open", Input: openCase, Label: triage.Open}} {
+		line, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, string(line))
+	}
+	set := filepath.Join(h.Root, "triage.jsonl")
+	writeTestFile(t, set, strings.Join(lines, "\n")+"\n")
+	record := filepath.Join(h.Root, "calls.jsonl")
+	recorded := decide.Answer{Outcome: decide.Abstained, Proposed: triage.AlreadyFixed, Certainty: 0.7, Model: "test/model"}
+	if err := decide.Append(record, decide.Record{Use: "triage", Input: decide.InputHash(triage.Question(), fixedSent), Item: "fixed", Asked: "test/model", Answer: recorded}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	exit, stdout, stderr := runDecideCommand(t, testCommandRuntimeForHome(h), "score", "triage", "--set", set, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--budget-usd", "1", "--worst-usd", "0.25", "--base-url", server.URL)
+
+	// Assert
+	if exit != 0 || stderr != "" || len(*asked) != 1 {
+		t.Fatalf("exit %d, stderr %q after %d calls; want only the unrecorded case asked", exit, stderr, len(*asked))
+	}
+	if (*asked)[0] != openSent {
+		t.Errorf("sent %q, want the case as triage sends it %q", (*asked)[0], openSent)
+	}
+	for _, want := range []string{"triage, test/model, 2 items\n", "answered 1 (right 1, 100%), abstained 1, failed 0\n"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout = %q, want %q", stdout, want)
+		}
 	}
 }
 

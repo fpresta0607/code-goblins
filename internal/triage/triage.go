@@ -7,6 +7,7 @@ package triage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -30,10 +31,11 @@ const (
 	maxSimilar    = 5
 )
 
-// closingReference is a closing keyword before an issue reference, which a
-// pull request's body loses before the model reads it: an open issue's
-// merged pull requests never closed it, so the keyword would mislead.
-var closingReference = regexp.MustCompile(`(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b(\s*:)?\s+([\w./-]*#\d+)`)
+// closingReference is a closing keyword before an issue reference, #N,
+// owner/name#N or the issue's address, which a pull request's body loses
+// before the model reads it: an open issue's merged pull requests never
+// closed it, so the keyword would mislead.
+var closingReference = regexp.MustCompile(`(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\b(\s*:)?\s+(https://github\.com/[\w.-]+/[\w.-]+/issues/\d+|[\w./-]*#\d+)`)
 
 // PullRequest is one merged pull request that mentions the issue.
 type PullRequest struct {
@@ -105,11 +107,20 @@ func (c Case) State() string {
 }
 
 // StateOf reads a case from its JSON, as a scoring set holds it, and is its
-// State.
+// State. It refuses a key a case does not hold, and a case without the
+// repository, number and title Fetch always reads.
 func StateOf(input string) (string, error) {
+	decoder := json.NewDecoder(strings.NewReader(input))
+	decoder.DisallowUnknownFields()
 	var c Case
-	if err := json.Unmarshal([]byte(input), &c); err != nil {
+	if err := decoder.Decode(&c); err != nil {
 		return "", fmt.Errorf("not a triage case: %w", err)
+	}
+	if decoder.More() {
+		return "", errors.New("not a triage case: more follows the case")
+	}
+	if c.Repository == "" || c.Number < 1 || c.Title == "" {
+		return "", errors.New("not a triage case: a case names its repository, number and title")
 	}
 	return c.State(), nil
 }
