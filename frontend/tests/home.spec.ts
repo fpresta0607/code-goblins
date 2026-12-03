@@ -1,5 +1,5 @@
 import { expect, openSettings, test, type Page } from "./site";
-import { at, box, field, GOBLIN, NAME, OTHER, open, snapshot } from "./session-board";
+import { at, box, field, GOBLIN, NAME, OTHER, open, PAGE, snapshot } from "./session-board";
 
 // Home (#3053), his focused chat with the CEO and the view the board opens
 // on: the CEO's conversation alone in one 720 px column with today's box,
@@ -16,7 +16,7 @@ const RESTING = { ...GOBLIN, id: "cg-rest", title: "Rest a while; Claude Code", 
 // Ivy's question is an item in his Command Center, so her card reads Waiting
 // on you.
 const IVY_WAITS = { id: "waiting-cg-other-1", identity: "i".repeat(64), task: OTHER.id, title: "Waiting on you: pick the settings layout", state: "open", created_at: at, updated_at: at };
-const board = () => snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, DEX, RESTING], reviews: [IVY_WAITS] });
+const board = (dex: object = DEX) => snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, dex, RESTING], reviews: [IVY_WAITS] });
 
 const AMBER = "rgb(243, 197, 120)";
 const views = (page: Page) => page.getByRole("group", { name: "Workspace view" });
@@ -46,7 +46,7 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await expect(ceo).toHaveText("CEO Working");
   await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-working\b/);
   expect((await ceo.locator(".ceo-state").boundingBox())!.width, "the 3D goblin at 96 px").toBe(96);
-  await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
+  await expect(crew(page).getByRole("button")).toHaveText([/^Zeke/, /^Ivy/, /^Dex/]);
   const [zeke, dex, centre] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), ceo].map(async (part) => (await part.boundingBox())!));
   expect(zeke.x + zeke.width).toBeLessThanOrEqual(centre.x);
   expect(dex.x).toBeGreaterThanOrEqual(centre.x + centre.width);
@@ -333,6 +333,116 @@ test("a goblin waiting on him reads its name in amber on Home, a click opens its
   // Assert
   await expect(page.locator(".task-board")).toBeVisible();
   await expect(page.locator("#panel-title")).toHaveText("CEO");
+});
+
+test("each goblin at work on Home reads Working and how long it has worked by its card's clock, counting by the minute, one waiting on him reads Waiting in amber, and any other reads what its card reads", async ({ page }) => {
+  // Arrange: the board opens half a minute after the goblins started, with
+  // Dex blocked on a question for the CEO.
+  await page.clock.install({ time: new Date(Date.parse(at) + 30_000) });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, board({ ...DEX, phase: "blocked", reason: "Waiting on the CEO: which test runner?" }));
+  const states = crew(page).locator(".home-goblin-state");
+  const zeke = crew(page).getByRole("button", { name: "Open " + NAME, exact: true });
+  const ivy = crew(page).getByRole("button", { name: "Open " + IVY + ", waiting on you", exact: true });
+  await expect(states).toHaveText(["Working", "Waiting", "Waiting on the CEO"]);
+  await expect(ivy.locator(".status-dot")).toHaveCSS("background-color", AMBER);
+  await expect(zeke.locator(".status-dot")).not.toHaveCSS("background-color", AMBER);
+
+  // Act
+  await page.clock.fastForward("13:30");
+
+  // Assert
+  await expect(states).toHaveText(["Working 14m", "Waiting", "Waiting on the CEO"]);
+  await expect(zeke).toHaveAccessibleDescription("Working 14m");
+
+  // Act
+  await page.clock.fastForward("01:00");
+
+  // Assert
+  await expect(states).toHaveText(["Working 15m", "Waiting", "Waiting on the CEO"]);
+});
+
+test("an empty Home chat says what the goblins should take on, a quick start under the box puts its words in the box with the keyboard after them and sends nothing, and a goblin's empty chat keeps No messages yet", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/actions") posts.push(request.postData() ?? ""); });
+  const relay = await open(page, board(), undefined, { ...PAGE, messages: [] });
+  const greeting = conversation(page).getByText("What should the goblins take on?", { exact: true });
+  const starts = home(page).getByRole("group", { name: "Quick starts" });
+  await expect(greeting).toBeVisible();
+  await expect(conversation(page).getByText("No messages yet", { exact: true })).toHaveCount(0);
+  await expect(starts.getByRole("button")).toHaveText(["What waits on me?", "Start a goblin on an issue", "What landed today?"]);
+  const [under, composer] = await Promise.all([starts, box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
+  expect(under.y, "the quick starts under the box").toBeGreaterThanOrEqual(composer.y + composer.height);
+
+  // Act
+  await starts.getByRole("button", { name: "Start a goblin on an issue" }).click();
+
+  // Assert: the words wait in the box for him, and the starts go while it
+  // holds words.
+  await expect(field(page, "CEO")).toHaveValue("Start a goblin on an issue");
+  await expect(field(page, "CEO")).toBeFocused();
+  expect(await field(page, "CEO").evaluate((text: HTMLTextAreaElement) => [text.selectionStart, text.selectionEnd])).toEqual([26, 26]);
+  await expect(starts).toBeHidden();
+  await expect(greeting).toBeVisible();
+  expect(relay.typed).toEqual([]);
+  expect(posts).toEqual([]);
+
+  // Act
+  await field(page, "CEO").fill("");
+
+  // Assert
+  await expect(starts).toBeVisible();
+
+  // Act: a start that reaches the box while it holds his words.
+  await field(page, "CEO").fill("Ship the fix");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("ceo-start-message", { detail: "What waits on me?" })));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+  // Assert
+  expect(await field(page, "CEO").inputValue()).toBe("Ship the fix");
+
+  // Act
+  await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
+
+  // Assert
+  await expect(page.locator("#panel-title")).toHaveText(NAME);
+  const chat = page.locator(".messages-view:not([hidden])");
+  await expect(chat.getByText("No messages yet", { exact: true })).toBeVisible();
+  await expect(chat.getByText("What should the goblins take on?", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Quick starts" })).toHaveCount(0);
+});
+
+test("on a phone an empty Home chat has its quick starts under its line, above the box, they give way while the keyboard is in the box, and a tap on one fills the box", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 390, height: 844 });
+  const relay = await open(page, board(), undefined, { ...PAGE, messages: [] });
+  const greeting = conversation(page).getByText("What should the goblins take on?", { exact: true });
+  const starts = home(page).getByRole("group", { name: "Quick starts" });
+  await expect(greeting).toBeVisible();
+  await expect(starts).toHaveCount(1);
+  const [line, middle, composer] = await Promise.all([greeting, starts, box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
+  expect(middle.y, "the quick starts under the line").toBeGreaterThanOrEqual(line.y + line.height);
+  expect(middle.y + middle.height, "the quick starts above the box").toBeLessThanOrEqual(composer.y);
+  expect(await sidewaysScroll(page)).toBe(false);
+
+  // Act: he puts the keyboard in the box.
+  await field(page, "CEO").focus();
+
+  // Assert: the starts give way to it, and come back once it leaves.
+  await expect(starts).toBeHidden();
+  await expect(greeting).toBeVisible();
+  await field(page, "CEO").blur();
+  await expect(starts).toBeVisible();
+
+  // Act
+  await starts.getByRole("button", { name: "What landed today?" }).click();
+
+  // Assert
+  await expect(field(page, "CEO")).toHaveValue("What landed today?");
+  await expect(starts).toBeHidden();
+  expect(relay.typed).toEqual([]);
 });
 
 test("Escape on Home keeps the CEO's conversation, since Home has no panel to close", async ({ page }) => {

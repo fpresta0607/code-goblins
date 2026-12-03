@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { flushSync } from "react-dom";
 import { message as errorText, reportToCeo, request } from "./api";
 import { conversationPictures } from "./conversation-pictures";
+import { HomeStarts } from "./home-starts";
 import { Icon } from "./Icon";
 import { keptFileAddress } from "./kept-files";
 import { MessageRow } from "./message-row";
@@ -82,8 +83,12 @@ type Composing = Pick<MessagePage, "usage"> & { history: string[]; handedOver: s
 // its stream cannot be kept, or nothing.
 export interface ChatState { isReconnecting: boolean; trouble: string }
 export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "" };
-export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
+  // home says the view is Home's on a desktop or a phone (#3203): its empty
+  // chat says what it is for, with the quick starts under the box, or under
+  // that line on a phone.
+  home?: "desktop" | "phone";
   pages: Map<string, MessagePage>;
   sent: Action[]; pending: Action[];
   subscriptions?: SubscriptionUsage[]; spend?: KeySpend[];
@@ -942,6 +947,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
     if (row >= 0) harnessActions.set(prompt.id, queued.splice(row, 1)[0]);
   }
   const queuedIDs = [...held.waiting, ...queued].map((each) => each.id).join("\0");
+  const isEmpty = phase === "live" && !conversation.length && !queued.length && !held.waiting.length;
   useLayoutEffect(() => {
     const observer = new ResizeObserver(settle);
     for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > [data-queued], :scope > .conversation-ask") ?? []) observer.observe(row);
@@ -1004,7 +1010,8 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
           {onAskSlot && <div ref={onAskSlot} className="conversation-ask" />}
         </div>
       </div>
-      {phase === "live" && !conversation.length && !queued.length && !held.waiting.length && <p className="messages-empty" role="status">No messages yet</p>}
+      {isEmpty && (home ? <div className="messages-empty home-greeting"><p role="status">What should the goblins take on?</p>{home === "phone" && <HomeStarts />}</div>
+        : <p className="messages-empty" role="status">No messages yet</p>)}
       {/* A touch that stops the conversation gliding after a flick is one
           the browser gives no click, and the button shows the moment he
           leaves the end, while it glides, so a touch's lift takes him there
@@ -1023,6 +1030,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
           while it connects ("connecting screens don't need to display the
           dither or usage unavailable"). */}
       {box?.(model, composing.history, effort, phase === "live" && <UsageBar readings={readings} />, sentFromBox, isTurnRunning, composing.handedOver)}
+      {isEmpty && home === "desktop" && <HomeStarts />}
     </div>}
     {viewed !== null && <PictureViewer sources={pictureSources} source={viewed} onSource={setViewed} onClose={() => setViewed(null)} />}
     {pasteShown && <PastedTextWindow name={pasteShown.name} source={pasteShown.source} onClose={() => setPasteShown(null)} />}
