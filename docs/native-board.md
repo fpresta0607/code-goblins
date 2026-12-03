@@ -224,9 +224,13 @@ Terminal on a machine opens a real terminal on that other machine of his: the bo
 Only this PC's own page and his private board list them, or open, view or end one of their terminals (`GET /api/machine-terminals`, `POST /api/machine-terminals/open` and `/close`, and the view `/api/terminal/native?machine=<name>`).
 The board holds no key: that machine's ssh, or Tailscale SSH, admits him, or asks him in the terminal itself.
 Its 44 px bar has the machine's name, a dot lit while the terminal is connected, Over your tailnet, Full screen as a goblin's browser has it, and End, which ends the shell there and closes the tile.
+End pressed while the terminal is still opening waits for the open, so ssh never starts after he ended it.
 Its tile hidden any other way, by the row, a fourth tile, a phone's back arrow or a reload, leaves its terminal running, and opening it again shows the same one.
-A tile of a machine his tailnet no longer lists online is not shown, nor opened, until the machine is listed again.
+A tile of a machine his tailnet no longer lists online is not shown, nor opened, until the machine is listed again, and until Home first reads his machines it is kept but not shown, so a tile opened in that moment does not drop it.
+The terminal takes the keyboard when he opens it again, never as it is shown, so a reload never moves his typing from the chat into the shell.
+ssh asks the machine every 15 seconds whether it is there and ends after 3 asks go unanswered, so a terminal on a machine gone from his tailnet ends by itself.
 A terminal that ended, by his exit or a machine that refused ssh, keeps its last screen and says why in ssh's own words, which ssh logs to a file of its own beside the terminal's record, with Open again in its bar.
+A machine ssh could not reach is told by the cause alone, without its address, since a view's close holds 123 bytes.
 It tells the CEO nothing, since he ends it at will.
 A terminal that could not open, such as on a PC with no ssh command or while his tailnet cannot be read, says why in its tile with Try again.
 On a phone the chat is Home's main view and the row is not shown: + sits in the top row, and its menu opens Tasks, Terminal, Diagnostics, a goblin's browser or a terminal on another machine, one at a time over the chat, whose bar's back arrow returns to the chat.
