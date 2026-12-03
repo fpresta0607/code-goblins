@@ -69,7 +69,8 @@ Documentation: [Codex cloud](https://learn.chatgpt.com/docs/cloud), [cloud envir
   An API key's use is billed separately and gives no cloud tasks.
 - **Sign-in.** ChatGPT sign-in through `codex login`, and an environment created for the repository on the web.
 - **No real run yet.** On 2026-12-03 this PC's Codex sign-in read `Logged in using ChatGPT`, but `codex cloud list` answered 401, "Could not parse your authentication token. Please try signing in again", and `quota-axi --provider codex` read `auth_required`.
-  So whether his plan includes Codex is not confirmed, and no Codex work starts until it is ([Confirming Codex](#confirming-codex)).
+  So whether his plan includes Codex was not confirmed, and no Codex work starts until it is ([Confirming Codex](#confirming-codex)).
+- **Signed in again.** At 23:47Z the same day he signed in again on a run card, and the first two confirmations held: `quota-axi --provider codex` read plan `team`, his ChatGPT Business plan, which includes Codex, with fresh windows, and `codex cloud list --json` answered.
 
 ### GitHub-hosted runner
 
@@ -209,6 +210,9 @@ After his sign-in, `goblins` confirms it from the account itself, and records wh
 
 Until all three hold, `codex-cloud` refuses each start with the step that is missing, and the route preview says so.
 
+Read on 2026-12-03 at 23:47Z, after his sign-in: the first two hold.
+The third waits for the Codex pull request's card, which asks him for an environment per private repository, since Code Goblins goes first and, being public, needs none.
+
 ## Where this meets #3031's machines
 
 The work builds on `internal/fleetlink`, not beside it.
@@ -276,3 +280,4 @@ So each is decided:
    3 hours: `cloud_places.limit_minutes` ships as 180.
 5. **Codex: sign in now so the CEO can confirm the plan?**
    Yes: he signs in again with `codex login` on a run card the CEO publishes, and the Codex place stays shut until the three confirmations hold.
+   He signed in at 23:47Z, and the first two confirmations hold ([Confirming Codex](#confirming-codex)).
