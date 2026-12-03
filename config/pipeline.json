@@ -1,9 +1,10 @@
 {
-  "version": 7,
+  "version": 8,
   "auto_fix": {"review": 0, "test": 0, "lint": 0, "rebase": 1, "ci": 0},
   "classes": {
     "ordinary": {"review_cycles": 2},
     "high-risk": {"review_cycles": 3},
     "mechanical": {"review_cycles": 2}
-  }
+  },
+  "test": "changed"
 }
