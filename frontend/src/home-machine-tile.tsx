@@ -66,7 +66,7 @@ export function HomeMachineTile({ machine, instance, isConnected, isFull, onFull
       <p className="screen-owner"><Icon name="terminal" /><strong>{machine}</strong></p>
       <p className="machine-state"><span className={"screen-dot" + (terminal.phase === "open" && isConnected ? " live" : "")} aria-hidden="true" />Over your tailnet</p>
       <ClickFeedback text={feedback} />
-      {terminal.phase === "ended" && <button type="button" onClick={openAgain}>Open again</button>}
+      {terminal.phase === "ended" && <button type="button" className="tile-tool" aria-label={"Open the terminal on " + machine + " again"} data-tip="Open again" onClick={openAgain}><Icon name="refresh" /></button>}
       {!back && <button type="button" className="tile-tool" aria-label="Full screen" aria-pressed={isFull} data-tip="Full screen" onClick={onFull}><Icon name={isFull ? "restore" : "maximize"} /></button>}
       <button type="button" className="tile-tool" aria-label={"End the terminal on " + machine} data-tip="End" disabled={isEnding} onClick={() => void end()}><Icon name="close" /></button>
     </div>

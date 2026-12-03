@@ -51,11 +51,22 @@ async function hisMachines(page: Page, failures: string[] = []): Promise<Machine
     machines.reports.push((route.request().postDataJSON() as { where: string }).where);
     return route.fulfill({ status: 202, json: { reported: true } });
   });
+  // A view of the laptop's terminal replays its prompt as history, and each
+  // size it asks for is taken and the prompt redrawn at it, as a shell does.
   await page.routeWebSocket((url) => url.searchParams.get("machine") === "laptop", (socket) => {
     machines.views.push(socket);
-    socket.send(JSON.stringify({ type: "history", bytes: 0 }));
+    socket.send(JSON.stringify({ type: "history", bytes: Buffer.byteLength(PROMPT) }));
     socket.send(Buffer.from(PROMPT));
-    socket.onMessage((data) => { if (typeof data !== "string") machines.typed += data.toString("utf8"); });
+    socket.onMessage((data) => {
+      if (typeof data !== "string") {
+        machines.typed += data.toString("utf8");
+        return;
+      }
+      const sent = JSON.parse(data) as { type?: string; cols?: number; rows?: number };
+      if (sent.type !== "resize") return;
+      socket.send(JSON.stringify({ type: "size", cols: sent.cols, rows: sent.rows }));
+      socket.send(Buffer.from("\r\x1b[K" + PROMPT));
+    });
   });
   await page.reload();
   await expect(box(page, "CEO")).toBeVisible();
@@ -81,6 +92,8 @@ test.describe("on a desktop", () => {
 
     // Assert
     await expect(screenText(page)).toContainText(PROMPT.trim());
+    await expect(machine(page).getByText("Connecting to the terminal")).toHaveCount(0);
+    await expect(machine(page).locator(".xterm-screen")).toBeVisible();
     expect((await rect(machine(page))).x).toBeGreaterThan((await rect(box(page, "CEO"))).x);
     const bar = machine(page).locator(".screen-bar");
     await expect(bar).toContainText("laptop");
@@ -142,17 +155,18 @@ test.describe("on a desktop", () => {
     // Assert
     await expect(machine(page)).toContainText(REFUSED);
     await expect(screenText(page)).toContainText(PROMPT.trim());
+    await expect(machine(page).locator(".xterm-screen")).toBeVisible();
     const bar = machine(page).locator(".screen-bar");
     await expect(bar.locator(".screen-dot.live")).toHaveCount(0);
     expect(machines.reports).not.toContain("the terminal on laptop");
 
     // Act
-    await bar.getByRole("button", { name: "Open again", exact: true }).click();
+    await bar.getByRole("button", { name: "Open the terminal on laptop again", exact: true }).click();
 
     // Assert
     await expect.poll(() => machines.views.length).toBe(2);
     await expect(machine(page)).not.toContainText(REFUSED);
-    await expect(bar.getByRole("button", { name: "Open again", exact: true })).toHaveCount(0);
+    await expect(bar.getByRole("button", { name: "Open the terminal on laptop again", exact: true })).toHaveCount(0);
     expect(machines.opened).toEqual(["laptop", "laptop"]);
   });
 
