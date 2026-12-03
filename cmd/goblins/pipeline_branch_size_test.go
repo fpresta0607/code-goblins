@@ -99,8 +99,8 @@ func TestPipelineRunSizeOverrideIsTheCEOsAlone(t *testing.T) {
 			if err != nil || len(runner.started) != 1 {
 				t.Fatalf("the CEO's --size-override: %v, native=%+v; want one gate run", err, runner.started)
 			}
-			if len(lines) != 1 || !strings.HasSuffix(lines[0], `pipeline-size-override: branch=feat/policy lines=4800 limit=2000 reason="a vendored drop that cannot be split" by=ceo`) {
-				t.Fatalf("status log %q; want the CEO's reason recorded", lines)
+			if len(lines) != 2 || !strings.HasSuffix(lines[0], `pipeline-size-override: branch=feat/policy lines=4800 limit=2000 reason="a vendored drop that cannot be split" by=ceo`) || !strings.Contains(lines[1], "pipeline-check-size: branch=feat/policy run="+startedRun+" size=full rule=larger") {
+				t.Fatalf("status log %q; want the CEO's reason recorded, then the run's check size", lines)
 			}
 		})
 	}

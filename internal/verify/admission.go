@@ -100,6 +100,10 @@ type Admission struct {
 	passAfter time.Duration
 	// agingAfter is agingLimit, which a test shortens.
 	agingAfter time.Duration
+	// looked, when set, is called once the run has found no run ahead of it
+	// and memory to spare, before it tries to take its turn, for a test that
+	// holds it between that look at the line and the take.
+	looked func()
 }
 
 // NoLimit is the Limit of a run that waits for memory for as long as the
@@ -783,7 +787,10 @@ func (a Admission) Wait(ctx context.Context) (Turn, error) {
 				if err := ctx.Err(); err != nil {
 					return Turn{Waited: time.Since(start)}, err
 				}
-				turn, takenShort, err := a.take(capacity, floor)
+				if a.looked != nil {
+					a.looked()
+				}
+				turn, takenShort, err := a.take(line, place, capacity, floor)
 				// A take that found the line's lock busy took no slot and
 				// wrote no card, so the run keeps its place and tries again,
 				// within its limit.
@@ -930,7 +937,8 @@ func testStepAskedBefore(line, arrival string) (bool, error) {
 
 // inFront counts the runs whose places come before place and still wait,
 // leaving out each one passed says this run goes past, when it is given. A
-// run whose process is gone is taken out of the line.
+// run whose process is gone is taken out of the line. A record a joining run
+// is still writing beside its place (fsx.Stage) is no place.
 func inFront(line, place string, passed func(name string) (bool, error)) (int, error) {
 	entries, err := os.ReadDir(line)
 	if err != nil {
@@ -939,7 +947,7 @@ func inFront(line, place string, passed func(name string) (bool, error)) (int, e
 	ahead := 0
 	for _, entry := range entries {
 		name := entry.Name()
-		if strings.HasSuffix(name, ".run") || name >= place {
+		if strings.HasSuffix(name, ".run") || strings.HasPrefix(name, ".") || name >= place {
 			continue
 		}
 		waiter, err := lock.ReadNamedStrict(line, name)
@@ -1128,11 +1136,13 @@ func (a Admission) sayInsideContext(ctx context.Context, name, token, now string
 // turn with no release when no slot is free. The floor of the run at the head
 // of a line of capacity whose flat floor is floor is read again under the
 // line's lock, as a light run reads its own, so a light run admitted since the
-// head last read memory leaves it short, said in short, and takes no slot. A
-// live or uncertain holder keeps the slot regardless of its elapsed budget.
-// Once release has run, say writes nothing, so a progress note can never land
-// beside a slot the run has given back.
-func (a Admission) take(capacity int, floor uint64) (turn Turn, short string, failure error) {
+// head last read memory leaves it short, said in short, and takes no slot. So
+// is the line from place in it, so a run that joined ahead of the head since
+// it last looked takes the turn first. A live or uncertain holder keeps the
+// slot regardless of its elapsed budget. Once release has run, say writes
+// nothing, so a progress note can never land beside a slot the run has given
+// back.
+func (a Admission) take(line, place string, capacity int, floor uint64) (turn Turn, short string, failure error) {
 	unlock, err := custodyMutation(a.Dir)
 	if err != nil {
 		return Turn{}, "", err
@@ -1143,6 +1153,13 @@ func (a Admission) take(capacity int, floor uint64) (turn Turn, short string, fa
 	}
 	if short, err := a.headShort(capacity, floor); err != nil || short != "" {
 		return Turn{}, short, err
+	}
+	passed, err := a.passing(line, capacity, floor)
+	if err != nil {
+		return Turn{}, "", err
+	}
+	if ahead, err := inFront(line, place, passed); err != nil || ahead > 0 {
+		return Turn{}, "", err
 	}
 	entries, err := os.ReadDir(a.Dir)
 	if err != nil {
@@ -1388,7 +1405,8 @@ func priorityName(priority string) string {
 
 // Line reads who holds the turns kept in dir, the light runs beside the
 // slots and then slot by slot, and who waits, in the order they take their
-// turns. A run whose process is gone is left out.
+// turns. A run whose process is gone is left out, as is a record a joining
+// run is still writing beside its place.
 func Line(dir string) (holding, waiting []Standing, err error) {
 	// read lists the runs on record in dir, in the order of their files'
 	// names, which for the line is the order of its places.
@@ -1427,7 +1445,7 @@ func Line(dir string) (holding, waiting []Standing, err error) {
 	if holding, err = read(dir, func(name string) bool { return strings.HasPrefix(name, "slot-") || lightName.MatchString(name) }); err != nil {
 		return nil, nil, err
 	}
-	if waiting, err = read(filepath.Join(dir, "line"), func(string) bool { return true }); err != nil {
+	if waiting, err = read(filepath.Join(dir, "line"), func(name string) bool { return !strings.HasPrefix(name, ".") }); err != nil {
 		return nil, nil, err
 	}
 	for place := 1; place < len(waiting); place++ {

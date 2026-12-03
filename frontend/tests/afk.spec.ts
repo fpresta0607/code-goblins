@@ -121,7 +121,7 @@ async function openCeoPanel(page: Page) {
 test("the CEO's bar carries the one AFK toggle: off at rest, on asks first, and nothing turns on until he says so", async ({ page }) => {
   const supervisor = await open(page, snapshot());
   await expect(bar(page).getByRole("switch")).toHaveCount(1);
-  await expect(bar(page).locator(".ceo-rest").getByRole("button")).toHaveCount(2);
+  await expect(bar(page).locator(".ceo-rest").getByRole("button")).toHaveCount(1);
   await openCeoPanel(page);
   await expect(header(page).getByRole("switch")).toHaveCount(0);
   await expect(toggle(page)).toHaveText("AFK");

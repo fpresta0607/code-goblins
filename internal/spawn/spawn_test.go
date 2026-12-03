@@ -467,9 +467,9 @@ func TestAGoblinIsToldToPutAHeavyRunBehindTheLine(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 
 	for name, instruction := range map[string]string{
-		"a new goblin":         spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
-		"a scout":              spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
-		"a helper":             spawnInstruction(brief, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
+		"a new goblin":         spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
+		"a scout":              spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
+		"a helper":             spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
 		"a goblin taking over": handoffInstruction(filepath.Join(t.TempDir(), "handoff.md"), brief, state.TaskMeta{ID: "task-7", Kind: "ship"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -506,9 +506,9 @@ func TestAGoblinIsToldWhatItStartsIsItsOwnToEnd(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 
 	for name, instruction := range map[string]string{
-		"a new goblin":         spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
-		"a scout":              spawnInstruction(brief, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
-		"a helper":             spawnInstruction(brief, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
+		"a new goblin":         spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "ship"}, nil, ""),
+		"a scout":              spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7", Kind: "scout"}, nil, ""),
+		"a helper":             spawnInstruction(brief, nil, state.TaskMeta{ID: "task-7-h1", Kind: "ship", Parent: "task-7"}, nil, ""),
 		"a goblin taking over": handoffInstruction(filepath.Join(t.TempDir(), "handoff.md"), brief, state.TaskMeta{ID: "task-7", Kind: "ship"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -545,7 +545,7 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 			meta := state.TaskMeta{ID: "task-7", Mode: test.mode, TaskTmp: t.TempDir(), DeliveryHash: "frozen"}
 
 			// Act
-			instruction := deliveryInstruction(meta)
+			instruction := deliveryInstruction(meta, nil)
 
 			// Assert
 			if !strings.Contains(instruction, "report it to the CEO") {
@@ -559,7 +559,7 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 }
 
 // Only a no-mistakes goblin of a project whose CI runs every test is kept to
-// named tests: a direct-PR goblin runs goblins verify before each push, and a
+// named tests: a direct-PR worker runs the tests its change touches, and a
 // local-only one has no CI to leave its suites to (#3066).
 func TestNamedTestsInstructionKeepsOnlyANoMistakesGoblinOfACIProjectToNamedTests(t *testing.T) {
 	for _, test := range []struct {
@@ -1193,7 +1193,7 @@ func TestSpawnInstructionTellsALocalOnlyTaskToReportDoneWithItsReport(t *testing
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Act
-			instruction := spawnInstruction(`C:\home\data\task-7\brief.md`, test.meta, nil, "")
+			instruction := spawnInstruction(`C:\home\data\task-7\brief.md`, nil, test.meta, nil, "")
 
 			// Assert
 			for _, want := range test.wanted {

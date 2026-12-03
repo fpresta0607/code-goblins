@@ -21,6 +21,7 @@ import { pullRequestBadge, safePullRequest } from "./workflow";
 import { hasChildren, running } from "./fleet-tree";
 import { WhatsWorking } from "./WhatsWorking";
 import { linkedText } from "./messageText";
+import { LoadingLine } from "./loading-line";
 
 // A file's diff, with the syntax colouring it draws, arrives the first time
 // one is opened.
@@ -42,7 +43,7 @@ function FileReview({ task, path, revision, reviews, connected }: {
     parseDiff,
   );
   if (diff.error) return <RetryRead retry={diff.reload} />;
-  const loading = <p className="loading" role="status">Loading code preview…</p>;
+  const loading = <LoadingLine text="Loading code preview" isCentered />;
   if (!diff.data) return loading;
   return <Suspense fallback={loading}><DiffView diff={diff.data} reviews={reviews} connected={connected} /></Suspense>;
 }
@@ -63,7 +64,7 @@ function Changes({ task, revision = "", reviews, connected }: {
       <button className="icon-button raised" aria-label="Refresh changes" onClick={() => { files.reload(); setVersion((prior) => prior + 1); }}><Icon name="refresh" /></button>
     </div>
     {files.error ? <RetryRead retry={files.reload} /> :
-      !files.data ? <p className="loading" role="status">Reading the change set…</p> :
+      !files.data ? <LoadingLine text="Reading the change set" isCentered /> :
         !files.data.length ? <p className="muted padded">No previewable changes in this change set.</p> :
           <div className="file-reviews">{files.data.map((file) => <Disclosure
             key={revision + ":" + file.path} title={<><span className="file-name">{file.path}</span><span className={"file-status status-" + file.status}>{file.status}</span></>}
@@ -96,9 +97,7 @@ function History({
     return <RetryRead retry={history.reload} />;
   if (!history.data)
     return (
-      <p className="loading" role="status">
-        Reading commit history…
-      </p>
+      <LoadingLine text="Reading commit history" isCentered />
     );
   return (
     <div className="history-layout">
@@ -151,7 +150,7 @@ function Activity({ task, snapshot, now }: { task?: Task; snapshot: Snapshot; no
     {activity.error ? <RetryRead retry={activity.reload} /> :
       activity.data?.length ? <ol className="activity-list">
         {activity.data.slice().reverse().map((line, i) => <li key={i}>{linkedText(line)}</li>)}
-      </ol> : task?.generation && !activity.data ? <p className="loading" role="status">Loading activity…</p> : <p className="muted">No activity yet.</p>}
+      </ol> : task?.generation && !activity.data ? <LoadingLine text="Loading activity" isCentered /> : <p className="muted">No activity yet.</p>}
     {read.error && <RetryRead retry={read.reload} />}
     {actions.length > 0 && <section className="action-history">
       <h3>Action delivery</h3>

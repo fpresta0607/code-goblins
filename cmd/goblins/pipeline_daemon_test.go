@@ -87,6 +87,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 		wantSleeps   int
 		wantErr      string
 		wantSaid     string
+		wantRecord   string
 	}{
 		{
 			name:         "a missed health reply waits its turn and starts",
@@ -148,6 +149,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			branchRun:    pendingRun,
 			wantLaunches: 1,
 			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. Run " + pendingBranchID + " already holds feat/policy, so repeating this command in a few minutes reattaches to it and starts no second run",
+			wantRecord:   "pipeline-check-size: branch=feat/policy run=" + pendingBranchID + " size=full rule=unsized why=",
 		},
 		{
 			name:         "a lost start reply with no run on the branch yet says the start may still land",
@@ -156,7 +158,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			liveRuns:     2,
 			outcomes:     []execx.Result{{ExitCode: 1, Stdout: []byte(startFreshLost)}},
 			wantLaunches: 1,
-			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. No run is on feat/policy yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read no-mistakes axi status until a run is on feat/policy and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there",
+			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. No run is on feat/policy yet, but the lost start may still wait in the daemon and create one later, and a second start would then replace the first, so do not repeat this command now: read goblins pipeline status task until a run is on feat/policy and then repeat it to reattach, and start again only once the daemon answers its health reply and still no run is there",
 		},
 		{
 			name:         "a lost start reply over an unreadable run claims no run either way",
@@ -166,7 +168,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			outcomes:     []execx.Result{{ExitCode: 1, Stdout: []byte(startFreshLost)}},
 			branchRun:    strings.Replace(pendingRun, "0123456789abcdef0123456789abcdef01234567", "not-a-commit", 1),
 			wantLaunches: 1,
-			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. The run on feat/policy could not be read (gate identity could not be verified), so check it with no-mistakes axi status before you act again",
+			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. The run on feat/policy could not be read (gate identity could not be verified), so check it with goblins pipeline status task before you act again",
 		},
 		{
 			name:         "a health miss after the run was created is not repeated",
@@ -177,6 +179,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			branchRun:    pendingRun,
 			wantLaunches: 1,
 			wantErr:      "Run " + pendingBranchID + " already holds feat/policy, so repeating this command in a few minutes reattaches to it and starts no second run",
+			wantRecord:   "pipeline-check-size: branch=feat/policy run=" + pendingBranchID + " size=full rule=unsized why=",
 		},
 		{
 			name:         "a successful run that quotes the health miss in its document is not repeated",
@@ -241,7 +244,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			outcomes:     []execx.Result{{ExitCode: 1, Stdout: []byte(gateContextLost)}},
 			branchRun:    pendingRun,
 			wantLaunches: 1,
-			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. Your answer may have reached run " + pendingBranchID + ", so read it with no-mistakes axi status --run " + pendingBranchID + " before you answer again",
+			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. Your answer may have reached run " + pendingBranchID + ", so read it with goblins pipeline status task --run " + pendingBranchID + " before you answer again",
 		},
 		{
 			name:         "a respond whose reply was lost on a finished run says the branch holds none",
@@ -251,7 +254,7 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			outcomes:     []execx.Result{{ExitCode: 1, Stdout: []byte(gateContextLost)}},
 			branchRun:    finishedRun,
 			wantLaunches: 1,
-			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. feat/policy holds no live run now, so read it with no-mistakes axi status before you act again",
+			wantErr:      "busy, not stopped: whatever native's hint above says, never start or restart it. feat/policy holds no live run now, so read it with goblins pipeline status task before you act again",
 		},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -299,6 +302,16 @@ func TestPipelineReadsABusyDaemonsMissedReplyByItsProcess(t *testing.T) {
 			}
 			if scenario.wantSleeps > 0 && strings.Count(out.String(), "no-mistakes daemon start") > 1 {
 				t.Fatalf("each waited turn repeated native's hint to start a live daemon:\n%s", out.String())
+			}
+			if scenario.command == "run" && scenario.wantErr != "" {
+				lines, err := state.TailStatus(h.State, "task", 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				records := slices.DeleteFunc(lines, func(line string) bool { return !strings.Contains(line, "pipeline-check-size") })
+				if scenario.wantRecord == "" && len(records) != 0 || scenario.wantRecord != "" && (len(records) != 1 || !strings.Contains(records[0], scenario.wantRecord)) {
+					t.Fatalf("size records %q, want %q alone, or none when it is empty", records, scenario.wantRecord)
+				}
 			}
 		})
 	}
