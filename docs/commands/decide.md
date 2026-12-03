@@ -10,7 +10,7 @@ Ask a small model one closed-set question and get back one of the question's own
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
 An answer below the floor, 0.6 unless the settings name another, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, no answer within 10 seconds, an unreachable server, a reply too long, or a reply outside the question's answers.
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
-While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch.md#model-routing) says.
+While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch-routing.md#model-routing) says.
 
 `triage` reads one open issue from GitHub, with the merged pull requests of its repository that mention it and the open issues GitHub's search finds by the words of its title, and asks whether it is `already_fixed`, a `duplicate` or still `open`.
 A closing keyword in a pull request's body is removed before the model reads it, since an open issue's merged pull requests never closed it.

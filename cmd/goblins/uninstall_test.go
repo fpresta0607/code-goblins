@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fpresta0607/code-goblins/internal/home"
 )
 
 // On a machine of its own, an install followed by goblins uninstall --yes
@@ -91,7 +93,7 @@ func TestUninstallChangesNothingUnlessThePersonSaysYes(t *testing.T) {
 	if code != 1 || !strings.Contains(stdout.String(), "Type yes") || !strings.Contains(stdout.String(), "Nothing was changed.") {
 		t.Errorf("exited %d and said:\n%s%s\nwant it to ask, then change nothing", code, stdout.String(), stderr.String())
 	}
-	if _, err := os.Stat(filepath.Join(root, "bin", "goblins.exe")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "bin", home.Program)); err != nil {
 		t.Errorf("the home lost its program although the person said no: %v", err)
 	}
 }
@@ -123,7 +125,7 @@ func TestUninstallRefusesToRunInACodeGoblinsTerminal(t *testing.T) {
 			if said := stdout.String() + stderr.String(); code != tc.wantCode || !strings.Contains(said, tc.wantSaid) {
 				t.Errorf("exited %d and said:\n%s\nwant %d and %q", code, said, tc.wantCode, tc.wantSaid)
 			}
-			if _, err := os.Stat(filepath.Join(root, "bin", "goblins.exe")); err != nil {
+			if _, err := os.Stat(filepath.Join(root, "bin", home.Program)); err != nil {
 				t.Errorf("the home lost its program: %v", err)
 			}
 		})

@@ -76,9 +76,9 @@ test("a History row reads a Markdown link by its label, a link to its address", 
 test("phone links in prose, link values and History open the private Scrawl route", async ({ page, context }) => {
   const origin = "https://pc.example.ts.net:4311";
   const review = "http://127.0.0.1:4387/session/private-review?mode=notes#answer";
-  const privateLink = "/api/remote/scrawl-link?url=" + encodeURIComponent(review);
+  const privateLink = "/api/scrawl-link?url=" + encodeURIComponent(review);
   await servePages(context, origin);
-  await context.route(origin + "/api/remote/scrawl-link?**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Private Scrawl</title>" }));
+  await context.route(origin + "/api/scrawl-link?**", (route) => route.fulfill({ contentType: "text/html", body: "<title>Private Scrawl</title>" }));
   await page.goto(origin + "/tests/fixtures/command-center-links.html");
   await openItem(page, "Review the private Scrawl page");
   const card = page.getByRole("dialog").locator(".question-card");

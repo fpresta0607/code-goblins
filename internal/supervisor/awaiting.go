@@ -3,6 +3,7 @@ package supervisor
 import (
 	"cmp"
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -89,8 +90,11 @@ const (
 	// watched for a late report.
 	deliveryForget = 24 * time.Hour
 	// quietStep is how far the last look that showed a turn must move before
-	// it is saved again, so a long turn does not write the state every cycle.
+	// it is saved again, so a long turn does not write the state every look.
 	quietStep = 30 * time.Second
+	// settleEvery is how often the deliveries that await their reader are
+	// settled.
+	settleEvery = time.Second
 )
 
 // terminalLook is what the supervisor sees of the terminal a delivery waits
@@ -144,6 +148,34 @@ func (a Awaiting) recipient() string {
 		return "the goblin"
 	}
 	return "the CEO"
+}
+
+// keepSettlingDeliveries settles the deliveries that await their reader every
+// interval until ctx ends, away from the cycle, and tells every board at once
+// when that changed one. On 2 Dec 2026 a slow supervisor's cycle held the
+// settle while the CEO took the Overlord's messages, so Modern Chat showed
+// them Queued, Send now included, long after the CEO had answered them
+// (#3212). Each look first submits again what a stopped turn handed back, so
+// words on an idle prompt line are never judged unarrived for want of their
+// submit. What the last look met is reported with the next recovery cycle.
+func (s *Service) keepSettlingDeliveries(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		before := s.Store.revision()
+		err := errors.Join(s.submitHandedBack(ctx), s.Store.settleDeliveries(time.Now().UTC(), s.lookAtTerminal))
+		s.mu.Lock()
+		s.settleErr = err
+		s.mu.Unlock()
+		if s.Store.revision() != before {
+			s.notify()
+		}
+	}
 }
 
 // settleDeliveries settles each delivery that awaits its reader: delivered

@@ -39,7 +39,7 @@ test("a goblin's Scrawl card names the goblin, says its title once and shows the
   await expect(page.frameLocator(".page-preview iframe").getByRole("heading", { name: "Your AFK report with one Merged group" })).toBeVisible();
   expect(asked).toContain("/api/reviews/cg-afk-report-one-merged/preview");
   await expect(card.getByRole("link", { name: /^Open review/ })).toHaveCount(1);
-  await expect(card.getByRole("link", { name: /^Open review/ })).toHaveAttribute("href", "http://127.0.0.1:4387/session/afk-report");
+  await expect(card.getByRole("link", { name: /^Open review/ })).toHaveAttribute("href", "/api/scrawl-link?url=" + encodeURIComponent("http://127.0.0.1:4387/session/afk-report"));
   await expect(card.getByText(/Scrawl page|Waiting for your answer|conversation box|closes this card/)).toHaveCount(0);
   await expect(card.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("dialog").locator(".card-stage").screenshot({ path: testInfo.outputPath("tad-card.png") });

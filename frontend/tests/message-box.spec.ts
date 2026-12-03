@@ -277,9 +277,12 @@ for (const style of ["classic", "modern"]) {
       const first = bernie(["i can message?"]);
       if (!hasHistory) first.tasks[0].generation = "";
       const { box, posted, publish } = await openBernie(page, first);
+      // Classic draws a paused goblin's still terminal in its conversation's
+      // place (#3235), so its box lists what reached it, as with no history.
+      const isConversationShown = hasHistory && style === "modern";
       const kept = box.getByRole("listitem").filter({ hasText: "i can message?" });
-      const typed = hasHistory ? page.locator(".message-prompt").filter({ hasText: "merge 512 first" }) : box.getByRole("listitem").filter({ hasText: "merge 512 first" });
-      await expect(box.getByRole("listitem")).toHaveCount(hasHistory ? 1 : 2);
+      const typed = isConversationShown ? page.locator(".message-prompt").filter({ hasText: "merge 512 first" }) : box.getByRole("listitem").filter({ hasText: "merge 512 first" });
+      await expect(box.getByRole("listitem")).toHaveCount(isConversationShown ? 1 : 2);
       await expect(kept).toContainText("Kept for resume");
       await expect(typed).toContainText("merge 512 first");
       await expect(typed.getByRole("button", { name: /Delete|Send now|Edit/ })).toHaveCount(0);
@@ -294,8 +297,8 @@ for (const style of ["classic", "modern"]) {
       // Assert
       expect(posted).toEqual([{ token: "message-box-proof", body: { id: expect.any(String), kind: "message_withdraw", task_id: "bernie", generation: "", text: "i can message?" } }]);
       await expect(kept).toHaveCount(0);
-      await expect(box.getByRole("listitem")).toHaveCount(hasHistory ? 0 : 1);
-      await expect(page.locator(".context-pane").getByText("merge 512 first", { exact: true })).toHaveCount(1);
+      await expect(box.getByRole("listitem")).toHaveCount(isConversationShown ? 0 : 1);
+      await expect(page.locator(".context-pane").getByText("merge 512 first", { exact: true }).filter({ visible: true })).toHaveCount(1);
     });
   }
 }

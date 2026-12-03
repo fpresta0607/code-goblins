@@ -47,8 +47,8 @@ type Dispatch struct {
 	// PoolTags reads what each of the kernel's pool tags holds, for the
 	// record of the pools (kernel_pools.go); nil keeps no record.
 	PoolTags func() ([]PoolTag, error)
-	// Disk reads the free space of the home's drive and the disk floor; nil
-	// reads the machine's.
+	// Disk reads the free space of the less free of the home's drive and its
+	// Dev Drive, and the disk floor; nil reads the machine's.
 	Disk func() (Disk, error)
 	// CommitHolders names the apps holding the most commit.
 	CommitHolders func() ([]CommitHolder, error)
@@ -71,9 +71,9 @@ type Dispatch struct {
 	// nothing waits on it.
 	HeavyLine func(Memory) (LineRoom, error)
 	// LineStall says how the machine's heavy line stands still at the given
-	// reading of memory, a turn free, runs waiting and memory enough for the
-	// one at its head, as MachineLineStall says it, or "" when it does not;
-	// nil reads none.
+	// reading of memory, a turn free with runs waiting and memory enough for
+	// the one at its head, or its lock held long, as MachineLineStall says it,
+	// or "" when it does not; nil reads none.
 	LineStall func(Memory) (string, error)
 	// LongTurnWaits reads the goblins' own turns that have waited in the
 	// machine's heavy line longTurnWait or longer at the given moment, as
