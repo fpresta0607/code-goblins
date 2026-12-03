@@ -14,6 +14,7 @@ import (
 
 const (
 	machineFile      = "machine.json"
+	ceoPath          = "ceo.json"
 	projectsFolder   = "projects"
 	goblinsFolder    = "goblins"
 	snapshotFileSize = 64 << 20
@@ -50,6 +51,11 @@ func (s *Snapshots) load() {
 			kept.Checking = false
 			s.goblins[task] = kept
 		}
+	}
+	var ceo ceoFile
+	if s.read(ceoPath, &ceo) {
+		ceo.Checking = false
+		s.ceo = &ceo
 	}
 }
 

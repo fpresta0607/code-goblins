@@ -11,7 +11,7 @@ This roadmap deliberately borrows patterns, not product dependencies. Code Gobli
 **Implementation:**
 
 1. Read PR state, draft state, mergeability, review decision, exact `headRefOid`, and `statusCheckRollup` through GitHub's GraphQL API, as `verifyPRReady` in `cmd/goblins/pr_proof.go` does, then normalize `CheckRun` and legacy `StatusContext` entries by `__typename`.
-2. Accept completed `CheckRun` conclusions `SUCCESS`, `NEUTRAL`, and `SKIPPED`, plus legacy `StatusContext` state `SUCCESS`; fail closed on absent, pending, failing, error, or unknown check shapes and states.
+2. Accept completed `CheckRun` conclusions `SUCCESS`, `NEUTRAL`, and `SKIPPED`, plus legacy `StatusContext` state `SUCCESS`; fail closed on absent, pending, failing, error, or unknown check shapes and states, and on a workflow run of the head that concluded otherwise than successfully though none of the jobs it created failed, which did not create the rest.
 3. Preserve the verified head SHA as the delivery proof.
 4. Merge with `gh pr merge --match-head-commit <sha>` so a push between proof and merge invalidates the operation.
 5. Record the proof in task metadata: head SHA, check count, timestamp, and merge result.

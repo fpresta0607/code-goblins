@@ -520,6 +520,15 @@ func (s Screens) showsComposerOrTurn(rows []string) bool {
 // as an update waiting for a restart.
 const footerRows = 3
 
+// IsTorn reports whether screen is a read taken as the harness redrew it,
+// joining two frames: no composer that can be read, no dialog and nothing
+// open, such as two rules with no prompt line between them (#2635).
+func (s Screens) IsTorn(screen []string) bool {
+	_, isRead := s.Draft(screen)
+	_, isDialog := s.Dialog(screen)
+	return !isRead && !isDialog && !s.IsOpen(screen)
+}
+
 // IsOpen reports whether screen shows something of the harness's own drawn
 // in its input line's place, a picker, a panel, a dialog or a question,
 // while no turn runs: what asks, or a screen whose last rows show no row of

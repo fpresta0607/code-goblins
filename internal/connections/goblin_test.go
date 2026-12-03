@@ -223,6 +223,130 @@ func TestGoblinTakesTheLatestFailedAndPendingServers(t *testing.T) {
 	}
 }
 
+// A line that carries no list of failed, starting or signing-in servers keeps
+// the lists before it, as Claude Code reads its own record, and a line that
+// carries an empty list clears its own.
+func TestGoblinKeepsTheServerListsALineDoesNotCarry(t *testing.T) {
+	// Arrange
+	f := newGoblinFixture(t)
+	f.write(t, deltaLine(t, nil, nil, []map[string]string{{"name": "globex-db", "error": "timed out"}}, []string{"globex-mail"})+
+		attachmentLine(t, map[string]any{"addedNames": []string{"mcp__acme-docs__search"}, "needsAuthMcpServers": []string{"globex-auth"}})+
+		attachmentLine(t, map[string]any{"addedNames": []string{"mcp__acme-docs__fetch"}}))
+	cleared := attachmentLine(t, map[string]any{"failedMcpServers": []any{}, "pendingMcpServers": []string{}, "needsAuthMcpServers": []string{}})
+
+	// Act
+	kept, offset := f.read(t, 0, Goblin{})
+	f.append(t, cleared)
+	after, _ := f.read(t, offset, kept)
+
+	// Assert
+	for _, id := range []string{"failed:globex-db", "pending:globex-mail", "sign_in:globex-auth"} {
+		if !slices.Contains(ids(kept.Items), id) {
+			t.Errorf("after lines that carry no lists = %v, want %s kept", ids(kept.Items), id)
+		}
+		if slices.Contains(ids(after.Items), id) {
+			t.Errorf("after a line with empty lists = %v, want %s cleared", ids(after.Items), id)
+		}
+	}
+	if got := find(t, after.Items, "loaded:acme-docs"); !slices.Equal(got.Tools, []string{"fetch", "search"}) {
+		t.Errorf("acme-docs tools = %v, want both it gained", got.Tools)
+	}
+}
+
+// A server that failed reads as loaded once a line adds its tools, though that
+// line carries no list of failed servers to say it no longer failed.
+func TestGoblinServerThatFailedReadsLoadedOnceALineAddsItsTools(t *testing.T) {
+	// Arrange
+	f := newGoblinFixture(t)
+	f.write(t, deltaLine(t, nil, nil, []map[string]string{{"name": "globex-db", "error": "timed out"}}, nil))
+	failed, offset := f.read(t, 0, Goblin{})
+	f.append(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__globex-db__query"}}))
+
+	// Act
+	loaded, _ := f.read(t, offset, failed)
+
+	// Assert
+	if !slices.Contains(ids(failed.Items), "failed:globex-db") {
+		t.Fatalf("premise: %v, want globex-db failed", ids(failed.Items))
+	}
+	if slices.Contains(ids(loaded.Items), "failed:globex-db") || !slices.Contains(ids(loaded.Items), "loaded:globex-db") {
+		t.Errorf("once a line adds its tools = %v, want globex-db loaded and not failed", ids(loaded.Items))
+	}
+}
+
+// A server its record names by its config's name in a list, and by its tool
+// name in its tools, as a claude.ai connector, is one row: its tools say what
+// it is now.
+func TestGoblinServerNamedInAListAndByItsToolsIsOneRow(t *testing.T) {
+	cases := []struct{ name, list, tool, want string }{
+		{"waiting for a sign-in", "needsAuthMcpServers", "authenticate", "sign_in:claude_ai_Gmail"},
+		{"starting", "pendingMcpServers", "send_email", "loaded:claude_ai_Gmail"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newGoblinFixture(t)
+			f.write(t, attachmentLine(t, map[string]any{test.list: []string{"claude.ai Gmail"}})+
+				attachmentLine(t, map[string]any{"addedNames": []string{"mcp__claude_ai_Gmail__" + test.tool}}))
+
+			// Act
+			goblin, _ := f.read(t, 0, Goblin{})
+
+			// Assert
+			var read []string
+			for _, item := range goblin.Items {
+				if item.Source == sessionSource {
+					read = append(read, item.ID)
+				}
+			}
+			if !slices.Equal(read, []string{test.want}) {
+				t.Errorf("its session's rows = %v, want only %s", read, test.want)
+			}
+		})
+	}
+}
+
+// A server that waits for a sign-in reads so, whether its record names it as
+// one or gives it only the stand-in tools Claude Code gives such a server, a
+// read from its offset carries that forward, and it reads as loaded once its
+// own tools replace the stand-ins.
+func TestGoblinReadsAServerThatWaitsForASignIn(t *testing.T) {
+	cases := []struct {
+		name string
+		line map[string]any
+	}{
+		{"named as waiting", map[string]any{"needsAuthMcpServers": []string{"globex-db"}}},
+		{"given only stand-in tools", map[string]any{"addedNames": []string{"mcp__globex-db__authenticate", "mcp__globex-db__complete_authentication"}}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			f := newGoblinFixture(t)
+			f.write(t, attachmentLine(t, test.line))
+			signedIn := attachmentLine(t, map[string]any{"addedNames": []string{"mcp__globex-db__query"}, "removedNames": []string{"mcp__globex-db__authenticate", "mcp__globex-db__complete_authentication"}, "needsAuthMcpServers": []string{}})
+
+			// Act
+			waiting, offset := f.read(t, 0, Goblin{})
+			f.append(t, attachmentLine(t, map[string]any{"addedNames": []string{"mcp__acme-docs__search"}}))
+			carried, next := f.read(t, offset, waiting)
+			f.append(t, signedIn)
+			loaded, _ := f.read(t, next, carried)
+
+			// Assert
+			for when, goblin := range map[string]Goblin{"first read": waiting, "read from its offset": carried} {
+				item := find(t, goblin.Items, "sign_in:globex-db")
+				if item.Group != GroupNeedsSignIn || item.Status != StatusUnauthorized || slices.Contains(ids(goblin.Items), "loaded:globex-db") {
+					t.Errorf("%s: globex-db = %q %q among %v, want it waiting for a sign-in and not loaded", when, item.Group, item.Status, ids(goblin.Items))
+				}
+			}
+			got := find(t, loaded.Items, "loaded:globex-db")
+			if got.Status != StatusVerified || !slices.Equal(got.Tools, []string{"query"}) || slices.Contains(ids(loaded.Items), "sign_in:globex-db") {
+				t.Errorf("signed in globex-db = %q %v among %v, want it loaded with its own tool", got.Status, got.Tools, ids(loaded.Items))
+			}
+		})
+	}
+}
+
 // A goblin of a harness that does not record its servers says so, and reads
 // no session record whatever it is given.
 func TestGoblinOfAnotherHarnessSaysItsSessionDoesNotRecordServers(t *testing.T) {

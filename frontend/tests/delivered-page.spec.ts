@@ -17,7 +17,7 @@ test("a delivered picture shows as its Scrawl page's card, with no Open and Down
 
   // Assert
   await expect(dialog.getByRole("heading", { name: "The orchestration card, after the fit" })).toBeVisible();
-  await expect(dialog.getByRole("link", { name: /^Open review/ })).toHaveAttribute("href", "http://127.0.0.1:4387/session/after-card");
+  await expect(dialog.getByRole("link", { name: /^Open review/ })).toHaveAttribute("href", "/api/scrawl-link?url=" + encodeURIComponent("http://127.0.0.1:4387/session/after-card"));
   await expect(dialog.getByRole("link", { name: /Download/ })).toHaveCount(0);
   await expect(dialog.getByRole("link", { name: /^Open$/ })).toHaveCount(0);
   await expect(dialog.getByText("after-card.webp")).toHaveCount(0);

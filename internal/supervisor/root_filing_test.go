@@ -17,16 +17,49 @@ type filedRoot struct {
 }
 
 // filingBoard is a service whose FileRoot sends every filing it is asked
-// for to the channel it returns, and answers with refused.
+// for to the channel it returns, and answers with refused. It waits out the
+// filings it was asked for before its folder goes, since a refused one
+// writes its wake there after the test saw it (#2965).
 func filingBoard(t *testing.T, refused error) (*Service, chan filedRoot) {
 	t.Helper()
 	handler, _ := orderBoard(t)
+	t.Cleanup(handler.Service.rootFilings.Wait)
 	filings := make(chan filedRoot, 10)
 	handler.Service.Options.FileRoot = func(_ context.Context, project string, root tickets.Root) (tickets.FiledRoot, error) {
 		filings <- filedRoot{project, root}
 		return tickets.FiledRoot{Number: 1}, refused
 	}
 	return handler.Service, filings
+}
+
+// A filing runs away from the cycle that found its root, so a refused one
+// still wrote its wake into the state folder as t.TempDir removed it (#2965).
+// A board that files waits out its filings before its folder goes.
+func TestAFilingBoardWaitsOutItsFilingsBeforeItsFolderGoes(t *testing.T) {
+	// Arrange: a filing that is refused a second after it was asked for.
+	returned := make(chan struct{})
+	t.Run("a board", func(t *testing.T) {
+		service, filings := filingBoard(t, errors.New("refused: the issue would go on acme/widgets, which is public"))
+		file := service.Options.FileRoot
+		service.Options.FileRoot = func(ctx context.Context, project string, root tickets.Root) (tickets.FiledRoot, error) {
+			filed, err := file(ctx, project, root)
+			time.Sleep(time.Second)
+			close(returned)
+			return filed, err
+		}
+
+		// Act: the test ends once the filing was asked for.
+		service.fileFoundRoot(service.Store.Home.Root, tickets.RedMainRoot("go", "job go (rest)", "run 9"))
+		nextFiling(t, filings)
+	})
+
+	// Assert
+	select {
+	case <-returned:
+	default:
+		t.Error("the test's folder went while its filing still ran, want the filing waited out first")
+		<-returned
+	}
 }
 
 // nextFiling is the next filing, or fails the test when none comes.
