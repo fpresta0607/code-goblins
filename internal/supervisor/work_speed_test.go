@@ -41,10 +41,103 @@ func progressWakeCount(t *testing.T, service *Service) int {
 }
 
 func (git *progressGit) Run(_ context.Context, request execx.Request) (execx.Result, error) {
-	if request.Args[0] == "rev-parse" {
+	switch strings.Join(request.Args, " ") {
+	case "rev-parse HEAD":
 		return execx.Result{Stdout: []byte(git.head)}, nil
+	case "symbolic-ref -q HEAD":
+		return execx.Result{Stdout: []byte("refs/heads/feat/task\n")}, nil
+	case "rev-parse --verify -q refs/remotes/origin/feat/task":
+		if git.pushed == "" {
+			return execx.Result{ExitCode: 1}, nil
+		}
+		return execx.Result{Stdout: []byte(git.pushed)}, nil
 	}
-	return execx.Result{Stdout: []byte("*\trefs/heads/feat/task\t" + git.head + "\n \trefs/remotes/origin/feat/task\t" + git.pushed + "\n")}, nil
+	return execx.Result{}, fmt.Errorf("unexpected progress read: git %s", strings.Join(request.Args, " "))
+}
+
+// askedGit answers each git command from answers, by its words, and keeps
+// every command it was asked.
+type askedGit struct {
+	answers map[string]execx.Result
+	asked   []string
+}
+
+func (git *askedGit) Run(_ context.Context, request execx.Request) (execx.Result, error) {
+	command := strings.Join(request.Args, " ")
+	git.asked = append(git.asked, command)
+	answer, isKnown := git.answers[command]
+	if !isKnown {
+		return execx.Result{}, fmt.Errorf("unexpected progress read: git %s", command)
+	}
+	return answer, nil
+}
+
+// The progress read asks git for the commit, the branch checked out and the
+// ref that branch was pushed to, and never lists every ref: a listing opened
+// each loose ref of the repository the worktrees share, 2,923 files on
+// 2026-12-02, and while an open on the system drive took tens of
+// milliseconds most goblins' progress reads ran out of time together on
+// every pass (#3217).
+func TestTheProgressReadAsksOnlyForTheBranchAndItsPushedRef(t *testing.T) {
+	head, pushed := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	commit := execx.Result{Stdout: []byte(head + "\n")}
+	onBranch := execx.Result{Stdout: []byte("refs/heads/fix/task\n")}
+	none := execx.Result{ExitCode: 1}
+	tests := []struct {
+		name       string
+		answers    map[string]execx.Result
+		wantPushed string
+		wantAsked  []string
+		wantErr    string
+	}{
+		{
+			name:       "a pushed branch",
+			answers:    map[string]execx.Result{"rev-parse HEAD": commit, "symbolic-ref -q HEAD": onBranch, "rev-parse --verify -q refs/remotes/origin/fix/task": {Stdout: []byte(pushed + "\n")}},
+			wantPushed: pushed,
+			wantAsked:  []string{"rev-parse HEAD", "symbolic-ref -q HEAD", "rev-parse --verify -q refs/remotes/origin/fix/task"},
+		},
+		{
+			name:      "a branch never pushed",
+			answers:   map[string]execx.Result{"rev-parse HEAD": commit, "symbolic-ref -q HEAD": onBranch, "rev-parse --verify -q refs/remotes/origin/fix/task": none},
+			wantAsked: []string{"rev-parse HEAD", "symbolic-ref -q HEAD", "rev-parse --verify -q refs/remotes/origin/fix/task"},
+		},
+		{
+			name:      "a detached HEAD",
+			answers:   map[string]execx.Result{"rev-parse HEAD": commit, "symbolic-ref -q HEAD": none},
+			wantAsked: []string{"rev-parse HEAD", "symbolic-ref -q HEAD"},
+		},
+		{
+			name:      "a branch git cannot read",
+			answers:   map[string]execx.Result{"rev-parse HEAD": commit, "symbolic-ref -q HEAD": {ExitCode: 128, Stderr: []byte("fatal: bad HEAD\n")}},
+			wantAsked: []string{"rev-parse HEAD", "symbolic-ref -q HEAD"},
+			wantErr:   "push progress for progress-task: git symbolic-ref exited 128: fatal: bad HEAD",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			git := &askedGit{answers: test.answers}
+			service := &Service{Options: Options{Progress: git}}
+			meta := state.TaskMeta{ID: "progress-task", Worktree: t.TempDir()}
+
+			// Act
+			gotHead, gotPushed, _, err := service.observeWork(context.Background(), meta, "")
+
+			// Assert
+			if !slices.Equal(git.asked, test.wantAsked) {
+				t.Errorf("the progress read asked %q, want %q", git.asked, test.wantAsked)
+			}
+			if test.wantErr != "" {
+				if err == nil || err.Error() != test.wantErr {
+					t.Fatalf("got error %v, want %q", err, test.wantErr)
+				}
+				return
+			}
+			if err != nil || gotHead != head || gotPushed != test.wantPushed {
+				t.Fatalf("read head %q and pushed %q (%v), want %q and %q", gotHead, gotPushed, err, head, test.wantPushed)
+			}
+		})
+	}
 }
 
 type stalledGit struct {

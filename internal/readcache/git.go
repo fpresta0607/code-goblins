@@ -60,6 +60,8 @@ func gitRead(req execx.Request) (read, bool) {
 		switch {
 		case names[0] == "HEAD":
 			stamp = commit
+		case isRefName(names[0]) && isSharedRef(names[0]):
+			stamp = func(s *stamper, repo repository, _ *execx.Result) { s.namedRef(repo, names[0]) }
 		case isRefName(names[0]):
 			stamp = everyRef
 		}
@@ -219,6 +221,13 @@ func globalExcludes() []string {
 
 func isRefName(name string) bool {
 	return refName.MatchString(name) && !hexName.MatchString(name) && !strings.Contains(name, "..")
+}
+
+// isSharedRef says whether name is a branch, remote-tracking branch or tag
+// named in full, which git keeps in the common folder whichever worktree
+// reads it.
+func isSharedRef(name string) bool {
+	return strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, "refs/tags/")
 }
 
 // splitFlags splits args into the flags and the names.
