@@ -9,7 +9,6 @@ import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
 import { HomeCeo } from "./home-ceo";
 import { HomeCrew } from "./home-crew";
-import { PanelMore } from "./panel-more";
 import { CommandCenterMenu } from "./command-center-menu";
 import type { CommandFocus } from "./CommandCenter";
 import { ComebackBanner } from "./ComebackBanner";
@@ -111,8 +110,10 @@ const BOARD_LAYOUT_KEY = "ceo-board-layout";
 // the 960 px container rule on .task-board in styles.css, which
 // tests/kanban-board.spec.ts holds to this number.
 const KANBAN_NEEDS_OVER = 960;
-// The icon of each view in Home's menu on a phone.
-const VIEW_ICONS = { Board: "kanban", Orchestration: "arrange" } as const;
+// The views, in the order the top bar's switch and a phone's navigation show
+// them, each with its icon in that navigation.
+const VIEWS = ["Home", "Board", "Orchestration"] as const;
+const VIEW_ICONS = { Home: "home", Board: "kanban", Orchestration: "arrange" } as const;
 
 export function App() {
   const [windowFeedback, showWindowFeedback] = useClickFeedback();
@@ -553,8 +554,8 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  // choose shows the view he picked from the top bar, or from Home's menu on
-  // a phone. Home is the CEO's panel with the keyboard in its box, but a
+  // choose shows the view he picked from the top bar, or from a phone's
+  // navigation. Home is the CEO's panel with the keyboard in its box, but a
   // phone's keyboard would cover it, so there Home takes none, and a phone's
   // Board, which has no room for the CEO's panel beside it, shows alone.
   const choose = (name: typeof view) => {
@@ -571,7 +572,11 @@ export function App() {
   // it is connecting under the usual top bar, and on Home it draws nothing
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
-  const phoneHome = isHomeShown && compact;
+  // A phone's top bar is one row, the same on Home, the Board and
+  // Orchestration (#3391): the cog at its start, the CEO in its middle once
+  // the board has its snapshot, and the Command Center at its end, with the
+  // views in a navigation at the foot of the screen.
+  const phoneCeo = compact && !firstRun && !!snapshot && !!cardStart;
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -632,32 +637,32 @@ export function App() {
       : <button className="icon-button" aria-label="Close panel" onClick={close}><Icon name="close" /></button>,
     notice: windowFeedback && <span className="window-feedback"><ClickFeedback text={windowFeedback} /></span>,
   };
+  // The cog opens Settings, which holds the tour and Connectors (#3041). It
+  // shows in first run too, where Settings opens over the first-run screen
+  // and leaves it as it was, without the tour, which lights a board first run
+  // does not show.
+  const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
-    <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
-      {phoneHome && snapshot ? <>
-        <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
+    <header className={"topbar" + (phoneCeo ? " phone-bar" : "")} hidden={fillsPhone && !isHomeShown}>
+      {phoneCeo && snapshot ? <>
+        {settingsButton}
         <HomeCeo snapshot={snapshot} afkToggle={afkToggle} />
       </> : <>
-        {/* The brand opens Home in this page, and on a phone, whose bar
-            has no room for a third view beside the cog, it is the way to Home. */}
+        {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
           {snapshot?.example && <span className="example-label">Example workspace</span>}
         </a>
-        <div className="view-switch" role="group" aria-label="Workspace view">
-          {(compact ? ["Board", "Orchestration"] as const : ["Home", "Board", "Orchestration"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
-        </div>
+        {!compact && <div className="view-switch" role="group" aria-label="Workspace view">
+          {VIEWS.map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
+        </div>}
       </>}
       <div className="topbar-controls">
-        {/* The cog opens Settings, which holds the tour and Connectors
-            (#3041). It shows in first run too, where Settings opens over
-            the first-run screen and leaves it as it was, without the tour,
-            which lights a board first run does not show. A small screen
-            has no room for the layout's button,
-            since a board that narrow is always stacked. */}
-        {snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
+        {/* A small screen has no room for the layout's button, since a
+            board that narrow is always stacked. */}
+        {!phoneCeo && settingsButton}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -743,6 +748,13 @@ export function App() {
         {panelWide && !child && <div ref={setSide} className="panel-side" />}
         </div>
       </aside>
+    </div>}
+    {/* A phone's views, each one tap from the others, at the foot of the
+        screen as the Overlord's Dots reference has them (#3391). A panel that
+        fills the phone puts it away with the top bar, and its keyboard does
+        too (styles.css). */}
+    {compact && <div className="phone-nav" role="group" aria-label="Workspace view" hidden={fillsPhone && !isHomeShown}>
+      {VIEWS.map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}><Icon name={VIEW_ICONS[name]} />{name}</button>)}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,

@@ -280,8 +280,8 @@ export async function open(page: Page, first: object = snapshot(), heard = "reba
   await page.goto("/");
   // The board has drawn its first snapshot: its columns, or Home's row of
   // the CEO, the view it opens on, for a test that keeps it there
-  // (opensOnBoard).
-  await expect(page.locator(".board-column, .home-crew, .topbar.home-row").first()).toBeVisible();
+  // (opensOnBoard), or a phone's top bar with the CEO in it.
+  await expect(page.locator(".board-column, .home-crew, .topbar.phone-bar").first()).toBeVisible();
   return relay;
 }
 

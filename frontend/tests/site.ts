@@ -28,11 +28,11 @@ export async function servePages(context: BrowserContext, origin = ORIGIN, hadTo
   if (hadTour) await context.addInitScript(() => localStorage.setItem("ceo-tour", "seen"));
   if (opensOnBoard) await context.addInitScript(() => {
     if (!location.protocol.startsWith("http") || location.pathname !== "/") return;
-    // The top bar and its views are drawn before the first snapshot
-    // arrives, so the Board is open before the board shows anything of the
-    // fleet. A phone's bar has no Home tab, so there no view reads pressed.
+    // The views, in the top bar or a phone's navigation, are drawn before
+    // the first snapshot arrives, so the Board is open before the board shows
+    // anything of the fleet.
     const views = new MutationObserver(() => {
-      const board = [...document.querySelectorAll<HTMLButtonElement>(".view-switch button")].find((button) => button.textContent === "Board");
+      const board = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace view"] button')].find((button) => button.textContent === "Board");
       if (!board) return;
       views.disconnect();
       if (board.getAttribute("aria-pressed") !== "true") board.click();

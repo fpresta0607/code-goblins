@@ -225,7 +225,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {
     expect(shown.width, "small").toBeLessThanOrEqual(200);
     await expect(home(page)).toBeHidden();
     await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toBeVisible();
-    await expect(page.locator(".topbar")).not.toHaveClass(/\bhome-row\b/);
+    await expect(page.locator(".topbar.phone-bar")).toHaveCount(0);
     expect(await sidewaysScroll(page)).toBe(false);
     await page.screenshot({ path: testInfo.outputPath(`home-connecting-${width}.png`) });
   });
@@ -624,7 +624,7 @@ test("Escape on Home keeps the CEO's conversation, since Home has no panel to cl
   await expect(box(page, "CEO")).toBeVisible();
 });
 
-test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its state's light and the AFK switch, and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
+test("on a 390 px phone Home's top bar is one 56 px row, the cog, the CEO with its state's light and the AFK switch, and the Command Center with its count, then the conversation, its box and the views' navigation", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -635,39 +635,41 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   const row = page.locator(".topbar");
   const ceo = row.getByRole("group", { name: "CEO, Working", exact: true });
   await expect(ceo.locator("p")).toHaveText("CEO");
-  await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-working\b/);
+  await expect(ceo.locator(".ceo-state")).toHaveClass(/state-working/);
   const picture = (await ceo.locator(".ceo-state").boundingBox())!;
-  expect(picture.width).toBe(36);
+  expect(picture.width).toBe(40);
   const light = (await ceo.locator(".status-dot").boundingBox())!;
   expect(light.x + light.width / 2, "the light in the picture's right corner").toBeGreaterThan(picture.x + picture.width * 0.75);
   expect(light.y + light.height / 2, "and its top").toBeLessThan(picture.y + picture.height * 0.25);
   await expect(ceo.getByRole("switch", { name: "AFK mode", exact: true })).toBeVisible();
   expect((await row.boundingBox())!.height).toBe(56);
-  await expect(row.getByRole("button", { name: "Views", exact: true })).toBeVisible();
+  await expect(row.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");
-  await expect(views(page)).toHaveCount(0);
+  await expect(row.getByRole("group", { name: "Workspace view", exact: true })).toHaveCount(0);
   await expect(crew(page)).toHaveCount(0);
 
-  // Assert: then the conversation and the box, 12 px in from each side.
+  // Assert: then the conversation and the box, 12 px in from each side, and
+  // the views under them with Home lit.
   await expect(conversation(page)).toContainText("Read the brief");
   const field = (await box(page, "CEO").boundingBox())!;
   expect(field.x).toBe(12);
   expect(390 - field.x - field.width).toBe(12);
+  const navigation = (await views(page).boundingBox())!;
+  expect(navigation.y, "the views under the box").toBeGreaterThanOrEqual(field.y + field.height);
+  expect(navigation.y + navigation.height, "inside the screen").toBeLessThanOrEqual(844);
+  await expect(views(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(await sidewaysScroll(page)).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("home-390.png") });
 
-  // Act: the menu opens the Board.
-  await row.getByRole("button", { name: "Views", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Board", exact: true }).click();
+  // Act: the navigation opens the Board.
+  await views(page).getByRole("button", { name: "Board", exact: true }).click();
 
   // Assert
   await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".task-board")).toBeVisible();
 
-  // Act: the brand, the phone's way to Home, since its bar has room for
-  // two views beside the cog alone.
-  await expect(views(page).getByRole("button")).toHaveText(["Board", "Orchestration"]);
-  await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
+  // Act: and Home again.
+  await views(page).getByRole("button", { name: "Home", exact: true }).click();
 
   // Assert
   await expect(ceo).toBeVisible();
@@ -675,19 +677,35 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   await expect(page.getByRole("textbox", { name: "Message CEO", exact: true })).not.toBeFocused();
 });
 
-test("on a phone the Board chosen from Home's menu after the brand brought Home back shows the board, not the CEO's panel", async ({ page }) => {
-  // Arrange: Home, the Board, then Home again by the brand.
+test("on a phone the views' navigation gives way while the keyboard is in Home's box and comes back when it leaves", async ({ page }) => {
+  // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, board());
-  const menu = page.locator(".topbar").getByRole("button", { name: "Views", exact: true });
-  await menu.click();
-  await page.getByRole("menuitem", { name: "Board", exact: true }).click();
-  await page.getByRole("link", { name: "Code Goblins home", exact: true }).click();
   await expect(conversation(page)).toContainText("Read the brief");
 
   // Act
-  await menu.click();
-  await page.getByRole("menuitem", { name: "Board", exact: true }).click();
+  await page.getByRole("textbox", { name: "Message CEO", exact: true }).focus();
+
+  // Assert
+  await expect(views(page)).toBeHidden();
+
+  // Act
+  await page.getByRole("textbox", { name: "Message CEO", exact: true }).blur();
+
+  // Assert
+  await expect(views(page)).toBeVisible();
+});
+
+test("on a phone the Board chosen from the views after Home came back shows the board, not the CEO's panel", async ({ page }) => {
+  // Arrange: Home, the Board, then Home again.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, board());
+  await views(page).getByRole("button", { name: "Board", exact: true }).click();
+  await views(page).getByRole("button", { name: "Home", exact: true }).click();
+  await expect(conversation(page)).toContainText("Read the brief");
+
+  // Act
+  await views(page).getByRole("button", { name: "Board", exact: true }).click();
 
   // Assert
   await expect(page.locator(".task-board")).toBeVisible();
@@ -696,14 +714,12 @@ test("on a phone the Board chosen from Home's menu after the brand brought Home 
 });
 
 test("on a phone Connectors opens in Settings over Home, and closing Settings leaves Home's conversation and box", async ({ page }) => {
-  // Arrange: Home on a phone, whose menu has no Connectors, since Connectors
-  // is a tab of Settings (#3041).
+  // Arrange: Home on a phone, whose views hold no Connectors, since
+  // Connectors is a tab of Settings (#3041).
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, board());
   await expect(conversation(page)).toContainText("Read the brief");
-  await page.locator(".topbar").getByRole("button", { name: "Views", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Board", "Orchestration"]);
-  await page.keyboard.press("Escape");
+  await expect(views(page).getByRole("button")).toHaveText(["Home", "Board", "Orchestration"]);
 
   // Act
   const settings = await openSettings(page, "Connectors");
