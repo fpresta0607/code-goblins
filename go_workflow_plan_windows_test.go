@@ -53,13 +53,13 @@ func TestGoWorkflowKnowsATrainsRunByTheTrainsOwnBranchPrefix(t *testing.T) {
 // as it says. A job that did not wait for the plan, or read another job's
 // answer, would run or be skipped whatever the change, and a job the plan
 // has no answer for could be left out of the required check's reckoning. So
-// the jobs are exactly the plan, the three it answers for, the browser-named
-// job that runs the specs it names in the browser job's place, the Linux and
-// macOS builds and the check, each of the three reads its own answer once the
-// plan succeeded, whatever became of the draft job above it, the Linux and
-// macOS builds read the go jobs' answer, since each builds every package as
-// the rest job does, and the plan and the check agree on which runs may leave
-// a job out.
+// the jobs are exactly the plan, the five it answers for, the browser-named
+// job that runs the specs it names in the browser job's place, and the
+// check, each of the five reads its own answer once the plan succeeded,
+// whatever became of the draft job above it, the Linux and macOS jobs test
+// the packages the plan names for each, and the plan and the check agree on
+// which runs may leave a job out. A plan that says nothing of the Linux or
+// macOS job starts it.
 func TestGoWorkflowJobsStartOnlyAsThePlanSays(t *testing.T) {
 	// Arrange
 	source, err := os.ReadFile(filepath.Join(".github", "workflows", "go.yml"))
@@ -83,6 +83,8 @@ func TestGoWorkflowJobsStartOnlyAsThePlanSays(t *testing.T) {
 		"frontend": "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.frontend == 'true' }}",
 		"browser":  "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs == '' }}",
 		"go":       "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.go != '[]' }}",
+		"linux":    "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.linux != 'false' }}",
+		"macos":    "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.macos != 'false' }}",
 	}
 	const startsNamed = "${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.browser == 'true' && needs.plan.outputs.browser_specs != '' }}"
 
@@ -106,8 +108,15 @@ func TestGoWorkflowJobsStartOnlyAsThePlanSays(t *testing.T) {
 		t.Errorf("job browser-named needs %v and starts if %q, want it to need plan and start, in place of the browser job, if %q", named.Needs, named.If, startsNamed)
 	}
 	for _, name := range []string{"linux", "macos"} {
-		if build := jobs[name]; !slices.Equal(build.Needs, goWorkflowNeeds{"plan"}) || build.If != starts["go"] {
-			t.Errorf("job %s needs %v and starts if %q, want it to need plan and start as the go jobs do, if %q", name, build.Needs, build.If, starts["go"])
+		tests := ""
+		for _, step := range workflow.Jobs[name].Steps {
+			if step.Name == "Run Go tests with isolated CEO state" {
+				tests = step.Env["TESTS"]
+			}
+		}
+		output := name + "_packages"
+		if want := "${{ needs.plan.outputs." + output + " }}"; tests != want || jobs["plan"].Outputs[output] != "${{ steps.plan.outputs."+output+" }}" {
+			t.Errorf("job %s tests %q and the plan's output %s is %q, want the job to test %q", name, tests, output, jobs["plan"].Outputs[output], want)
 		}
 	}
 	if include := jobs["go"].Strategy.Matrix.Include; include != "${{ fromJSON(needs.plan.outputs.go) }}" {
@@ -173,8 +182,8 @@ func TestGoWorkflowsPlanStartsEveryJobOfARunThatIsNotAPullRequestsOwn(t *testing
 	if err := json.Unmarshal([]byte(said["go"]), &shards); err != nil || !slices.Equal(shards, table.Go) || len(shards) == 0 {
 		t.Errorf("the plan started the go jobs %q (%v), want every one of JOBS: %+v", said["go"], err, table.Go)
 	}
-	if len(said) != 4 || said["frontend"] != "true" || said["browser"] != "true" || said["everything"] != "true" {
-		t.Errorf("the plan said %v, want go, frontend true, browser true and everything true and nothing else", said)
+	if len(said) != 6 || said["frontend"] != "true" || said["browser"] != "true" || said["linux"] != "true" || said["macos"] != "true" || said["everything"] != "true" {
+		t.Errorf("the plan said %v, want go, frontend, browser, linux, macos and everything true and nothing else, so linux and macos test every package", said)
 	}
 }
 
@@ -198,10 +207,10 @@ func TestGoWorkflowsPlanStartsNoJobOfAPushWhoseTreeAPullRequestRunPassed(t *test
 		exit          int
 		want          map[string]string
 	}{
-		"a push whose tree a pull request run passed": {"push", "run=38578690102", 0, map[string]string{"run": "38578690102", "go": "[]", "frontend": "false", "browser": "false", "everything": "false"}},
-		"a push no pull request run passed":           {"push", "", 0, map[string]string{"frontend": "true", "browser": "true", "everything": "true"}},
-		"a push whose records could not be read":      {"push", "run=1", 1, map[string]string{"frontend": "true", "browser": "true", "everything": "true"}},
-		"a merge queue run, which never reads them":   {"merge_group", "run=1", 0, map[string]string{"frontend": "true", "browser": "true", "everything": "true"}},
+		"a push whose tree a pull request run passed": {"push", "run=38578690102", 0, map[string]string{"run": "38578690102", "go": "[]", "frontend": "false", "browser": "false", "linux": "false", "macos": "false", "everything": "false"}},
+		"a push no pull request run passed":           {"push", "", 0, map[string]string{"frontend": "true", "browser": "true", "linux": "true", "macos": "true", "everything": "true"}},
+		"a push whose records could not be read":      {"push", "run=1", 1, map[string]string{"frontend": "true", "browser": "true", "linux": "true", "macos": "true", "everything": "true"}},
+		"a merge queue run, which never reads them":   {"merge_group", "run=1", 0, map[string]string{"frontend": "true", "browser": "true", "linux": "true", "macos": "true", "everything": "true"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange

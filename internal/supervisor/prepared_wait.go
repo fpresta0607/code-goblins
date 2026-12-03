@@ -198,7 +198,7 @@ func (s *Service) preparedEvidence(ctx context.Context, record state.PreparedWai
 		return nil, fmt.Errorf("%w: worker took a newer prompt", errPreparedChanged)
 	}
 	for _, action := range s.Store.Snapshot().Actions {
-		if action.TaskID == record.ID && (action.Status == "queued" || action.Status == "running") && (action.Kind == "message" || action.Kind == "feedback") {
+		if action.TaskID == record.ID && (action.Status == "queued" || action.Status == "running") && (action.Kind == "message" || action.Kind == "feedback" || action.Kind == "send") {
 			return nil, errors.New("prepared worker has pending input")
 		}
 	}

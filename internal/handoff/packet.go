@@ -85,22 +85,17 @@ func namesExcepted(command project.Command, except []string) bool {
 // Linux CI job leaves out.
 var workflowPath = filepath.Join(".github", "workflows", "go.yml")
 
-// LinuxExcept is the package list of the EXCEPT block in workflow's linux
-// job, the packages whose tests the Linux CI job does not run, or nothing
-// when the workflow has no such job.
+// LinuxExcept is the package list of workflow's LINUX_EXCEPT, the packages
+// whose tests the Linux CI job does not run, or nothing when the workflow
+// names none.
 func LinuxExcept(workflow string) []string {
 	lines := strings.Split(strings.ReplaceAll(workflow, "\r\n", "\n"), "\n")
-	isInLinuxJob, isInExcept := false, false
+	isInExcept := false
 	var except []string
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.HasSuffix(trimmed, ":"):
-			if isInLinuxJob && len(except) > 0 {
-				return except
-			}
-			isInLinuxJob, isInExcept = trimmed == "linux:", false
-		case isInLinuxJob && strings.HasPrefix(trimmed, "EXCEPT:"):
+		case strings.HasPrefix(trimmed, "LINUX_EXCEPT:"):
 			isInExcept = true
 		case isInExcept && strings.HasPrefix(trimmed, "./"):
 			except = append(except, trimmed)

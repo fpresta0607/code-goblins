@@ -84,6 +84,9 @@ func ValidateBriefReadiness(content []byte) error {
 	if _, err := BriefSkills(text); err != nil {
 		return fmt.Errorf("%w: %v", ErrBriefNotReady, err)
 	}
+	if careful := BriefDelivery(content)["careful"]; careful != "" && careful != "yes" && careful != "no" {
+		return fmt.Errorf("%w: the Delivery careful line says %q: write careful: yes only for work the Overlord marks careful, or careful: no", ErrBriefNotReady, careful)
+	}
 	if !isReadySeen {
 		return fmt.Errorf("%w: finish the requirements and launch choices, then run goblins brief ready <id>", ErrBriefNotReady)
 	}

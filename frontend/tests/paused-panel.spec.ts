@@ -67,7 +67,7 @@ async function select(page: Page, name: string) {
   const back = page.getByRole("button", { name: "Back to Board", exact: true });
   if (await back.count()) await back.click();
   const card = page.locator(".task-card").filter({ has: page.locator(".card-title").filter({ hasText: name }) });
-  const row = page.getByRole("region", { name: "Scheduled", exact: true }).getByRole("button", { name: new RegExp("^" + name + " - ") });
+  const row = page.getByRole("region", { name: "Scheduled", exact: true }).getByRole("button").filter({ has: page.locator(".schedule-name").getByText(name, { exact: true }) });
   await card.or(row).first().click();
   await expect(page.locator("#panel-title")).toContainText(name);
   return openTaskList(page);
