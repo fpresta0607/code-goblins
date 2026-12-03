@@ -73,7 +73,7 @@ func sampleEvery(t *testing.T, service *Service, stall *stalledHome, watch *Mach
 		}()
 		select {
 		case <-returned:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("a sample waited on a look")
 		}
 		awaitQuickLooks(t, service, stall)

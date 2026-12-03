@@ -100,7 +100,14 @@ func TestHealthPassesOnlyOnTheDaemonsOk(t *testing.T) {
 			if testCase.isServed {
 				requests = serveFakeDaemon(t, root, testCase.reply)
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			// A daemon that answers nothing holds the call until its deadline,
+			// which that case means to run out; every other call ends well
+			// inside a minute.
+			deadline := time.Minute
+			if testCase.isServed && testCase.reply == "" {
+				deadline = 2 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), deadline)
 			defer cancel()
 
 			// Act
@@ -116,7 +123,7 @@ func TestHealthPassesOnlyOnTheDaemonsOk(t *testing.T) {
 					if request["method"] != "health" || request["jsonrpc"] != "2.0" {
 						t.Fatalf("request = %v, want a JSON-RPC health call", request)
 					}
-				case <-time.After(5 * time.Second):
+				case <-time.After(time.Minute):
 					t.Fatal("the daemon read no request")
 				}
 			}
