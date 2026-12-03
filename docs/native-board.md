@@ -2340,7 +2340,7 @@ The sample that crosses puts the crossing on the board at once, and the CEO gets
 The snapshot's `resources` is the watch's latest sample, `at` and its `measures`, each with its `key`, `name`, `unit`, `value` and `line`, `is_floor` on a measure past its line under it, `is_over` with `since` and `worst` while it is past it, `holds`, what it holds up, and `unread`, why the sample could not read it.
 In the memory meter's box, after GPU, each measure past its line is a row of its own, its name and value over a red bar spanning twice its line and marked at it, whose tip says since when, the worst and what it holds up; no row shows while every measure is within its line.
 While file access on the home's drive is past its line the scheduler starts and resumes nothing by itself ([Dispatching](contract/dispatch.md#pausing-and-automatic-resume)), and a reading back within it lets it start again.
-The watch keeps its last hour in `state/resource-watch.json`, written once a minute off the watch's goroutine, which [`goblins doctor`](commands/doctor.md) prints, and a supervisor that starts again reads it back, so a crossing still open stays crossed and wakes nobody twice.
+The watch keeps its last hour in `state/resource-watch.json`, written once a minute and at each crossing and clearing, right after its wake, off the watch's goroutine, which [`goblins doctor`](commands/doctor.md) prints, and a supervisor that starts again reads it back, so a crossing still open stays crossed and wakes nobody twice.
 
 ### The memory floor and admission
 

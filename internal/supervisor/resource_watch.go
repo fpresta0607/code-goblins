@@ -53,7 +53,8 @@ const (
 	// are kept.
 	resourceHistory = time.Hour
 	// resourceKeepEvery is how often the writer writes the record goblins
-	// doctor reads and reads the lines again from the fleet's settings.
+	// doctor reads and reads the lines again from the fleet's settings,
+	// beside the record it writes at each crossing and clearing.
 	resourceKeepEvery = time.Minute
 	// resourceWakeTries bounds how often the writer tries one wake.
 	resourceWakeTries    = 3
@@ -604,16 +605,21 @@ func (s *Service) fileAccessStall() string {
 	}
 	for _, measure := range w.view.Measures {
 		if measure.Key == w.homeDrive && measure.IsOver {
-			return fmt.Sprintf("%s, the home's drive, reads %s against its %s line", strings.ToLower(measure.Name[:1])+measure.Name[1:], ResourceValue(measure.Value, measure.Unit), ResourceValue(measure.Line, measure.Unit))
+			reading := "reads " + ResourceValue(measure.Value, measure.Unit)
+			if measure.Unread != "" {
+				reading = "is unread (" + measure.Unread + ")"
+			}
+			return fmt.Sprintf("%s, the home's drive, %s against its %s line", strings.ToLower(measure.Name[:1])+measure.Name[1:], reading, ResourceValue(measure.Line, measure.Unit))
 		}
 	}
 	return ""
 }
 
 // keepResourceRecord writes what the samples leave until ctx ends: each
-// wake, oldest first, at each kick, and the record goblins doctor reads every
-// resourceKeepEvery, when it also reads the lines again. A write a stalled
-// drive holds holds only this goroutine.
+// wake, oldest first, at each kick, then the record goblins doctor reads, at
+// a kick that took a wake off the queue, so a restart finds each crossing and
+// clearing its CEO heard of, and every resourceKeepEvery, when it also reads
+// the lines again. A write a stalled drive holds holds only this goroutine.
 func (s *Service) keepResourceRecord(ctx context.Context, kick <-chan struct{}) {
 	var kept time.Time
 	for {
@@ -622,30 +628,37 @@ func (s *Service) keepResourceRecord(ctx context.Context, kick <-chan struct{}) 
 			return
 		case <-kick:
 		}
-		s.writeResourceWakes()
-		if now := time.Now(); now.Sub(kept) >= resourceKeepEvery {
-			kept = now
-			lines, err := s.readResourceLines()
+		hasTaken := s.writeResourceWakes()
+		var linesErr error
+		isDue := time.Since(kept) >= resourceKeepEvery
+		if isDue {
+			kept = time.Now()
+			var lines fleetconfig.ResourceLines
+			lines, linesErr = s.readResourceLines()
 			s.resources.mu.Lock()
 			s.resources.lines = lines
 			s.resources.mu.Unlock()
-			if err = errors.Join(err, s.writeResourceRecord()); err != nil {
+		}
+		if hasTaken || isDue {
+			if err := errors.Join(linesErr, s.writeResourceRecord()); err != nil {
 				s.publish(err)
 			}
 		}
 	}
 }
 
-// writeResourceWakes raises each wake the samples left, oldest first. A wake
-// that cannot be written stays first for the next kick, and after
-// resourceWakeTries tries the board says why it was let go.
-func (s *Service) writeResourceWakes() {
+// writeResourceWakes raises each wake the samples left, oldest first, and
+// says whether it took any off the queue. A wake that cannot be written stays
+// first for the next kick, and after resourceWakeTries tries the board says
+// why it was let go.
+func (s *Service) writeResourceWakes() bool {
 	w := &s.resources
+	hasTaken := false
 	for {
 		w.mu.Lock()
 		if len(w.wakes) == 0 {
 			w.mu.Unlock()
-			return
+			return hasTaken
 		}
 		next := w.wakes[0]
 		w.mu.Unlock()
@@ -653,6 +666,7 @@ func (s *Service) writeResourceWakes() {
 		w.mu.Lock()
 		if err == nil || next.tries+1 >= resourceWakeTries {
 			w.wakes = w.wakes[1:]
+			hasTaken = true
 		} else {
 			w.wakes[0].tries++
 		}
@@ -661,7 +675,7 @@ func (s *Service) writeResourceWakes() {
 			if next.tries+1 >= resourceWakeTries {
 				s.publish(fmt.Errorf("the watch of the machine could not tell the CEO %q after %d tries: %w", next.detail, resourceWakeTries, err))
 			}
-			return
+			return hasTaken
 		}
 	}
 }

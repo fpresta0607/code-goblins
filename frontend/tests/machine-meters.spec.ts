@@ -126,6 +126,41 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
   });
 });
 
+// The supervisor's watch of the machine on 2026-12-02: file access on C:
+// past its 1-second line, free memory within its 6 GB line.
+const stalled = { key: "file-access:C:", name: "File access on C:", unit: "ms", value: 130_400, line: 1000, is_over: true, since: "2026-12-02T21:37:00Z", worst: 130_400,
+  holds: "every git and file step of the goblins and the gate on C:" };
+const roomyMemory = { key: "memory", name: "Free memory and commit", unit: "GB", value: 9.1, line: 6, is_floor: true };
+
+test.describe("the watch of the machine, in British time at UTC", () => {
+  test.use({ viewport: { width: 1707, height: 1067 }, locale: "en-GB", timezoneId: "UTC" });
+
+  test("a measure past its line is a red row of its own in the memory box, and one within its line shows none", async ({ page }) => {
+    // Act
+    const column = await board(page, { processors: states.roomy, gpu, resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, stalled] } });
+
+    // Assert
+    const crossed = column.getByRole("group", { name: "Memory", exact: true }).getByRole("group", { name: "File access on C:" });
+    await expect(crossed.locator(".memory-line")).toHaveText("File access on C:2m10s");
+    await expect(crossed.locator(".memory-fill")).toHaveClass(/under/);
+    await expect(crossed.locator(".memory-mark")).toHaveCount(1);
+    await expect(crossed.locator(".memory-bar")).toHaveAttribute("data-tip",
+      "Past its 1.0 s line since 21:37, at worst 2m10s. It holds up every git and file step of the goblins and the gate on C:. White mark: the 1.0 s line.");
+    await expect(crossed.locator(".memory-bar + :not(.sr-only)")).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "Free memory and commit" })).toHaveCount(0);
+  });
+
+  test("no row shows while every measure is within its line", async ({ page }) => {
+    // Act
+    const column = await board(page, { resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, { ...stalled, value: 0.1, is_over: false, since: "", worst: 0, holds: "" }] } });
+
+    // Assert
+    await expect(column.getByRole("group", { name: "Disk" })).toBeVisible();
+    await expect(column.getByRole("group", { name: "File access on C:" })).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "Free memory and commit" })).toHaveCount(0);
+  });
+});
+
 test.describe("on a phone, 390 px wide", () => {
   test.use({ viewport: { width: 390, height: 900 } });
 

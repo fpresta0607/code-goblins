@@ -2,11 +2,13 @@ package supervisor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,10 +19,12 @@ import (
 
 // stalledHome stands in for file access whose looks at the home's folder
 // stall until it is released, while looks at any other folder pass at once.
+// held counts the looks it holds now.
 type stalledHome struct {
 	root     string
 	release  chan struct{}
 	released sync.Once
+	held     atomic.Int32
 }
 
 func newStalledHome(t *testing.T, h home.Home) *stalledHome {
@@ -32,6 +36,8 @@ func newStalledHome(t *testing.T, h home.Home) *stalledHome {
 
 func (s *stalledHome) look(folder string) error {
 	if folder == s.root {
+		s.held.Add(1)
+		defer s.held.Add(-1)
 		<-s.release
 	}
 	return nil
@@ -39,10 +45,20 @@ func (s *stalledHome) look(folder string) error {
 
 func (s *stalledHome) end() { s.released.Do(func() { close(s.release) }) }
 
+// holding is how many looks the stall holds now: none once it is released.
+func (s *stalledHome) holding() int {
+	select {
+	case <-s.release:
+		return 0
+	default:
+		return int(s.held.Load())
+	}
+}
+
 // sampleEvery takes count samples of service's watch with watch, a
 // resourceWatchEvery apart from start, waiting after each for the looks it
-// started that are not stalled, and returns the time of the last.
-func sampleEvery(t *testing.T, service *Service, watch *MachineWatch, start time.Time, count int) time.Time {
+// started that stall does not hold, and returns the time of the last.
+func sampleEvery(t *testing.T, service *Service, stall *stalledHome, watch *MachineWatch, start time.Time, count int) time.Time {
 	t.Helper()
 	at := start
 	for sample := range count {
@@ -57,29 +73,34 @@ func sampleEvery(t *testing.T, service *Service, watch *MachineWatch, start time
 		case <-time.After(10 * time.Second):
 			t.Fatal("a sample waited on a look")
 		}
-		awaitQuickLooks(t, service)
+		awaitQuickLooks(t, service, stall)
 	}
 	return at
 }
 
-// awaitQuickLooks waits, for up to five seconds, until every probe of the
-// watch's that is not looking at the home's folder has finished its look.
-func awaitQuickLooks(t *testing.T, service *Service) {
+// homeDriveOf is the home's drive as service's watch names it: its first
+// drive.
+func homeDriveOf(service *Service) resourceDrive {
+	return resourceDrives(fleetFolders(service.Store.Home))[0]
+}
+
+// awaitQuickLooks waits, for up to five seconds, until every look of the
+// watch's still out is one stall holds, so a look at the home's folder
+// started after the stall's release has finished as well.
+func awaitQuickLooks(t *testing.T, service *Service, stall *stalledHome) {
 	t.Helper()
-	homeKey := fileAccessMeasure + strings.ToUpper(filepath.VolumeName(service.Store.Home.Root))
-	if homeKey == fileAccessMeasure {
-		homeKey += service.Store.Home.Root
-	}
 	for range 5000 {
 		service.resources.mu.Lock()
-		isOut := false
-		for key, probe := range service.resources.probes {
+		out := 0
+		for _, probe := range service.resources.probes {
 			probe.mu.Lock()
-			isOut = isOut || key != homeKey && !probe.outSince.IsZero()
+			if !probe.outSince.IsZero() {
+				out++
+			}
 			probe.mu.Unlock()
 		}
 		service.resources.mu.Unlock()
-		if !isOut {
+		if out == stall.holding() {
 			return
 		}
 		time.Sleep(time.Millisecond)
@@ -156,24 +177,25 @@ func TestACrossingWakesOnceAndItsClearingOnceMore(t *testing.T) {
 	watch := &MachineWatch{FileAccess: stall.look}
 	start := time.Now().UTC()
 	service.restoreResourceWatch(start)
-	homeKey := fileAccessMeasure + strings.ToUpper(filepath.VolumeName(h.Root))
+	drive := homeDriveOf(service)
+	homeKey := fileAccessMeasure + drive.name
 	service.mu.Lock()
 	revision := service.revision
 	service.mu.Unlock()
 
 	// Act
-	crossedAt := sampleEvery(t, service, watch, start, 3)
+	crossedAt := sampleEvery(t, service, stall, watch, start, 3)
 	shown := measureOf(t, service, homeKey)
 	service.mu.Lock()
 	isNotified := service.revision > revision
 	service.mu.Unlock()
 	service.writeResourceWakes()
-	lastStalled := sampleEvery(t, service, watch, crossedAt.Add(resourceWatchEvery), 4)
+	lastStalled := sampleEvery(t, service, stall, watch, crossedAt.Add(resourceWatchEvery), 4)
 	service.writeResourceWakes()
 	whileStalled := machineWakes(t, h.State)
 	stall.end()
 	awaitEveryLook(t, service)
-	sampleEvery(t, service, watch, lastStalled.Add(resourceWatchEvery), 3)
+	sampleEvery(t, service, stall, watch, lastStalled.Add(resourceWatchEvery), 3)
 	service.writeResourceWakes()
 	cleared := measureOf(t, service, homeKey)
 
@@ -181,7 +203,7 @@ func TestACrossingWakesOnceAndItsClearingOnceMore(t *testing.T) {
 	if !shown.IsOver || !shown.Since.Equal(crossedAt) || shown.Value != milliseconds(2*resourceWatchEvery) || !isNotified {
 		t.Fatalf("the board showed %+v (told %v) at the crossing, want it past its line since %s at 30 s, told at once", shown, isNotified, crossedAt)
 	}
-	if len(whileStalled) != 1 || !strings.HasPrefix(whileStalled[0].Detail, "machine_over: File access on "+strings.TrimPrefix(homeKey, fileAccessMeasure)+" reads 30.0 s, past its 1.0 s line") || !strings.Contains(whileStalled[0].Detail, "the scheduler starts and resumes no goblin by itself until it clears") || whileStalled[0].Key != homeKey {
+	if len(whileStalled) != 1 || !strings.HasPrefix(whileStalled[0].Detail, "machine_over: File access on "+drive.name+" reads 30.0 s, past its 1.0 s line") || !strings.Contains(whileStalled[0].Detail, "the scheduler starts and resumes no goblin by itself until it clears") || whileStalled[0].Key != homeKey {
 		t.Fatalf("wakes while the stall lasted = %+v, want one that names the measure, its value and what it holds up", whileStalled)
 	}
 	all := machineWakes(t, h.State)
@@ -204,10 +226,10 @@ func TestOneSamplePastItsLineWakesNobody(t *testing.T) {
 	service.restoreResourceWatch(start)
 
 	// Act
-	at := sampleEvery(t, service, watch, start, 2)
+	at := sampleEvery(t, service, stall, watch, start, 2)
 	stall.end()
 	awaitEveryLook(t, service)
-	sampleEvery(t, service, watch, at.Add(resourceWatchEvery), 3)
+	sampleEvery(t, service, stall, watch, at.Add(resourceWatchEvery), 3)
 	service.writeResourceWakes()
 
 	// Assert
@@ -230,8 +252,8 @@ func TestTheSchedulerStartsAndResumesNothingWhileFileAccessOnTheHomesDriveStalls
 	watch := &MachineWatch{FileAccess: stall.look}
 	start := time.Now().UTC()
 	service.restoreResourceWatch(start)
-	crossedAt := sampleEvery(t, service, watch, start, 3)
-	drive := strings.ToUpper(filepath.VolumeName(h.Root))
+	crossedAt := sampleEvery(t, service, stall, watch, start, 3)
+	drive := homeDriveOf(service).name
 
 	// Act
 	if err := service.checkFleet(t.Context(), crossedAt); err != nil {
@@ -244,7 +266,7 @@ func TestTheSchedulerStartsAndResumesNothingWhileFileAccessOnTheHomesDriveStalls
 	calls := spawner.recorded()
 	stall.end()
 	awaitEveryLook(t, service)
-	sampleEvery(t, service, watch, crossedAt.Add(resourceWatchEvery), 3)
+	sampleEvery(t, service, stall, watch, crossedAt.Add(resourceWatchEvery), 3)
 	if err := service.checkFleet(t.Context(), crossedAt.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +285,47 @@ func TestTheSchedulerStartsAndResumesNothingWhileFileAccessOnTheHomesDriveStalls
 	}
 }
 
+// A supervisor that starts again while file access on the home's drive is
+// past its line holds its starts before its first look comes back, and says
+// the drive is unread and why rather than a reading it never took.
+func TestTheSchedulerSaysTheHomesDriveIsUnreadWhileARestoredStallHasNoReadingYet(t *testing.T) {
+	// Arrange
+	spawner := &spawnRecorder{}
+	handler, h := startBoard(t, 16*gigabyte, spawner)
+	service := handler.Service
+	queueBriefedTask(t, h, "- **next-task** - Ship it (repo: code-goblins)", plainBrief)
+	drive := homeDriveOf(service).name
+	start := time.Now().UTC()
+	record, err := json.Marshal(ResourceRecord{Schema: resourceRecordSchema, Crossings: []ResourceCrossing{
+		{Key: fileAccessMeasure + drive, Name: "File access on " + drive, Unit: "ms", Line: 1000, At: start.Add(-time.Minute), Worst: 30_000},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, ResourceRecordPath(h.State), string(record))
+	stall := newStalledHome(t, h)
+	service.restoreResourceWatch(start)
+	sampleEvery(t, service, stall, &MachineWatch{FileAccess: stall.look}, start, 1)
+
+	// Act
+	if err := service.checkFleet(t.Context(), start); err != nil {
+		t.Fatal(err)
+	}
+	held, err := service.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Assert
+	want := "nothing starts while file access stalls: file access on " + drive + ", the home's drive, is unread (the first look is under way) against its 1.0 s line"
+	if held.Scheduling == nil || held.Scheduling.Text != want {
+		t.Fatalf("scheduling = %+v, want %q", held.Scheduling, want)
+	}
+	if calls := spawner.recorded(); len(calls) != 0 {
+		t.Fatalf("goblins ran %v while file access stalled, want nothing started", calls)
+	}
+}
+
 // A restart of the supervisor while a measure is past its line keeps it
 // crossed, so the restart repeats no crossing's wake and still raises the
 // one for its clearing.
@@ -274,7 +337,7 @@ func TestARestartKeepsAnOpenCrossingAndWakesOnlyForItsClearing(t *testing.T) {
 	watch := &MachineWatch{FileAccess: stall.look}
 	start := time.Now().UTC()
 	before.restoreResourceWatch(start)
-	crossedAt := sampleEvery(t, before, watch, start, 3)
+	crossedAt := sampleEvery(t, before, stall, watch, start, 3)
 	before.writeResourceWakes()
 	if err := before.writeResourceRecord(); err != nil {
 		t.Fatal(err)
@@ -288,12 +351,12 @@ func TestARestartKeepsAnOpenCrossingAndWakesOnlyForItsClearing(t *testing.T) {
 
 	// Act
 	after.Service.restoreResourceWatch(crossedAt.Add(resourceWatchEvery))
-	at := sampleEvery(t, after.Service, restartedWatch, crossedAt.Add(resourceWatchEvery), 3)
+	at := sampleEvery(t, after.Service, restarted, restartedWatch, crossedAt.Add(resourceWatchEvery), 3)
 	after.Service.writeResourceWakes()
 	stillStalled := machineWakes(t, h.State)
 	restarted.end()
 	awaitEveryLook(t, after.Service)
-	sampleEvery(t, after.Service, restartedWatch, at.Add(resourceWatchEvery), 3)
+	sampleEvery(t, after.Service, restarted, restartedWatch, at.Add(resourceWatchEvery), 3)
 	after.Service.writeResourceWakes()
 
 	// Assert
@@ -302,6 +365,80 @@ func TestARestartKeepsAnOpenCrossingAndWakesOnlyForItsClearing(t *testing.T) {
 	}
 	if all := machineWakes(t, h.State); len(all) != 2 || !strings.HasPrefix(all[1].Detail, "machine_clear: ") {
 		t.Fatalf("wakes = %+v, want the clearing's after the crossing's", all)
+	}
+}
+
+// watchUntilAWake runs service's watch of the machine with watch, a sample
+// every millisecond, until it raised a machine wake, then stops it once its
+// writer is done.
+func watchUntilAWake(t *testing.T, service *Service, watch *MachineWatch) {
+	t.Helper()
+	service.Options.Watch = watch
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		service.keepResourceWatch(ctx, time.Millisecond)
+	}()
+	defer func() { stop(); <-done }()
+	for range 10_000 {
+		if len(machineWakes(t, service.Store.Home.State)) > 0 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the watch raised no machine wake within ten seconds")
+}
+
+// The running supervisor's watch samples on its own clock against the line
+// config/fleet.json sets: a stall of file access on the home's drive past it
+// wakes the CEO naming that line, and the record goblins doctor reads holds
+// the crossing against it.
+func TestTheRunningWatchHoldsFileAccessToTheLineTheFleetsSettingsSet(t *testing.T) {
+	// Arrange
+	handler, h := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	service := handler.Service
+	writeFile(t, filepath.Join(h.Root, "config", "fleet.json"), `{"resource_lines":{"file_access_ms":20}}`)
+	stall := newStalledHome(t, h)
+	homeKey := fileAccessMeasure + homeDriveOf(service).name
+
+	// Act
+	watchUntilAWake(t, service, &MachineWatch{FileAccess: stall.look})
+	wakes := machineWakes(t, h.State)
+	record, err := ReadResourceRecord(h.State)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wakes) != 1 || wakes[0].Key != homeKey || !strings.HasPrefix(wakes[0].Detail, "machine_over: File access on ") || !strings.Contains(wakes[0].Detail, ", past its 20 ms line") {
+		t.Fatalf("wakes = %+v, want one for the home's drive past the 20 ms line config/fleet.json sets", wakes)
+	}
+	if len(record.Crossings) != 1 || record.Crossings[0].Key != homeKey || record.Crossings[0].Line != 20 || !record.Crossings[0].Cleared.IsZero() {
+		t.Fatalf("crossings = %+v, want the home's drive's, open against its 20 ms line", record.Crossings)
+	}
+}
+
+// A restart right after a crossing's wake finds the crossing in the record,
+// so the restarted watch raises no second wake for it while it lasts.
+func TestARestartRightAfterACrossingRaisesNoSecondWake(t *testing.T) {
+	// Arrange
+	handler, h := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	stall := newStalledHome(t, h)
+	watchUntilAWake(t, handler.Service, &MachineWatch{FileAccess: stall.look})
+	after, _ := startBoard(t, 16*gigabyte, &spawnRecorder{})
+	after.Service.Store.Home = h
+	restarted := newStalledHome(t, h)
+	start := time.Now().UTC()
+
+	// Act
+	after.Service.restoreResourceWatch(start)
+	sampleEvery(t, after.Service, restarted, &MachineWatch{FileAccess: restarted.look}, start, 3)
+	after.Service.writeResourceWakes()
+
+	// Assert
+	if wakes := machineWakes(t, h.State); len(wakes) != 1 {
+		t.Fatalf("wakes after the restart while the stall lasts = %+v, want only the crossing's from before it", wakes)
 	}
 }
 
@@ -319,9 +456,9 @@ func TestTheRecordKeepsTheLastHourOfSamplesAndTheCrossings(t *testing.T) {
 	service.restoreResourceWatch(start)
 
 	// Act
-	sampleEvery(t, service, watch, start, 2)
+	sampleEvery(t, service, stall, watch, start, 2)
 	recent := start.Add(resourceHistory + 30*time.Minute)
-	sampleEvery(t, service, watch, recent, 3)
+	sampleEvery(t, service, stall, watch, recent, 3)
 	if err := service.writeResourceRecord(); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +484,7 @@ func TestTheRecordKeepsTheLastHourOfSamplesAndTheCrossings(t *testing.T) {
 	if reply := keys[gateReplyMeasure]; reply.Unread == "" || !strings.Contains(reply.Unread, "cannot be reached") {
 		t.Fatalf("the gate daemon's reply = %+v, want it unread with why", reply)
 	}
-	if len(record.Crossings) != 1 || !record.Crossings[0].Cleared.IsZero() || record.Crossings[0].Key != fileAccessMeasure+strings.ToUpper(filepath.VolumeName(h.Root)) {
+	if len(record.Crossings) != 1 || !record.Crossings[0].Cleared.IsZero() || record.Crossings[0].Key != fileAccessMeasure+homeDriveOf(service).name {
 		t.Fatalf("crossings = %+v, want the home's drive's, still open", record.Crossings)
 	}
 }

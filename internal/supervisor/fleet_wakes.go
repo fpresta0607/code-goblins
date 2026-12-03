@@ -526,9 +526,8 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 		}
 	}
 	// Memory a new goblin would take from the heavy line's next floor is the
-	// test slots', so memory_ready offers it to nothing, nor while file access
-	// on the home's drive stalls.
-	if hold != "" || fileStall != "" || w.MemoryAbove < 2 || w.MemorySpent || !w.due("memory", memoryWakeGap, now) {
+	// test slots', so memory_ready offers it to nothing.
+	if hold != "" || w.MemoryAbove < 2 || w.MemorySpent || !w.due("memory", memoryWakeGap, now) {
 		return planningErr
 	}
 	queued, waiting := memoryWork(s.Store.Home, s.finishedWork(), s.rowReading(now, &memory))

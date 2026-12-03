@@ -282,10 +282,6 @@ func reportKernel(stdout io.Writer, runtime commandRuntime) {
 	fmt.Fprintf(stdout, "kernel: %d access tokens alive while %d processes run; paged pool %.1f GB, nonpaged pool %.1f GB\n", kernel.Tokens, kernel.Processes, verify.Gigabytes(kernel.PagedPool), verify.Gigabytes(kernel.NonpagedPool))
 }
 
-// resourceWatchStale is how old the watch's latest sample may be before
-// doctor says the board's watch is not sampling.
-const resourceWatchStale = 2 * time.Minute
-
 // reportResourceWatch prints the last hour of the supervisor's watch of the
 // machine, from the record the board keeps while it runs: each measure now,
 // at its worst and against its line, and each crossing still open or cleared
@@ -315,11 +311,7 @@ func reportResourceWatch(stdout io.Writer, runtime commandRuntime, now time.Time
 func resourceWatchReport(record supervisor.ResourceRecord, now time.Time) []string {
 	heading := fmt.Sprintf("machine watch: the supervisor's last hour, a sample every %s", time.Duration(record.EverySeconds*float64(time.Second)))
 	if count := len(record.Samples); count > 0 {
-		latest := record.Samples[count-1].At
-		heading += fmt.Sprintf(", %d samples, the latest %s ago", count, now.Sub(latest).Round(time.Second))
-		if now.Sub(latest) > resourceWatchStale {
-			heading += ", so the board's watch is not sampling now"
-		}
+		heading += fmt.Sprintf(", %d samples, the latest %s ago", count, now.Sub(record.Samples[count-1].At).Round(time.Second))
 	}
 	lines := []string{heading}
 	for _, measure := range record.Measures {
