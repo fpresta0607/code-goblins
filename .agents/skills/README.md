@@ -12,6 +12,8 @@ This directory holds the skills Code Goblins itself provides, each tracked once,
   The checks live in `goblins project check`, so the skill is the same text for every harness and names no tool of one.
 - `reverse-engineer-site` - turns an existing site into an inventory a rebuild starts from: every route, each page's content, tables, images, downloads and layout, and every route it could not read.
   Its crawl step is `goblin-crawl`, the [crawler connector](../../docs/crawler.md) every goblin carries.
+- `design-method` - runs every front-end design, a website or an iOS app screen, in six steps: Mobbin references with real addresses, a live teardown, the product's own design system, concept pictures from the newest GPT image model on OpenRouter with the user's own key, `design-loop` critics at phone, tablet and desktop sizes, and `web-design-guidelines` last.
+  It composes those skills by name and copies none of them, and each step says which step goes blind when its skill, connector or key is missing.
 - `smart-routing` - guides the CEO's worker model and reasoning effort choices through the existing lanes, current capabilities, quota and evidence of verified completion, and names the skills each task type loads on its brief's `skills:` line.
 
 The ceo-* skills are precise trigger entry points for the extracted operating contract.

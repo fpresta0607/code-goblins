@@ -322,8 +322,8 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.reportBoardError(w, r)
 	case r.URL.Path == "/api/start-at-login" && r.Method == "POST":
 		h.setStartAtLogin(w, r)
-	case r.URL.Path == "/api/remote/scrawl-link" && r.Method == "GET":
-		h.remoteScrawlLink(w, r)
+	case r.URL.Path == "/api/scrawl-link" && r.Method == "GET":
+		h.scrawlLink(w, r)
 	case r.URL.Path == "/api/remote/machines" && r.Method == "GET":
 		h.remoteMachines(w, r)
 	case r.URL.Path == "/api/link/machines" && r.Method == "GET":

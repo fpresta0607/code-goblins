@@ -335,7 +335,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		refusal := fmt.Sprintf("pipeline: task %s runs in mode %q, and only a no-mistakes task has a gate to drive or a frozen policy for goblins pipeline migrate to move", meta.ID, meta.Mode)
 		switch meta.Mode {
 		case "direct-PR":
-			refusal += ". A direct-PR task is verified by its pull request's CI: its goblin opens it as a draft, records it with goblins pr check and marks it ready with gh pr ready once, on the head it means to merge"
+			refusal += ". A direct-PR task is verified by its pull request's CI: its worker opens it ready once its head is final and records it with goblins pr check"
 		case "local-only":
 			refusal += fmt.Sprintf(". A local-only task opens no pull request: its goblin stops with a clean branch, which goblins merge-local %s lands", meta.ID)
 		}

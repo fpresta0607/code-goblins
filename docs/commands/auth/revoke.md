@@ -7,7 +7,7 @@ It writes a `credentials:` record into the task's status log, and is refused in 
 
 `goblins auth revoke <task-id> <service> [<service>...]`
 
-Take services back from a task, as when a grant was for one step of it ([Credentials by need](../../contract/authentication.md#credentials-by-need)).
+Take services back from a task, as when a grant was for one step of it ([Credentials by need](../../contract/authentication-credentials.md#credentials-by-need)).
 It takes them out of the task's record, so no later terminal of the task carries them, writes a `credentials:` record of the revoke into the task's status log and regenerates the task's `auth.ps1` without them.
 A terminal running then keeps what it already holds of them, the values it started with and any it loaded from that script, until it ends, since nothing takes a variable back out of a running process.
 The command says so and prints the `goblins switch <task-id> --restart` that starts a terminal without them, and it sends the running terminal no notice, since loading that script takes no service's variable away.

@@ -207,9 +207,13 @@ type Machine struct {
 	DiskTotal       int64  `json:"disk_total"`
 	DiskFree        int64  `json:"disk_free"`
 	DiskName        string `json:"disk_name"`
-	// DiskFloor is the free disk on the home's drive under which spawn and
-	// Start refuse, from config/fleet.json, and DiskFloorUnread says why that
-	// file could not be read, which refuses every start.
+	// DiskUnread says why the drive a start reads, the less free of the
+	// home's drive and its Dev Drive, could not be read, which refuses every
+	// start.
+	DiskUnread string `json:"disk_unread,omitempty"`
+	// DiskFloor is the free disk under which spawn and Start refuse, from
+	// config/fleet.json, and DiskFloorUnread says why that file could not be
+	// read, which refuses every start.
 	DiskFloor       int64  `json:"disk_floor"`
 	DiskFloorUnread string `json:"disk_floor_unread,omitempty"`
 	// DispatchNeed is the free memory and the free commit at which the next
@@ -256,6 +260,8 @@ func (m Machine) Dispatch() Dispatch {
 		return wait(fmt.Sprintf("%.1f GB of commit (memory plus page file) is", gigabytes(m.CommitAvailable)))
 	case m.DiskFloorUnread != "":
 		return Dispatch{Line: "Dispatch: wait, the disk floor cannot be read, so nothing starts: " + m.DiskFloorUnread}
+	case m.DiskUnread != "":
+		return Dispatch{Line: "Dispatch: wait, free disk cannot be read, so nothing starts: " + m.DiskUnread}
 	case m.DiskFree < m.DiskFloor:
 		return Dispatch{Line: fmt.Sprintf("Dispatch: wait, only %.1f GB of disk is free on %s; the next goblin starts at the %.0f GB disk floor", gigabytes(m.DiskFree), m.DiskName, float64(m.DiskFloor)/(1<<30))}
 	}

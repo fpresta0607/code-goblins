@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/fpresta0607/code-goblins/internal/home"
 )
 
 // registeredHook is one hook entry as Claude Code reads it from settings.
@@ -159,7 +161,7 @@ func TestTheCEOsHooksRunTheHomesBinaryWithoutAShell(t *testing.T) {
 	hooks := terminalHooks(t, f.root)
 
 	// Assert
-	binary := filepath.Join(f.bin, "goblins.exe")
+	binary := filepath.Join(f.bin, home.Program)
 	names := map[string]bool{}
 	for _, hook := range hooks {
 		if hook.Command != binary {
@@ -188,7 +190,7 @@ func TestTheCEOsTerminalHoldsPreCompactForManualAndAutomaticCompactionOnce(t *te
 	count := 0
 	for _, hook := range terminalHooks(t, f.root) {
 		// The native hook beside it only reports the compaction to the board.
-		if hook.Event != "PreCompact" || hook.Command != filepath.Join(f.bin, "goblins.exe") || hook.Args[0] == "native-hook" {
+		if hook.Event != "PreCompact" || hook.Command != filepath.Join(f.bin, home.Program) || hook.Args[0] == "native-hook" {
 			continue
 		}
 		count++

@@ -43,11 +43,11 @@ func TestInstallKeepsACheckoutHomeAndItsFleetAsTheyAre(t *testing.T) {
 	// The .git above is no repository, so the search for one must stop here,
 	// not reach whatever checkout holds the temp folder.
 	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(f.root))
-	for _, name := range []string{"goblins.exe"} {
+	for _, name := range []string{home.Program} {
 		writeFile(t, filepath.Join(f.root, name), "older build")
 	}
 	f.env.values["GOBLINS_HOME"] = f.root
-	f.env.values["Path"] = `C:\Windows;` + f.root
+	f.env.values["Path"] = systemDirs + pathSeparator + f.root
 
 	// Act
 	output := f.install()
@@ -64,7 +64,7 @@ func TestInstallKeepsACheckoutHomeAndItsFleetAsTheyAre(t *testing.T) {
 	if !home.IsPrimary(home.Home{Root: f.root, State: filepath.Join(f.root, "state")}) {
 		t.Errorf("the checkout is not the primary home after the install:\n%s", output)
 	}
-	for _, program := range []string{filepath.Join(f.bin, "goblins.exe"), filepath.Join(f.root, "goblins.exe")} {
+	for _, program := range []string{filepath.Join(f.bin, home.Program), filepath.Join(f.root, home.Program)} {
 		if got := readFile(t, program); got != "build 1" {
 			t.Errorf("%s = %q, want this build", program, got)
 		}
@@ -72,7 +72,7 @@ func TestInstallKeepsACheckoutHomeAndItsFleetAsTheyAre(t *testing.T) {
 	if got := f.env.values["GOBLINS_HOME"]; got != f.root {
 		t.Errorf("GOBLINS_HOME = %q, want it kept at %s", got, f.root)
 	}
-	if got := f.env.values["Path"]; got != `C:\Windows;`+f.bin {
+	if got := f.env.values["Path"]; got != systemDirs+pathSeparator+f.bin {
 		t.Errorf("PATH = %q, want new terminals to find bin:\n%s", got, output)
 	}
 }

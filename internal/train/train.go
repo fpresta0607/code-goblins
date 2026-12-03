@@ -1,6 +1,6 @@
 // Package train builds and lands green pull requests together using durable
-// merge-train records. See docs/contract/delivery.md for the merge-train
-// contract, including rider eligibility, holds, retries and recovery.
+// merge-train records. See docs/contract/delivery-merge-trains.md for the
+// merge-train contract, including rider eligibility, holds, retries and recovery.
 package train
 
 import (

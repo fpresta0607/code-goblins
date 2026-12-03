@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -250,7 +251,7 @@ func (s Service) refreshPiHooks(report *reporter) error {
 	if !ok {
 		return nil
 	}
-	changed, err := nativehook.RefreshPi(nativehook.InstallConfig{ConfigDir: root.Path, Executable: filepath.Join(s.bin(), "goblins.exe"), Home: s.Root, State: filepath.Join(s.Root, "state")})
+	changed, err := nativehook.RefreshPi(nativehook.InstallConfig{ConfigDir: root.Path, Executable: filepath.Join(s.bin(), home.Program), Home: s.Root, State: filepath.Join(s.Root, "state")})
 	if err != nil {
 		return fmt.Errorf("install: refresh the board's pi extension in %s: %w", root.Path, err)
 	}
@@ -377,9 +378,12 @@ func EarlierWindowDir() string {
 }
 
 // finish publishes the environment change once, at the end, rather than
-// after each variable, and prints the summary line.
+// after each variable, and prints the summary line. Off Windows the
+// broadcast writes the shell script and profile lines the variables reach
+// shells through, so it runs each time, putting back a line the user removed
+// or one an earlier run failed to write.
 func (s Service) finish(report *reporter, idleLine string) error {
-	if report.envChanged {
+	if report.envChanged || runtime.GOOS != "windows" {
 		if err := s.Env.Broadcast(); err != nil {
 			return err
 		}
