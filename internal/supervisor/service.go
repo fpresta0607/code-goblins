@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/actionsbilling"
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/axi"
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/connections"
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/defender"
@@ -412,6 +413,10 @@ type Service struct {
 	// trains are the merge trains the board shows, as keepTrains last read
 	// them.
 	trains []MergeTrainView
+	// ceoJobs are the CEO's jobs the board shows, as keepCEOJobs last read
+	// them, and ceoJobsErr why that read failed.
+	ceoJobs    []ceojob.Job
+	ceoJobsErr error
 	// runRequests takes one run request at a time, so two with one ID never
 	// both write a script.
 	runRequests sync.Mutex
@@ -828,6 +833,12 @@ func (s *Service) run(ctx context.Context) {
 		s.keepCarryingOnAfterAPIErrors(ctx, apiErrorCarryOnEvery)
 	}()
 	defer func() { s.cancel(); <-apiErrorsDone }()
+	ceoJobsDone := make(chan struct{})
+	go func() {
+		defer close(ceoJobsDone)
+		s.keepCEOJobs(ctx)
+	}()
+	defer func() { s.cancel(); <-ceoJobsDone }()
 	treesDone := make(chan struct{})
 	go func() {
 		defer close(treesDone)
@@ -1912,6 +1923,12 @@ type Snapshot struct {
 	// terminal up for a new one. The board then shows no first-run page and
 	// no registration problem: it says the CEO is closed and offers Reopen.
 	CEOClosed bool `json:"ceo_closed"`
+	// CEOOpening says a start of the CEO is under way while none runs yet:
+	// the comeback's after a restart, or one that holds the CEO's launch
+	// lock, as Reopen, the desktop window and goblins do. The board then
+	// says the CEO is coming back and offers no Reopen, which would only
+	// wait for that start (#3207).
+	CEOOpening bool `json:"ceo_opening"`
 	// CEOTerminal names the native terminal the board shows the CEO in (see
 	// ceoState), and is empty while the CEO runs in Herdr or not at all.
 	CEOTerminal string `json:"ceo_terminal"`
@@ -2001,6 +2018,9 @@ type Snapshot struct {
 	// the last hours, newest first, each a card with its pull requests and
 	// the trains before it that it took on.
 	MergeTrains []MergeTrainView `json:"merge_trains"`
+	// CEOJobs are the CEO's long commands running as jobs, and those that
+	// ended in the last day, newest first.
+	CEOJobs []ceojob.Job `json:"ceo_jobs"`
 }
 
 // setItems makes items the snapshot's Command Center items.
@@ -2028,6 +2048,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	out.CIUsual = usualCIDurations(s.ciDurations)
 	out.MergeTrains = append([]MergeTrainView{}, s.trains...)
+	out.CEOJobs = append([]ceojob.Job{}, s.ceoJobs...)
+	if s.ceoJobsErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.ceoJobsErr.Error())
+	}
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
 	}
@@ -2051,6 +2075,17 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	ceo := readCEOState(s.Store.Home.State)
 	out.CEOTerminal, out.CEORuns, out.CEOStarting, out.CEOClosed, out.CEOHarness, out.CEOSession = ceo.terminal, ceo.registered || ceo.starting, ceo.starting, ceo.closed, ceo.harness, ceo.session
+	s.starts.Lock()
+	out.CEOOpening = !out.CEORuns && s.isCEOComingBack
+	s.starts.Unlock()
+	if !out.CEORuns && !out.CEOOpening {
+		// A start holds the CEO's launch lock only while it runs, so a stat,
+		// which opens no file, spares nearly every snapshot reading the lock.
+		if _, err := os.Stat(filepath.Join(s.Store.Home.State, CEOLaunchLock)); err == nil {
+			launcher, err := lock.ReadNamed(s.Store.Home.State, CEOLaunchLock)
+			out.CEOOpening = err == nil && launcher.VerifiedAlive()
+		}
+	}
 	if engine, err := s.ceoEngine(); err == nil {
 		out.CEOEngine = &engine
 	} else if !errors.Is(err, os.ErrNotExist) {

@@ -212,7 +212,9 @@ export interface StartAtLoginView { on: boolean; unavailable: string }
 export interface DevDriveView { state: string; line: string; note: string; explain: string; choice: string; waiting: string; action: "" | "set-up" | "try-again" | "attach"; status: string }
 // HostedChecks is a pull request's hosted checks at its head: state is
 // pending while one runs and none has failed, failed as soon as one has,
-// cancelled when they ended with one cancelled, and passed when all passed;
+// cancelled when they ended with one cancelled, passed when all passed, and
+// waiting when only other apps' checks reported and a workflow run of the head
+// waits for runners, with link that run's page;
 // failed names the checks that failed or were cancelled and link is the first
 // one's page, or while they run the first running one's; approved says a
 // reviewer approved the pull request; rate_limited names the deploys the host
@@ -227,6 +229,10 @@ export interface LocalChecks { commit: string; level: string; required_level: st
 // deployed, failed or cancelled, workflows names them, and link is the page
 // of the run that failed or was cancelled, else of the newest one.
 export interface Deployment { commit: string; state: string; workflows: string[]; link: string; at: string }
+// CeoJob is a long command the CEO ran, running as a job of its own outside
+// its session: its goblins arguments, the task it acts on, if any, its limit,
+// when it started and, once it ended, when, with what exit and its last words.
+export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 // MergeTrain is a merge train: green pull requests merged onto base on a
 // branch of its own, which its pull request lets CI test together once.
 // state is testing, landed, stopped or failed, runs counts its CI runs and
@@ -564,6 +570,10 @@ export interface Snapshot {
   // terminal up for a new one: the board says so and offers Reopen, and
   // shows no first-run page.
   ceo_closed: boolean;
+  // ceo_opening says a start of the CEO is under way while none runs yet,
+  // such as the comeback's after a restart: the board says the CEO is
+  // starting and offers no Reopen (#3207).
+  ceo_opening: boolean;
   ceo_configured: boolean;
   inbox: number;
   tasks: Task[];
@@ -609,6 +619,9 @@ export interface Snapshot {
   // merge_trains are the trains running and those finished in the last
   // hours, newest first.
   merge_trains?: MergeTrain[];
+  // ceo_jobs are the CEO's long commands running as jobs and those that
+  // ended in the last day, newest first.
+  ceo_jobs?: CeoJob[];
 }
 // AfkHeld is an item that waited on the Overlord in the Command Center while
 // AFK mode was on: its key there, its goblin (empty for the CEO's own), what
@@ -650,6 +663,12 @@ export interface Question {
   // change_id is his board action changing the CEO's answer to his own, and
   // replaced_answer the CEO's choice it replaced once the goblin has his.
   answered_away: boolean; change_id: string; replaced_answer: string;
+  // answered_by_default marks the goblin's own recommendation, which the
+  // supervisor took for the CEO once the question waited too long for it.
+  answered_by_default: boolean;
+  // answered_ruling is the ruling the goblin's question named, which the
+  // supervisor applied for the CEO, empty for none.
+  answered_ruling: string;
   // change_refused is why another machine did not take his change.
   change_refused: string;
   // mail is a message the question gives him to send himself, null for none.
@@ -982,7 +1001,7 @@ function itemLists(v: Record<string, unknown>) {
     questions: array(v.questions).map((value) => {
       const q = object(value);
       return { id: string(q.id), identity: string(q.identity), text: string(q.text), options: strings(q.options), recommended: string(q.recommended), answer: string(q.answer), answer_kind: string(q.answer_kind), created_at: string(q.created_at), answer_id: string(q.answer_id), status: string(q.status), message: string(q.message), answered_option: string(q.answered_option), answered_by: string(q.answered_by), answered_at: string(q.answered_at), task: string(q.task), image_count: number(q.image_count), generation: string(q.generation), answered_in: string(q.answered_in),
-        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
+        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), answered_by_default: q.answered_by_default === undefined ? false : boolean(q.answered_by_default), answered_ruling: q.answered_ruling === undefined ? "" : string(q.answered_ruling), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
     }),
     reviews: array(v.reviews).map((value) => {
       const r = object(value);
@@ -1032,6 +1051,11 @@ function parseMergeTrain(value: unknown): MergeTrain {
     history: array(t.history).map((run) => { const r = object(run); return { number: number(r.number), riders: array(r.riders).map(number), base: string(r.base), head: string(r.head), pushed: string(r.pushed), result: string(r.result), link: string(r.link), pr: string(r.pr), failed_once: array(r.failed_once).map((check) => { const c = object(check); return { name: string(c.name), link: string(c.link) }; }) }; }),
     earlier: array(t.earlier).map(parseMergeTrain),
   };
+}
+function parseCeoJob(value: unknown): CeoJob {
+  const j = object(value);
+  const optional = (field: unknown) => field === undefined ? "" : string(field);
+  return { id: string(j.id), args: strings(j.args), subject: optional(j.subject), limit_seconds: number(j.limit_seconds), started: string(j.started), state: string(j.state), ended: optional(j.ended), exit: number(j.exit), outcome: optional(j.outcome) };
 }
 function parseComebackEntry(value: unknown): ComebackEntry {
   const entry = object(value);
@@ -1170,6 +1194,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_runs: v.ceo_runs === undefined || boolean(v.ceo_runs),
     ceo_starting: v.ceo_starting === undefined ? false : boolean(v.ceo_starting),
     ceo_closed: v.ceo_closed === undefined ? false : boolean(v.ceo_closed),
+    ceo_opening: v.ceo_opening === undefined ? false : boolean(v.ceo_opening),
     ceo_configured: v.ceo_configured === undefined ? false : boolean(v.ceo_configured),
     inbox: number(v.inbox),
     pc_restart: v.pc_restart == null ? null : ((restart) => ({ state: pcRestartState(restart.state), problem: string(restart.problem), at: string(restart.at) }))(object(v.pc_restart)),
@@ -1179,6 +1204,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
     merge_trains: array(v.merge_trains).map(parseMergeTrain),
+    ceo_jobs: array(v.ceo_jobs).map(parseCeoJob),
     issues: strings(v.issues),
     attention: strings(v.attention),
     history_count: v.history_count === undefined ? 0 : number(v.history_count),

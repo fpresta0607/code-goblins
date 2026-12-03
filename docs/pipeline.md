@@ -53,6 +53,41 @@ A gate with neither is refused, and the refusal names both ways to name them: `g
 The harness is read from the task's record when a run starts and is not frozen in the snapshot, so after `goblins switch` the next run follows the new harness.
 A run already started keeps the agents it started with.
 
+### Checks sized by risk
+
+A new run's start sizes its checks by the files its branch changes, counted as the branch's size counts them, and moves every gate role along its harness's tiers (docs/contract/dispatch.md, Model routing).
+
+- **strongest**: a change that touches a path of credentials, merging, money or production, however small it is, and any change of a task whose frozen class is high-risk, by the rule `high-risk`.
+  Each role runs on its harness's top tier, the first one the home's `data/routing.json` lists for the harness, so a home that lists Fable first runs strongest checks on Fable, and a role already on it keeps its lane.
+- **light**: a change of documentation, tests or both alone, or one that changes at most 50 lines of code besides them.
+  Each role moves one tier down from its own lane, so a role on Fable runs on Opus, a role on Opus runs on Sonnet, and a role on its harness's last tier stays.
+  A routed task's review and verify lanes are often a tier above its own lane, so its light review and Test step can still run on Opus.
+- **full**: any other change, and one that changes no file the size counts.
+  Each role runs on its own lane, as every role did before sizes.
+
+A mixed change takes the larger size: documentation with a deploy script is strongest, and documentation with a larger change of code is full.
+A high-risk task's rule comes ahead of every rule of its files and of the move up below, at a new run's start and at an owner's correction alike.
+A model the tiers do not rank, and a harness with no tiers, keeps its lane at every size.
+Documentation is a `.md`, `.mdx`, `.markdown`, `.rst` or `.adoc` file, or any file under `docs/`, so a `.txt` file such as `requirements.txt` or `CMakeLists.txt` is code.
+A test is a file test runners find by its name, such as `_test.go`, `test_*.py` or `.test.ts`, or a file under a `testdata`, `tests` or `__tests__` folder.
+
+The risk rules match paths as a `.gitignore` line does, ignoring case: a pattern with no slash, or only a trailing one, matches a file or folder name at any depth, and any other matches from the repository's top.
+The rules every project has are in `internal/pipeline/check_size.go`, with names such as `*auth*`, `*secret*`, `*landing*`, `*billing*` and `*deploy*` and the folder `.github/workflows/`.
+A path matched in error only costs depth.
+A project adds its own paths by rule in its project record's `risk_paths`, such as `{"production": ["services/api/"], "schema": ["*.sql"]}`, and a rule name the record adds is a rule of its own.
+The record is the CEO's, so a branch cannot make its own change lighter.
+
+A run's agents are fixed when it starts, so a light run whose review finds an error-severity problem keeps its lighter agents to its end.
+The branch's next run starts full instead: once any earlier run of the branch found an error-severity problem in review, a change sized light is moved up to full by the rule `moved-up`.
+A review round that names an error but cannot be read counts as one.
+An owner's correction of a Test or Lint failure its run's gate handed back is moved up to full the same way.
+Moving a live run's agents up needs the gate itself, which no-mistakes issue 549 asks for.
+The Test step's commands are the project's own and do not change with the size, and this repository's `goblins gate test` already checks only what a change reaches.
+
+Each start prints `pipeline: branch <branch>'s checks are <size>, by rule <rule>: <why>`, names the tier a sized role moved to on its `pipeline gate` line, and, once native accepts the start, records `pipeline-check-size: branch=<branch> run=<id> size=<size> rule=<rule> why="<why>"` in the task's status log, naming the run it sized, so a start native refuses records none.
+A start whose reply a busy daemon lost after it created the run records that run the same way, and so does an owner's correction whose run is live on the branch after its reply was lost.
+A routing table or project record the start cannot read starts no run.
+
 ### How a run carries its own agents
 
 One no-mistakes daemon serves every goblin, and v1.75.1 reads its agent chain from two places only: the machine's `config.yaml` and the repository's trusted default-branch `.no-mistakes.yaml`.
@@ -340,11 +375,11 @@ A native command a live daemon turned away at its health reply never reached it,
 Any other missed reply is not repeated, because its request may have landed: the command says the daemon is busy, not stopped, and names the run the branch already holds, which repeating `goblins pipeline run` reattaches to, so a lost or late reply to a start never becomes a second run.
 When every try missed the health reply, nothing reached the daemon: a start with no run on its branch says no run was created, and an answer says it never reached the gate.
 After any other miss with no live run on the branch, a start says the lost request may still wait in the daemon and create a run later, and that it must not be repeated now: on 2026-11-11 a busy daemon served three such starts minutes later, and each new run replaced the one before.
-It says to read `no-mistakes axi status` until a run is on the branch and then reattach, and to start again only once the daemon answers its health reply and still no run is there.
+It says to read `goblins pipeline status <task>` until a run is on the branch and then reattach, and to start again only once the daemon answers its health reply and still no run is there.
 A scope response turned away on every try says so too, with its journal, never that no retry was made.
 Neither ever starts or restarts the shared daemon, whatever native's own hint says, and a daemon whose process reads stopped or unreadable is a question for the CEO.
-A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named.
-Use native read-only `axi status` and `axi logs` to inspect progress; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
+A start whose intent or head names other work than the live run's, its adopted published head or its verified accepted handback is still refused, with that run and the caller's head named, and says to read that run with `goblins pipeline status <task> --run <run>`.
+Read a run's progress with `goblins pipeline status <task> [--run <run>]`, which reads the gate's database with no pipeline lock and no daemon, and its logs with native read-only `axi logs`; the engine's guarded `axi sync` remains the branch synchronization interface after validation.
 
 For eligible published CI failures with automatic CI repair disabled, `handback` explicitly returns the work to its contributor through the native handback protocol.
 It prints the native receipt and next action while retaining the same task, run, pull request, unresolved findings, commits and spent repair allowance.

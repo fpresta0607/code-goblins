@@ -253,6 +253,8 @@ export function answeredLabel(question: Question): string {
   if (!question.answer) return who + " answered it";
   // A board answer still on its way says so until its reader has it.
   const onItsWay = question.status === "succeeded" ? "" : " (not yet delivered to " + (question.task ? "the goblin" : "the CEO") + ")";
+  if (question.answered_by_default) return "Taken by default: " + question.answered_option + onItsWay;
+  if (question.answered_ruling) return "By ruling: " + question.answered_option + onItsWay;
   return (question.answer_kind === "other" ? who + " wrote: " + question.answer : who + " chose " + (ceoReason(question) ? question.answered_option : question.answer)) + onItsWay;
 }
 
@@ -266,6 +268,8 @@ const ceoReason = (question: Question) => question.answered_by === "ceo" && ques
 export function answerReason(question: Question): string {
   if (question.change_refused) return question.change_refused;
   if (question.replaced_answer) return "Changed from " + question.replaced_answer;
+  if (question.answered_by_default) return "The goblin's own recommendation, taken once the CEO left it unanswered";
+  if (question.answered_ruling) return "Ruling " + question.answered_ruling + ", the earlier answer to the same case that the goblin named";
   const reason = ceoReason(question);
   return reason ? "Reason: " + reason : "";
 }
@@ -324,7 +328,7 @@ export function standingWho(question: Question, draft: SentDraft & { sentAt?: st
   const kind = sent ? sent.answer_kind : question.answer_kind;
   const yours = kind === "other" ? "You wrote this" : "You chose this";
   if (sent) return { mark: "you", label: yours, at: draft.sentAt || "" };
-  if (question.answered_by === "ceo") return { mark: question.answered_away ? "away" : "ceo", label: !question.answer ? "The CEO answered it" : question.answered_away ? "The CEO chose this while you were away" : "The CEO chose this", at: question.answered_at };
+  if (question.answered_by === "ceo") return { mark: question.answered_away ? "away" : "ceo", label: !question.answer ? "The CEO answered it" : question.answered_by_default ? "Taken by default for the CEO" : question.answered_ruling ? "Taken by ruling for the CEO" : question.answered_away ? "The CEO chose this while you were away" : "The CEO chose this", at: question.answered_at };
   if (question.answered_in && question.answered_in !== "page") return { mark: "you", label: "You answered in " + question.answered_in, at: question.answered_at };
   return { mark: "you", label: yours, at: question.answered_at };
 }
@@ -388,6 +392,29 @@ export function settledLabel(item: Item, actions: Action[]): string {
   }
 }
 
+// doneLine is a finished card's green line (#3113): Complete when his answer
+// arrived, or a short word on where it is. His whole answer stays in History,
+// as settledLabel says it, one press away.
+export function doneLine(item: Item, actions: Action[]): string {
+  if (item.kind === "question") {
+    const asker = item.question.task ? "the goblin" : "the CEO";
+    if (questionOutcome(item.question) !== "answered") return settledLabel(item, actions);
+    return item.question.status === "succeeded" ? "Complete" : "Not yet delivered to " + asker;
+  }
+  if (item.kind !== "review" || item.review.state !== "answered") return settledLabel(item, actions);
+  const asker = item.review.task ? "the goblin" : "the CEO";
+  // A page answer never marks delivered: its reason says once whoever asked has it.
+  if (answeredElsewhere(item)) return item.review.answered_in !== "page" || item.review.reason.endsWith(" has it.") ? "Complete" : "Not yet delivered to " + asker;
+  switch (answerOutcome(item.review, actions)) {
+    case "failed": case "uncertain": return settledLabel(item, actions);
+    case "pending": return "Not yet delivered to " + asker;
+    case "handing": return "Not yet delivered to the CEO";
+    case "handed": return "Sent to the CEO";
+    case "unrecorded": return "Delivery no longer recorded";
+    case "delivered": return "Complete";
+  }
+}
+
 export function settledIcon(item: Item, actions: Action[]): { icon: IconName; tone: string } {
   if (item.kind === "browser-signin") return item.signin.state === "signed_in" ? { icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.signin.state };
   if (item.kind === "credential") return item.request.state === "granted" || item.request.state === "saved" || item.request.state === "done" || item.request.state === "answered" ?{ icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.request.state };
@@ -413,5 +440,7 @@ export function chosenOption(question: Question): string {
 }
 
 export function answeredBy(question: Question): string {
+  if (question.answered_by_default) return "Taken by default";
+  if (question.answered_ruling) return "Taken by ruling " + question.answered_ruling;
   return "Answered by " + (question.answered_by === "ceo" ? "the CEO" : "you");
 }

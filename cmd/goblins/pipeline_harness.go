@@ -15,6 +15,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/onboarding"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
+	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -23,8 +24,8 @@ import (
 // applies it to this run alone and proves it at the trusted commit before any
 // agent starts. One shared daemon so serves tasks on different harnesses at
 // once, and no gate starts a harness nobody named.
-func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, out io.Writer) ([]string, error) {
-	data, err := gateLaunchSelection(ctx, commands, root, meta, selection, trusted, out)
+func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, checks pipeline.CheckSize, tiers routing.Table, out io.Writer) ([]string, error) {
+	data, err := gateLaunchSelection(ctx, commands, root, meta, selection, trusted, checks, tiers, out)
 	if err != nil {
 		return nil, err
 	}
@@ -47,28 +48,47 @@ func launchSelectionArgs(ctx context.Context, commands execx.Runner, root string
 // gateLaunchSelection is the task's launch selection at the trusted commit,
 // said on out: for each gate role the harness the task runs on with that
 // role's model and effort, the lane its spawn chose for the role or else the
-// task's own, and then the fallback the operator named when that one is
-// signed in.
-func gateLaunchSelection(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, out io.Writer) ([]byte, error) {
+// task's own, moved along its harness's tiers by the size of the change's
+// checks, and then the fallback the operator named when that one is signed
+// in.
+func gateLaunchSelection(ctx context.Context, commands execx.Runner, root string, meta state.TaskMeta, selection pipeline.Selection, trusted string, checks pipeline.CheckSize, tiers routing.Table, out io.Writer) ([]byte, error) {
 	own, err := gateAgent(root, meta, meta.Model, meta.Effort)
 	if err != nil {
 		return nil, err
 	}
-	roleAgent := func(model, effort string) (pipeline.Reviewer, error) {
-		if model == "" {
-			return own, nil
+	// roleAgent is a role's agent and, when the size of the change's checks
+	// moved it, the tier it moved to, which a lane without a name never is.
+	roleAgent := func(model, effort string) (pipeline.Reviewer, string, error) {
+		agent := own
+		if model != "" {
+			named, err := gateAgent(root, meta, model, effort)
+			if err != nil {
+				return named, "", err
+			}
+			agent = named
 		}
-		return gateAgent(root, meta, model, effort)
+		lane := routing.ExecutionLane{Harness: agent.Harness, Model: agent.Model, Effort: agent.Effort}
+		switch checks.Size {
+		case pipeline.Light:
+			lane = tiers.LightRole(lane)
+		case pipeline.Strongest:
+			lane = tiers.StrongestRole(lane)
+		}
+		if lane.Name == "" {
+			return agent, "", nil
+		}
+		moved, err := gateAgent(root, meta, lane.Model, lane.Effort)
+		return moved, lane.Name, err
 	}
-	verify, err := roleAgent(meta.VerifyModel, meta.VerifyEffort)
+	verify, verifyTier, err := roleAgent(meta.VerifyModel, meta.VerifyEffort)
 	if err != nil {
 		return nil, err
 	}
-	review, err := roleAgent(meta.ReviewModel, meta.ReviewEffort)
+	review, reviewTier, err := roleAgent(meta.ReviewModel, meta.ReviewEffort)
 	if err != nil {
 		return nil, err
 	}
-	fix, err := roleAgent(meta.FixModel, meta.FixEffort)
+	fix, fixTier, err := roleAgent(meta.FixModel, meta.FixEffort)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +106,10 @@ func gateLaunchSelection(ctx context.Context, commands execx.Runner, root string
 	}
 	fallback := selection.Policy.Fallback
 	said := fmt.Sprintf("pipeline gate agent: %s %s %s, the task's own harness", verify.Harness, verify.Model, verify.Effort)
-	if verify != own {
+	switch {
+	case verifyTier != "":
+		said += fmt.Sprintf(", on %s for %s checks", verifyTier, checks.Size)
+	case verify != own:
 		said += ", on its verify lane " + meta.VerifyLane
 	}
 	switch {
@@ -101,17 +124,20 @@ func gateLaunchSelection(ctx context.Context, commands execx.Runner, root string
 	}
 	fmt.Fprintln(out, said)
 	// A review role apart from the primary is pinned to its own chain.
-	describe := func(agent pipeline.Reviewer, lane string) string {
-		if agent == own {
+	describe := func(agent pipeline.Reviewer, lane, tier string) string {
+		switch {
+		case tier != "":
+			return fmt.Sprintf("%s %s %s, on %s for %s checks", agent.Harness, agent.Model, agent.Effort, tier, checks.Size)
+		case agent == own:
 			return fmt.Sprintf("%s %s %s, the task's own model", agent.Harness, agent.Model, agent.Effort)
 		}
 		return fmt.Sprintf("%s %s %s, its lane %s", agent.Harness, agent.Model, agent.Effort, lane)
 	}
 	if !slices.Equal(roles.Reviewer, roles.Primary) {
-		fmt.Fprintln(out, "pipeline gate reviewer: "+describe(review, meta.ReviewLane))
+		fmt.Fprintln(out, "pipeline gate reviewer: "+describe(review, meta.ReviewLane, reviewTier))
 	}
 	if !slices.Equal(roles.Fixer, roles.Primary) {
-		line := "pipeline gate fixer: " + describe(fix, meta.FixLane)
+		line := "pipeline gate fixer: " + describe(fix, meta.FixLane, fixTier)
 		if len(roles.Primary) > 1 {
 			line += ", alone, since no-mistakes gives a pinned fixer no fallback"
 		}

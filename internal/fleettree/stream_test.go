@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/sessionstream"
 )
@@ -226,6 +227,39 @@ func TestALaterEventOfACallReplacesTheOneBeforeIt(t *testing.T) {
 	}
 	if block := folded[0].Blocks[0]; block.CallID != "call-1" || block.State != "done" || block.Result != "package b" {
 		t.Fatalf("folded call block: %+v", block)
+	}
+}
+
+// TestACallKeepsWhenItsHarnessRecordedItThroughTheStream is what the board
+// says how long a call still running has run from (#3188): a call Claude Code
+// wrote after its reply began keeps its own time, as read from the record and
+// as the stream projects it back.
+func TestACallKeepsWhenItsHarnessRecordedItThroughTheStream(t *testing.T) {
+	// Arrange
+	home := t.TempDir()
+	called := at.Add(40 * time.Second)
+	later := answer("r2", "msg-1", useBlock("call-1", "Bash", object{"command": "npx playwright test"}))
+	later["timestamp"] = called.Format(time.RFC3339Nano)
+	path := conversation(t, home,
+		prompted("p1", "Run the specs"),
+		answer("r1", "msg-1", textBlock("Running the specs.")),
+		later,
+	)
+	id := sessionstream.Identity{Task: "cg-session-event-stream", Generation: "1201-1", Harness: "claude", Session: "session-1"}
+
+	// Act
+	page, _, err := (&Reader{Home: home}).MessagePage(path, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projected := MessagesOf(StreamEvents(id, page.Messages))
+
+	// Assert
+	for name, messages := range map[string][]Message{"read": page.Messages, "projected": projected} {
+		reply := messages[len(messages)-1]
+		if call := reply.Blocks[len(reply.Blocks)-1]; call.Kind != BlockCall || call.State != CallRunning || !call.Started.Equal(called) || !reply.At.Equal(at) {
+			t.Fatalf("%s: the reply %+v; want it begun at %s and its running call started at %s", name, reply, at, called)
+		}
 	}
 }
 
