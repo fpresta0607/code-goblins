@@ -37,7 +37,8 @@ for (const width of [1440, 390]) {
       await page.getByRole("button", { name: "Open the " + name, exact: true }).click();
       const dialog = page.locator("dialog.question-modal");
       await expect(dialog.getByText(title)).toBeVisible();
-      await page.clock.pauseAt(Date.now() + 1000);
+      // The page's own time, since a busy machine can run it ahead of the test's.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 5000);
 
       // Act
       await page.evaluate((which) => window.finish(which), name);
