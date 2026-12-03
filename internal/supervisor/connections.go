@@ -19,6 +19,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/connections"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
@@ -94,9 +95,60 @@ func (s *Service) connectors() *connections.Snapshots {
 		snapshots.Failed = func(err error) {
 			_ = s.boardErrors.report(home.State, "keeping connector snapshots", err.Error(), time.Now())
 		}
+		snapshots.CEOSession = s.connectorsCEO
 		s.connectionSnapshots = snapshots
 	}
 	return s.connectionSnapshots
+}
+
+// connectorsCEO is where the snapshots read the CEO's own session (#3200): the
+// harness it registered with, and the record of the conversation the board
+// keeps on its live one (refreshCEOConversation) while the fleet's home's own
+// folder holds it, since the CEO is started in that home. A CEO that is not
+// registered and running is not read, and a board that reads no sessions
+// (Options.Tree) reads no record of it.
+func (s *Service) connectorsCEO() connections.CEOSession {
+	ceo := readCEOState(s.Store.Home.State)
+	if !ceo.registered {
+		return connections.CEOSession{}
+	}
+	where := connections.CEOSession{Harness: ceo.harness, Home: s.Store.Home.Root}
+	_, session, _ := strings.Cut(ceo.session, "/")
+	if session != "" && s.Options.Tree != nil && fleettree.HoldsTranscript(s.Options.Tree.Home, ceo.harness, where.Home, session) {
+		where.Transcript = fleettree.HeldTranscript(s.Options.Tree.Home, ceo.harness, where.Home, session)
+	}
+	return where
+}
+
+// setServersOn gives each goblin and the CEO the count on its chat's plug
+// (#3200): how many MCP servers its own session record says loaded, which
+// stays absent for a session whose record has not said which servers loaded.
+func (out *Snapshot) setServersOn(view connections.View) {
+	on := map[string]*int{}
+	for _, goblin := range view.Goblins {
+		on[goblin.Task] = serversOn(goblin.Level, goblin.IsConfirmed)
+	}
+	for i := range out.Tasks {
+		out.Tasks[i].ServersOn = on[out.Tasks[i].ID]
+	}
+	if view.CEO != nil {
+		out.CEOServersOn = serversOn(view.CEO.Level, view.CEO.IsConfirmed)
+	}
+}
+
+// serversOn counts the servers a session's rows read On for: loaded, with
+// the tools they gave.
+func serversOn(level connections.Level, isConfirmed bool) *int {
+	if !isConfirmed {
+		return nil
+	}
+	count := 0
+	for _, item := range level.Items {
+		if item.Group == connections.GroupLoaded && item.Status == connections.StatusVerified {
+			count++
+		}
+	}
+	return &count
 }
 
 // startConnectors lets go of the file an earlier build kept and starts the
@@ -170,8 +222,9 @@ func (h *HTTP) connectorsResponse(w http.ResponseWriter) {
 		Machine  connections.Level          `json:"machine"`
 		Projects []connectorProject         `json:"projects"`
 		Goblins  []connections.Goblin       `json:"goblins"`
+		CEO      *connections.CEO           `json:"ceo"`
 		Catalog  []connections.CatalogEntry `json:"catalog"`
-	}{h.Service.Instance, view.Machine, projects, view.Goblins, connections.Catalog()})
+	}{h.Service.Instance, view.Machine, projects, view.Goblins, view.CEO, connections.Catalog()})
 }
 
 func (h *HTTP) readConnectors(w http.ResponseWriter, _ *http.Request) { h.connectorsResponse(w) }
@@ -199,12 +252,13 @@ func decodeConnection(r *http.Request) (connectionRequest, error) {
 	return input, nil
 }
 
-// refreshConnectors queues a recheck of the machine, one project or one goblin
-// and answers at once with the snapshots, which say it is being checked.
+// refreshConnectors queues a recheck of the machine, one project, one goblin or
+// the CEO and answers at once with the snapshots, which say it is being
+// checked.
 func (h *HTTP) refreshConnectors(w http.ResponseWriter, r *http.Request) {
 	var input connectorRefreshRequest
 	if err := decodeConnectorRequest(r, &input); err != nil {
-		apiError(w, 400, "Choose the machine, a project or a goblin to recheck.")
+		apiError(w, 400, connections.ErrUnknownLevel.Error())
 		return
 	}
 	if err := h.Service.connectors().Refresh(input.Level, input.Scope); err != nil {

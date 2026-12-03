@@ -816,7 +816,7 @@ func TestAMoveThatStallsEndsWithinItsLimitAndTheGateServesAgain(t *testing.T) {
 						report(source)
 						time.Sleep(10 * time.Millisecond)
 					}
-					return copyFile(ctx, source, destination, report)
+					return beating(copyFile)(ctx, source, destination, report)
 				}
 				return "the final copy step ran past its limit of"
 			},
@@ -828,6 +828,15 @@ func TestAMoveThatStallsEndsWithinItsLimitAndTheGateServesAgain(t *testing.T) {
 			name: "the daemon never answers its start on the new home",
 			arrange: func(t *testing.T, s scratch, mover *Mover) string {
 				s.daemon.hangs = "start " + s.target
+				// A loaded runner slows a healthy copy past the stall (#3289).
+				slowed := filepath.Join(s.old, "worktrees", "a1", "r1", "file.txt")
+				t.Cleanup(func() { copyOne = copyFile })
+				copyOne = beating(func(ctx context.Context, source, destination string, report func(path string)) error {
+					if source == slowed {
+						time.Sleep(stall + stall/2)
+					}
+					return copyFile(ctx, source, destination, report)
+				})
 				return "the daemon start step made no progress for 1s"
 			},
 			wantCalls: func(s scratch) []string {
@@ -860,6 +869,8 @@ func TestAMoveThatStallsEndsWithinItsLimitAndTheGateServesAgain(t *testing.T) {
 			}
 			mover := s.mover()
 			mover.Stall = stall
+			t.Cleanup(func() { copyOne = copyFile })
+			copyOne = beating(copyFile)
 			want := test.arrange(t, s, &mover)
 			began := time.Now()
 
@@ -906,7 +917,35 @@ func blockCopy(t *testing.T, isBlocked func(source string) bool) {
 			<-unblock
 			return errors.New("the test ended")
 		}
-		return copyFile(ctx, source, destination, report)
+		return beating(copyFile)(ctx, source, destination, report)
+	}
+}
+
+// beating has copy copy a file and tells report it works on the file every
+// 50ms until copy returns, so a healthy copy a loaded runner slows past a
+// test's short Stall is never the step that stalls (#3289). It returns only
+// once its last report is made, so no report of the file follows the next.
+func beating(copy func(ctx context.Context, source, destination string, report func(path string)) error) func(ctx context.Context, source, destination string, report func(path string)) error {
+	return func(ctx context.Context, source, destination string, report func(path string)) error {
+		copied := make(chan struct{})
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			tick := time.NewTicker(50 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				select {
+				case <-copied:
+					return
+				case <-tick.C:
+					report(source)
+				}
+			}
+		}()
+		err := copy(ctx, source, destination, report)
+		close(copied)
+		<-stopped
+		return err
 	}
 }
 

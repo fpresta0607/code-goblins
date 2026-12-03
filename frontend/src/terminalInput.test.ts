@@ -1,6 +1,6 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { bracketedPaste, CLICK_JUMP_WAIT_MS, clickJumper, clickJumps, detachedHoldReason, endStep, fittedFontSize, previewScale, gridToAsk, HISTORY_LINES, historyText, inputBytes, isDetachedHold, JUMP_TO_BOTTOM, judgeLines, liveWheel, MAX_WAITING_SCROLLS, MAX_WHEEL_LINES, maxInputBytes, panelGrid, queueInput, queueScroll, scrollAction, scrolledUp, scrollHeldReason, scrollsItself, SELF_SCROLL_FRESH_MS, selfScrollFresh, sizeStep, typingHeldReason, wheelLines, wheelScroll, wheelTurn, type PaneCommand, type SizeEvent } from "./terminalInput.ts";
+import { bracketedPaste, CLICK_JUMP_WAIT_MS, clickJumper, clickJumps, detachedHoldReason, endStep, fittedFontSize, previewScale, gridToAsk, HISTORY_LINES, historyText, inputBytes, isDetachedHold, JUMP_TO_BOTTOM, judgeLines, keysHeldReason, liveWheel, MAX_WAITING_SCROLLS, MAX_WHEEL_LINES, maxInputBytes, panelGrid, queueInput, queueScroll, scrollAction, scrolledUp, scrollHeldReason, scrollsItself, SELF_SCROLL_FRESH_MS, selfScrollFresh, sizeStep, typingHeldReason, wheelLines, wheelScroll, wheelTurn, type PaneCommand, type SizeEvent } from "./terminalInput.ts";
 
 test("while the panel is dragged the screen keeps its grid, scaled whole into the panel", () => {
   assert.equal(previewScale({ width: 600, height: 900 }, { width: 1200, height: 900 }), 0.5, "a narrower panel shrinks it by width");
@@ -290,6 +290,16 @@ test("a wheel that cannot scroll a pane explains itself in plain words", () => {
     ["Native terminal disconnected.", "The wheel cannot scroll this pane: Native terminal disconnected."],
   ];
   for (const [raw, plain] of cases) assert.equal(scrollHeldReason(raw), plain, raw);
+});
+
+test("a held terminal names what holds its keys, never a bare Typing is paused", () => {
+  const cases: [string, string][] = [
+    ["pipeline owns this task; use goblins pipeline respond or inspect its delivery evidence", "The review gate holds this branch, so the terminal takes no keys until it lets go."],
+    ["pipeline custody has not been returned; use goblins pipeline recover", "The review gate holds this branch, so the terminal takes no keys until it lets go."],
+    ["HEAD is detached at 0123456789ab, so typing is held: pipeline: HEAD has moved since the worktree was made.", "The working copy is on no branch at 0123456789ab, so typing is held: pipeline: HEAD has moved since the worktree was made."],
+    ["cannot verify pipeline custody", "Typing is held: cannot verify pipeline custody."],
+  ];
+  for (const [raw, plain] of cases) assert.equal(keysHeldReason(raw), plain, raw);
 });
 
 test("a pane's screen is fitted to the panel whole, by its width or its height, with no floor", () => {

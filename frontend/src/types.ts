@@ -152,6 +152,10 @@ export interface Task extends Evaluation {
   // ago, which its card shows as Browser active (#2537).
   browser?: boolean;
   browser_in_use?: boolean;
+  // servers_on is how many MCP servers the goblin's own session record says
+  // loaded, the count on its chat's plug (#3200); absent while the board has
+  // not read which servers that session loaded.
+  servers_on?: number;
 }
 // FleetTree is a goblin and what runs under it as the supervisor last read
 // it: memory is its harness and everything under it, own_memory the harness
@@ -212,7 +216,9 @@ export interface StartAtLoginView { on: boolean; unavailable: string }
 export interface DevDriveView { state: string; line: string; note: string; explain: string; choice: string; waiting: string; action: "" | "set-up" | "try-again" | "attach"; status: string }
 // HostedChecks is a pull request's hosted checks at its head: state is
 // pending while one runs and none has failed, failed as soon as one has,
-// cancelled when they ended with one cancelled, and passed when all passed;
+// cancelled when they ended with one cancelled, passed when all passed, and
+// waiting when only other apps' checks reported and a workflow run of the head
+// waits for runners, with link that run's page;
 // failed names the checks that failed or were cancelled and link is the first
 // one's page, or while they run the first running one's; approved says a
 // reviewer approved the pull request; rate_limited names the deploys the host
@@ -227,6 +233,10 @@ export interface LocalChecks { commit: string; level: string; required_level: st
 // deployed, failed or cancelled, workflows names them, and link is the page
 // of the run that failed or was cancelled, else of the newest one.
 export interface Deployment { commit: string; state: string; workflows: string[]; link: string; at: string }
+// CeoJob is a long command the CEO ran, running as a job of its own outside
+// its session: its goblins arguments, the task it acts on, if any, its limit,
+// when it started and, once it ended, when, with what exit and its last words.
+export interface CeoJob { id: string; args: string[]; subject: string; limit_seconds: number; started: string; state: string; ended: string; exit: number; outcome: string }
 // MergeTrain is a merge train: green pull requests merged onto base on a
 // branch of its own, which its pull request lets CI test together once.
 // state is testing, landed, stopped or failed, runs counts its CI runs and
@@ -522,6 +532,8 @@ export interface Snapshot {
   // The registered CEO's session, as sessions key it; empty while no CEO is
   // registered or its registration names no session.
   ceo_session: string;
+  // The CEO's own servers_on, as a task's is its goblin's.
+  ceo_servers_on?: number;
   // The conversation the CEO could not resume when it last came back, and how
   // to resume it by hand; empty when it came back on its own.
   ceo_conversation_left: string;
@@ -602,6 +614,9 @@ export interface Snapshot {
   // merge_trains are the trains running and those finished in the last
   // hours, newest first.
   merge_trains?: MergeTrain[];
+  // ceo_jobs are the CEO's long commands running as jobs and those that
+  // ended in the last day, newest first.
+  ceo_jobs?: CeoJob[];
 }
 // AfkHeld is an item that waited on the Overlord in the Command Center while
 // AFK mode was on: its key there, its goblin (empty for the CEO's own), what
@@ -643,6 +658,12 @@ export interface Question {
   // change_id is his board action changing the CEO's answer to his own, and
   // replaced_answer the CEO's choice it replaced once the goblin has his.
   answered_away: boolean; change_id: string; replaced_answer: string;
+  // answered_by_default marks the goblin's own recommendation, which the
+  // supervisor took for the CEO once the question waited too long for it.
+  answered_by_default: boolean;
+  // answered_ruling is the ruling the goblin's question named, which the
+  // supervisor applied for the CEO, empty for none.
+  answered_ruling: string;
   // change_refused is why another machine did not take his change.
   change_refused: string;
   // mail is a message the question gives him to send himself, null for none.
@@ -975,7 +996,7 @@ function itemLists(v: Record<string, unknown>) {
     questions: array(v.questions).map((value) => {
       const q = object(value);
       return { id: string(q.id), identity: string(q.identity), text: string(q.text), options: strings(q.options), recommended: string(q.recommended), answer: string(q.answer), answer_kind: string(q.answer_kind), created_at: string(q.created_at), answer_id: string(q.answer_id), status: string(q.status), message: string(q.message), answered_option: string(q.answered_option), answered_by: string(q.answered_by), answered_at: string(q.answered_at), task: string(q.task), image_count: number(q.image_count), generation: string(q.generation), answered_in: string(q.answered_in),
-        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
+        answered_away: q.answered_away === undefined ? false : boolean(q.answered_away), answered_by_default: q.answered_by_default === undefined ? false : boolean(q.answered_by_default), answered_ruling: q.answered_ruling === undefined ? "" : string(q.answered_ruling), change_id: string(q.change_id), replaced_answer: string(q.replaced_answer), change_refused: string(q.change_refused), for_task: string(q.for_task), mail: parseMail(q.mail), machine: string(q.machine) };
     }),
     reviews: array(v.reviews).map((value) => {
       const r = object(value);
@@ -1025,6 +1046,11 @@ function parseMergeTrain(value: unknown): MergeTrain {
     history: array(t.history).map((run) => { const r = object(run); return { number: number(r.number), riders: array(r.riders).map(number), base: string(r.base), head: string(r.head), pushed: string(r.pushed), result: string(r.result), link: string(r.link), pr: string(r.pr), failed_once: array(r.failed_once).map((check) => { const c = object(check); return { name: string(c.name), link: string(c.link) }; }) }; }),
     earlier: array(t.earlier).map(parseMergeTrain),
   };
+}
+function parseCeoJob(value: unknown): CeoJob {
+  const j = object(value);
+  const optional = (field: unknown) => field === undefined ? "" : string(field);
+  return { id: string(j.id), args: strings(j.args), subject: optional(j.subject), limit_seconds: number(j.limit_seconds), started: string(j.started), state: string(j.state), ended: optional(j.ended), exit: number(j.exit), outcome: optional(j.outcome) };
 }
 function parseComebackEntry(value: unknown): ComebackEntry {
   const entry = object(value);
@@ -1141,6 +1167,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     ceo_harness: v.ceo_harness === undefined ? "" : string(v.ceo_harness),
     ...(v.ceo_engine == null ? {} : { ceo_engine: ((engine) => ({ harness: string(engine.harness), model: string(engine.model), effort: string(engine.effort), pending: engine.pending === undefined ? false : boolean(engine.pending), problem: engine.problem === undefined ? "" : string(engine.problem), waiting: engine.waiting === undefined ? "" : string(engine.waiting) }))(object(v.ceo_engine)) }),
     ceo_session: v.ceo_session === undefined ? "" : string(v.ceo_session),
+    ...(v.ceo_servers_on == null ? {} : { ceo_servers_on: number(v.ceo_servers_on) }),
     ceo_conversation_left: v.ceo_conversation_left === undefined ? "" : string(v.ceo_conversation_left),
     ceo_update: v.ceo_update == null ? null : ((update) => ({ ...parseHarnessUpdate(update), pending: update.pending === undefined ? false : boolean(update.pending), updating: update.updating === undefined ? false : boolean(update.updating), problem: update.problem === undefined ? "" : string(update.problem) }))(object(v.ceo_update)),
     update_checks: Object.fromEntries(Object.entries(v.update_checks == null ? {} : object(v.update_checks)).map(([harness, value]) => {
@@ -1165,6 +1192,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     projects: array(v.projects).map((value) => { const p = object(value); return { name: string(p.name), repository: string(p.repository), contributors: array(p.contributors).map((person) => parsePerson(object(person))) }; }),
     release: v.release == null ? null : (({ installed, tag, page, published, source }) => ({ installed: string(installed), tag: string(tag), page: string(page), published: string(published), source: boolean(source) }))(object(v.release)),
     merge_trains: array(v.merge_trains).map(parseMergeTrain),
+    ceo_jobs: array(v.ceo_jobs).map(parseCeoJob),
     issues: strings(v.issues),
     attention: strings(v.attention),
     history_count: v.history_count === undefined ? 0 : number(v.history_count),
@@ -1233,6 +1261,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         ...(t.comeback == null ? {} : { comeback: parseComebackEntry(t.comeback) }),
         ...(t.browser === undefined ? {} : { browser: boolean(t.browser) }),
         ...(t.browser_in_use === undefined ? {} : { browser_in_use: boolean(t.browser_in_use) }),
+        ...(t.servers_on == null ? {} : { servers_on: number(t.servers_on) }),
         ...(t.hosted_checks == null ? {} : { hosted_checks: ((c) => ({ head: string(c.head), state: string(c.state), checks: number(c.checks), failed: strings(c.failed), rate_limited: strings(c.rate_limited), link: string(c.link), approved: c.approved === undefined ? false : boolean(c.approved) }))(object(t.hosted_checks)) }),
         ...(t.tree == null ? {} : { tree: parseTree(t.tree) }),
         ...(t.local_checks == null ? {} : { local_checks: ((c) => ({ commit: string(c.commit), level: string(c.level), required_level: string(c.required_level), status: string(c.status), duration_seconds: number(c.duration_seconds), queue_seconds: number(c.queue_seconds), failed: strings(c.failed), at: string(c.at) }))(object(t.local_checks)) }),

@@ -70,6 +70,7 @@ func (s *Snapshots) tick(running []state.TaskMeta) {
 	for _, meta := range running {
 		s.readGoblin(meta, false)
 	}
+	s.readCEO(false)
 	s.listProjects(running)
 	type listed struct {
 		name, path, basis string
@@ -205,6 +206,51 @@ func (s *Snapshots) dropGoblin(task string) {
 	if isKept {
 		s.remove(goblinPath(task))
 	}
+}
+
+// readCEO reads the CEO's own session again when its record grew, Claude's
+// settings or the home's .mcp.json changed, or its session moved, or whenever
+// force says so, carrying forward what the lines already read said. It lets
+// the CEO go once none is registered and running.
+func (s *Snapshots) readCEO(force bool) {
+	if s.CEOSession == nil {
+		return
+	}
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	where := s.CEOSession()
+	if where.Harness == "" {
+		s.mu.Lock()
+		isKept := s.ceo != nil
+		s.ceo = nil
+		s.mu.Unlock()
+		if isKept {
+			s.remove(ceoPath)
+		}
+		return
+	}
+	basis := s.fingerprint(filepath.Join(s.Env.UserHome, ".claude.json")) + "-" + s.fingerprint(filepath.Join(where.Home, ".mcp.json"))
+	s.mu.Lock()
+	kept := s.ceo
+	s.mu.Unlock()
+	continues := kept != nil && !kept.CheckedAt.IsZero() && kept.Transcript == where.Transcript && kept.Harness == where.Harness
+	if !force && continues && kept.Basis == basis && sizeOf(where.Transcript) == kept.Offset {
+		return
+	}
+	prior, session, from := CEO{}, []Item(nil), int64(0)
+	if continues {
+		prior, session, from = kept.CEO, kept.Session, kept.Offset
+	}
+	ceo, session, offset := s.ReadCEO(where, from, prior, session)
+	now := s.Now().UTC()
+	ceo.CheckedAt, ceo.Items, ceo.Basis = now, stamped(ceo.Items, now), basis
+	next := ceoFile{CEO: ceo, Session: session, Offset: offset, Transcript: where.Transcript}
+	s.mu.Lock()
+	shown := next
+	shown.Checking = s.isQueued(job{RefreshCEO, ""})
+	s.ceo = &shown
+	s.mu.Unlock()
+	s.save(ceoPath, next)
 }
 
 // sessionTranscript is the Claude session record of a goblin: the session its

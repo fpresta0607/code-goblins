@@ -8,7 +8,8 @@ description: Use when publishing or answering a board question, review, run requ
 # CEO decisions
 
 In a source checkout, read `docs/contract/decisions.md` at the repository root before acting at this trigger.
-In an installed home, run `goblins help contract decisions` to retrieve this build's complete procedure from the same policy source.
+In an installed home, run `goblins help contract decisions` to retrieve this build's procedure from the same policy source.
+The contract continues in the files its first section names; read each of them too before acting.
 The installed file is also at `docs/contract/decisions.md` under `GOBLINS_HOME`.
 A legacy tracked-checkout home keeps its own contract; do not infer activation from a newer binary or shared skill alone.
 Follow only the steps applicable to the current role and authorized task.

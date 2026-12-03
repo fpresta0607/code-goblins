@@ -25,18 +25,24 @@ const (
 
 // deferredToolsDelta is the line of Claude's session record that names the
 // tools and MCP servers a session gained or lost, and the servers that failed
-// to load or were still starting.
+// to load, were still starting or wait for a sign-in.
 const deferredToolsDelta = "deferred_tools_delta"
+
+// authStubTools are the tools Claude Code gives a server that waits for a
+// sign-in in place of its own. Its record lists them as the server's tools,
+// and leaves such a server out of its list of those that need a sign-in.
+var authStubTools = map[string]bool{"authenticate": true, "complete_authentication": true}
 
 type failedServer struct{ name, reason string }
 
-// session is the servers a Claude session record says loaded, failed to load
-// or were still starting, from the lines read so far.
+// session is the servers a Claude session record says loaded, failed to load,
+// were still starting or wait for a sign-in, from the lines read so far.
 type session struct {
-	tools    map[string]map[string]bool
-	failed   []failedServer
-	pending  []string
-	sawDelta bool
+	tools     map[string]map[string]bool
+	failed    []failedServer
+	pending   []string
+	needsAuth []string
+	sawDelta  bool
 }
 
 // sessionFrom is the session prior's items say, so a read from an offset
@@ -45,7 +51,7 @@ func sessionFrom(prior Goblin) session {
 	read := session{tools: map[string]map[string]bool{}, sawDelta: prior.IsConfirmed}
 	for _, item := range prior.Items {
 		switch {
-		case item.Group == GroupLoaded && item.Status == StatusVerified:
+		case item.Group == GroupLoaded && item.Status == StatusVerified, item.Group == GroupNeedsSignIn && len(item.Tools) > 0:
 			read.tools[item.Name] = map[string]bool{}
 			for _, tool := range item.Tools {
 				read.tools[item.Name][tool] = true
@@ -54,6 +60,8 @@ func sessionFrom(prior Goblin) session {
 			read.pending = append(read.pending, item.Name)
 		case item.Group == GroupFailed:
 			read.failed = append(read.failed, failedServer{item.Name, item.Detail})
+		case item.Group == GroupNeedsSignIn:
+			read.needsAuth = append(read.needsAuth, item.Name)
 		}
 	}
 	return read
@@ -143,12 +151,16 @@ type delta struct {
 			ErrorCode string `json:"errorCode"`
 			Error     string `json:"error"`
 		} `json:"failedMcpServers"`
-		Pending []string `json:"pendingMcpServers"`
+		Pending   []string `json:"pendingMcpServers"`
+		NeedsAuth []string `json:"needsAuthMcpServers"`
 	} `json:"attachment"`
 }
 
 // apply reads one line that names a deferred tools delta. A line that does not
-// parse, or is another attachment, changes nothing.
+// parse, or is another attachment, changes nothing. A list of failed, starting
+// or signing-in servers replaces the one before only when the line carries it,
+// as Claude Code reads its own record, and a server whose tools a line adds
+// has not failed, whatever a line before said.
 func (s *session) apply(line []byte) {
 	var read delta
 	if json.Unmarshal(line, &read) != nil || read.Type != "attachment" || read.Attachment.Type != deferredToolsDelta {
@@ -161,6 +173,7 @@ func (s *session) apply(line []byte) {
 				s.tools[server] = map[string]bool{}
 			}
 			s.tools[server][tool] = true
+			s.failed = slices.DeleteFunc(s.failed, func(failure failedServer) bool { return toolName(failure.name) == server })
 		}
 	}
 	for _, name := range read.Attachment.Removed {
@@ -171,7 +184,16 @@ func (s *session) apply(line []byte) {
 			}
 		}
 	}
-	s.failed, s.pending = nil, slices.Clone(read.Attachment.Pending)
+	if read.Attachment.Pending != nil {
+		s.pending = slices.Clone(read.Attachment.Pending)
+	}
+	if read.Attachment.NeedsAuth != nil {
+		s.needsAuth = slices.Clone(read.Attachment.NeedsAuth)
+	}
+	if read.Attachment.Failed == nil {
+		return
+	}
+	s.failed = nil
 	for _, failure := range read.Attachment.Failed {
 		reason := failure.Error
 		if reason == "" {
@@ -191,40 +213,73 @@ func mcpToolName(name string) (server, tool string, ok bool) {
 	return server, tool, ok && server != "" && tool != ""
 }
 
-// items are the session's servers as a goblin's rows: those loaded with the
-// tools they gave, those that failed with why, and those still starting.
-func (s session) items() []Item {
+// items are the session's servers as rows of a goblin's or the CEO's level:
+// those loaded with the tools they gave, those that failed with why, those
+// that wait for a sign-in, and those still starting. A server that waits for
+// a sign-in keeps the stand-in tools its record gave it, so a later read
+// carries them forward. Its record names a server by its config's name in its
+// lists and by its tool name in its tools, so the two meet by tool name.
+func (s session) items(level string) []Item {
 	var items []Item
 	failed := map[string]bool{}
 	for _, failure := range s.failed {
-		failed[failure.name] = true
+		failed[toolName(failure.name)] = true
 	}
-	loaded := make([]string, 0, len(s.tools))
-	for server := range s.tools {
-		if server != chromeServer && !failed[server] && validName(server) {
+	var loaded, signingIn []string
+	for server, tools := range s.tools {
+		switch {
+		case server == chromeServer || failed[server] || !validName(server):
+		case onlyAuthStubs(tools):
+			signingIn = append(signingIn, server)
+		default:
 			loaded = append(loaded, server)
 		}
 	}
 	slices.Sort(loaded)
-	for _, server := range loaded {
-		tools := make([]string, 0, len(s.tools[server]))
-		for tool := range s.tools[server] {
-			tools = append(tools, tool)
+	slices.Sort(signingIn)
+	for _, server := range s.needsAuth {
+		if validName(server) && s.tools[toolName(server)] == nil && !failed[toolName(server)] && !slices.Contains(signingIn, server) {
+			signingIn = append(signingIn, server)
 		}
-		slices.Sort(tools)
-		items = append(items, Item{ID: "loaded:" + server, Level: LevelGoblin, Group: GroupLoaded, Kind: "mcp", Name: server, Status: StatusVerified, Detail: "Loaded in its session.", Tools: tools[:min(len(tools), maxServerTools)], Source: sessionSource})
+	}
+	for _, server := range loaded {
+		tools := sortedTools(s.tools[server])
+		items = append(items, Item{ID: "loaded:" + server, Level: level, Group: GroupLoaded, Kind: "mcp", Name: server, Status: StatusVerified, Detail: "Loaded in its session.", Tools: tools[:min(len(tools), maxServerTools)], Source: sessionSource})
 	}
 	for _, failure := range s.failed {
 		if validName(failure.name) {
-			items = append(items, Item{ID: "failed:" + failure.name, Level: LevelGoblin, Group: GroupFailed, Kind: "mcp", Name: failure.name, Status: StatusFailed, Detail: failureText(failure.reason), Source: sessionSource})
+			items = append(items, Item{ID: "failed:" + failure.name, Level: level, Group: GroupFailed, Kind: "mcp", Name: failure.name, Status: StatusFailed, Detail: failureText(failure.reason), Source: sessionSource})
 		}
 	}
+	for _, server := range signingIn {
+		items = append(items, Item{ID: "sign_in:" + server, Level: level, Group: GroupNeedsSignIn, Kind: "mcp", Name: server, Status: StatusUnauthorized, Detail: "It waits for a sign-in, which its terminal's own /mcp starts.", Tools: sortedTools(s.tools[server]), Source: sessionSource})
+	}
 	for _, server := range s.pending {
-		if validName(server) && s.tools[server] == nil && !failed[server] {
-			items = append(items, Item{ID: "pending:" + server, Level: LevelGoblin, Group: GroupLoaded, Kind: "mcp", Name: server, Status: StatusNotChecked, Detail: "Still starting when its record was read.", Source: sessionSource})
+		if validName(server) && s.tools[toolName(server)] == nil && !failed[toolName(server)] && !slices.Contains(signingIn, server) {
+			items = append(items, Item{ID: "pending:" + server, Level: level, Group: GroupLoaded, Kind: "mcp", Name: server, Status: StatusNotChecked, Detail: "Still starting when its record was read.", Source: sessionSource})
 		}
 	}
 	return items
+}
+
+// onlyAuthStubs is whether a server's tools are only the stand-ins Claude
+// Code gives one that waits for a sign-in.
+func onlyAuthStubs(tools map[string]bool) bool {
+	for tool := range tools {
+		if !authStubTools[tool] {
+			return false
+		}
+	}
+	return len(tools) > 0
+}
+
+func sortedTools(tools map[string]bool) []string {
+	sorted := make([]string, 0, len(tools))
+	for tool := range tools {
+		sorted = append(sorted, tool)
+	}
+	slices.Sort(sorted)
+	return sorted
 }
 
 var (

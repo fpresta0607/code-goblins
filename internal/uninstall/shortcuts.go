@@ -42,7 +42,7 @@ func (m Machine) shortcuts(context.Context) ([]Item, error) {
 	if starts, err := m.Install.StartsHereAtLogin(); err != nil {
 		return nil, err
 	} else if starts {
-		items = append(items, Item{Action: Remove, Group: GroupShortcuts, What: "its Start at login entry", Where: `HKCU\` + install.StartAtLoginKey + `\CodeGoblins`, do: func(context.Context) error {
+		items = append(items, Item{Action: Remove, Group: GroupShortcuts, What: "its Start at login entry", Where: m.Install.StartAtLoginPlace(), do: func(context.Context) error {
 			return m.Install.RemoveStartAtLoginEntry()
 		}})
 	}

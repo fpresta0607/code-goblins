@@ -614,7 +614,7 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return fail(result, err)
 	}
-	launch.Instruction = spawnInstruction(req.BriefPath, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
+	launch.Instruction = spawnInstruction(req.BriefPath, brief, result.Meta, provision.Install, provision.InstallRefused) + packInstruction
 	mode := result.Meta.Mode
 	if result.Meta.Parent != "" {
 		mode = helper.parent.Mode
@@ -1093,24 +1093,32 @@ func (s Service) ensureProjectSeeded(ctx context.Context, project string) error 
 // brief, install the worktree's dependencies first when install names any,
 // then report outcomes through goblins notify so the CEO is woken with the real
 // payload rather than a guess from its screen.
-func spawnInstruction(briefPath string, meta state.TaskMeta, install []string, refused string) string {
-	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
+func spawnInstruction(briefPath string, brief []byte, meta state.TaskMeta, install []string, refused string) string {
+	return harness.BriefInstruction(briefPath) + deliveryInstruction(meta, brief) + dependencyInstruction(meta.Worktree, install, refused) + heavyRunInstruction() + processInstruction() + notifyInstruction(meta)
 }
 
 // deliveryInstruction names the frozen delivery mode of a task and the one
 // validation owner that mode gives it, over whatever its brief says, and
 // keeps its ask-user decisions the CEO's. Only a no-mistakes task has a gate
 // run, so only its instruction names goblins pipeline respond, which refuses
-// every other mode (issue 1952).
-func deliveryInstruction(meta state.TaskMeta) string {
+// every other mode (issue 1952). Its checks fit the type of its change, which
+// the goblin reads from the change itself, as Infinitary's runbooks leave
+// that judgment to the worker (#3259). A scout, which goblins spawn records
+// as a local-only ship task, is known by its brief's kind line: its report is
+// its deliverable and it changes no code, so it is given no checks to run.
+func deliveryInstruction(meta state.TaskMeta, brief []byte) string {
 	if meta.DeliveryHash == "" {
 		return ""
+	}
+	checks := fleet.BriefVerification(meta.ID, meta.Mode) + " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report. A change of documentation alone needs no new test: the checks above are all it runs."
+	if fleet.BriefDelivery(brief)["kind"] == "scout" {
+		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}
 	askUser := " The implementation worker never decides an ask-user question of its own: report it to the CEO and follow the returned decision."
 	if meta.Mode == "no-mistakes" {
 		askUser = " Until its run's review repair cycles are spent, the implementation worker never decides its own ask-user finding, except to accept one that is no defect from the review's second round as above: report it to the CEO and apply the returned decision through goblins pipeline respond."
 	}
-	return " Your delivery mode is " + meta.Mode + ", frozen at " + filepath.Join(meta.TaskTmp, "delivery.json") + " before validation: it supersedes the brief's mode line and Verification section. " + fleet.BriefVerification(meta.ID, meta.Mode) + " Follow only this path and its required checks, and add no manual review gate." + askUser
+	return " Your delivery mode is " + meta.Mode + ", frozen at " + filepath.Join(meta.TaskTmp, "delivery.json") + " before validation: it supersedes the brief's mode line and Verification section. " + checks + " Follow only this path and its required checks, and add no manual review gate." + askUser
 }
 
 // heavyRunInstruction tells a goblin that one heavy run goes at a time on the
@@ -1225,8 +1233,8 @@ func (s Service) isEveryTestInCI(checkout string) (bool, error) {
 // namedTestsInstruction tells a no-mistakes goblin of a project whose CI runs
 // every test that a whole suite of its own repeats CI and only holds the
 // machine's one heavy line, so it runs the named tests of its change and
-// leaves the rest to CI (#3066). A direct-PR goblin runs goblins verify
-// before each push as before, and a local-only one has no CI. mode is the
+// leaves the rest to CI (#3066). A direct-PR worker runs the tests its
+// change touches by name already, and a local-only one has no CI. mode is the
 // goblin's own, or for a helper its parent's, whose pull request takes the
 // helper's work to CI.
 func namedTestsInstruction(isEveryTestInCI bool, mode string) string {
@@ -1290,7 +1298,7 @@ func notifyInstruction(meta state.TaskMeta) string {
 		// last.
 		switch meta.Mode {
 		case "direct-PR":
-			ticket += " Open each pull request as a draft, with gh pr create --draft, so the pushes before its head is final start no hosted CI. Mark it ready with gh pr ready <url> once, on the head you mean to merge, after its local checks pass: that starts its CI, and you report it done once that run is green. After that every push runs CI again, so push each later round of fixes once, whole, and only once that CI has ended, since a push while it runs cancels it after it billed its minutes."
+			ticket += " Open each pull request ready, with gh pr create and no --draft, once its head is the one you mean to merge and its local checks pass: that starts its CI, and you report it done once that run is green. Open it as a draft, with gh pr create --draft, only while fix rounds are still coming, and mark it ready with gh pr ready <url> once, on the head you mean to merge, only after the draft state check on its head has finished, or the whole workflow runs twice on that head. After that push only to finish its change or fix a failing check, every fix for that run in one push and only once that CI has ended, since a push while it runs cancels it after it billed its minutes. Rerun a check that failed by chance with gh run rerun <run-id> --failed, that job alone, and name the flake's issue in the pull request."
 		case "no-mistakes":
 			ticket += " Your gate opens your pull request ready, so every push to it runs CI again: push a later round, your own commits included, once, whole, and only once the pull request's CI has ended, since a push while it runs cancels it after it billed its minutes."
 		}
@@ -1301,7 +1309,7 @@ func notifyInstruction(meta state.TaskMeta) string {
 	}
 	return " Report outcomes to the CEO: " + completion + " A done report may carry up to three lessons that the next goblin in this repository should know: add each as --lesson \"<one plain line>\" followed by --cites \"<the stamp of a status line of yours it stands on, or words that line holds>\" for every line it rests on; the CEO accepts or rejects each. When your own answered question ruled the task finished with no pull request, such as an issue that closes as no defect, a duplicate or already fixed, close the issue and run: " + exe + " notify " + id + " --done --closed <issue-url> --decision <sequence>, with the sequence its --blocked notify printed; that needs a question with choices, so never close one on your own word. When blocked on a decision run: " + exe + " notify " + id + " --blocked \"<question>\"; the CEO reads it as body text, so lead with one short sentence that is the actual question, put the details on lines of their own that start with \"- \" (a real line break, such as `n in PowerShell), and mark with **two asterisks** only the verdict or the blocking item, never the whole question; those lines say in plain words what you recommend and why and what each choice does, and run IDs, finding codes, paths and other evidence go after a line that reads only Details:, which the board folds away; when the question has a fixed set of choices, name them after one literal options: marker separated by |, as in \"<question> options: Fix it next (Recommended) | Keep 300 s\", ending the choice you recommend with (Recommended); each choice is the answer itself as a short phrase, never a bare letter or number like a, b or 2, which notify refuses, and details stay in the \"- \" lines. goblins drain renders those as the decision's options; the CEO answers it, and his answer arrives here as a message. Never wait on the CEO for a choice you can undo: take the better option, say which with --working, and keep going; a choice you cannot undo or make yourself is a question for --blocked, never one asked in your reply. On failure run: " + exe + " notify " + id + " --failed \"<reason>\". To say you are back at work or what you are doing run: " + exe + " notify " + id + " --working \"<what>\"; when you wait on another task, a gate run, CI, a deploy or the Overlord personally (his sign-in, his click, his page) instead of asking a question run: " + exe + " notify " + id + " --waiting-on <task-id|run-id|overlord|ci|deploy|memory|gate-daemon|docker> \"<why>\"; a wait on the Overlord becomes a card in his Command Center only with what he acts on, --lavish <html-file>, --run <command.ps1> or --link <https-url>, and one with none reaches the CEO alone; a choice the CEO can make, such as whether to start something now or later, is a question, not a wait on the Overlord: ask it with --blocked and options." +
 		" When the Overlord must answer on a Scrawl page (his review page; call it Scrawl when you name it to him), open it with lavish-axi <html-file> --no-open, then run: " + exe + " notify " + id + " --waiting-on overlord \"<why>\" --lavish <html-file>, and never run lavish-axi poll yourself: the supervisor polls the page, and his answer reaches you through the CEO." +
-		" When the page asks him to pick, declare its choices in it with a <script type=\"application/json\" data-lavish-choices> block as the lavish skill shows, each option the answer itself as a short phrase: the page draws them as a radio list and his pick reaches you as the option's exact text; a page without it shows him no choices." +
+		" Write the page by the lavish skill: brief, with a figure drawn from the code for architecture or a flow, and any pick declared in a <script type=\"application/json\" data-lavish-choices> block of short answers, which draws a radio list; his pick reaches you as the option's exact text, and a page without it shows him no choices." +
 		" When your browser or computer-use work reaches a step only the Overlord can take, such as creating an account, signing in, a CAPTCHA, accepting terms, an identity check or a token to copy, never take it yourself, and never send it as a chat message or a Scrawl walkthrough: send him one Command Center card and wait on it, with the wait run in the background so you go on the moment the card closes: " + exe + " auth request --project <project> --task " + id + " --why \"<what the step is for>\" --link <the exact https page> [--step \"<a click he makes>\"]... [--plain NAME --label NAME=\"<a few words>\"]... [SECRET_NAME]... --wait." +
 		" Ask only for what he must enter: a secret named by itself goes straight to the vault and never to you, and each --plain value comes back to you as NAME=value. A card that asks for nothing gets his Done. When the step must happen in your own browser session, such as a sign-in it keeps, add --window: it gives the card Take control, which opens the link in your own browser on the board's screen; he takes the step there and hands it back with a few words, which your wait prints; while he drives, your browser commands are refused, so wait for the card to close." +
 		" When you see the step done yourself, close the card with " + exe + " auth request --done <card> --task " + id + ", take back one you no longer need with " + exe + " auth request --withdraw <card> --task " + id + " --reason \"<why>\", and wait on it again with --wait-on <card>. Exit 3 means he skipped it: go on without it, and exit 4 means he answered in his own words instead, which it prints: act on them as his word." +

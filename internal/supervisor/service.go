@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/actionsbilling"
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/axi"
+	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/connections"
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/defender"
@@ -405,6 +406,10 @@ type Service struct {
 	// trains are the merge trains the board shows, as keepTrains last read
 	// them.
 	trains []MergeTrainView
+	// ceoJobs are the CEO's jobs the board shows, as keepCEOJobs last read
+	// them, and ceoJobsErr why that read failed.
+	ceoJobs    []ceojob.Job
+	ceoJobsErr error
 	// runRequests takes one run request at a time, so two with one ID never
 	// both write a script.
 	runRequests sync.Mutex
@@ -813,6 +818,12 @@ func (s *Service) run(ctx context.Context) {
 		s.keepCarryingOnAfterAPIErrors(ctx, apiErrorCarryOnEvery)
 	}()
 	defer func() { s.cancel(); <-apiErrorsDone }()
+	ceoJobsDone := make(chan struct{})
+	go func() {
+		defer close(ceoJobsDone)
+		s.keepCEOJobs(ctx)
+	}()
+	defer func() { s.cancel(); <-ceoJobsDone }()
 	treesDone := make(chan struct{})
 	go func() {
 		defer close(treesDone)
@@ -1770,6 +1781,10 @@ type Task struct {
 	// short time ago, which its card shows as Browser active (#2537).
 	Browser      bool `json:"browser,omitempty"`
 	BrowserInUse bool `json:"browser_in_use,omitempty"`
+	// ServersOn is how many MCP servers the goblin's own session record says
+	// loaded, the count on its chat's plug (#3200); absent while the board
+	// has not read which servers that session loaded.
+	ServersOn *int `json:"servers_on,omitempty"`
 	// ReportedAt is when the goblin wrote its latest report, so the board
 	// can tell whether it reported since an answer it was given.
 	ReportedAt time.Time `json:"reported_at"`
@@ -1920,6 +1935,9 @@ type Snapshot struct {
 	// CEO is registered or its registration names no session: an older CEO's
 	// session, ended or not, never stands in for the CEO that runs.
 	CEOSession string `json:"ceo_session,omitempty"`
+	// CEOServersOn is the CEO's own count of the MCP servers its session
+	// record says loaded, as a task's ServersOn is its goblin's.
+	CEOServersOn *int `json:"ceo_servers_on,omitempty"`
 	// CEOConversationLeft names the conversation the CEO could not resume
 	// when it last came back, and is empty when it came back on its own.
 	CEOConversationLeft string `json:"ceo_conversation_left"`
@@ -1988,6 +2006,9 @@ type Snapshot struct {
 	// the last hours, newest first, each a card with its pull requests and
 	// the trains before it that it took on.
 	MergeTrains []MergeTrainView `json:"merge_trains"`
+	// CEOJobs are the CEO's long commands running as jobs, and those that
+	// ended in the last day, newest first.
+	CEOJobs []ceojob.Job `json:"ceo_jobs"`
 }
 
 // setItems makes items the snapshot's Command Center items.
@@ -2009,11 +2030,16 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	out.Release = s.release
 	out.Scheduling = s.scheduling
 	poolGrowth := s.poolGrowth
+	connectors := s.connectionSnapshots
 	if s.localReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.localReadErr.Error())
 	}
 	out.CIUsual = usualCIDurations(s.ciDurations)
 	out.MergeTrains = append([]MergeTrainView{}, s.trains...)
+	out.CEOJobs = append([]ceojob.Job{}, s.ceoJobs...)
+	if s.ceoJobsErr != nil {
+		out.Issues = append(slices.Clone(out.Issues), s.ceoJobsErr.Error())
+	}
 	if s.progressReadErr != nil {
 		out.Issues = append(slices.Clone(out.Issues), s.progressReadErr.Error())
 	}
@@ -2593,6 +2619,9 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	}
 	if len(out.Decisions) > 100 {
 		out.Decisions = out.Decisions[len(out.Decisions)-100:]
+	}
+	if connectors != nil {
+		out.setServersOn(connectors.Read())
 	}
 	inbox, err := os.ReadDir(nativehook.SpoolDir(s.Store.Home.State))
 	if err != nil {
