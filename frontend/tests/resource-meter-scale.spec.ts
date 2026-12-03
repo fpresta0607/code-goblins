@@ -28,7 +28,7 @@ const reading = (memoryFree: number, pools: number, homeFree: number, devDriveFr
 // reading of 3.8 GB free.
 const readings: Record<string, Reading> = {
   empty: reading(0, 0, 0, 0, 0, 1, [0, 0, 0, 0, 0, 0]),
-  low: reading(3.8 * GB, 3.2 * GB, 95.3 * GB, 12.6 * GB, 0.08, 0.92, [11.875, 10, 10, 6.3, 8, 8]),
+  low: reading(3.8 * GB, 3.2 * GB, 95.3 * GB, 12.6 * GB, 0.08, 0.75, [11.875, 10, 10, 6.3, 8, 25]),
   middle: reading(16 * GB, 16 * GB, 476.5 * GB, 100 * GB, 0.5, 0.5, [50, 50, 50, 50, 50, 50]),
   full: reading(MEMORY_TOTAL, MEMORY_TOTAL, HOME_SIZE, DEV_DRIVE_SIZE, 1, 0, [100, 100, 100, 100, 100, 100]),
   unknown: reading(3.8 * GB, 3.2 * GB, 95.3 * GB, 12.6 * GB, 0.5, 0.5, [null, null, null, null, 50, 50], { memory: 0, home: 0, devDrive: 0 }),
