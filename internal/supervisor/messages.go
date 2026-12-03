@@ -96,7 +96,12 @@ func (s *Service) deliverMessage(ctx context.Context, a Action) (Evaluation, err
 		}
 		return result, err
 	}
-	text := fromOverlord(a.Text)
+	// A line goblins send typed, which the board types again after taking its
+	// queue back (#3337), goes as it was typed, the CEO's, not his.
+	text, isHis := fromOverlord(a.Text), a.Kind == "message"
+	if !isHis {
+		text = a.Text
+	}
 	stateDir := s.Store.Home.State
 	s.starts.Lock()
 	isStarting := s.isStartUnderWay(a.TaskID)
@@ -205,7 +210,7 @@ func (s *Service) deliverMessage(ctx context.Context, a Action) (Evaluation, err
 				}
 				s.notify()
 			})
-			result, err := s.Options.CEO.sendGoblin(typing, a.TaskID, goblinIdentity(meta), typed, isHarnessCommand(a.Text), a.IsSentNow, true)
+			result, err := s.Options.CEO.sendGoblin(typing, a.TaskID, goblinIdentity(meta), typed, isHarnessCommand(a.Text), a.IsSentNow, isHis)
 			// A message whose harness's send-now key went is taken at once;
 			// one whose key never went, or whose harness has none, at its next
 			// tool call.
@@ -571,8 +576,14 @@ func withdrawFromResume(stateDir, task, text string) (err error) {
 // messageToCEO gives the CEO a message its goblin could not take, with its
 // words, and says why the message itself failed.
 func (s *Service) messageToCEO(a Action, why string) error {
-	if err := handToCEO(s.Store.Home.State, a.TaskID, why, a.Text); err != nil {
-		return err
+	var handed error
+	if a.Kind == "send" {
+		_, handed = wake.Append(s.Store.Home.State, "notify", a.TaskID, bounded(fmt.Sprintf("line not delivered: %s. You sent it with goblins send, and the board took it back out of the goblin's queue with a message the Overlord took back, so send it again if it still holds: %s", why, a.Text), 4000))
+	} else {
+		handed = handToCEO(s.Store.Home.State, a.TaskID, why, a.Text)
+	}
+	if handed != nil {
+		return handed
 	}
 	if _, err := wake.PublishEpisode(s.Store.Home.State); err != nil {
 		s.publish(err)

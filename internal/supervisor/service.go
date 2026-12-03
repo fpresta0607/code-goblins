@@ -1373,10 +1373,10 @@ func (s *Service) execute(ctx context.Context, a Action) (Evaluation, error) {
 	if a.Kind == "feedback" || a.Kind == "ceo_message" {
 		return Evaluation{}, fmt.Errorf("%w: obsolete action kind %q is not accepted", ErrRejected, a.Kind)
 	}
-	if a.Kind != "evaluate" && a.Kind != "review" && a.Kind != "ceo_answer" && a.Kind != "goblin_answer" && a.Kind != "answer_change" && a.Kind != "review_answer" && a.Kind != "review_clear" && a.Kind != "question_clear" && a.Kind != "run" && a.Kind != "run_stop" && a.Kind != "run_skip" && a.Kind != "run_answer" && a.Kind != "message" {
+	if a.Kind != "evaluate" && a.Kind != "review" && a.Kind != "ceo_answer" && a.Kind != "goblin_answer" && a.Kind != "answer_change" && a.Kind != "review_answer" && a.Kind != "review_clear" && a.Kind != "question_clear" && a.Kind != "run" && a.Kind != "run_stop" && a.Kind != "run_skip" && a.Kind != "run_answer" && a.Kind != "message" && a.Kind != "send" {
 		return Evaluation{}, fmt.Errorf("%w: unsupported action kind %q", ErrRejected, a.Kind)
 	}
-	if a.Kind == "message" {
+	if a.Kind == "message" || a.Kind == "send" {
 		return s.deliverMessage(ctx, a)
 	}
 	if a.Kind == "run" {

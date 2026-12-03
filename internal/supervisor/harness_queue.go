@@ -2,15 +2,18 @@ package supervisor
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleettree"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/host"
+	"github.com/fpresta0607/code-goblins/internal/monitor"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
@@ -143,14 +146,20 @@ func (s *Store) settleSetAside(held []Action, settle func(a *Action, was Action)
 	return s.save()
 }
 
+// takenBackAgain is what a line taken back out of its session's queue with
+// the message he took back says while it waits on the board to be typed there
+// again.
+const takenBackAgain = "Queued. It left its session's queue with the message he took back, and is typed there again."
+
 // withdrawTakenBack records that the queue held waited in was taken back off
 // its harness's prompt line unsubmitted: the message withdraw names is
 // deleted, as one the board still held is, and every other waits on the
-// board again, to be typed into its session in the order he sent them.
-func (s *Store) withdrawTakenBack(withdraw Action, held []Action) (Action, error) {
+// board again, to be typed into its session in the order he sent them. So
+// does each of sends, a line goblins send typed there (takeBackSends), as one
+// the board types as it was, where it waited among them (#3337).
+func (s *Store) withdrawTakenBack(withdraw Action, held []Action, sends []Awaiting) (Action, error) {
 	if err := s.settleSetAside(held, func(a *Action, _ Action) {
-		a.Status, a.CanSendNow, a.SendNowWhy = "queued", true, ""
-		a.Message = "Queued. It left its session's queue with the message he took back, and is typed there again."
+		a.Status, a.CanSendNow, a.SendNowWhy, a.Message = "queued", true, "", takenBackAgain
 	}); err != nil {
 		return Action{}, err
 	}
@@ -163,6 +172,16 @@ func (s *Store) withdrawTakenBack(withdraw Action, held []Action) (Action, error
 	if at := slices.IndexFunc(s.db.Actions, func(a Action) bool { return a.ID == withdrawn.ID && a.Kind == "message_withdraw" }); at >= 0 {
 		s.db.Actions[at].Message = "Taken back out of its session's queue unsent."
 		withdrawn = s.db.Actions[at]
+	}
+	now := time.Now().UTC()
+	for _, line := range sends {
+		at := slices.IndexFunc(s.db.Actions, func(a Action) bool {
+			return slices.ContainsFunc(held, func(each Action) bool { return each.ID == a.ID && each.Awaiting.Since.After(line.Since) })
+		})
+		if at < 0 {
+			at = len(s.db.Actions)
+		}
+		s.db.Actions = slices.Insert(s.db.Actions, at, Action{ID: "send-" + rand.Text(), Kind: "send", TaskID: withdraw.TaskID, Text: line.Typed, Status: "queued", Message: takenBackAgain, CreatedAt: now, UpdatedAt: now})
 	}
 	return withdrawn, s.save()
 }
@@ -245,8 +264,8 @@ func (s *Service) sendHeldNow(id, task string, queued func(Awaiting) []fleettree
 
 // lastingRefusal is a take-back refused for as long as its queue stays as it
 // is: one no key gives back, one that also holds an answer the board typed or
-// a line no board message typed (unrecordedLine), and one taller than the
-// editor it would come back into. The board's Up then passes that queue to
+// a line no board message typed that the board cannot type again
+// (takeBackSends), and one taller than the editor it would come back into. The board's Up then passes that queue to
 // bring back what he sent before, where it asks again after a refusal that
 // passes, as of a prompt line that holds his draft (#2340).
 type lastingRefusal struct{ error }
@@ -261,9 +280,10 @@ type lastingRefusal struct{ error }
 // record, so the board looks first: that message then reads delivered on
 // every board, the press says its session took it, and no key goes to a
 // session for a queue it no longer holds (#1915). Nor does one go to a queue
-// that also holds a line the board did not type, as queued reads it in its
-// session's record, which its key would give back with the board's lines
-// (unrecordedLine, #2341).
+// that also holds a line the board did not type and cannot type again, as
+// queued reads it in its session's record, which its key would give back with
+// the board's lines (#2341); a line goblins send typed there it takes back
+// with them and types again where it waited (takeBackSends, #3337).
 func (s *Service) takeBackHeld(withdraw Action, queued func(Awaiting) []fleettree.WaitingPrompt) (Action, bool, error) {
 	if len(s.Store.heldWith(withdraw.Target, withdraw.TaskID)) > 0 {
 		if err := s.Store.settleDeliveries(time.Now().UTC(), s.lookAtTerminal); err != nil {
@@ -285,21 +305,67 @@ func (s *Service) takeBackHeld(withdraw Action, queued func(Awaiting) []fleettre
 		return Action{}, true, lastingRefusal{errors.New("It waits in " + who + "'s own queue on stream-json pipes, which Claude Code gives back to nothing. It takes it at its next tool call, or as its turn ends.")}
 	case screens.EditQueue == "":
 		return Action{}, true, lastingRefusal{errors.New("It waits in " + who + "'s own queue, which its harness gives back to no key. Send now has it taken at once.")}
-	case slices.ContainsFunc(held, func(a Action) bool { return a.Kind != "message" }):
+	case slices.ContainsFunc(held, func(a Action) bool { return a.Kind != "message" && a.Kind != "send" }):
 		return Action{}, true, lastingRefusal{errors.New(subject + "'s queue also holds an answer the board typed, so this message cannot be taken back alone. Send now has it taken at once.")}
 	}
 	if first.Host != "" && s.Options.CEO != nil {
 		s.Options.CEO.typing.Lock()
 		defer s.Options.CEO.typing.Unlock()
 	}
-	if line := s.unrecordedLine(withdraw.TaskID, queued(first)); line != "" {
+	sends, line := s.takeBackSends(withdraw.TaskID, held, queued(first))
+	if line != "" {
 		return Action{}, true, lastingRefusal{errors.New(subject + "'s queue also holds " + line + ", so this message cannot be taken back alone. It takes it at its next tool call, or as its turn ends.")}
 	}
-	if err := s.takeQueueBack(held, withdraw.TaskID, record, screens); err != nil {
+	if err := s.takeQueueBack(held, sends, withdraw.TaskID, record, screens); err != nil {
 		return Action{}, true, err
 	}
-	withdrawn, err := s.Store.withdrawTakenBack(withdraw, held)
+	withdrawn, err := s.Store.withdrawTakenBack(withdraw, held, sends)
 	return withdrawn, true, err
+}
+
+// takeBackSends returns each line goblins send typed into the queue of the
+// harness of goblin task's session, where held are the board's lines, as
+// queued, that queue as its session's record shows it, holds it, so the board
+// takes that queue back with it and types it again, as it was, where it waited
+// (#3337): a delivery of those words, typed when goblins send typed them. The
+// board knows such a line by its send's receipt, which names its words by
+// their digest, and reads the words in that record. A line it typed again so
+// is among held already. It names instead, as unrecordedLine does, a line
+// there the board cannot type again: a notice told to the CEO, a line typed in
+// the terminal, which no record holds, or one goblins send typed whose words
+// that record does not show.
+func (s *Service) takeBackSends(task string, held []Action, queued []fleettree.WaitingPrompt) ([]Awaiting, string) {
+	s.Store.mu.Lock()
+	receipts := slices.DeleteFunc(slices.Clone(s.Store.db.QueuedSends), func(a BoardActivity) bool { return a.TaskID != task })
+	s.Store.mu.Unlock()
+	if task == "" || len(receipts) == 0 {
+		return nil, s.unrecordedLine(task, queued)
+	}
+	typedAgain := slices.DeleteFunc(slices.Clone(held), func(a Action) bool { return a.Kind != "send" })
+	var sends []Awaiting
+	for _, prompt := range queued {
+		if prompt.Action != "" {
+			continue
+		}
+		words := fleet.Stamp(prompt.Text)
+		digest := monitor.TextDigest(words)
+		receipt := slices.IndexFunc(receipts, func(a BoardActivity) bool { return a.Digest == digest })
+		switch again := slices.IndexFunc(typedAgain, func(a Action) bool { return a.Awaiting.Digest == digest }); {
+		case again >= 0:
+			typedAgain = slices.Delete(typedAgain, again, again+1)
+		case receipt >= 0 && !prompt.IsSending:
+			sends = append(sends, Awaiting{Since: receipts[receipt].At, Digest: digest, Typed: words})
+		case receipt < 0 && !prompt.IsSending:
+			return nil, quotedLine(prompt.Text) + ", which the board did not type"
+		}
+		if receipt >= 0 {
+			receipts = slices.Delete(receipts, receipt, receipt+1)
+		}
+	}
+	if len(receipts) > 0 {
+		return nil, "a message goblins send typed there"
+	}
+	return sends, ""
 }
 
 // unrecordedLine names a line in the queue of the harness of task's session
@@ -444,25 +510,31 @@ func (h *HTTP) queueRecord(ctx context.Context) func(Awaiting) []fleettree.Waiti
 }
 
 // takeQueueBack takes held, every delivery the board typed into the queue of
-// the harness that runs in record and draws screens, back off its prompt line
-// unsubmitted, and leaves them set aside for its caller to settle. A harness
-// gives its queue back only whole: Claude Code's Up puts every queued line on
-// the prompt line, a row each, and pi's Alt+Q every one in its editor, an
-// empty row between each two. So the board presses that key where the empty
-// prompt line offers it and would show every row the key puts there, which
-// pi's editor, showing only its last rows, may not, waits to read there
-// exactly the lines it typed into that queue and takes them off. Nothing is
-// cleared that the board did not type: a queue that also held a line typed in
-// the terminal is left on the prompt line for him, with the board's lines
-// watched there as lines left typed are. For a queue of the CEO's, its caller
-// holds the CEO's typing lock.
-func (s *Service) takeQueueBack(held []Action, task string, record host.Record, screens harness.Screens) error {
+// the harness that runs in record and draws screens, and sends, each line
+// goblins send typed there that the board types again (takeBackSends), back
+// off its prompt line unsubmitted, and leaves held set aside for its caller to
+// settle. A harness gives its queue back only whole: Claude Code's Up puts
+// every queued line on the prompt line, a row each, and pi's Alt+Q every one
+// in its editor, an empty row between each two. So the board presses that key
+// where the empty prompt line offers it and would show every row the key puts
+// there, which pi's editor, showing only its last rows, may not, waits to read
+// there exactly those lines, in the order they were typed, and takes them
+// off. Nothing is cleared that the board cannot type again: a queue that also
+// held a line typed in the terminal is left on the prompt line for him, with
+// the board's lines watched there as lines left typed are. For a queue of the
+// CEO's, its caller holds the CEO's typing lock.
+func (s *Service) takeQueueBack(held []Action, sends []Awaiting, task string, record host.Record, screens harness.Screens) error {
 	who, subject := whoHolds(task)
 	read := func() ([]string, error) { return host.ReadScreen(record) }
-	typed, lines, words := make([]Awaiting, len(held)), make([]string, len(held)), ""
-	for i, a := range held {
-		typed[i], lines[i] = *a.Awaiting, a.Awaiting.Typed
-		words += a.Awaiting.Typed
+	typed := slices.Clone(sends)
+	for _, a := range held {
+		typed = append(typed, *a.Awaiting)
+	}
+	slices.SortStableFunc(typed, func(a, b Awaiting) int { return a.Since.Compare(b.Since) })
+	lines, words := make([]string, len(typed)), ""
+	for i, line := range typed {
+		lines[i] = line.Typed
+		words += line.Typed
 	}
 	rows, err := read()
 	switch {
@@ -638,7 +710,7 @@ func (s *Service) sendCommandFirst(ctx context.Context, id, task string, queued 
 		s.Options.CEO.typing.Lock()
 		defer s.Options.CEO.typing.Unlock()
 	}
-	if err := s.takeQueueBack(held, task, record, screens); err != nil {
+	if err := s.takeQueueBack(held, nil, task, record, screens); err != nil {
 		return false, err
 	}
 	// The command is sent now before his words wait on the board again, so
