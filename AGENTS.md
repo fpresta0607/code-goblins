@@ -120,7 +120,7 @@ It is not a tool for ordinary parallelism; the main fleet handles that.
 
 Load `ceo-delivery` at task intake and scout completion, when starting or supervising validation, deciding a gate finding, preparing a push or pull request, assessing CI, landing work or considering cleanup.
 Read the [complete delivery contract](docs/contract/delivery.md), or `goblins help contract delivery`, before the dependent action.
-Ship ordinary work direct-PR by the simple rule: the worker merges main, runs the tests its change touches, each edited test 3 times and each new one seen failing without the change, audits its diff with the code-review skill and fixes what it finds, folds stale docs into the same commit, then pushes and opens the pull request itself, and GitHub's checks judge it once, with no gate run, no gate turn and no waiting in line.
+A direct-PR worker ships by the simple rule: it merges the default branch, runs by name the tests its change touches, each edited test 3 times and each new one seen failing without the change, audits its diff for bugs and fixes what it finds, folds stale docs into the same commit, then pushes and opens the pull request itself, and GitHub's checks judge it once, with no gate run and no waiting in line; a local-only worker runs `goblins verify` in place of GitHub's checks.
 The hard rules stay: tests that were there before the change are kept, never `--yes`, a red check is a stop, and merging follows prime directive 3.
 A gate run, and which of its findings a worker may accept, follow the delivery contract.
 

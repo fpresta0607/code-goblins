@@ -1225,8 +1225,8 @@ func (s Service) isEveryTestInCI(checkout string) (bool, error) {
 // namedTestsInstruction tells a no-mistakes goblin of a project whose CI runs
 // every test that a whole suite of its own repeats CI and only holds the
 // machine's one heavy line, so it runs the named tests of its change and
-// leaves the rest to CI (#3066). A direct-PR goblin runs goblins verify
-// before each push as before, and a local-only one has no CI. mode is the
+// leaves the rest to CI (#3066). A direct-PR goblin runs the tests its
+// change touches by name already, and a local-only one has no CI. mode is the
 // goblin's own, or for a helper its parent's, whose pull request takes the
 // helper's work to CI.
 func namedTestsInstruction(isEveryTestInCI bool, mode string) string {

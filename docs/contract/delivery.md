@@ -36,8 +36,8 @@ Intake never migrates, restarts or repairs a running validation.
 **One validation owner.**
 
 The selected path owns its rigor.
-Direct-PR and local-only work follows the simple rule: the worker merges origin/main, runs the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff with the code-review skill, fixes what it finds and folds stale docs into the same commit.
-A direct-PR worker then opens the pull request itself, saying why, what changed, before and after and what it checked, and GitHub's checks judge it once, with no gate run, no gate turn and no line; a local-only worker commits for a local landing.
+Direct-PR and local-only work follows the simple rule: the worker merges the default branch, runs by name the tests its change touches (each edited test 3 times, each new one seen failing once without the change), audits its whole diff for bugs, with the code-review skill where its harness has one, fixes what it finds and folds stale docs into the same commit.
+A direct-PR worker then opens the pull request itself, saying why, what changed, before and after and what it checked, and GitHub's checks judge it once, with no gate run and no line; a local-only worker, which no CI checks, runs `goblins verify` and commits for a local landing.
 That self-audit is no gate: attach no independent model review, manual clean-verdict gate or second unchanged baseline.
 Every path keeps the hard rules: existing tests stay, never `--yes`, a red check is a stop, and merging needs the Supreme Overlord's word as the prime directives set it.
 If the change needs independent validation, select no-mistakes instead of inventing another gate.
