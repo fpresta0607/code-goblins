@@ -25,7 +25,7 @@ const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the g
 const conversation = (page: Page) => home(page).getByRole("region", { name: "Messages", exact: true });
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO at the top centre with its state's light and the AFK switch under it, and the goblins at work either side", async ({ page }, testInfo) => {
+test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the AFK switch in the top bar, the CEO at the top centre with its state's light, and the goblins at work either side", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -40,10 +40,19 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await expect(page.locator("#panel-title")).toHaveCount(0);
   await expect(box(page, NAME)).toHaveCount(0);
 
+  // Assert: the AFK switch in the top bar, right before Settings, and none
+  // under the CEO (the Overlord, 2026-12-03: "Put afk in header again for
+  // home").
+  const bar = page.locator(".topbar");
+  const [afk, settings] = await Promise.all([bar.getByRole("switch", { name: "AFK mode", exact: true }), bar.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
+  expect(afk.x + afk.width, "the AFK switch right before Settings").toBeLessThanOrEqual(settings.x);
+  expect(settings.x - afk.x - afk.width).toBeLessThan(24);
+  await expect(crew(page).getByRole("switch")).toHaveCount(0);
+
   // Assert: the CEO named with its state, which a light in the corner of its
-  // picture shows in place of words, and the AFK switch under it, between
-  // the goblins at work, Zeke and Ivy on its left and Dex on its right, each
-  // by its name alone, and no paused goblin. AFK is off, so no embers.
+  // picture shows in place of words, between the goblins at work, Zeke and
+  // Ivy on its left and Dex on its right, each by its name alone, and no
+  // paused goblin. AFK is off, so no embers.
   const ceo = crew(page).locator(".home-ceo");
   await expect(crew(page).getByRole("group", { name: "CEO, Working", exact: true })).toBeVisible();
   await expect(ceo.locator("p")).toHaveText("CEO");
@@ -54,9 +63,6 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   expect(light.x + light.width, "the light in the picture's right corner").toBeLessThanOrEqual(picture.x + picture.width);
   expect(light.x).toBeGreaterThan(picture.x + picture.width / 2);
   expect(light.y, "and in its upper half").toBeLessThan(picture.y + picture.height / 2);
-  const afk = (await ceo.getByRole("switch", { name: "AFK mode", exact: true }).boundingBox())!;
-  expect(afk.y, "the AFK switch under the CEO").toBeGreaterThanOrEqual(picture.y + picture.height);
-  expect(Math.abs(afk.x + afk.width / 2 - 720), "and centred under it").toBeLessThan(2);
   await expect(crew(page).locator(".home-embers")).toHaveCount(0);
   await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
   const [zeke, dex, centre] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), ceo].map(async (part) => (await part.boundingBox())!));
@@ -137,7 +143,7 @@ for (const [home, fields] of [["that never started one", { ceo_configured: true 
     await expect(ceo.locator("p")).toHaveText("CEO");
     await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-failed\b/);
     // As on the Board's bar, no AFK switch while AFK is off.
-    await expect(ceo.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
   });
 }
 
@@ -432,13 +438,13 @@ test("each goblin at work on Home shows its state as a light in its picture's co
 });
 
 // Demon time (#3335): while AFK mode is on, the CEO answers the goblins in
-// his place, and Home's crew says so in red: its AFK switch, a glow off the
-// edges of the CEO and each goblin, never a wash behind them, and embers
-// rising over the crew.
+// his place, and Home says so in red: the AFK switch in its top bar, a glow
+// off the edges of the CEO and each goblin, never a wash behind them, and
+// embers rising over the crew.
 const RED = "rgb(239, 142, 131)";
 const AFK_ON = { state: "on", since: at, from: "board", decided: 0, held: [] };
 
-test("with AFK on, Home's crew is in demon time: its AFK switch is on and red, the CEO and each goblin glow red off their own edges, and embers rise over the crew", async ({ page }, testInfo) => {
+test("with AFK on, Home is in demon time: the AFK switch in its top bar is on and red, the CEO and each goblin glow red off their own edges, and embers rise over the crew", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -446,7 +452,7 @@ test("with AFK on, Home's crew is in demon time: its AFK switch is on and red, t
   await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, OTHER, DEX], afk: AFK_ON }));
 
   // Assert
-  const afk = crew(page).getByRole("switch", { name: "AFK mode", exact: true });
+  const afk = page.locator(".topbar").getByRole("switch", { name: "AFK mode", exact: true });
   await expect(afk).toHaveAttribute("aria-checked", "true");
   await expect(afk).toHaveCSS("border-color", RED);
   await expect(afk.locator(".afk-toggle-track")).toHaveCSS("background-color", RED);
@@ -481,13 +487,14 @@ test("each light on Home's crew is a small glass bead that breathes slowly while
   await expect(crew(page).locator(".home-embers span").first()).toHaveCSS("animation-name", "none");
 });
 
-test("the AFK switch under Home's CEO asks before AFK goes on, as the Board's does", async ({ page }) => {
+test("the AFK switch in Home's top bar asks before AFK goes on, as the Board's does", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
+  const afk = page.locator(".topbar").getByRole("switch", { name: "AFK mode", exact: true });
 
   // Act
-  await crew(page).getByRole("switch", { name: "AFK mode", exact: true }).click();
+  await afk.click();
 
   // Assert
   const question = page.getByRole("dialog", { name: "Go AFK?", exact: true });
@@ -498,13 +505,13 @@ test("the AFK switch under Home's CEO asks before AFK goes on, as the Board's do
 
   // Assert
   await expect(question).toHaveCount(0);
-  await expect(crew(page).getByRole("switch", { name: "AFK mode", exact: true })).toHaveAttribute("aria-checked", "false");
+  await expect(afk).toHaveAttribute("aria-checked", "false");
 });
 
-// On a phone the switch sits mid-row, so what it says, a refusal, which
-// would run off the screen's left edge from the switch, or the words of a
-// switch that cannot be read, which the row has no room for, hangs under the
-// row instead.
+// On a phone the switch sits in the row before Settings and the Command
+// Center, so what it says, a refusal, which would run off the screen's left
+// edge from the switch, or the words of a switch that cannot be read, which
+// the row has no room for, hangs under the row instead.
 for (const [what, afk] of [["a refusal", AFK_ON], ["the words of a switch that cannot be read", { state: "unreadable", since: "", from: "", decided: 0, held: [] }]] as const) {
   test(`on a 390 px phone ${what} of Home's AFK switch hangs under its row inside the screen`, async ({ page }) => {
     // Arrange
@@ -624,7 +631,7 @@ test("Escape on Home keeps the CEO's conversation, since Home has no panel to cl
   await expect(box(page, "CEO")).toBeVisible();
 });
 
-test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its state's light and the AFK switch, and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
+test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its state's light, the AFK switch, and the Command Center with its count, then the conversation and its box", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -641,7 +648,10 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   const light = (await ceo.locator(".status-dot").boundingBox())!;
   expect(light.x + light.width / 2, "the light in the picture's right corner").toBeGreaterThan(picture.x + picture.width * 0.75);
   expect(light.y + light.height / 2, "and its top").toBeLessThan(picture.y + picture.height * 0.25);
-  await expect(ceo.getByRole("switch", { name: "AFK mode", exact: true })).toBeVisible();
+  const [afk, settings] = await Promise.all([row.getByRole("switch", { name: "AFK mode", exact: true }), row.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
+  expect(afk.x, "the AFK switch after the CEO").toBeGreaterThanOrEqual(picture.x + picture.width);
+  expect(afk.x + afk.width, "and right before Settings").toBeLessThanOrEqual(settings.x);
+  await expect(ceo.getByRole("switch")).toHaveCount(0);
   expect((await row.boundingBox())!.height).toBe(56);
   await expect(row.getByRole("button", { name: "Views", exact: true })).toBeVisible();
   await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");

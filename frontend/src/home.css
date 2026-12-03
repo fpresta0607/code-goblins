@@ -60,11 +60,11 @@
 .home-ceo { display: grid; justify-items: center; margin: 0 10px; }
 .home-ceo p { display: grid; justify-items: center; margin: 0; line-height: 1.2; }
 .home-ceo strong { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--mint); }
-.home-ceo .afk-header { margin-top: 6px; }
 
 /* On a phone Home is one 56 px row, the menu of the other views, the CEO
-   with its light and the AFK switch, and the Command Center's button with its
-   count, then the conversation and the box with 12 px gutters. */
+   with its light, then the AFK switch, Settings and the Command Center's
+   button with its count, then the conversation and the box with 12 px
+   gutters. */
 .topbar.home-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 56px; height: 56px; padding: 0 10px; }
 .home-row .panel-more-menu { left: 0; right: auto; }
 .home-row .home-ceo { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
@@ -73,7 +73,7 @@
 /* What the switch says there, the words of a switch that cannot be read or a
    refusal, hangs under the row at its right, inside the screen, since the
    row has no room for it. */
-.home-row .home-ceo .afk-header { position: static; margin-top: 0; }
+.home-row .afk-header { position: static; }
 .home-row .afk-header > .notice { right: 10px; }
 .home-row .afk-header > .muted { position: absolute; top: calc(100% + 6px); right: 10px; padding: 4px 10px; border-radius: 999px; background: var(--hero-surface); }
 .home-row .home-ceo p { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

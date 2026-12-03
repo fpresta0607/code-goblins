@@ -59,6 +59,7 @@ import { CHAT_STYLE_CHANGED, useChatStyle, type ChatStyle } from "./chat-style";
 import { goblinName } from "./task-words";
 import { RowOpener } from "./row-opener";
 import { AfkOnDialog } from "./afk-on-dialog";
+import { AfkToggle } from "./afk-toggle";
 import { LinkFallback } from "./link-fallback";
 import { useAfkToggle } from "./useAfkToggle";
 import { useBoardAddress } from "./use-board-address";
@@ -572,6 +573,12 @@ export function App() {
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
   const phoneHome = isHomeShown && compact;
+  // Home's AFK switch is in its top bar, at the start of its controls, on a
+  // desktop and in a phone's one row (#3335, the Overlord, 2026-12-03: "Put
+  // afk in header again for home"). As on the Board's bar, a CEO that is not
+  // running keeps it only while AFK mode is not off or a press of it is still
+  // owed an answer.
+  const shouldShowHomeAfk = isHomeShown && !!snapshot && (snapshot.ceo_runs && !snapshot.ceo_closed && !snapshot.ceo_opening || snapshot.afk.state !== "off" || afkToggle.pending || !!afkToggle.problem);
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -638,7 +645,7 @@ export function App() {
     <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
       {phoneHome && snapshot ? <>
         <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
-        <HomeCeo snapshot={snapshot} afkToggle={afkToggle} />
+        <HomeCeo snapshot={snapshot} />
       </> : <>
         {/* The brand opens Home in this page, and on a phone, whose bar
             has no room for a third view beside the cog, it is the way to Home. */}
@@ -651,6 +658,7 @@ export function App() {
         </div>
       </>}
       <div className="topbar-controls">
+        {shouldShowHomeAfk && snapshot && <AfkToggle afk={snapshot.afk} toggle={afkToggle} />}
         {/* The cog opens Settings, which holds the tour and Connectors
             (#3041). It shows in first run too, where Settings opens over
             the first-run screen and leaves it as it was, without the tour,
@@ -708,7 +716,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} afkToggle={afkToggle} onOpen={selectTask} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} onOpen={selectTask} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />

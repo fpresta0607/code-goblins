@@ -4,7 +4,6 @@ import { clockText } from "./cards";
 import { HomeCeo } from "./home-ceo";
 import { taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
-import type { AfkToggleState } from "./useAfkToggle";
 import { isAtWork, personaFor, statusText, WAITING_ON_YOU } from "./workflow";
 import "./home.css";
 
@@ -23,7 +22,7 @@ const EMBERS = [1, 2, 3, 4, 5, 6];
 // from the goblin's start and would read a wait begun a minute ago as an
 // hour's. While AFK mode is on the crew is in demon time: the CEO and each
 // goblin glow red off their own edges and embers rise over them.
-export function HomeCrew({ snapshot, now, afkToggle, onOpen }: { snapshot: Snapshot; now: number; afkToggle: AfkToggleState; onOpen: (task: Task, source: HTMLElement) => void }) {
+export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: number; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
   const half = Math.ceil(crew.length / 2);
   const goblin = (task: Task) => {
@@ -41,7 +40,7 @@ export function HomeCrew({ snapshot, now, afkToggle, onOpen }: { snapshot: Snaps
   const isDemonTime = snapshot.afk.state === "on";
   return <section className={"home-crew" + (isDemonTime ? " demon-time" : "")} aria-label="The CEO and the goblins at work">
     <ul className="home-side">{crew.slice(0, half).map(goblin)}</ul>
-    <HomeCeo snapshot={snapshot} afkToggle={afkToggle} />
+    <HomeCeo snapshot={snapshot} />
     <ul className="home-side">{crew.slice(half).map(goblin)}</ul>
     {isDemonTime && <span className="home-embers" aria-hidden="true">{EMBERS.map((ember) => <span key={ember} />)}</span>}
   </section>;
