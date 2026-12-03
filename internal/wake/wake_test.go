@@ -531,6 +531,41 @@ func TestWaitedReadsToTheMinuteAndNeverNegative(t *testing.T) {
 	}
 }
 
+// A question the supervisor answered with the goblin's own recommendation
+// reads as taken by default in the drain, with the command that changes it,
+// and the drain acks it like any answered question (#3172).
+func TestADefaultAnswerReadsAsTakenByDefaultWithTheCommandThatChangesIt(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	question, err := Append(dir, "notify", "g1", "blocked: which store? options: SQLite (Recommended) | Postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkAnswered(dir, question.Seq, AnsweredByDefault, "SQLite"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := Pending(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	var out bytes.Buffer
+	err = Render(&out, pending, Episode{}, time.Now())
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].AnsweredBy != AnsweredByDefault {
+		t.Fatalf("pending = %+v, want the question answered by default", pending)
+	}
+	want := fmt.Sprintf("taken by default, its own recommendation once it waited for you: SQLite; the goblin has it, so ack it normally, or change it with `goblins answer notify-g1-%d --option", question.Seq)
+	if !strings.Contains(out.String(), want) {
+		t.Fatalf("drain rendering:\n%s\nwant it to contain %q", out.String(), want)
+	}
+}
+
 // A board answer rides along with its record until the CEO acks it, and the
 // ack retires the answer with the record.
 func TestMarkAnsweredRidesAlongUntilTheAck(t *testing.T) {

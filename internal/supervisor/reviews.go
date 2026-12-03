@@ -1235,7 +1235,10 @@ func (s *Store) closePageQuestionAsks(q Question, by, reason string) {
 // waited on, so none stays open behind it. The caller holds the store lock.
 func (s *Store) closeFollowUps(q Question, who string, at time.Time) {
 	reason := "You answered the decision it waited on, " + q.ID + "."
-	if who == "ceo" {
+	switch {
+	case q.AnsweredByDefault:
+		reason = "The decision it waited on, " + q.ID + ", was taken by default with the goblin's own recommendation."
+	case who == "ceo":
 		reason = "The CEO answered the decision it waited on, " + q.ID + "."
 	}
 	for i := range s.db.Reviews {

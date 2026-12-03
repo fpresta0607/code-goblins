@@ -873,8 +873,12 @@ func renderDecision(w io.Writer, rec Record, verb, question string, options []st
 	}
 	if rec.Answered != "" {
 		who := "the Overlord answered on the board"
-		if rec.AnsweredBy == AnsweredByCEO {
+		switch rec.AnsweredBy {
+		case AnsweredByCEO:
 			who = "the CEO answered with goblins answer"
+		case AnsweredByDefault:
+			_, err := fmt.Fprintf(w, "       answered: taken by default, its own recommendation once it waited for you: %s; the goblin has it, so ack it normally, or change it with `goblins answer notify-%s-%d --option \"<another choice>\"`\n", terminalText(rec.Answered), terminalText(rec.Key), rec.Seq)
+			return err
 		}
 		_, err := fmt.Fprintf(w, "       answered: %s: %s; the goblin has it, so ack it normally\n", who, terminalText(rec.Answered))
 		return err

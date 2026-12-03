@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, doneLine, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
+import { answerMark, answerReason, answeredBy, answeredElsewhere, answeredLabel, canChange, chosenOption, closedElsewhere, doneLine, holdsUnsent, itemFor, newestItemOf, nextOpenKey, notSent, openKeys, outcomeIcon, questionOutcome, questionPage, reviewLine, sendState, settledIcon, settledItems, settledLabel, standingWho, waitingItems, waitReason, waitsOnOverlord, waitTarget, withClosed } from "./commandQueue.ts";
 import type { Action, Review } from "./types.ts";
 import { parseClosedItems, parseSnapshot, type BoardActivity } from "./types.ts";
 
@@ -200,17 +200,32 @@ test("a closed question says what was chosen, by whom and when", () => {
     question("by-you", "billing", "2026-09-24T00:10:00Z", "succeeded", { answer_id: "x", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", answered_at: at }),
     question("by-ceo", "billing", "2026-09-24T00:20:00Z", "succeeded", { answer_id: "", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }),
     question("older", "notes", "2026-09-24T00:30:00Z", "succeeded", { answer_id: "z", answer: "A", answer_kind: "option" }),
+    question("by-default", "billing", "2026-09-24T00:40:00Z", "succeeded", { answer_id: "", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }),
   ] });
-  const [byYou, byCeo, older] = snapshot.questions ?? [];
+  const [byYou, byCeo, older, byDefault] = snapshot.questions ?? [];
   const cases: [typeof byYou, string, string, string][] = [
     [byYou, "B", "You chose B", "Answered by you"],
     [byCeo, "A", "The CEO chose A", "Answered by the CEO"],
     [older, "A", "You chose A", "Answered by you"],
+    [byDefault, "B", "Taken by default: B", "Taken by default"],
   ];
   for (const [candidate, chosen, label, who] of cases) {
     assert.equal(chosenOption(candidate), chosen, candidate.id);
     assert.equal(settledLabel({ kind: "question", key: "question:" + candidate.id, question: candidate }, []), label, candidate.id);
     assert.equal(answeredBy(candidate), who, candidate.id);
+  }
+});
+
+test("a change card says who chose the answer it stands on", () => {
+  const at = "2026-09-24T01:00:00Z";
+  const cases: [string, Record<string, unknown>, string, string][] = [
+    ["the CEO's answer", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_at: at }, "ceo", "The CEO chose this"],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true, answered_at: at }, "ceo", "Taken by default for the CEO"],
+    ["his own answer", { status: "succeeded", answer_id: "x", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "overlord", answered_at: at }, "you", "You chose this"],
+  ];
+  for (const [name, fields, mark, label] of cases) {
+    const [candidate] = parseSnapshot({ healthy: true, questions: [question("q", "billing", "2026-09-24T00:10:00Z", "pending", fields)] }).questions ?? [];
+    assert.deepEqual(standingWho(candidate, { submission: null, sending: false, error: "" }, []), { mark, label, at }, name);
   }
 });
 
@@ -236,6 +251,7 @@ test("History gives the CEO's reason, the CEO's answer his change replaced, or w
   const cases: [string, Record<string, unknown>, string][] = [
     ["the CEO's answer with a reason", { status: "succeeded", answer: "A. Ship it Friday", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, "Reason: Ship it Friday"],
     ["the CEO's answer without one", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo" }, ""],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "A", answer_kind: "option", answered_option: "A", answered_by: "ceo", answered_by_default: true }, "The goblin's own recommendation, taken once the CEO left it unanswered"],
     ["his change to the CEO's answer", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "overlord", replaced_answer: "A" }, "Changed from A"],
     ["his written answer that reads like one", { status: "succeeded", answer_id: "x", answer: "A. but slower", answer_kind: "other", answered_by: "overlord" }, ""],
     ["his change another machine refused", { status: "queued", answer_id: "x", answer: "A", answer_kind: "option", machine: "desk", change_id: "change-1", change_refused: "desk did not take your change: select one of its choices" }, "desk did not take your change: select one of its choices"],
@@ -279,6 +295,7 @@ test("only an answer that reached its asker counts as answered", () => {
     ["an unconfirmed board answer", { status: "uncertain", answer_id: "x", answer: "A", answer_kind: "option" }, "uncertain", "Not confirmed: check the goblin's terminal", "warning"],
     ["a question cleared after a failure", { status: "cleared", answer_id: "x", answer: "A", answer_kind: "option" }, "cleared", "Closed without an answer", "close"],
     ["a superseded question without a message", { status: "superseded" }, "superseded", "Superseded. The asker was replaced.", "close"],
+    ["the goblin's own recommendation, taken by default", { status: "succeeded", answer: "B", answer_kind: "option", answered_option: "B", answered_by: "ceo", answered_by_default: true }, "answered", "Taken by default: B", "check-double"],
     ["a question the CEO answered and retired with --ack-blocking", { status: "succeeded", answered_by: "ceo", message: "Answered by the CEO." }, "answered", "The CEO answered it", "check-double"],
     ["a pending question", { status: "pending" }, "pending", "Waiting on you", "close"],
     ["an answer he gave in chat, recorded by the CEO", { status: "succeeded", answer: "Stop them", answer_kind: "option", answered_option: "Stop them", answered_by: "overlord", answered_in: "chat" }, "answered", "You answered in chat · recorded by the CEO", "check-double"],

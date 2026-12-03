@@ -1053,7 +1053,7 @@ func (s *Store) queue(a Action) (Action, error) {
 			if a.AnswerKind == "option" {
 				q.AnsweredOption = a.Text
 			}
-			q.AnsweredBy, q.AnsweredAt, q.AnsweredAway, q.AnsweredIn, q.Message = "overlord", &at, false, "", "You changed the answer."
+			q.AnsweredBy, q.AnsweredAt, q.AnsweredAway, q.AnsweredByDefault, q.AnsweredIn, q.Message = "overlord", &at, false, false, "", "You changed the answer."
 		}
 	}
 	return a, nil
