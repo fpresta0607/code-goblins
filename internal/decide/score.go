@@ -74,7 +74,7 @@ func (s Scoring) Run(ctx context.Context, items []Item) (Report, error) {
 	var times []int64
 	for index, item := range items {
 		state := s.State(item.Input)
-		input := InputHash(s.Question.Use, state)
+		input := InputHash(s.Question, state)
 		answer, ok := known[input]
 		if ok {
 			answer = s.Client.Settings.settle(answer)

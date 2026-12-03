@@ -825,6 +825,113 @@ func TestACEOThatCannotComeBackLeavesTheGoblinsComingBack(t *testing.T) {
 	}
 }
 
+// awaitGateDaemon waits until the comeback's start of the gate daemon ended.
+func awaitGateDaemon(t *testing.T, service *Service) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		service.starts.Lock()
+		isStarting := service.isGateComingBack
+		service.starts.Unlock()
+		if !isStarting {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the gate daemon's start did not end")
+}
+
+// After a restart the gate daemon starts once, at the comeback's first
+// reading beside the CEO, and no goblin comes back while it starts. Left to
+// each goblin's first gate command, on 2026-12-02 two starts were ended
+// partway through their startup and a third was needed (#3206).
+func TestARestartStartsTheGateDaemonOnceBeforeAnyGoblinComesBack(t *testing.T) {
+	// Arrange
+	recorder := &comebackRecorder{}
+	service, h, _ := comebackBoard(t, recorder, [2]float64{8, 8})
+	answered := make(chan struct{})
+	var starts atomic.Int32
+	service.Options.Comeback.GateDaemon = func(context.Context) error {
+		starts.Add(1)
+		<-answered
+		return nil
+	}
+	closedCEO(t, h.State)
+	terminalStarted(t, h, NativeCEOTerminal, lastSignIn.Add(time.Minute))
+	workingGoblin(t, h, "alpha", lastSignIn.Add(time.Hour))
+	workingGoblin(t, h, "bravo", lastSignIn.Add(time.Hour))
+
+	// Act
+	for minute := range 4 {
+		reading(t, service, minute)
+	}
+	whileStarting := recorder.came()
+	close(answered)
+	awaitGateDaemon(t, service)
+	for minute := 4; minute < 8; minute++ {
+		reading(t, service, minute)
+	}
+
+	// Assert
+	if !slices.Equal(whileStarting, []string{NativeCEOTerminal}) {
+		t.Errorf("while the gate daemon started, %v came back, want the CEO alone", whileStarting)
+	}
+	if came := recorder.came(); !slices.Equal(came, []string{NativeCEOTerminal, "alpha", "bravo"}) {
+		t.Errorf("came back %v, want the CEO, then alpha and bravo once the gate daemon answered", came)
+	}
+	if count := starts.Load(); count != 1 {
+		t.Errorf("the gate daemon was started %d times, want once", count)
+	}
+	record, err := state.ReadComeback(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.GateDaemon == nil || record.GateDaemon.State != state.ComebackBack || record.GateDaemon.At.IsZero() {
+		t.Errorf("the gate daemon's comeback is %+v, want it back", record.GateDaemon)
+	}
+}
+
+// A gate daemon that does not start holds no goblin back: the record keeps
+// why, and the CEO is told, since the first gate command that needs the
+// daemon starts it again.
+func TestAGateDaemonThatDoesNotStartIsReportedAndTheGoblinsStillComeBack(t *testing.T) {
+	// Arrange
+	recorder := &comebackRecorder{}
+	service, h, _ := comebackBoard(t, recorder, [2]float64{8, 8})
+	service.Options.Comeback.GateDaemon = func(context.Context) error {
+		return errors.New("the gate daemon ended before it answered")
+	}
+	workingGoblin(t, h, "alpha", lastSignIn.Add(time.Hour))
+
+	// Act
+	reading(t, service, 0)
+	awaitGateDaemon(t, service)
+	for minute := 1; minute < 4; minute++ {
+		reading(t, service, minute)
+	}
+
+	// Assert
+	if came := recorder.came(); !slices.Equal(came, []string{"alpha"}) {
+		t.Errorf("came back %v, want alpha", came)
+	}
+	record, err := state.ReadComeback(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.GateDaemon == nil || record.GateDaemon.State != state.ComebackStopped || record.GateDaemon.Reason != "the gate daemon ended before it answered" {
+		t.Errorf("the gate daemon's comeback is %+v, want it stopped with its reason", record.GateDaemon)
+	}
+	pending, err := wake.Pending(h.State)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(pending, func(record wake.Record) bool {
+		return record.Kind == "check" && record.Key == state.ComebackGateDaemon && strings.Contains(record.Detail, "the gate daemon ended before it answered")
+	}) {
+		t.Errorf("the CEO's queue = %+v, want a check that names why the gate daemon did not start", pending)
+	}
+}
+
 // A goblin there is no room for yet waits for its turn with the reason, and
 // comes back once there is room.
 func TestAGoblinWithNoRoomYetWaitsWithTheReason(t *testing.T) {
