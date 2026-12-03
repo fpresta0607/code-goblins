@@ -20,3 +20,5 @@
 .speech-pane .voice-meta { color: var(--muted); font-size: .75rem; }
 .speech-pane .voice-actions .icon-button { width: 32px; height: 32px; border-color: transparent; background: transparent; }
 .speech-pane.voice-recent .voice-footer, .speech-pane.voice-recent .voice-empty { margin: 0; padding: 10px 12px 2px; color: var(--muted); font-size: .8125rem; line-height: 1.45; }
+/* How to dictate, as numbered steps (#3322). */
+.speech-pane.voice-recent .voice-steps { margin: 0 0 4px; padding-left: 1.4em; }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { spoken } from "./dictation";
+import { device, spoken } from "./dictation";
 import { browserOffered, setUsesBrowser, usesBrowser } from "./dictationEngine";
 import { Icon } from "./Icon";
 import { refreshDictations, useVoice } from "./useVoice";
@@ -103,7 +103,10 @@ export function RecentDictations({ where, anchor, model, look = "card", onPaste,
         </span>
       </li>;
     })}</ul> : <p className="voice-empty">Nothing dictated yet.</p>}
-    <p className="voice-footer">Hold Ctrl+Shift+Space, speak, release. {browser ? "Heard by this browser's speech recognition, which sends your voice to the browser's maker." : "Heard by " + engine + ": what you say never leaves it."}</p>
+    <div className="voice-footer">
+      <ol className="voice-steps">{(device() !== "desk" ? ["Tap the microphone.", "Speak.", "Tap it again."] : ["Hold Ctrl+Shift+Space.", "Speak.", "Release."]).map((step) => <li key={step}>{step}</li>)}</ol>
+      {browser ? "Heard by this browser's speech recognition, which sends your voice to the browser's maker." : "Heard by " + engine + ": what you say never leaves it."}
+    </div>
     {browserOffered() && <p className="voice-empty"><label><input type="checkbox" checked={browser} onChange={(event) => { setUsesBrowser(event.target.checked); onEngine(); }} /> Use this browser's speech recognition instead</label></p>}
   </section>;
 }

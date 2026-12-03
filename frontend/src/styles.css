@@ -960,6 +960,9 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
 .terminal-overlay { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 8px; z-index: 2; }
 /* What his click or his dictation met, over the terminal's lower lines. */
 .terminal-float { position: absolute; left: 12px; bottom: 70px; z-index: 2; max-width: calc(100% - 24px); }
+/* A note that tells him what to do keeps each numbered step on a line of its
+   own (#3322), here, over the message box and under an answer box. */
+.terminal-float .notice-words, .written-answer > .notice .notice-words { white-space: pre-line; }
 .terminal-empty { display: grid; place-items: center; align-content: center; gap: 16px; flex: 1; padding: 32px; color: var(--muted); text-align: center; }
 .terminal-empty > .icon { width: 36px; height: 36px; }
 /* A native terminal owns its scrollback and is sized to the panel, so the
