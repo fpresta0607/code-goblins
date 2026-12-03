@@ -113,16 +113,20 @@ func (r repository) jobsFor(changed ...string) (Jobs, []string) {
 	for _, shard := range jobs.Go {
 		started = append(started, "go ("+shard.Shard+")")
 	}
+	if jobs.OtherSystems {
+		started = append(started, "linux", "macos")
+	}
 	return jobs, started
 }
 
-// every are all the jobs of the table, by name.
+// every are all the jobs of the table, by name, then the Linux and macOS
+// jobs.
 func (r repository) every() []string {
 	started := []string{"frontend", "browser"}
 	for _, shard := range r.table.Go {
 		started = append(started, "go ("+shard.Shard+")")
 	}
-	return started
+	return append(started, "linux", "macos")
 }
 
 // The rule a pull request's own run follows, on this repository as it is:
@@ -142,11 +146,14 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 	}{
 		"a board change":                                {[]string{"frontend/src/App.tsx"}, []string{"frontend", "browser"}, goJobs},
 		"a browser spec":                                {[]string{"frontend/tests/afk.spec.ts"}, []string{"frontend", "browser"}, goJobs},
-		"the Go renderer a browser spec builds":         {[]string{"internal/afk/page.go"}, []string{"browser", "go (rest)"}, []string{"frontend", "go (conpty)"}},
+		"the Go renderer a browser spec builds":         {[]string{"internal/afk/page.go"}, []string{"browser", "go (rest)"}, []string{"frontend", "go (conpty)", "linux", "macos"}},
 		"the report page the Go renderer embeds":        {[]string{"internal/afk/page.html"}, []string{"browser", "go (rest)"}, []string{"frontend", "go (conpty)"}},
 		"a dependency of the Go renderer":               {[]string{"internal/disk/disk.go"}, []string{"browser", "go (rest)"}, []string{"frontend", "go (conpty)"}},
-		"a Go change in a package of the rest job":      {[]string{"internal/train/engine.go"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)"}, []string{"frontend", "browser"}},
-		"a Go change in a package with jobs of its own": {[]string{"internal/conpty/conpty_windows.go"}, []string{"go (conpty)", "go (rest)"}, []string{"browser"}},
+		"a Go change in a package of the rest job":      {[]string{"internal/train/engine.go"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)"}, []string{"frontend", "browser", "linux", "macos"}},
+		"a Go change in a package with jobs of its own": {[]string{"internal/conpty/conpty_windows.go"}, []string{"go (conpty)", "go (rest)"}, []string{"browser", "linux", "macos"}},
+		"a Go file named for Linux":                     {[]string{"internal/host/launch_linux.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
+		"a Go file named for macOS":                     {[]string{"internal/host/launch_darwin.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
+		"a Go file whose build line leaves out Windows": {[]string{"internal/localsocket/folder.go"}, []string{"go (rest)", "linux", "macos"}, []string{"frontend", "browser"}},
 		"a document nothing reads":                      {[]string{"CONTRIBUTING.md"}, nil, repo.every()},
 		"the README the root and goblins tests read":    {[]string{"README.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)", "go (cmd-goblins-3)"}, []string{"frontend", "browser", "go (conpty)"}},
 		"a document the binary embeds":                  {[]string{"AGENTS.md"}, []string{"go (rest)", "go (cmd-goblins-1)", "go (cmd-goblins-2)"}, []string{"frontend", "browser"}},
@@ -180,6 +187,56 @@ func TestAPullRequestsRunStartsTheJobsItsChangeCanAlter(t *testing.T) {
 				if slices.Contains(started, job) {
 					t.Errorf("a change to %v starts %s, which nothing in it reaches; it starts %v", test.changed, job, started)
 				}
+			}
+		})
+	}
+}
+
+// The Linux and macOS jobs start on a pull request's own run for a file
+// their builds read and the Windows build leaves out, and for a Go file the
+// rule cannot read, as a deleted one, since what it cannot be sure of widens
+// the run. A file Windows builds too, or one none of the three builds, leaves
+// them to the merge train.
+func TestOnlyAFileTheWindowsBuildLeavesOutStartsTheOtherSystems(t *testing.T) {
+	// Arrange
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, source := range map[string]string{
+		"proc_linux.go":      "package a\n",
+		"proc_darwin.go":     "package a\n",
+		"socket.go":          "//go:build !windows\n\npackage a\n",
+		"libproc.go":         "//go:build cgo\n\npackage a\n",
+		"elsewhere.go":       "//go:build !windows && !linux && !darwin\n\npackage a\n",
+		"console_windows.go": "package a\n",
+		"shared.go":          "package a\n",
+		"shared_test.go":     "package a\n",
+		"README.md":          "a\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, "a", name), []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]bool{
+		"a/proc_linux.go":      true,
+		"a/proc_darwin.go":     true,
+		"a/socket.go":          true,
+		"a/libproc.go":         true,
+		"a/gone.go":            true,
+		"a/elsewhere.go":       false,
+		"a/console_windows.go": false,
+		"a/shared.go":          false,
+		"a/shared_test.go":     false,
+		"a/README.md":          false,
+	} {
+		t.Run(file, func(t *testing.T) {
+			// Act
+			got := onlyOtherSystemsBuild(root, file)
+
+			// Assert
+			if got != want {
+				t.Errorf("onlyOtherSystemsBuild(%s) = %t, want %t", file, got, want)
 			}
 		})
 	}

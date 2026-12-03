@@ -29,11 +29,12 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 		why   string
 		want  string
 	}{
-		"every job":                             {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\nbrowser_specs=\n"},
-		"the board alone":                       {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true}, nil, "no spec covers frontend/package.json", "go=[]\nfrontend=true\nbrowser=true\neverything=false\nbrowser_specs=\n"},
-		"the board alone, with its specs named": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Browser: true}, []string{"tests/afk.spec.ts (changed)", "tests/home.spec.ts (the critical path)"}, "", "go=[]\nfrontend=false\nbrowser=true\neverything=false\nbrowser_specs=tests/afk.spec.ts tests/home.spec.ts\n"},
-		"one go job":                            {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:]}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\n"},
-		"nothing, as for a document":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages"}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\n"},
+		"every job":                             {gatetest.Jobs{Everything: true, Why: "a workflow changed", Frontend: true, Browser: true, Go: jobTable.Go, OtherSystems: true}, nil, "", `go=[{"shard":"conpty","packages":"./internal/conpty"},{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=true\nbrowser=true\neverything=true\nbrowser_specs=\nother_systems=true\n"},
+		"the board alone":                       {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Frontend: true, Browser: true}, nil, "no spec covers frontend/package.json", "go=[]\nfrontend=true\nbrowser=true\neverything=false\nbrowser_specs=\nother_systems=false\n"},
+		"the board alone, with its specs named": {gatetest.Jobs{Why: "the change reaches 0 of the module's packages", Browser: true}, []string{"tests/afk.spec.ts (changed)", "tests/home.spec.ts (the critical path)"}, "", "go=[]\nfrontend=false\nbrowser=true\neverything=false\nbrowser_specs=tests/afk.spec.ts tests/home.spec.ts\nother_systems=false\n"},
+		"one go job":                            {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:]}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=false\n"},
+		"one go job and the other systems":      {gatetest.Jobs{Why: "the change reaches 1 of the module's packages", Go: jobTable.Go[1:], OtherSystems: true}, nil, "", `go=[{"shard":"rest","except":"./internal/conpty"}]` + "\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=true\n"},
+		"nothing, as for a document":            {gatetest.Jobs{Why: "the change reaches 0 of the module's packages"}, nil, "", "go=[]\nfrontend=false\nbrowser=false\neverything=false\nbrowser_specs=\nother_systems=false\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -46,7 +47,7 @@ func TestThePlanWritesTheOutputsTheWorkflowReads(t *testing.T) {
 			if err != nil || outputs.String() != test.want {
 				t.Errorf("the plan wrote %q (%v), want %q", outputs.String(), err, test.want)
 			}
-			for _, job := range []string{"go (conpty)", "go (rest)", "frontend", "browser"} {
+			for _, job := range []string{"go (conpty)", "go (rest)", "frontend", "browser", "linux and macos"} {
 				if !strings.Contains(reasons.String(), "ci plan: "+job+": ") {
 					t.Errorf("the plan does not say whether %s runs:\n%s", job, &reasons)
 				}

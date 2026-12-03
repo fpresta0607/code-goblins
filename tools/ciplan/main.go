@@ -13,10 +13,10 @@
 // It writes the workflow's outputs to standard output, go as the JSON list
 // of the Go jobs, frontend and browser as true or false, everything as true
 // when the run starts every job, which lets a run that passed record its
-// tree for a push to reuse (tools/pushreuse), and browser_specs as the
-// browser specs the run names, and what it decided and why to standard
-// error. Run it from the repository, on the
-// merge of a pull request into its base:
+// tree for a push to reuse (tools/pushreuse), browser_specs as the browser
+// specs the run names, and other_systems as true when the Linux and macOS
+// jobs run, and what it decided and why to standard error. Run it from the
+// repository, on the merge of a pull request into its base:
 //
 //	go run ./tools/ciplan -base HEAD^1 >> $GITHUB_OUTPUT
 package main
@@ -161,6 +161,11 @@ func write(jobs gatetest.Jobs, specs []string, why string, plan gatetest.Plan, t
 		fmt.Fprintf(stderr, "ci plan: go (%s): %s\n", shard.Shard, verdict(running[shard.Shard]))
 	}
 	fmt.Fprintf(stderr, "ci plan: frontend: %s\nci plan: browser: %s\n", verdict(jobs.Frontend), verdict(jobs.Browser))
+	if jobs.OtherSystems {
+		fmt.Fprintln(stderr, "ci plan: linux and macos: run")
+	} else {
+		fmt.Fprintln(stderr, "ci plan: linux and macos: left out, the change touches no file the Windows build leaves out, and the merge train runs them")
+	}
 	files := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		fmt.Fprintf(stderr, "  browser spec %s\n", spec)
@@ -173,7 +178,7 @@ func write(jobs gatetest.Jobs, specs []string, why string, plan gatetest.Plan, t
 	case jobs.Browser && len(specs) == 0:
 		fmt.Fprintln(stderr, "  every browser spec runs")
 	}
-	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\nbrowser_specs=%s\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything, strings.Join(files, " "))
+	_, err = fmt.Fprintf(stdout, "go=%s\nfrontend=%t\nbrowser=%t\neverything=%t\nbrowser_specs=%s\nother_systems=%t\n", shards, jobs.Frontend, jobs.Browser, jobs.Everything, strings.Join(files, " "), jobs.OtherSystems)
 	return err
 }
 
