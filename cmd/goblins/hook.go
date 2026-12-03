@@ -255,6 +255,10 @@ const gateAgentVariable = "NO_MISTAKES_GATE"
 // the arm guard's is, so both share the inert-in-dev guarantee. This is a
 // sanctioned deviation from upstream. Every early exit fails open (exit 0,
 // silent).
+//
+// Before the guards it refuses a shell the CEO runs in the background: the
+// CEO runs nothing long in its own session, whose output and end would hold
+// it (#3216, #3218), and the refusal names the form each long job takes.
 func hookPretoolShell(stdin io.Reader, stderr io.Writer, guards ...func(command string) (code, reason string, deny bool)) int {
 	payload, ok := claudehook.ReadPayload(stdin)
 	if !ok {
@@ -262,6 +266,11 @@ func hookPretoolShell(stdin io.Reader, stderr io.Writer, guards ...func(command 
 	}
 	if _, ok := primaryHome(); !ok {
 		return 0
+	}
+	if payload.RunInBackground {
+		return claudehook.DenyPreTool(stderr, "[background-shell] The CEO runs nothing long in its own session, so a shell in the background is refused. "+
+			"A long goblins command of yours (pipeline run, respond, validate-authored or validate-terminal, pr train, memory sync, memory lesson accept, memory scope) already runs as a job of its own, returns at once and tells you how it ended with a wake; "+
+			"read a gate run with goblins pipeline status <task> [--run <run>]; give any other long or heavy work to a goblin; and end a job with goblins job stop <id>, as the board shows it.")
 	}
 	for _, classify := range guards {
 		if code, reason, deny := classify(payload.Command); deny {

@@ -119,6 +119,25 @@ type messagesRefused struct {
 
 func (refused messagesRefused) Error() string { return refused.reason }
 
+// ceoNotRunning is why a request for the CEO's messages names no session
+// while no CEO runs in a native terminal.
+var ceoNotRunning = messagesRefused{404, "No CEO is running in a native terminal."}
+
+// ceoAway is what a CEO's chat says while its stream finds the CEO away
+// (isCEOAway), as between the end of one of its processes and the start of
+// the next under the same registration (#3188).
+const ceoAway = "The CEO is not running in its terminal now. The chat picks its session up again once it is back."
+
+// isCEOAway says whether a read of the session a request for messages names
+// finds the CEO away: running in no terminal, or in one but naming no
+// conversation yet, as it does until it registers. Its stream waits for it
+// then, and says it is back only with the conversation it names, never over
+// an empty one (#3188). A goblin's session, whose identity names its task, is
+// never away.
+func isCEOAway(session messagesSession, err error) bool {
+	return errors.Is(err, ceoNotRunning) || err == nil && session.Identity.Task == "" && session.Identity.Session == ""
+}
+
 // noMessages is why a session of a harness whose record the board cannot read
 // as messages answers: any harness but Claude Code, Codex and pi.
 var noMessages = messagesRefused{404, "Messages are read from Claude Code, Codex and pi sessions only."}
@@ -156,7 +175,7 @@ func (h *HTTP) messagesLocator(ctx context.Context, query url.Values) (func() (m
 			ceo := readCEOState(stateDir)
 			switch {
 			case ceo.terminal == "":
-				return messagesSession{}, messagesRefused{404, "No CEO is running in a native terminal."}
+				return messagesSession{}, ceoNotRunning
 			case ceo.terminal != want:
 				return messagesSession{}, messagesRefused{409, "The CEO runs in another terminal now. Open the CEO again."}
 			case ceo.harness != "" && !messagesHarness(ceo.harness):
@@ -263,6 +282,13 @@ func (h *HTTP) messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, err := locate()
+	// A CEO's stream that opens while the CEO is away, as one renewed every
+	// ten minutes may between two of its processes, waits for it as an open
+	// one does (#3188).
+	if query.Get("stream") == "1" && isCEOAway(session, err) {
+		h.streamMessages(w, r, locate, session, query.Get("task"), ceoAway)
+		return
+	}
 	if err != nil {
 		messagesError(w, err)
 		return
@@ -282,7 +308,7 @@ func (h *HTTP) messages(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", mediaType)
 		_, _ = w.Write(data)
 	case query.Get("stream") == "1":
-		h.streamMessages(w, r, locate, session, query.Get("task"))
+		h.streamMessages(w, r, locate, session, query.Get("task"), "")
 	default:
 		page, _, err := h.messagePage(path, before, query.Get("task"))
 		if err != nil {
@@ -392,7 +418,15 @@ const unreadMessages = "The session's messages cannot be read"
 // stream's head is. A view that has drawn less than the head is behind, which
 // it says itself; nothing infers staleness from how long the stream was
 // silent. The same event keeps the connection alive.
-func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate func() (messagesSession, error), session messagesSession, task string) {
+//
+// The CEO running in no terminal, or naming no conversation yet, is away
+// rather than gone (isCEOAway), as between the end of one of its processes and
+// the registration of the next: an away event says why, the stream waits for
+// the next process and says nothing meanwhile of the session the CEO left, and
+// an empty away event says the CEO is back once it names a conversation, the
+// page following it when that conversation is another (#3188). away is why the
+// CEO is away as the stream opens, or empty.
+func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate func() (messagesSession, error), session messagesSession, task, away string) {
 	select {
 	case h.messageSlots <- struct{}{}:
 		defer func() { <-h.messageSlots }()
@@ -500,7 +534,7 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 		lastUsage = nil
 		return usage() && turn()
 	}
-	if !page() {
+	if away != "" && !send("away", away) || away == "" && !page() {
 		return
 	}
 	tick := time.NewTicker(500 * time.Millisecond)
@@ -518,6 +552,13 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 			return
 		case <-check.C:
 			located, err := locate()
+			if isCEOAway(located, err) {
+				if away == "" && !send("away", ceoAway) {
+					return
+				}
+				away = ceoAway
+				continue
+			}
 			if err != nil {
 				reason, refused := unreadMessages, messagesRefused{}
 				if errors.As(err, &refused) {
@@ -526,6 +567,10 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 				send("unavailable", reason)
 				return
 			}
+			if away != "" && !send("away", "") {
+				return
+			}
+			away = ""
 			// A record that goes stale, or stops being stale, while the session
 			// itself stands is told by the next turn's report.
 			isSame := located.Path == session.Path && located.Identity == session.Identity
@@ -540,6 +585,12 @@ func (h *HTTP) streamMessages(w http.ResponseWriter, r *http.Request, locate fun
 			// being quiet.
 			if time.Since(sent) >= h.terminalTick && !send("alive", struct{}{}) {
 				return
+			}
+			// A CEO that is away runs no turn, so its stream says nothing of
+			// the session it left, as a turn its process ended mid-way, until
+			// it is back.
+			if away != "" {
+				continue
 			}
 			if !turn() {
 				return

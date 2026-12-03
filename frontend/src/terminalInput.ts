@@ -275,6 +275,16 @@ export function typingHeldReason(raw: string): string {
   return raw;
 }
 
+// What holds the terminal's own keys, where a key could not go: a review
+// gate's hold names the gate and says when keys go again, and any other hold
+// gives its reason, never a bare Typing is paused (#3202).
+export function keysHeldReason(raw: string): string {
+  if (GATE_CUSTODY.test(raw)) return "The review gate holds this branch, so the terminal takes no keys until it lets go.";
+  const detached = raw.match(DETACHED_HOLD);
+  if (detached) return `The working copy is on no branch at ${detached[1]}, so typing is held: ${detached[2]}.`;
+  return `Typing is held: ${raw.replace(/\.$/, "")}.`;
+}
+
 // A goblin whose worktree is on a detached HEAD the gate cannot prove fresh
 // has typing held, for the reason the gate gave. That is its state, not a
 // failure, so it shows on the terminal and wakes nobody (#1015, #1987).

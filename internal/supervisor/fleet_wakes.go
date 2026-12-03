@@ -149,10 +149,10 @@ type fleetWakes struct {
 	// for, by its pid and start, until a reading finds none past it.
 	HandleHolder string `json:"handle_holder,omitempty"`
 	// Scrawl is the Scrawl server as the latest reading found it, which the
-	// next reading measures its processor use against, and ScrawlSpinning
-	// says the CEO was woken for the spin it reads.
-	Scrawl         ScrawlServer `json:"scrawl,omitzero"`
-	ScrawlSpinning bool         `json:"scrawl_spinning,omitempty"`
+	// next reading measures its processor use against, and ScrawlSpin the
+	// spin the CEO was last woken for.
+	Scrawl     ScrawlServer   `json:"scrawl,omitzero"`
+	ScrawlSpin scrawlSpinWake `json:"scrawl_spin,omitzero"`
 	// DefenderSince is the time Microsoft Defender's records are read from:
 	// when the watch began, then an hour back of each reading.
 	DefenderSince time.Time `json:"defender_since,omitzero"`
@@ -350,7 +350,7 @@ func machineClocks() (time.Time, time.Duration) {
 // reading met once, however many readings met it, and each repository whose
 // CI cannot be read at every cycle until a poll reads it again.
 func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
-	if (s.Options.Dispatch == nil || s.Options.Dispatch.Memory == nil && s.Options.Dispatch.LongTurnWaits == nil) && s.Options.CI == nil && s.Options.Progress == nil && s.Options.Defender == nil && s.Options.Shared == nil && s.Options.Tree == nil && s.Options.Zone == nil {
+	if (s.Options.Dispatch == nil || s.Options.Dispatch.Memory == nil && s.Options.Dispatch.LongTurnWaits == nil) && s.Options.CI == nil && s.Options.Progress == nil && s.Options.Defender == nil && s.Options.Shared == nil && s.Options.Tree == nil && s.Options.Zone == nil && s.Options.CEO == nil {
 		return nil
 	}
 	clocks := s.Options.Clocks
@@ -366,7 +366,7 @@ func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
 	w, readErr := readFleetWakes(stateDir)
 	err := errors.Join(readErr, s.pauseAtAllowanceFloor(ctx, &w, now), s.pollCI(ctx, &w, now, currentTime))
 	err = errors.Join(err, s.reconcilePreparedWaits(ctx, &w, now))
-	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkTaskSpend(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now))
+	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkTaskSpend(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now), s.checkDefaultAnswers(ctx, &w, now))
 	w.RootReadings = s.currentRootReadings()
 	// The reading's end is its start and the time the machine was awake
 	// through it: a sleep that fell inside the reading, in its progress probe
@@ -1565,8 +1565,17 @@ func pollPullRequests(ctx context.Context, runner execx.Runner, github *githubap
 				w.Checks[pr.URL] = reported
 			}
 			recordHostedChecks(w, pr, now)
-			errs = errors.Join(errs, reportChecks(stateDir, w, goblin.id, pr, isRunningWorkflows, now, func() ([]string, error) {
-				owner, name := pullRequestRepository(pr.URL)
+			owner, name := pullRequestRepository(pr.URL)
+			readRuns := func() ([]ghRun, error) {
+				probe, cancel := context.WithTimeout(ctx, ghCallTimeout)
+				defer cancel()
+				var listed struct {
+					Runs []ghRun `json:"workflow_runs"`
+				}
+				err := github.Get(probe, fmt.Sprintf("repos/%s/%s/actions/runs?%s", owner, name, url.Values{"head_sha": {pr.HeadRefOid}, "per_page": {"20"}}.Encode()), &listed)
+				return listed.Runs, err
+			}
+			errs = errors.Join(errs, reportChecks(stateDir, w, goblin.id, pr, isRunningWorkflows, now, readRuns, func() ([]string, error) {
 				return train.FailedOnce(ctx, github, owner+"/"+name, pr.HeadRefOid, 0)
 			}))
 		}
@@ -1670,15 +1679,21 @@ func runsPullRequestWorkflows(repo string) bool {
 // repository whose pull requests run workflows, the checks other apps report
 // are not the whole result: on 2026-10-07 a wake said "all 1 passed" with
 // only GitGuardian's in. So pr finishes once a workflow has reported too, or
-// says no workflow ran once workflowStartGrace has passed without one. A
+// says no workflow ran once workflowStartGrace has passed without one, unless
+// readRuns finds a run of its head that has not started: under a long runner
+// queue a run waits for a runner, or for its concurrency group, before it
+// makes any check run, so it reads the same as one that never started. Such a
+// head, while every check that reported passed, raises no wake and its card
+// says it waits for runners. A
 // workflow check that was skipped ran nothing: a draft's run skips its jobs,
 // so a pull request marked ready shows them until its ready run registers. A
 // draft is not yet the head its goblin means to merge and finishes nothing. A
 // pull request that conflicts with its base runs no workflows at all, and its
 // pr_health wake says so instead. readOnce reads the tests that failed once
 // and passed on their second try in the head's workflow runs, which the wake
-// names: it is asked only when a wake is raised, and nil reads none.
-func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullRequest, isRunningWorkflows bool, now time.Time, readOnce func() ([]string, error)) error {
+// names: it is asked only when a wake is raised, and nil reads none. readRuns
+// lists the workflow runs of the head, and nil lists none.
+func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullRequest, isRunningWorkflows bool, now time.Time, readRuns func() ([]ghRun, error), readOnce func() ([]string, error)) error {
 	if len(pr.Checks) == 0 || pr.Mergeable == "CONFLICTING" || pr.IsDraft {
 		return nil
 	}
@@ -1725,6 +1740,24 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 	if !w.due(key, ciWakeGap, now) {
 		return nil
 	}
+	// The head's runs are read only for a wake about to say no workflow ran,
+	// and one whose reported checks all passed, since a failure wakes now
+	// whatever still waits. A read that failed may have missed a waiting run,
+	// so the next poll reads again, until a second grace has passed.
+	unreadRuns := ""
+	if isUnstarted && len(failed) == 0 && readRuns != nil {
+		runs, err := readRuns()
+		if waiting := slices.IndexFunc(runs, func(run ghRun) bool { return run.HeadSHA == pr.HeadRefOid && run.waitsForRunners() }); waiting >= 0 {
+			recordWaitingForRunners(w, pr, runs[waiting].URL, now)
+			return nil
+		}
+		if err != nil {
+			if now.Sub(w.Unstarted[pr.URL].Since) < 2*workflowStartGrace {
+				return nil
+			}
+			unreadRuns = fmt.Sprintf(", and its workflow runs could not be read (%v)", err)
+		}
+	}
 	head := pr.HeadRefOid
 	if len(head) > 7 {
 		head = head[:7]
@@ -1740,7 +1773,7 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 	switch {
 	case isUnstarted:
 		sort.Strings(reported)
-		detail += fmt.Sprintf("no workflow ran for this head in %s, only %s reported, and a workflow's skipped check ran nothing (%d of %d failed)%s; next: check why its workflows did not start, such as a path filter, a skipped trigger or a workflow that does not run on ready_for_review, before merging it (%s)", workflowStartGrace, strings.Join(reported, ", "), len(failed), len(pr.Checks), once, pr.URL)
+		detail += fmt.Sprintf("no workflow ran for this head in %s, only %s reported, and a workflow's skipped check ran nothing (%d of %d failed)%s%s; next: check why its workflows did not start, such as a path filter, a skipped trigger or a workflow that does not run on ready_for_review, before merging it (%s)", workflowStartGrace, strings.Join(reported, ", "), len(failed), len(pr.Checks), unreadRuns, once, pr.URL)
 	case len(limited) == len(pr.Checks):
 		detail += fmt.Sprintf("no check ran on it%s; next: leave it until a check runs on it, since there is nothing yet that tested it (%s)", once, pr.URL)
 	case len(failed) == 0:
@@ -1781,6 +1814,17 @@ type ghRun struct {
 	Attempt    int       `json:"run_attempt"`
 	StartedAt  time.Time `json:"run_started_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// waitsForRunners reports whether r has not started yet: GitHub holds a run
+// queued behind the account's concurrent job limit, or waiting on its
+// concurrency group or an approval, before it makes any check run.
+func (r ghRun) waitsForRunners() bool {
+	switch r.Status {
+	case "queued", "pending", "waiting", "requested":
+		return true
+	}
+	return false
 }
 
 // red reports whether a finished run failed. A cancelled run was superseded

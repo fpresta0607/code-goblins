@@ -1,5 +1,13 @@
 import { defineConfig } from "@playwright/test";
+import { localRunRefusal } from "./tests/local-run.ts";
 import { ORIGIN } from "./tests/site.ts";
+
+// Only the runner's own command line holds the test filters: its workers
+// load this config again with none.
+if (process.argv[2] === "test" && !process.env.CI) {
+  const refusal = localRunRefusal(process.argv.slice(3), import.meta.dirname);
+  if (refusal) throw new Error(refusal);
+}
 
 // The terminal specs whose terminals a fixture page draws, each of which runs
 // a second time with its terminal in a Messages view's place, in the stage
