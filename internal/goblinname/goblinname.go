@@ -33,6 +33,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/fpresta0607/code-goblins/internal/cutover/oldrole"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/state"
@@ -649,10 +650,12 @@ func phraseWords(text string) []phraseWord {
 	return words
 }
 
-// isOwn reports whether word can be a subject of its own.
+// isOwn reports whether word can be a subject of its own. A word that holds
+// the role's old name inside it, such as a joined one, never is, so a title
+// never says the old name.
 func isOwn(word string) bool {
 	length := utf8.RuneCountInString(word)
-	return length >= 3 && length <= longestWord && !strings.ContainsFunc(word, unicode.IsDigit) && !isOrdinary(word)
+	return length >= 3 && length <= longestWord && !strings.ContainsFunc(word, unicode.IsDigit) && !isOrdinary(word) && !strings.Contains(word, oldrole.Name)
 }
 
 func isOrdinary(word string) bool {

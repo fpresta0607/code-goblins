@@ -76,7 +76,7 @@ test("while a start brings the CEO back, Home reads Starting and the CEO's slot 
   await page.getByRole("button", { name: "Home", exact: true }).click();
 
   // Assert
-  await expect(page.locator(".home-ceo-state")).toHaveText("Starting");
+  await expect(page.getByRole("group", { name: "CEO, Starting", exact: true })).toBeVisible();
   await expect(page.locator(".terminal-empty p")).toHaveText("The CEO is starting.");
 });
 
