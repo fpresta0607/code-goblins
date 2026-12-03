@@ -188,6 +188,45 @@ func TestServeDispatchReadsAGoblinTurnWaitingAnHour(t *testing.T) {
 	}
 }
 
+// A real board stops the machine's gate daemon on a quit and Restart PC and
+// starts it once after a restart (#3206); an example board, as a test or a
+// gate drives, is given neither, so it never reaches the machine's daemon.
+func TestServeStopsAndStartsTheGateDaemonOnlyOnARealBoard(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		args      []string
+		isGranted bool
+	}{
+		{"a real board", nil, true},
+		{"an example board", []string{"--example"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			runtime := testCommandRuntime(t)
+			var started []supervisor.Options
+			runtime.startSupervisor = func(_ context.Context, _ home.Home, options supervisor.Options) (*supervisor.Service, error) {
+				started = append(started, options)
+				return nil, errors.New("stop before serving")
+			}
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			runServe(append([]string{"--listen", "127.0.0.1:0"}, c.args...), &stdout, &stderr, runtime)
+
+			// Assert
+			if len(started) != 1 {
+				t.Fatalf("serve started %d supervisors, want one: %s", len(started), stderr.String())
+			}
+			if isStopped := started[0].StopGateDaemon != nil; isStopped != c.isGranted {
+				t.Errorf("the board stops the gate daemon: %t, want %t", isStopped, c.isGranted)
+			}
+			if isStarted := started[0].Comeback != nil && started[0].Comeback.GateDaemon != nil; isStarted != c.isGranted {
+				t.Errorf("the comeback starts the gate daemon: %t, want %t", isStarted, c.isGranted)
+			}
+		})
+	}
+}
+
 // Serve's supervisor runs scheduled asks in the machine's zone, and an example
 // home runs none of the real home's rules.
 func TestServeRunsScheduledAsksInTheMachineZoneUnlessTheHomeIsAnExample(t *testing.T) {
