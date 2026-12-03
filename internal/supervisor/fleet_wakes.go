@@ -1421,15 +1421,15 @@ type ghPullRequest struct {
 	}
 }
 
-// ghPullRequestOf is pr, as GitHub listed it, as the poll reads it.
+// ghPullRequestOf is pr, as GitHub listed it, as the poll reads it: its
+// checks are only each check's newest run (train.GraphPullRequest.NewestChecks),
+// so a cancelled draft run's jobs do not read as failed beside the ready
+// run that passed them on the same head.
 func ghPullRequestOf(pr train.GraphPullRequest) ghPullRequest {
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
 	read.Author.Login = pr.Author.Login
-	for _, entry := range pr.Rollup() {
+	for _, entry := range pr.NewestChecks() {
 		check := entry.Check()
-		if check.Kind == "CheckRun" && check.Name == train.DraftStateCheck {
-			continue
-		}
 		read.Checks = append(read.Checks, ghCheck{Kind: check.Kind, Name: check.Name, Context: check.Context, Status: check.Status, Conclusion: check.Conclusion, State: check.State, CompletedAt: check.CompletedAt, StartedAt: check.StartedAt, DetailsURL: check.DetailsURL, TargetURL: check.TargetURL, WorkflowName: entry.WorkflowName()})
 	}
 	return read
