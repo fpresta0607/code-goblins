@@ -647,8 +647,6 @@ jobs:
             ./internal/fleet
             ./internal/fleettree
             ./internal/fsx
-            ./internal/harnessmap
-            ./internal/install
             ./internal/layout
             ./internal/memory
             ./internal/pathguard
@@ -762,13 +760,9 @@ jobs:
             TestRunRequestCommandRefusesBeforeRecordingAnything
             TestRunShellPathFindsExactlyTheNamedShell
             TestSandboxRunRunsTheCommandInItsContainerAndRemovesIt
-            # Layer 8, the installer and the updater: install, uninstall, the
-            # home's move and doctor's checks of what install puts in place.
+            # Layer 8, the installer and the updater: the home's move and
+            # doctor's checks of what install puts in place.
             TestHomeMoveDryRunChangesNothingAndApplyMakesItsPlan
-            TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
-            TestInstallKeepsTheAnswerToTheDevDriveOffer
-            TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
-            TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
             TestRunDoctorFixSaysWhenNoHarnessIsBehind
             TestRunDoctorIsHealthyWithoutHerdrOrKimi
             TestRunDoctorNamesAChromeDevtoolsAxiThatIsNotTheForkRelease
@@ -776,9 +770,6 @@ jobs:
             TestRunDoctorNamesMissingCommandCenterRulesAndStaysHealthy
             TestRunDoctorReportsAMissingWingetAndStaysHealthy
             TestRunDoctorReportsPresentationUnavailableAndStaysHealthy
-            TestUninstallChangesNothingUnlessThePersonSaysYes
-            TestUninstallRefusesToRunInACodeGoblinsTerminal
-            TestUninstallRemovesTheHomeAndKeepsTheFleetData
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
@@ -820,7 +811,7 @@ jobs:
           except=$(go list $EXCEPT)
           packages=$(go list ./... | grep -vxF "$except")
           # macOS's paste reads standard input only when it is named.
-          skip="^($(grep -v '^#' <<< "$SKIP" | paste -sd '|' -))\$"
+          skip="^($(printf '%s\n%s' "$SKIP" "$MACOS_SKIP" | grep -v -e '^#' -e '^$' | paste -sd '|' -))\$"
           citest="$RUNNER_TEMP/citest"
           go build -o "$citest" ./tools/citest
           "$citest" -job macos -record "$RUNNER_TEMP/failed-once.jsonl" "-skip=$skip" -timeout 20m $packages
@@ -849,8 +840,18 @@ jobs:
             ./internal/update
             ./internal/voice
             ./internal/watch
-          # The linux job's tests that wait on a later layer, by name.
+          # The linux job's tests that wait on a later layer, by name, and
+          # the install's and uninstall's, which run on Linux and wait here
+          # on the macOS installer, layer 8m.
           SKIP: *port-layer-skips
+          MACOS_SKIP: |
+            TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
+            TestInstallKeepsTheAnswerToTheDevDriveOffer
+            TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
+            TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
+            TestUninstallChangesNothingUnlessThePersonSaysYes
+            TestUninstallRefusesToRunInACodeGoblinsTerminal
+            TestUninstallRemovesTheHomeAndKeepsTheFleetData
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
