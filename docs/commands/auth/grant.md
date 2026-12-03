@@ -13,10 +13,11 @@ It prints service names, never a value
 `goblins auth grant <task-id> --mcp <server> [<server>...]`
 
 Give a running task MCP servers whose entry in the project's `.mcp.json` holds a value, by name: the one way a task comes by such a server after its spawn ([Credentials by need](../../contract/authentication-credentials.md#credentials-by-need)).
+A name of the form `plugin:<plugin>:<server>` is a plugin's browser sign-in connector, such as `plugin:mobbin:mobbin`, which a Claude goblin is given only while it is signed in on this PC ([Credentials by need](../../contract/authentication-credentials.md#credentials-by-need)).
 It names them in the task's record and writes a `credentials:` record of the grant into the task's status log.
 A harness reads its MCP servers when it starts, so the task is given them at its next terminal, and the command prints the `goblins switch <task-id> --restart` that starts one.
 It changes no other task.
-A server the project's `.mcp.json` does not define is refused with the ones it does define, and nothing is written.
+A server the project's `.mcp.json` does not define is refused with the ones it does define, and a connector no plugin installed on this PC defines is refused by name, and nothing is written.
 It is the CEO's act, refused in a goblin's terminal and a gate agent's.
 It prints server names, never a value
 
