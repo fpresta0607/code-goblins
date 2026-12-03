@@ -2,6 +2,7 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -11,11 +12,11 @@ import (
 )
 
 // A board that connects is sent the newest snapshot already built at once,
-// as of the revision its build began, and the next build as a change. One
-// that waited for a build newer than the fleet's latest change, which comes
-// about once a second, waited for the build under way and the one after it,
-// and on 2026-12-02 one build took 5 to 55 seconds while the system drive
-// was slow to open files, so the board stayed empty that long (#3217).
+// and the next build as a change. One that waited for a build newer than the
+// fleet's latest change, which comes about once a second, waited for the
+// build under way and the one after it, and on 2026-12-02 one build took 5
+// to 55 seconds while the system drive was slow to open files, so the board
+// stayed empty that long (#3217).
 func TestAConnectingBoardIsSentTheNewestSnapshotBuiltWithoutWaitingForABuild(t *testing.T) {
 	// Arrange: one snapshot was built, the fleet changed after it, and every
 	// later build runs until the test lets it finish.
@@ -31,8 +32,7 @@ func TestAConnectingBoardIsSentTheNewestSnapshotBuiltWithoutWaitingForABuild(t *
 		}
 		return snapshot, err
 	}
-	builtAt := s.Revision()
-	if _, err := s.SnapshotSince(builtAt); err != nil {
+	if _, err := s.SnapshotSince(s.Revision()); err != nil {
 		t.Fatal(err)
 	}
 	s.publish(nil)
@@ -50,18 +50,61 @@ func TestAConnectingBoardIsSentTheNewestSnapshotBuiltWithoutWaitingForABuild(t *
 	events := openBoard(t, ctx, server.URL)
 	opened := nextEvent(t, events, "the first snapshot")
 
-	// Assert: the snapshot built before, as of its own revision, and then
-	// the build the stream began, newer than the change.
+	// Assert: the snapshot built before, and then the build the stream
+	// began, since the fleet changed after the first one began.
 	if !late.Stop() {
 		t.Fatal("the board got its first snapshot only once the build under way finished")
 	}
-	if opened.name != "snapshot" || opened.data.Revision != builtAt {
-		t.Fatalf("the stream opened with %s at revision %d, want the snapshot built at revision %d", opened.name, opened.data.Revision, builtAt)
+	if opened.name != "snapshot" {
+		t.Fatalf("the stream opened with %s, want a snapshot", opened.name)
 	}
 	release()
 	fresh := nextReading(t, events, "the build after it")
-	if fresh.data.Revision <= builtAt {
-		t.Fatalf("the next build came at revision %d, want one newer than %d", fresh.data.Revision, builtAt)
+	if !fresh.data.At.After(opened.data.At) {
+		t.Fatalf("the next reading was built at %s, want a build after the first one at %s", fresh.data.At, opened.data.At)
+	}
+}
+
+// A board that connects while the snapshot's builds fail is sent no older
+// snapshot to show as live: the stream ends before it sends one, so the
+// board says it is reconnecting.
+func TestAConnectingBoardIsSentNoSnapshotWhileBuildsFail(t *testing.T) {
+	// Arrange: one snapshot was built, then the fleet changed and every
+	// build after it fails.
+	store, _ := testStore(t)
+	s := &Service{Store: store, Instance: "test-instance", subscribers: map[chan struct{}]struct{}{}, done: make(chan struct{})}
+	handler := NewHTTP(s, "", nil)
+	var builds atomic.Int32
+	s.buildSnapshot = func() (Snapshot, error) {
+		if builds.Add(1) > 1 {
+			return Snapshot{}, errors.New("the fleet could not be read")
+		}
+		return s.Snapshot()
+	}
+	if _, err := s.SnapshotSince(s.Revision()); err != nil {
+		t.Fatal(err)
+	}
+	s.publish(nil)
+	if _, err := s.SnapshotSince(s.Revision()); err == nil {
+		t.Fatal("the build after the change did not fail")
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	handler.Host = strings.TrimPrefix(server.URL, "http://")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Act
+	events := openBoard(t, ctx, server.URL)
+
+	// Assert
+	select {
+	case event, isOpen := <-events:
+		if isOpen {
+			t.Fatalf("the stream sent %s while every build failed, want it to end", event.name)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the stream neither sent anything nor ended while every build failed")
 	}
 }
 

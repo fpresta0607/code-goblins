@@ -439,10 +439,6 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 	type build struct {
 		snapshot Snapshot
 		err      error
-		// isEarlier marks a snapshot built before this stream asked, which
-		// shows the fleet as of the revision its build began.
-		isEarlier bool
-		began     uint64
 	}
 	built := make(chan build, 1)
 	building, stale := false, false
@@ -450,7 +446,7 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 		building, stale = true, false
 		go func() {
 			snapshot, err := h.Service.SnapshotSince(need)
-			built <- build{snapshot: snapshot, err: err}
+			built <- build{snapshot, err}
 		}()
 	}
 	// view is what the board holds, key by key, as this stream last sent it,
@@ -474,14 +470,15 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 		return send("event: %s\ndata: %s\n\n", event, data)
 	}
 	// A board that connects is sent the newest snapshot already built at
-	// once, and the next build after it. Waiting for a build newer than the
-	// fleet's latest change, which comes about once a second, waited for the
-	// build under way and the one after it, and on 2026-12-02 one build took
-	// 5 to 55 seconds while the system drive was slow to open files, so the
-	// board and its Modern Chat stayed empty that long (#3217).
+	// once, and the next build after it when the fleet changed since that
+	// one began. Waiting for a build newer than the fleet's latest change,
+	// which comes about once a second, waited for the build under way and
+	// the one after it, and on 2026-12-02 one build took 5 to 55 seconds
+	// while the system drive was slow to open files, so the board and its
+	// Modern Chat stayed empty that long (#3217).
 	if latest, began, isBuilt := h.Service.LatestSnapshot(); isBuilt {
-		building, stale = true, true
-		built <- build{snapshot: latest, isEarlier: true, began: began}
+		building, stale = true, began < h.Service.Revision()
+		built <- build{latest, nil}
 	} else {
 		begin(h.Service.Revision())
 	}
@@ -503,12 +500,6 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 			items, revision := h.Service.Items()
 			snapshot.setItems(items)
 			snapshot.Revision, snapshot.Build = revision, h.build
-			// An earlier build goes as of its own revision, so a click the
-			// fleet took after it began still waits for the build that
-			// shows it.
-			if result.isEarlier {
-				snapshot.Revision = result.began
-			}
 			data, err := json.Marshal(snapshot)
 			if err != nil {
 				return

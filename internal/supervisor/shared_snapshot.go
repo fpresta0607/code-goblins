@@ -13,6 +13,9 @@ type sharedSnapshots struct {
 	// ends, for readers it began too early for, and last the newest that
 	// finished without an error.
 	running, waiting, last *snapshotBuild
+	// isFailing says the newest build that ended failed, so last is no
+	// longer what the fleet shows.
+	isFailing bool
 }
 
 // snapshotBuild is one build. began is the service's revision when it began,
@@ -60,14 +63,14 @@ func (s *Service) SnapshotSince(need uint64) (Snapshot, error) {
 	return build.snapshot, build.err
 }
 
-// LatestSnapshot returns the newest snapshot built without an error and the
-// revision its build began at, which it shows the fleet as of, or false
-// before a build has ended. It waits for no build.
+// LatestSnapshot returns the newest snapshot built and the revision its
+// build began at, which it shows the fleet as of, or false before a build
+// has ended or when the newest that ended failed. It waits for no build.
 func (s *Service) LatestSnapshot() (Snapshot, uint64, bool) {
 	shared := &s.snapshots
 	shared.mu.Lock()
 	defer shared.mu.Unlock()
-	if shared.last == nil {
+	if shared.last == nil || shared.isFailing {
 		return Snapshot{}, 0, false
 	}
 	return shared.last.snapshot, shared.last.began, true
@@ -87,6 +90,7 @@ func (s *Service) beginSnapshot(build *snapshotBuild) {
 		}
 		shared.mu.Lock()
 		shared.running = nil
+		shared.isFailing = build.err != nil
 		if build.err == nil {
 			shared.last = build
 		}
