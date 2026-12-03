@@ -56,7 +56,7 @@ export function TerminalDeck({ snapshot, task, node, child, ceo, shown, behind =
     if (!each) return null;
     const ended = sessionEnd(each);
     if (ended) {
-      const view = <EndedSession task={each} kind={ended} />;
+      const view = <EndedSession task={each} kind={ended} status={ended === "paused" ? taskStatus(each, snapshot).text : undefined} />;
       return takesMessages(each) ? messaging(key, view, each) : slot(key, view);
     }
     if (!each.generation) return null;

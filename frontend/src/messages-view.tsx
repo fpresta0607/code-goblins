@@ -25,6 +25,7 @@ import { harnessInk } from "./harness-ink";
 import { QueuedMessage } from "./queued-message";
 import { useQueuedPresses } from "./queued-presses";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
+import { sessionEnd } from "./session-end";
 import { usePendingSends, type PendingSend } from "./pending-sends";
 import { linkedText } from "./messageText";
 import "./messages-view.css";
@@ -132,12 +133,16 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   // so what he reads up keeps still. A compaction is the session's own state
   // rather than a turn, and draws the one indicator too once the view is
   // live.
+  // A goblin whose session ended, as a paused one's did, is never at work,
+  // whatever the stream last heard: a session paused mid-turn never wrote its
+  // turn's end, and the stream still says that turn runs (#3235).
+  const hasEndedSession = !!task && !!sessionEnd(task);
   const standing = viewStanding(report, conversationHead(held), received);
-  const isAtWork = standing.isWorking || phase === "live" && isCompacting;
+  const isAtWork = !hasEndedSession && (standing.isWorking || phase === "live" && isCompacting);
   // The box's Stop reads the same word of the stream, as the session is now
   // however far up he reads, so no Stop shows for a turn that ended, whatever
   // ended it (#2292).
-  const isTurnRunning = report?.state === "running" || phase === "live" && isCompacting;
+  const isTurnRunning = !hasEndedSession && (report?.state === "running" || phase === "live" && isCompacting);
   // A turn the box no longer shows running holds no Stop, so one that ended
   // while he was at another goblin, where no box saw it end, gives Stop back
   // with the stream's first word as he comes back (stopping-turns.ts), while

@@ -443,10 +443,11 @@ export function App() {
   // add these extra controls to the terminal. The terminal was working great
   // before"). A box with work of its own when he chooses Classic, a recording,
   // an upload, a Send landing or a failed Send to retry, stays until that work
-  // ends.
+  // ends. A goblin that takes messages, paused, resuming or starting, has
+  // Classic too: its terminal says why there is no screen, with its box under
+  // it, which queues what he writes (#3235).
   const takesTyping = !!task && takesMessages(task);
-  const hasTerminalInPlace = !!terminalKey && !takesTyping;
-  const classicInPlace = styleOf(terminalKey) === "classic" && hasTerminalInPlace;
+  const classicInPlace = !!terminalKey && styleOf(terminalKey) === "classic";
   // Reading back in a terminal that cannot take input opens its recorded
   // conversation in the terminal's place and leaves the saved style alone. The
   // conversation stays mounted under the terminal, so the session, its
@@ -473,7 +474,7 @@ export function App() {
   // The deck owns the box for a paused goblin without a conversation, and for
   // a CEO with no terminal, which a message starts.
   const deckOwnsBox = !messagesSource && (ceoShown ? !!snapshot && ceoView(snapshot).kind === "empty" : !!task && takesMessages(task));
-  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (classicInPlace ? isBoxWorking : shouldKeepComposer);
+  const queuedBox = terminalShown && !messagesShown && !deckOwnsBox && (takesTyping || (classicInPlace ? isBoxWorking : shouldKeepComposer));
   const boxOnScreen = messagesShown || queuedBox;
   if (boxOnScreen && composerTerminal !== terminalKey) setComposerTerminal(terminalKey);
   const composerDock = queuedBox || !messagesSource ? classicDock : messageDock;
@@ -583,15 +584,13 @@ export function App() {
   // The chat style is chosen from the session's picture in the panel's
   // header (#1987) while the Chat view shows a conversation both styles can
   // draw: Modern hands the keyboard to the box, and Terminal to the terminal,
-  // or to the box while work of its own keeps it under the terminal. A goblin
-  // that takes messages draws no terminal in their place, so while its
-  // conversation shows it has no Terminal to offer.
+  // or to the box while work of its own keeps it under the terminal.
   const shownStyle: ChatStyle = terminalShown ? "classic" : "modern";
-  const styleChoice = messagesSource && (terminalShown || messagesShown && !takesTyping) ? {
+  const styleChoice = messagesSource && (terminalShown || messagesShown) ? {
     shown: shownStyle,
     onChoose: (style: ChatStyle) => {
       chooseStyle(style);
-      if (style === "modern" || isBoxWorking) setBoxFocus((prior) => prior + 1);
+      if (style === "modern" || isBoxWorking || takesTyping) setBoxFocus((prior) => prior + 1);
       else setSwitchFocus((prior) => prior + 1);
     },
   } : undefined;
