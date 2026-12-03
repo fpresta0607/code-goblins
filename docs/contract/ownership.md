@@ -2,52 +2,62 @@
 
 The shared core is [AGENTS.md](../../AGENTS.md).
 Every row below names the sole full-text owner of an extracted section or the approved memory extension.
-Subsections stay with their enclosing section; the core retains a trigger at every former top-level anchor.
+The core routes to the first file of each contract, and a contract split across several files names the files it continues in under its first heading.
 The extraction preserves the existing obligations, including gate budgets, merge authority, hook trust, credentials, wake acknowledgments and custody.
 
 ## Section inventory
 
-| Previous section | Current owner |
+| Section | Current owner |
 | --- | --- |
 | Prime directives | [AGENTS.md](../../AGENTS.md#prime-directives) |
 | The loop: ask away → done | [AGENTS.md](../../AGENTS.md#the-loop-ask-away--done) |
 | Dispatching | [docs/contract/dispatch.md](dispatch.md#dispatching) |
 | Heavy local runs | [docs/contract/dispatch.md](dispatch.md#heavy-local-runs) |
-| Helper goblins | [docs/contract/dispatch.md](dispatch.md#helper-goblins) |
-| Goblin names | [docs/contract/dispatch.md](dispatch.md#goblin-names) |
-| Naming a project | [docs/contract/dispatch.md](dispatch.md#naming-a-project) |
+| Dispatch policy | [docs/contract/dispatch.md](dispatch.md#dispatch-policy) |
+| Briefing and checking the area | [docs/contract/dispatch-brief.md](dispatch-brief.md#briefing-and-checking-the-area) |
+| Helper goblins | [docs/contract/dispatch-workers.md](dispatch-workers.md#helper-goblins) |
+| Goblin names | [docs/contract/dispatch-workers.md](dispatch-workers.md#goblin-names) |
+| Naming a project | [docs/contract/dispatch-workers.md](dispatch-workers.md#naming-a-project) |
+| Switching a running goblin | [docs/contract/dispatch-workers.md](dispatch-workers.md#switching-a-running-goblin) |
+| The fleet never idles | [docs/contract/dispatch-idle.md](dispatch-idle.md#the-fleet-never-idles) |
+| Pausing and automatic resume | [docs/contract/dispatch-pausing.md](dispatch-pausing.md#pausing-and-automatic-resume) |
+| Resume order and admission | [docs/contract/dispatch-resume.md](dispatch-resume.md#resume-order-and-admission) |
+| Model routing | [docs/contract/dispatch-routing.md](dispatch-routing.md#model-routing) |
 | Project authentication | [docs/contract/authentication.md](authentication.md#project-authentication) |
-| Credentials by need | [docs/contract/authentication.md](authentication.md#credentials-by-need) |
 | The credential store | [docs/contract/authentication.md](authentication.md#the-credential-store) |
 | Fetching keys with the browser | [docs/contract/authentication.md](authentication.md#fetching-keys-with-the-browser) |
 | A browser step only he can take | [docs/contract/authentication.md](authentication.md#a-browser-step-only-he-can-take) |
-| Status words are earned | [docs/contract/authentication.md](authentication.md#status-words-are-earned) |
+| Credentials by need | [docs/contract/authentication-credentials.md](authentication-credentials.md#credentials-by-need) |
+| The credential gate and the sandbox | [docs/contract/authentication-sandbox.md](authentication-sandbox.md#the-credential-gate-and-the-sandbox) |
+| Status words are earned | [docs/contract/authentication-sandbox.md](authentication-sandbox.md#status-words-are-earned) |
 | Project worktree environment | [docs/contract/worktrees.md](worktrees.md#project-worktree-environment) |
 | Share caches, never share materialized environments | [docs/contract/worktrees.md](worktrees.md#share-caches-never-share-materialized-environments) |
 | A release a week old, never a fresher one | [docs/contract/worktrees.md](worktrees.md#a-release-a-week-old-never-a-fresher-one) |
 | Code that runs at every Python start | [docs/contract/worktrees.md](worktrees.md#code-that-runs-at-every-python-start) |
 | Project local services | [docs/contract/services.md](services.md#project-local-services) |
-| The fleet never idles | [docs/contract/dispatch.md](dispatch.md#the-fleet-never-idles) |
-| Pausing and automatic resume | [docs/contract/dispatch.md](dispatch.md#pausing-and-automatic-resume) |
-| Switching a running goblin | [docs/contract/dispatch.md](dispatch.md#switching-a-running-goblin) |
-| Dispatch policy | [docs/contract/dispatch.md](dispatch.md#dispatch-policy) |
-| Model routing | [docs/contract/dispatch.md](dispatch.md#model-routing) |
 | Secondmates | [AGENTS.md](../../AGENTS.md#secondmates) |
 | Delivery | [docs/contract/delivery.md](delivery.md#delivery) |
-| What CI runs | [docs/contract/delivery.md](delivery.md#what-ci-runs) |
-| The board's render budget | [docs/contract/delivery.md](delivery.md#the-boards-render-budget) |
-| Merge trains | [docs/contract/delivery.md](delivery.md#merge-trains) |
+| What CI runs | [docs/contract/delivery-ci.md](delivery-ci.md#what-ci-runs) |
+| The board's render budget | [docs/contract/delivery-ci.md](delivery-ci.md#the-boards-render-budget) |
+| Merge trains | [docs/contract/delivery-merge-trains.md](delivery-merge-trains.md#merge-trains) |
+| When a train run is red | [docs/contract/delivery-train-landing.md](delivery-train-landing.md#when-a-train-run-is-red) |
 | Supervision | [docs/contract/supervision.md](supervision.md#supervision) |
-| The CEO's own session | [docs/contract/supervision.md](supervision.md#the-ceos-own-session) |
+| Watched processes and worker wakes | [docs/contract/supervision-watched-work.md](supervision-watched-work.md#watched-processes-and-worker-wakes) |
+| Restart, resource and allowance wakes | [docs/contract/supervision-restart-and-allowance.md](supervision-restart-and-allowance.md#restart-resource-and-allowance-wakes) |
+| CI, pull request and supervisor wakes | [docs/contract/supervision-ci-and-pull-requests.md](supervision-ci-and-pull-requests.md#ci-pull-request-and-supervisor-wakes) |
+| The CEO's own session | [docs/contract/supervision-session.md](supervision-session.md#the-ceos-own-session) |
 | Reporting surface | [docs/contract/decisions.md](decisions.md#reporting-surface) |
 | User decisions on the board | [docs/contract/decisions.md](decisions.md#user-decisions-on-the-board) |
+| Deliveries, answers and run requests | [docs/contract/decisions-deliveries.md](decisions-deliveries.md#deliveries-answers-and-run-requests) |
 | AFK mode | [docs/contract/afk.md](afk.md#afk-mode) |
 | Root issues | [docs/contract/root-issues.md](root-issues.md#root-issues) |
 | Escalation | [AGENTS.md](../../AGENTS.md#escalation) |
 | Cut from this build | [AGENTS.md](../../AGENTS.md#cut-from-this-build) |
 | The CEO home | [docs/contract/home.md](home.md#the-ceo-home) |
-| The janitor | [docs/contract/home.md](home.md#the-janitor) |
+| The janitor | [docs/contract/home-janitor.md](home-janitor.md#the-janitor) |
+| Cache trimming and disk reports | [docs/contract/home-janitor-caches.md](home-janitor-caches.md#cache-trimming-and-disk-reports) |
 | Microsoft Defender | [AGENTS.md](../../AGENTS.md#microsoft-defender) |
+| Working quietly beside Microsoft Defender | [docs/contract/defender.md](defender.md#working-quietly-beside-microsoft-defender) |
 | Memory | [AGENTS.md](../../AGENTS.md#memory) |
 | Startup memory and retrieval | [docs/contract/memory.md](memory.md#startup-memory-and-retrieval) |
 | Owners and startup | [docs/contract/memory.md](memory.md#owners-and-startup) |

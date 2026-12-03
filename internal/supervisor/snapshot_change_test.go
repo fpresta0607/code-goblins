@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,7 +247,10 @@ func nextReading(t *testing.T, events <-chan streamEvent, what string) streamEve
 }
 
 // boardFixture is a supervisor serving one board, whose store holds count
-// questions waiting.
+// questions waiting. A board's stream builds its snapshots away from its
+// handler, and a build of a store whose folder goes makes its state folder's
+// native-inbox again (#3291), so before the folder goes the fixture waits out
+// the build its test left running and lets none begin after it.
 func boardFixture(t *testing.T, count int) (*Service, *Store, string) {
 	t.Helper()
 	store, _ := testStore(t)
@@ -256,11 +261,69 @@ func boardFixture(t *testing.T, count int) (*Service, *Store, string) {
 		}
 	}
 	s := &Service{Store: store, Instance: "test-instance", subscribers: map[chan struct{}]struct{}{}, done: make(chan struct{})}
+	var builds sync.RWMutex
+	isEnded := false
+	s.buildSnapshot = func() (Snapshot, error) {
+		builds.RLock()
+		defer builds.RUnlock()
+		if isEnded {
+			return Snapshot{}, errors.New("the test ended")
+		}
+		return s.buildBoardSnapshot()
+	}
+	t.Cleanup(func() {
+		builds.Lock()
+		isEnded = true
+		builds.Unlock()
+	})
 	handler := NewHTTP(s, "", nil)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	handler.Host = strings.TrimPrefix(server.URL, "http://")
 	return s, store, server.URL
+}
+
+// A board's stream builds its snapshots away from its handler, so a build can
+// still read the fleet once its test ended, and one made the state folder's
+// native-inbox again while t.TempDir removed it (#3291). The fixture waits out
+// a build its test left running before the folder goes.
+func TestABoardFixtureWaitsOutTheSnapshotBuildItsTestLeftRunning(t *testing.T) {
+	// Arrange: the build for a change holds its read of the machine's memory
+	// a second, past its test's end.
+	var isChanged atomic.Bool
+	began, held := make(chan struct{}), make(chan struct{})
+	t.Run("a board", func(t *testing.T) {
+		s, _, url := boardFixture(t, 1)
+		s.Options.Dispatch = &Dispatch{Memory: func() (Memory, error) {
+			if isChanged.CompareAndSwap(true, false) {
+				close(began)
+				time.Sleep(time.Second)
+				close(held)
+			}
+			return Memory{Available: 8 << 30, Total: 32 << 30, CommitAvailable: 64 << 30, CommitLimit: 96 << 30}, nil
+		}}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		events := openBoard(t, ctx, url)
+		nextEvent(t, events, "its first snapshot")
+
+		// Act: the fleet changes, and the test ends while its build reads.
+		isChanged.Store(true)
+		s.publish(nil)
+		select {
+		case <-began:
+		case <-time.After(time.Minute):
+			t.Fatal("no snapshot was built for the change within a minute")
+		}
+	})
+
+	// Assert
+	select {
+	case <-held:
+	default:
+		t.Error("the test's folder went while a build of its board's snapshot still read the fleet, want the build waited out first")
+		<-held
+	}
 }
 
 // #1611: every open board was sent the whole fleet on every change, a
