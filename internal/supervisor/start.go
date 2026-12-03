@@ -47,8 +47,8 @@ type Dispatch struct {
 	// PoolTags reads what each of the kernel's pool tags holds, for the
 	// record of the pools (kernel_pools.go); nil keeps no record.
 	PoolTags func() ([]PoolTag, error)
-	// Disk reads the free space of the home's drive and the disk floor; nil
-	// reads the machine's.
+	// Disk reads the free space of the less free of the home's drive and its
+	// Dev Drive, and the disk floor; nil reads the machine's.
 	Disk func() (Disk, error)
 	// CommitHolders names the apps holding the most commit.
 	CommitHolders func() ([]CommitHolder, error)
