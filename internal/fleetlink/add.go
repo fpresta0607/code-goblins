@@ -65,7 +65,7 @@ func (b *Board) Add(ctx context.Context, text string, addition Addition) (string
 		}
 		addition.Say(fmt.Sprintf("Took back the host key pinned for %s, so the board pins its new host key now.", name))
 	}
-	isWindows, err := addition.isWindows(ctx, address)
+	isWindows, err := addition.SSH.isWindows(ctx, address)
 	if err != nil {
 		return "", err
 	}
@@ -91,16 +91,27 @@ func (b *Board) Add(ctx context.Context, text string, addition Addition) (string
 	if err != nil {
 		return "", fmt.Errorf("%s did not pair: %w", name, err)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(strings.ReplaceAll(said, "\r", "")), "\n") {
-		addition.Say(name + ": " + line)
+	sayEach(addition.Say, name, said)
+	// Its row reaches it again by the address it was added by.
+	record, err := b.machine(name)
+	if err != nil {
+		return "", fmt.Errorf("%s ran goblins join, but the board has no record of it: %w", name, err)
 	}
-	return name, nil
+	record.Address = address.String()
+	return name, b.save(record)
+}
+
+// sayEach says each line a machine printed, after its name.
+func sayEach(say func(string), name, said string) {
+	for _, line := range strings.Split(strings.TrimSpace(strings.ReplaceAll(said, "\r", "")), "\n") {
+		say(name + ": " + line)
+	}
 }
 
 // isWindows reads whether the machine at a runs Windows, whose shell
 // answers ver, or Linux, whose answers uname. Any other is refused.
-func (a Addition) isWindows(ctx context.Context, address Address) (bool, error) {
-	said, err := a.SSH.Run(ctx, address, "cmd /c ver")
+func (s SSH) isWindows(ctx context.Context, address Address) (bool, error) {
+	said, err := s.Run(ctx, address, "cmd /c ver")
 	var remote *RemoteError
 	switch {
 	case err == nil && strings.Contains(said, "Windows"):
@@ -108,7 +119,7 @@ func (a Addition) isWindows(ctx context.Context, address Address) (bool, error) 
 	case err != nil && !errors.As(err, &remote):
 		return false, err
 	}
-	said, err = a.SSH.Run(ctx, address, "uname -s")
+	said, err = s.Run(ctx, address, "uname -s")
 	switch {
 	case err == nil && strings.TrimSpace(said) == "Linux":
 		return false, nil

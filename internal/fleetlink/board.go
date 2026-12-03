@@ -69,8 +69,9 @@ type heard struct {
 
 // Machine is a home paired to work for this board.
 type Machine struct {
-	Name string `json:"name"`
-	Key  []byte `json:"key"`
+	Name    string `json:"name"`
+	Key     []byte `json:"key"`
+	Address string `json:"address,omitempty"`
 }
 
 // Reading is how a home that works for this board stands, which it sends

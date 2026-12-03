@@ -800,6 +800,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runLink(args[1:], stdout, stderr, runtime)
 	case "join":
 		return runJoin(args[1:], stdout, stderr, runtime)
+	case "leave":
+		return runLeave(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":
