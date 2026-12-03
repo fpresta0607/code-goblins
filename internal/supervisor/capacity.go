@@ -95,10 +95,13 @@ func MachineHeavyLine(memory Memory) (LineRoom, error) {
 
 // MachineLineStall says how the machine's heavy line stands still at the
 // reading memory: a turn free, runs waiting and memory and commit at the
-// floor of the run at its head, which should then take its turn, naming the
-// line's lock when a live process has held it long; "" when the line moves
-// or waits for memory or a turn. A light run beside the slots holds no turn
-// of the line's, so only the slots' holders are counted against it.
+// floor of the run at its head, which should then take its turn, or the
+// line's lock held long by a live process, whether or not a turn is free or
+// a run waits, since a run joins the line and gives its turn back only while
+// it holds that lock (#2433). It names that lock whenever it is held long,
+// and says "" when the line moves or, with the lock not held long, waits for
+// memory or a turn. A light run beside the slots holds no turn of the line's,
+// so only the slots' holders are counted against it.
 func MachineLineStall(memory Memory) (string, error) {
 	dir, err := verify.AdmissionDir()
 	if err != nil {
@@ -109,27 +112,33 @@ func MachineLineStall(memory Memory) (string, error) {
 		return "", err
 	}
 	holding, waiting, err := verify.Line(dir)
-	holding = slices.DeleteFunc(holding, func(run verify.Standing) bool { return run.IsLight })
-	if err != nil || len(holding) >= capacity || len(waiting) == 0 {
+	if err != nil {
 		return "", err
+	}
+	holding = slices.DeleteFunc(holding, func(run verify.Standing) bool { return run.IsLight })
+	stuck, err := verify.StuckLock(dir, time.Now())
+	if err != nil {
+		return "", err
+	}
+	var held string
+	if stuck != nil {
+		held = fmt.Sprintf("; the line's lock (custody-mutation) has been held by pid %d for %s, and no run can join the line while it is held", stuck.PID, time.Since(stuck.Acquired).Round(time.Second))
+	}
+	if len(holding) >= capacity || len(waiting) == 0 {
+		if stuck == nil {
+			return "", nil
+		}
+		return fmt.Sprintf("%d of %d turns free and %d in line%s", max(capacity-len(holding), 0), capacity, len(waiting), held), nil
 	}
 	floor, err := verify.HeadFloor(dir, waiting[0], 0)
 	if err != nil {
 		return "", err
 	}
 	free := min(memory.Available, memory.CommitAvailable)
-	if free < floor {
+	if free < floor && stuck == nil {
 		return "", nil
 	}
-	stall := fmt.Sprintf("%d of %d turns free and %d in line, %s first, with %.1f GB of memory and commit free against its %.1f GB floor", capacity-len(holding), capacity, len(waiting), waiting[0].Who, gigabytes(free), gigabytes(floor))
-	stuck, err := verify.StuckLock(dir, time.Now())
-	if err != nil {
-		return "", err
-	}
-	if stuck != nil {
-		stall += fmt.Sprintf("; the line's lock (custody-mutation) has been held by pid %d for %s", stuck.PID, time.Since(stuck.Acquired).Round(time.Second))
-	}
-	return stall, nil
+	return fmt.Sprintf("%d of %d turns free and %d in line, %s first, with %.1f GB of memory and commit free against its %.1f GB floor%s", capacity-len(holding), capacity, len(waiting), waiting[0].Who, gigabytes(free), gigabytes(floor), held), nil
 }
 
 // longTurnWait is how long a goblin's own turn waits in the heavy line before

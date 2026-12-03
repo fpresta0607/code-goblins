@@ -250,6 +250,54 @@ func TestGoWorkflowRunsEveryPackageOnce(t *testing.T) {
 	}
 }
 
+// A pull request's own run whose plan names browser specs runs those alone in
+// one job, in every project each belongs to, with WebKit installed only for a
+// named iPhone spec and every tool the sharded browser job sets up, such as Go
+// for a spec that builds its fixture with go test.
+// TestGoWorkflowJobsStartOnlyAsThePlanSays holds that the job starts in the
+// sharded browser job's place.
+func TestGoWorkflowRunsTheSpecsThePlanNamesInOneJob(t *testing.T) {
+	// Arrange
+	jobs := goWorkflowJobs(t)
+	steps := goWorkflowSteps(t, filepath.Join(".github", "workflows", "go.yml"), "browser-named")
+
+	// Act
+	named := jobs["browser-named"]
+	run := workflowStep(t, filepath.Join(".github", "workflows", "go.yml"), "browser-named", "Run the named browser specs")
+
+	// Assert
+	if jobs["plan"].Outputs["browser_specs"] != "${{ steps.plan.outputs.browser_specs }}" {
+		t.Errorf("the plan job's browser_specs output is %q, want the plan step's", jobs["plan"].Outputs["browser_specs"])
+	}
+	if named.TimeoutMinutes < 30 || named.TimeoutMinutes > 60 {
+		t.Errorf("browser-named's timeout-minutes is %d, want 30 to 60", named.TimeoutMinutes)
+	}
+	if strings.TrimSpace(run) != "npm run test:browser -- @($env:BROWSER_SPECS -split ' ')" || strings.Contains(run, "--project") {
+		t.Errorf("browser-named runs %q, want each named spec in every project it belongs to", run)
+	}
+	var webkit []goWorkflowStep
+	for _, step := range steps {
+		if strings.Contains(step.Run, "playwright install webkit") {
+			webkit = append(webkit, step)
+		}
+	}
+	if len(webkit) != 1 || webkit[0].If != "contains(needs.plan.outputs.browser_specs, 'iphone-')" || webkit[0].TimeoutMinutes == 0 {
+		t.Errorf("browser-named installs WebKit in %v, want one bounded step that runs only when the plan names an iPhone spec", webkit)
+	}
+	uses := func(job string) []string {
+		var found []string
+		for _, step := range recordSteps(t, job) {
+			if step.Uses != "" && !slices.Contains(found, step.Uses) {
+				found = append(found, step.Uses)
+			}
+		}
+		return found
+	}
+	if sharded, own := uses("browser"), uses("browser-named"); !slices.Equal(own, sharded) {
+		t.Errorf("browser-named uses %q, want the actions the browser job uses, %q", own, sharded)
+	}
+}
+
 // The browser job runs the board's browser tests as shares of one suite, one
 // share to a job: tests/browser-share.ts deals the spec files out among as
 // many shares as the command names, and the job runs the share it is asked
@@ -617,6 +665,9 @@ const draftJobCondition = "github.event.pull_request.draft"
 // their own, so only a newer push whose event also saw a draft, or a person,
 // cancels one, and a required check it started would fail on a head it never
 // finished testing.
+//
+// A job that starts in another's place, as the browser-named job does in the
+// browser job's, starts on a run whose plan names browser specs.
 func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(".github", "workflows", "*.yml"))
 	if err != nil {
@@ -690,7 +741,13 @@ func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 					"the run that saw a draft was cancelled before it read":         {pullRequestRun{isDraftSeen: true, draft: "cancelled", others: "cancelled", isCancelled: true}, false},
 					"the run that saw a draft was cancelled after it read it ready": {pullRequestRun{isDraftSeen: true, draft: "success", read: "false", others: "cancelled", isCancelled: true}, false},
 				} {
-					if starts := jobStarts(t, jobs, job, test.run); starts != test.shouldStart {
+					starts := false
+					for _, specs := range []string{"", "tests/home.spec.ts"} {
+						run := test.run
+						run.specs = specs
+						starts = starts || jobStarts(t, jobs, job, run)
+					}
+					if starts != test.shouldStart {
 						t.Errorf("%s job %s runs if %q, so it starts %v when %s, want %v", name, job, spec.If, starts, when, test.shouldStart)
 					}
 				}
@@ -808,6 +865,28 @@ func TestGoWorkflowsRequiredCheckPassesOnlyWhenEveryJobSucceeded(t *testing.T) {
 	withDraft := func(result, results string) string {
 		return fmt.Sprintf(`{"draft":{"result":%q,"outputs":{}},`, result) + strings.TrimPrefix(results, "{")
 	}
+	// withNamed has the plan name the browser specs specs and gives the job
+	// that runs them result.
+	withNamed := func(specs, result, results string) string {
+		type job struct {
+			Result  string            `json:"result"`
+			Outputs map[string]string `json:"outputs"`
+		}
+		var parsed map[string]job
+		if err := json.Unmarshal([]byte(results), &parsed); err != nil {
+			t.Fatal(err)
+		}
+		if parsed["plan"].Outputs == nil {
+			t.Fatalf("the plan in %s has no outputs", results)
+		}
+		parsed["plan"].Outputs["browser_specs"] = specs
+		parsed["browser-named"] = job{Result: result, Outputs: map[string]string{}}
+		changed, err := json.Marshal(parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(changed)
+	}
 	const all = `[{"shard":"rest"}]`
 	for name, test := range map[string]struct {
 		results string
@@ -843,6 +922,11 @@ func TestGoWorkflowsRequiredCheckPassesOnlyWhenEveryJobSucceeded(t *testing.T) {
 		"the macOS build was skipped while the go jobs ran":      {withBuild("macos", "skipped", needs("success", "success", "success", "success", "true", "true", all)), true, false},
 		"the macOS build was left out with the go jobs":          {withBuild("macos", "skipped", needs("success", "success", "success", "skipped", "true", "true", "[]")), true, true},
 		"the macOS build was left out of a train's run":          {withBuild("macos", "skipped", needs("success", "success", "success", "success", "true", "true", all)), false, false},
+		"the specs the plan named passed in their own job":       {withNamed("tests/afk.spec.ts", "success", needs("success", "success", "skipped", "success", "true", "true", all)), true, true},
+		"the specs the plan named failed":                        {withNamed("tests/afk.spec.ts", "failure", needs("success", "success", "skipped", "success", "true", "true", all)), true, false},
+		"the named job was skipped though the plan named specs":  {withNamed("tests/afk.spec.ts", "skipped", needs("success", "success", "skipped", "success", "true", "true", all)), true, false},
+		"the named job was skipped while every spec ran":         {withNamed("", "skipped", needs("success", "success", "success", "success", "true", "true", all)), true, true},
+		"a train's run ran only the specs its plan named":        {withNamed("tests/afk.spec.ts", "success", needs("success", "success", "skipped", "success", "true", "true", all)), false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange: as GitHub Actions runs a pwsh step, which stops on

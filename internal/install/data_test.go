@@ -13,10 +13,10 @@ import (
 func TestInstallLaysOutANewHomesData(t *testing.T) {
 	cases := map[string]func(t *testing.T) *fixture{
 		"a home outside a checkout": func(t *testing.T) *fixture {
-			return installedFixture(t, map[string]string{"Path": `C:\Windows`}, codegoblins.Contract, codegoblins.Policy)
+			return installedFixture(t, map[string]string{"Path": systemDirs}, codegoblins.Contract, codegoblins.Policy)
 		},
 		"a checkout": func(t *testing.T) *fixture {
-			return newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+			return newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 		},
 	}
 	for name, arrange := range cases {
@@ -44,7 +44,7 @@ func TestInstallLaysOutANewHomesData(t *testing.T) {
 // The live home is a checkout whose data folder has held the fleet's work
 // since before the layout existed: an install must not reorganise it.
 func TestInstallLeavesDataFromBeforeTheLayoutAsItIs(t *testing.T) {
-	f := newFixture(t, adopterSettings, map[string]string{"Path": `C:\Windows`})
+	f := newFixture(t, adopterSettings, map[string]string{"Path": systemDirs})
 	data := filepath.Join(f.root, "data")
 	writeFile(t, filepath.Join(data, "backlog.md"), "# Backlog\n\n## Queued\n- **g1** - the operator's task\n")
 	writeFile(t, filepath.Join(data, "g1", "brief.md"), "brief\n")

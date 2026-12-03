@@ -57,7 +57,7 @@ Its card is exactly the one `goblins run-request` or `goblins question` makes (t
 Exactly.").
 A step that is a command he runs names its file with `--run`, and its card is a run item he runs with one click; `--admin` runs it as administrator after Windows asks him, as `goblins run-request --admin` does, for a script such as one with `#Requires -RunAsAdministrator`.
 Every other step, such as his own sign-in, approving a production repair, a spend or closing a pull request, gives its choices as `goblins question` does, two or more `--option` and a `--recommend` that is one of them, and is refused without them: its card offers those choices, the recommended one marked, and Other, and his answer reaches you as an answer to `goblins question` does, with the text of the choice he picked, and you act on it.
-Write choices that are real answers, never only that he did it or will later (on 2026-10-29 he cleared two such cards and neither step had happened).
+Write choices that are real answers, never only that he did it or will later.
 A step an older build logged with no command and no choices, or with no recommendation, becomes no card when AFK mode turns off, and your notice names it, so put it to him as a card that acts.
 His answer on either settles the step in the log, so the report counts it as handled, and is a message to you.
 Each step is one card however often the report is read, and a step you settled or struck before AFK mode turned off is none.

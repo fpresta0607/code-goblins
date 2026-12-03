@@ -3,6 +3,7 @@ package connections
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,6 +151,15 @@ func asJSON(t *testing.T, value any) string {
 func transcriptLine(t *testing.T, line map[string]any) string {
 	t.Helper()
 	return asJSON(t, line) + "\n"
+}
+
+// attachmentLine is a session record's deferred tools delta that carries only
+// fields, so a list it leaves out is one the line says nothing of.
+func attachmentLine(t *testing.T, fields map[string]any) string {
+	t.Helper()
+	attachment := map[string]any{"type": "deferred_tools_delta"}
+	maps.Copy(attachment, fields)
+	return transcriptLine(t, map[string]any{"type": "attachment", "attachment": attachment})
 }
 
 // deltaLine is a session record's line naming the tools gained and lost and the

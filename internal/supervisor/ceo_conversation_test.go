@@ -71,6 +71,12 @@ func TestSnapshotKeepsAnUnchangedCEOConversationNotice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The snapshot wrote the queued task's name, which the next one reads
+	// again once it settled.
+	settle()
+	if _, err := service.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, path, "## Queued\n- **queued** - Queued task\n  New detail is longer.\n")
 	opened := fsx.Opens()
 

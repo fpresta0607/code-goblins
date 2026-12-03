@@ -66,6 +66,7 @@ func TestLifecycleMissingReadTracksParentAcrossSnapshots(t *testing.T) {
 		} else if err := os.Remove(filepath.Dir(path)); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
+		settle()
 		_, wantErr := state.ReadLifecycle(h.State, "task")
 		end := service.reads.begin(filepath.Dir(path))
 		_, err := service.lifecycle("task")
