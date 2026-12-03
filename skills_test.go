@@ -184,6 +184,7 @@ func TestTheLavishSkillAsksForBriefPagesAndFiguresDrawnFromTheCode(t *testing.T)
 		"Title the page with the decision",
 		"One line per point",
 		"Evidence goes below the decision",
+		"declare the question as data inside the section it asks about",
 		"A review of architecture, a flow, or how parts connect carries a figure",
 		"from the source, never from memory",
 		"Read the code or configuration first",

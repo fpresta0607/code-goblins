@@ -76,7 +76,7 @@ A page that shows another product's UI wears that product's design.
 
 ### Choices
 
-When the page asks him to pick, declare the question as data where the choices go, above the evidence; Scrawl draws who asks, a radio list with the recommended option first and marked, Other for his own words, and Send decision.
+When the page asks him to pick, declare the question as data inside the section it asks about, above that section's evidence, never all at the end; Scrawl draws who asks, a radio list with the recommended option first and marked, Other for his own words, and Send decision.
 
 ```html
 <script type="application/json" data-lavish-choices>
@@ -90,7 +90,7 @@ When the page asks him to pick, declare the question as data where the choices g
 </script>
 ```
 
-- Two to four options, each the answer itself as a short phrase, never a bare letter, with `recommended` equal to one; a list of such objects asks several questions, each with its own `id`.
+- Two to four options, each the answer itself as a short phrase, never a bare letter, with `recommended` equal to one; several questions are several declarations, each in its own section with its own `id`.
 - His pick reaches the CEO as the exact option text, or his words for Other; relay it to the goblin unchanged.
 - Never build your own answer form, notes box, dropdown or send button, and never ask the same thing again with `goblins question`: the page is the one place he answers, and anything else he wants to say goes in Scrawl's conversation box or a comment on the page.
 
