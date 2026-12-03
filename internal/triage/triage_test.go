@@ -106,6 +106,8 @@ func TestStateOfRefusesWhatIsNoCase(t *testing.T) {
 		{name: "a misspelled key", input: `{"repository":"acme/widgets","number":7,"title":"t","mergedPullRequests":[{"number":9}]}`},
 		{name: "a misspelled pull request key", input: `{"repository":"acme/widgets","number":7,"title":"t","merged_pull_requests":[{"number":9,"mergedAt":"2026-11-30T10:00:00Z"}]}`},
 		{name: "a second case after it", input: `{"repository":"acme/widgets","number":7,"title":"t"} {"repository":"acme/widgets","number":8,"title":"u"}`},
+		{name: "a stray closing brace after it", input: `{"repository":"acme/widgets","number":7,"title":"t"}}`},
+		{name: "a stray closing bracket after it", input: `{"repository":"acme/widgets","number":7,"title":"t"}]`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Act

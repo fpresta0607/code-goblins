@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
@@ -116,7 +117,7 @@ func StateOf(input string) (string, error) {
 	if err := decoder.Decode(&c); err != nil {
 		return "", fmt.Errorf("not a triage case: %w", err)
 	}
-	if decoder.More() {
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
 		return "", errors.New("not a triage case: more follows the case")
 	}
 	if c.Repository == "" || c.Number < 1 || c.Title == "" {
