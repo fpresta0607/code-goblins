@@ -108,8 +108,10 @@ func PullRequestNodes(pulls []byte) ([]map[string]any, error) {
 
 // PullRequestNode is pull, in the shape gh pr view --json printed it, as
 // GitHub's GraphQL API gives the same pull request: its checks as the check
-// rollup of its head's commit, each check run with the workflow it belongs
-// to, each commit status started when it was set, and its labels as nodes.
+// rollup of its head's commit, each check run with the workflow and the
+// branch it ran for, each commit status started when it was set, its labels as
+// nodes, and the pull requests its head branch is the head of, when listed, as
+// that branch's.
 func PullRequestNode(pull map[string]any) map[string]any {
 	node := map[string]any{}
 	for key, value := range pull {
@@ -117,6 +119,14 @@ func PullRequestNode(pull map[string]any) map[string]any {
 	}
 	labels, _ := pull["labels"].([]any)
 	node["labels"] = map[string]any{"nodes": append([]any{}, labels...)}
+	delete(node, "associatedPullRequests")
+	if numbers, isListed := pull["associatedPullRequests"].([]any); isListed {
+		associated := []any{}
+		for _, number := range numbers {
+			associated = append(associated, map[string]any{"number": number})
+		}
+		node["headRef"] = map[string]any{"associatedPullRequests": map[string]any{"nodes": associated}}
+	}
 	var rollup any
 	if checks, isListed := pull["statusCheckRollup"].([]any); isListed {
 		var contexts []any
@@ -127,6 +137,7 @@ func PullRequestNode(pull map[string]any) map[string]any {
 				context[key] = value
 			}
 			delete(context, "workflowName")
+			delete(context, "branch")
 			if _, hasSuite := check["checkSuite"]; !hasSuite {
 				suite := map[string]any{
 					"id": check["checkSuiteNodeId"], "databaseId": check["checkSuiteId"],
@@ -134,6 +145,10 @@ func PullRequestNode(pull map[string]any) map[string]any {
 					"commit":      map[string]any{"oid": check["headSha"]},
 					"repository":  map[string]any{"nameWithOwner": check["repository"]},
 					"workflowRun": nil,
+					"branch":      nil,
+				}
+				if branch, _ := check["branch"].(string); branch != "" {
+					suite["branch"] = map[string]any{"name": branch}
 				}
 				if workflow, _ := check["workflowName"].(string); workflow != "" {
 					suite["workflowRun"] = map[string]any{

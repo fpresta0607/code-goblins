@@ -78,7 +78,16 @@ type pipelineStartRunner struct {
 	// numstat is what git diff --numstat -z prints of the branch's changes
 	// since its merge base, which is the trusted head.
 	numstat string
+	// reviewFindings are the review rounds of the branch's earlier runs whose
+	// findings name an error, as ReviewErrorRun reads them, and
+	// reviewFindingsReads how many times they were read.
+	reviewFindings      []byte
+	reviewFindingsReads int
 }
+
+// startedRun is the run a gate start's native launch creates, which
+// pipelineStartRunner answers as the newest run of any branch it is asked of.
+const startedRun = "01STARTEDRUNOFTHISTESTXYZ"
 
 func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Result, error) {
 	const trusted = "0123456789abcdef0123456789abcdef01234567"
@@ -102,6 +111,18 @@ func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Res
 		}
 		if strings.Contains(sql, "FROM step_rounds") {
 			return execx.Result{Stdout: []byte(fmt.Sprintf(`[{"rounds":%d}]`, r.repairRounds))}, nil
+		}
+		if strings.Contains(sql, "AS worktree FROM runs") {
+			_, asked, _ := strings.Cut(sql, "runs.branch='")
+			branch, _, _ := strings.Cut(asked, "'")
+			return execx.Result{Stdout: []byte(`[{"id":"` + startedRun + `","repo_id":"repo","branch":"` + branch + `","status":"running","head":"` + trusted + `"}]`)}, nil
+		}
+		if strings.Contains(sql, "AS review_findings") {
+			r.reviewFindingsReads++
+			if len(r.reviewFindings) == 0 {
+				return execx.Result{Stdout: []byte(`[]`)}, nil
+			}
+			return execx.Result{Stdout: r.reviewFindings}, nil
 		}
 	case "git":
 		switch strings.Join(q.Args, " ") {
@@ -141,6 +162,8 @@ func (r *pipelineStartRunner) Run(_ context.Context, q execx.Request) (execx.Res
 			return execx.Result{Stdout: []byte("auto_fix: {review: 0}\n")}, nil
 		case "merge-base " + trusted + " HEAD":
 			return execx.Result{Stdout: []byte(trusted + "\n")}, nil
+		case "diff --numstat -z -M " + trusted + " HEAD":
+			return execx.Result{Stdout: []byte(r.numstat)}, nil
 		}
 		if len(q.Args) > 5 && q.Args[0] == "--attr-source="+trusted && q.Args[1] == "diff" && q.Args[2] == "--numstat" && q.Args[5] == trusted {
 			return execx.Result{Stdout: []byte(r.numstat)}, nil
