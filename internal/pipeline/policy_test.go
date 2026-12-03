@@ -9,9 +9,10 @@ import (
 	"testing"
 )
 
-// The checked-in policy is version 7: a gate on its task's own harness, as
-// under version 6, that repairs no Test, Lint or CI failure and still rebases.
-func TestCheckedInPolicyIsVersionSevenWhoseGateOnlyChecks(t *testing.T) {
+// The checked-in policy is version 8: a gate on its task's own harness, as
+// under version 6, that repairs no Test, Lint or CI failure and still rebases,
+// as under version 7, and whose Test step runs the changed-files check.
+func TestCheckedInPolicyIsVersionEightWhoseGateOnlyChecksTheChangedFiles(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "config", "pipeline.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -24,8 +25,8 @@ func TestCheckedInPolicyIsVersionSevenWhoseGateOnlyChecks(t *testing.T) {
 	if err := json.Unmarshal(policy["auto_fix"], &autoFix); err != nil {
 		t.Fatal(err)
 	}
-	if string(policy["version"]) != "7" || autoFix != (AutoFix{Review: 0, Test: 0, Lint: 0, Rebase: 1, CI: 0}) {
-		t.Fatalf("policy=%s, want v7 with review, test, lint and ci at 0 and rebase at 1", data)
+	if string(policy["version"]) != "8" || autoFix != (AutoFix{Review: 0, Test: 0, Lint: 0, Rebase: 1, CI: 0}) || string(policy["test"]) != `"changed"` {
+		t.Fatalf("policy=%s, want v8 with review, test, lint and ci at 0, rebase at 1 and the changed-files test", data)
 	}
 	// A gate runs on its task's own harness, so no role names a profile.
 	for _, role := range []string{"primary", "reviewer", "fixer", "fallback"} {
@@ -35,7 +36,7 @@ func TestCheckedInPolicyIsVersionSevenWhoseGateOnlyChecks(t *testing.T) {
 	}
 }
 
-func TestVersionSevenAcceptsOnlyAGateThatRepairsNothingButARebase(t *testing.T) {
+func TestVersionsSevenAndEightAcceptOnlyAGateThatRepairsNothingButARebase(t *testing.T) {
 	policy := testPolicy(t)
 	if err := policy.Validate(); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,7 @@ func TestVersionSevenAcceptsOnlyAGateThatRepairsNothingButARebase(t *testing.T) 
 		"version 7's in v6":        func(p *Policy) { p.Version = 6 },
 		"a primary":                func(p *Policy) { p.Primary = Reviewer{"codex", "gpt-6.1-sol", "xhigh"} },
 		"a fallback with no model": func(p *Policy) { p.Fallback = Reviewer{Harness: "codex"} },
-		"an unknown version 8":     func(p *Policy) { p.Version = 8 },
+		"an unknown version 9":     func(p *Policy) { p.Version = 9 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := policy
@@ -63,7 +64,76 @@ func TestVersionSevenAcceptsOnlyAGateThatRepairsNothingButARebase(t *testing.T) 
 	named := policy
 	named.Fallback = Reviewer{"codex", "gpt-6.1-sol", "xhigh"}
 	if err := named.Validate(); err != nil {
-		t.Fatalf("a named fallback refused under version 7: %v", err)
+		t.Fatalf("a named fallback refused under version 8: %v", err)
+	}
+	seven := policy
+	seven.Version, seven.Test = 7, ""
+	if err := seven.Validate(); err != nil {
+		t.Fatalf("version 7 refused: %v", err)
+	}
+}
+
+// Only version 8 names the Test step's changed-files check, and only by its
+// one value, and a policy without it hashes as it did before the field
+// existed, so every frozen version 7 snapshot keeps its hash.
+func TestOnlyVersionEightNamesTheChangedFilesTest(t *testing.T) {
+	for _, row := range []struct {
+		name       string
+		version    int
+		test       string
+		isAccepted bool
+	}{
+		{"version 8 with it", 8, "changed", true},
+		{"version 8 without it", 8, "", true},
+		{"version 8 with another value", 8, "affected", false},
+		{"version 7 with it", 7, "changed", false},
+		{"version 6 with it", 6, "changed", false},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			// Arrange
+			policy := testPolicy(t)
+			policy.Version, policy.Test = row.version, row.test
+			if row.version == 6 {
+				policy.AutoFix = versionSix(t, Reviewer{}).AutoFix
+			}
+
+			// Act
+			err := policy.Validate()
+
+			// Assert
+			if (err == nil) != row.isAccepted {
+				t.Fatalf("Validate() = %v; want accepted %v", err, row.isAccepted)
+			}
+			if row.isAccepted && policy.IsChangedFilesTest() != (row.test == ChangedFilesTest) {
+				t.Fatalf("IsChangedFilesTest() = %v for test %q", policy.IsChangedFilesTest(), row.test)
+			}
+		})
+	}
+	seven := testPolicy(t)
+	seven.Version, seven.Test = 7, ""
+	data, err := json.Marshal(seven)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `"test":"`) {
+		t.Fatalf("a policy without the field marshals it: %s", data)
+	}
+}
+
+// The run instruction names the changed-files check only under a policy that
+// names it.
+func TestTheInstructionNamesTheChangedFilesCheckOnlyWhenThePolicyDoes(t *testing.T) {
+	for _, test := range []string{"changed", ""} {
+		policy := testPolicy(t)
+		policy.Test = test
+		selection, err := policy.Select("ordinary")
+		if err != nil {
+			t.Fatal(err)
+		}
+		instruction := selection.Instruction("task", "pipeline.json")
+		if strings.Contains(instruction, "each test you added or edited run 3 times") != (test != "") {
+			t.Fatalf("test %q gives the instruction %q", test, instruction)
+		}
 	}
 }
 
@@ -339,8 +409,10 @@ func TestPolicyRejectsInvalidInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, input := range []string{
-		string(data) + `{}`, strings.Replace(string(data), `"version": 7`, `"version": 6`, 1),
-		strings.Replace(string(data), `"version": 7`, `"typo": 7`, 1),
+		string(data) + `{}`, strings.Replace(string(data), `"version": 8`, `"version": 6`, 1),
+		strings.Replace(string(data), `"version": 8`, `"typo": 8`, 1),
+		strings.Replace(string(data), `"version": 8`, `"version": 7`, 1),
+		strings.Replace(string(data), `"test": "changed"`, `"test": "every package"`, 1),
 		strings.Replace(string(data), `"auto_fix"`, `"fallbacks": {}, "auto_fix"`, 1),
 		strings.Replace(string(data), `"auto_fix"`, `"primary": {"harness": "codex", "model": "gpt-6.1-sol", "effort": "xhigh"}, "auto_fix"`, 1),
 		strings.Replace(string(data), `"review_cycles": 2`, `"review_cycles": 10`, 1),
