@@ -10,7 +10,7 @@ This design adds one narrow way out: a goblin's task handed off through GitHub, 
   The board and the phone's remote access answer only while `goblins serve` runs there ([remote access](../remote-access.md)).
 - A cloud session reaches GitHub alone: the branches a goblin pushed, its pull requests, drafts included, and the issues its task claims.
   It runs on Linux in a container that lasts only as long as the session, and by default it pushes only to branches of its own, named `claude/...`.
-- A pause already keeps the worktree, branch, session and handoff, and writes a handoff for a goblin that wrote none ([pausing](../contract/dispatch.md#pausing-and-automatic-resume)).
+- A pause already keeps the worktree, branch, session and handoff, and writes a handoff for a goblin that wrote none ([pausing](../contract/dispatch-pausing.md#pausing-and-automatic-resume)).
 - `goblins issue file` already screens text before it reaches GitHub ([goblins issue file](../commands/issue/file.md)).
   On any repository it refuses credential values, private keys and key-shaped words.
   On a public repository it also refuses paths on this machine, teammates' names, @mentions other than the repository's owner, and the names of the fleet's private projects.
@@ -60,7 +60,7 @@ Then, in this order, each step recorded so a failure part-way says which ran:
    While the packet that pause's handoff publishes is out, only `goblins handoff return` or `goblins handoff cancel` clears it: a plain resume, and `goblins switch`, which would relaunch the goblin, are refused, since a second writer on the branch is the harm.
    `goblins pause --reason handoff` is refused, naming `goblins handoff`, and the Overlord's Resume on the card of a handed-off task goes through `cancel` (the second pull request).
    The pause asks the goblin for its handoff as every pause does, and for this reason the goblin writes it for publication: what is done and what is left, as it would put them in a public issue.
-   A goblin that writes none by its stopping point leaves the fallback the pause writes for it, which carries its last status line word for word ([pausing](../contract/dispatch.md#pausing-and-automatic-resume)).
+   A goblin that writes none by its stopping point leaves the fallback the pause writes for it, which carries its last status line word for word ([pausing](../contract/dispatch-pausing.md#pausing-and-automatic-resume)).
    A handoff never publishes that fallback: it stops here with nothing pushed or written and the task left paused.
    A pause whose handoff was only that fallback, or that saved none, published nothing, so the task is not handed off: a plain resume clears it, and no refusal says it was handed off.
    A goblin paused is not asked again, so a new `handoff` asks it again once it has been resumed.

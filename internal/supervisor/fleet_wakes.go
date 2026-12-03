@@ -122,8 +122,8 @@ type fleetWakes struct {
 	// whether the CEO was told.
 	HeldResumes map[string]heldResumeSince `json:"held_resumes,omitempty"`
 	// LineStallSince is when the readings in a row began that found the heavy
-	// line standing still, a turn free with runs waiting and memory enough,
-	// and LineStallWoke says the CEO was told of them.
+	// line standing still, a turn free with runs waiting and memory enough, or
+	// its lock held long, and LineStallWoke says the CEO was told of them.
 	LineStallSince time.Time          `json:"line_stall_since,omitzero"`
 	LineStallWoke  bool               `json:"line_stall_woke,omitempty"`
 	RootReadings   []rootStartReading `json:"root_readings,omitempty"`
@@ -540,15 +540,17 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 }
 
 // lineStallAfter is how long the heavy line stands still, a turn free with
-// runs waiting and memory enough, before the CEO is woken: longer than any
-// run takes to see its turn and take it.
+// runs waiting and memory enough, or its lock held long, before the CEO is
+// woken: longer than any run takes to see its turn and take it.
 const lineStallAfter = 5 * time.Minute
 
 // checkLineStall wakes the CEO once when the readings in a row have found the
 // heavy line standing still for lineStallAfter, as on 2026-11-11 when one
 // process kept the line's lock for over 40 minutes while goblins gate turns read
-// "turn: free" (#2377). It wakes again only after a reading finds the line
-// moving, waiting on memory or unread.
+// "turn: free" (#2377), or one keeps it with nobody in line or the only turn
+// held, when no run can join the line or give its turn back (#2433). It wakes
+// again only after a reading finds the line moving, waiting on memory or a
+// turn with the lock not held long, or unread.
 func (s *Service) checkLineStall(w *fleetWakes, memory Memory, now time.Time) error {
 	dispatch := s.Options.Dispatch
 	if dispatch == nil || dispatch.LineStall == nil {
