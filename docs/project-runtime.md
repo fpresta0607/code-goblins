@@ -363,7 +363,7 @@ An env file is one of two roads a test run has to production.
 The other needs no file: a spawn writes the stored credentials of a task's services into the task's terminal, and a test run started there inherits them.
 `link` in `worktree.json` does not touch that road.
 
-Service selection for new briefs and existing task records follows [Credentials by need](contract/authentication.md#credentials-by-need).
+Service selection for new briefs and existing task records follows [Credentials by need](contract/authentication-credentials.md#credentials-by-need).
 The check evaluates the manifest's default service set separately from services a brief must request explicitly.
 
 The gate area reads `auth.json` and names, for each service, the variables a terminal would carry.
