@@ -9,7 +9,6 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/cutover/homesetting"
 	"github.com/fpresta0607/code-goblins/internal/execx"
-	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/installbase"
@@ -20,11 +19,7 @@ import (
 // a build before the rename set only that, and otherwise the per-user home.
 // goblins uninstall and the window Installed apps opens both uninstall it.
 func ThisMachine() (Machine, error) {
-	local := os.Getenv("LOCALAPPDATA")
-	if local == "" {
-		return Machine{}, errors.New("LOCALAPPDATA is not set, so there is no per-user folder to find Code Goblins in")
-	}
-	standard, err := fsx.AbsClean(filepath.Join(local, "CodeGoblins"))
+	standard, err := home.DefaultRoot()
 	if err != nil {
 		return Machine{}, err
 	}
@@ -71,12 +66,18 @@ func ThisMachine() (Machine, error) {
 	if !standIn {
 		service.StartAtLoginKey, service.AppsEntryKey = install.StartAtLoginKey, install.AppsEntryKey
 	}
+	roaming, err := appData()
+	if err != nil {
+		return Machine{}, err
+	}
 	machine := Machine{
-		Home:         home.Home{Root: target.Root, State: filepath.Join(target.Root, "state"), Data: filepath.Join(target.Root, "data"), DevDrive: config.Root},
-		Checkout:     target.Checkout,
-		Profile:      profile,
-		LocalAppData: local,
-		AppData:      os.Getenv("APPDATA"),
+		Home:     home.Home{Root: target.Root, State: filepath.Join(target.Root, "state"), Data: filepath.Join(target.Root, "data"), DevDrive: config.Root},
+		Checkout: target.Checkout,
+		Profile:  profile,
+		// The per-user home sits in %LOCALAPPDATA% on Windows, and in the
+		// XDG data folder elsewhere, which takes its place.
+		LocalAppData: filepath.Dir(standard),
+		AppData:      roaming,
 		Temp:         os.TempDir(),
 		Install:      service,
 		Commands:     execx.OSRunner{},
@@ -87,7 +88,7 @@ func ThisMachine() (Machine, error) {
 	}
 	if standIn {
 		machine.Vault = NoVault{}
-		machine.Temp = filepath.Join(local, "Temp")
+		machine.Temp = filepath.Join(machine.LocalAppData, "Temp")
 		machine.Admin = func(context.Context, string) ([]string, error) {
 			return nil, errors.New("a stand-in machine has no administrator")
 		}

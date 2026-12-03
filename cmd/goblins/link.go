@@ -7,8 +7,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
@@ -69,12 +72,14 @@ func pairingRefused(command string, stderr io.Writer) bool {
 }
 
 // linkUsage is how goblins link is used.
-const linkUsage = "usage: goblins link | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>"
+const linkUsage = "usage: goblins link | goblins link add <address> [--new-host-key] | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>"
 
 func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	isValid := len(args) == 0
 	if len(args) > 0 {
 		switch args[0] {
+		case "add":
+			isValid = len(args) == 2 || len(args) == 3 && args[2] == "--new-host-key"
 		case "remove", "cancel":
 			isValid = len(args) == 2
 		case "runs-on":
@@ -94,10 +99,15 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		return 1
 	}
 	board := &fleetlink.Board{Dir: linkDir(h)}
-	if len(args) > 0 {
+	isAdd := len(args) > 0 && args[0] == "add"
+	if len(args) > 0 && !isAdd {
 		return runLinkChange(board, args, stdout, stderr, runtime)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	within := time.Minute
+	if isAdd {
+		within = addWithin
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), within)
 	defer cancel()
 	target, isRunning := remoteTarget(ctx, h)
 	remote := boardRemoteAccess(h, target)
@@ -114,6 +124,10 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		}
 		return 1
 	}
+	if isAdd {
+		board.Self = remote.Self
+		return runLinkAdd(ctx, board, status.URL, args[1], len(args) == 3, stdout, stderr, runtime)
+	}
 	link, err := board.NewLink(status.URL)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -121,6 +135,49 @@ func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 	}
 	fmt.Fprintf(stdout, "On the other machine, with Code Goblins installed and Tailscale signed in to your account, run this within ten minutes:\n\n  goblins join %s\n\nThe link pairs one machine, once.\n", link)
 	return 0
+}
+
+// addWithin bounds goblins link add, whose install on the other machine
+// sets up its gate and crawler as an install here does.
+const addWithin = 15 * time.Minute
+
+// runLinkAdd adds the machine at address to board, whose private origin
+// is origin, with no visit there, over his own SSH: it puts this program,
+// the home's build, there when the machine runs another, and pairs it.
+// isNewHostKey takes the machine's new host key, which he accepted.
+func runLinkAdd(ctx context.Context, board *fleetlink.Board, origin, address string, isNewHostKey bool, stdout, stderr io.Writer, runtime commandRuntime) int {
+	program, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	runner := runtime.ssh
+	if runner == nil {
+		runner = execx.OSRunner{}
+	}
+	name, err := board.Add(ctx, address, fleetlink.Addition{
+		Origin:       origin,
+		Build:        fleetlink.Build{Path: program, Version: "goblins " + version},
+		SSH:          fleetlink.SSH{Runner: runner, Dir: openSSHDir(), KnownHosts: filepath.Join(board.Dir, "known_hosts")},
+		IsNewHostKey: isNewHostKey,
+		Say:          func(line string) { fmt.Fprintln(stdout, line) },
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "%s works for this board now. Settings lists it under Devices.\n", name)
+	return 0
+}
+
+// openSSHDir is the folder of Windows' own OpenSSH client, which his
+// keys and agent are set up for, even where another ssh comes first on
+// PATH, such as Git's. Elsewhere ssh is found on PATH.
+func openSSHDir() string {
+	if goruntime.GOOS != "windows" {
+		return ""
+	}
+	return filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH")
 }
 
 // runLinkChange cuts a machine off, says or sets where a project's tasks

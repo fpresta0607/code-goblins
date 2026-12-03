@@ -195,13 +195,14 @@ test("a one-line summary keeps a Markdown link as written, so a History row stil
   assert.equal(renderToStaticMarkup(linkedText(summary)), 'Opened <a class="message-link" href="https://github.com/example/board/pull/412" target="_blank" rel="noreferrer" title="https://github.com/example/board/pull/412">the fix</a> for review.');
 });
 
-test("phone prose, backticks and History validate Scrawl links while local rendering keeps them local", () => {
+test("prose, backticks and History open Scrawl links through the board on this PC and the phone", () => {
   const review = "http://127.0.0.1:4387/session/existing?mode=notes#answer";
+  const href = "/api/scrawl-link?url=" + encodeURIComponent(review);
   const before = Object.getOwnPropertyDescriptor(globalThis, "location");
   try {
-    for (const [protocol, hostname, href] of [
-      ["http:", "127.0.0.1", review],
-      ["https:", "pc.example.ts.net", "/api/remote/scrawl-link?url=" + encodeURIComponent(review)],
+    for (const [protocol, hostname] of [
+      ["http:", "127.0.0.1"],
+      ["https:", "pc.example.ts.net"],
     ]) {
       Object.defineProperty(globalThis, "location", { configurable: true, value: { protocol, hostname } });
       const link = `<a class="message-link message-chip" href="${href}" target="_blank" rel="noreferrer" title="${review}">Review page</a>`;

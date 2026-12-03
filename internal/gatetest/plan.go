@@ -423,9 +423,9 @@ func decodePackages(r io.Reader) ([]Package, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("gatetest: read go list: %w", err)
 		}
-		imports := append(append(listed.Imports, listed.TestImports...), listed.XTestImports...)
+		testImports := append(listed.TestImports, listed.XTestImports...)
 		embedPatterns := append(append(listed.EmbedPatterns, listed.TestEmbedPatterns...), listed.XTestEmbedPatterns...)
-		packages = append(packages, Package{ImportPath: listed.ImportPath, Dir: fsx.LongPath(listed.Dir), Imports: imports, EmbedPatterns: embedPatterns})
+		packages = append(packages, Package{ImportPath: listed.ImportPath, Dir: fsx.LongPath(listed.Dir), Imports: listed.Imports, TestImports: testImports, EmbedPatterns: embedPatterns})
 	}
 }
 

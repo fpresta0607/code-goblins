@@ -25,6 +25,9 @@ type PullRequest struct {
 	ReviewDecision          string  `json:"reviewDecision"`
 	Labels                  []Label `json:"labels"`
 	Checks                  Checks  `json:"statusCheckRollup"`
+	// UnfinishedRuns says, for each workflow run on the head that did not
+	// create every job (GraphPullRequest.UnfinishedRuns), what went wrong.
+	UnfinishedRuns []string `json:"-"`
 	// LandsHeld says its repository's pull requests land held
 	// (Repository.LandsHeld), and HasCarriedHold that it carries HoldLabel
 	// or its label history says it once did.
@@ -352,6 +355,8 @@ func Riders(open []PullRequest, base, viewer string, goblins []Goblin, past []Tr
 			why = "its checks are still running"
 		case outcome == "failed":
 			why = "its checks failed"
+		case len(pr.UnfinishedRuns) > 0:
+			why = "its " + strings.Join(pr.UnfinishedRuns, "; its ")
 		case isOutdated(owner, pr):
 			why = "its goblin reported it done before its terminal last started and its checks finished after that report, so it rides once reported done again"
 		default:

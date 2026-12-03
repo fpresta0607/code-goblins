@@ -20,5 +20,5 @@ What keeps the work quiet:
   Where it must run the branch's own build, it builds once into one folder of the task's own and reuses that file: every new build of an unsigned program is one more that Defender asks its cloud about, uploads, and may convict.
 - A long text reaches a program by a file or by standard input, never on its command line.
   A gate's intent goes to no-mistakes by `--intent-file` and a merge train's words to gh by `--body-file`, since Defender read a gate's intent on a command line as the lure that has a person paste such a line.
-  `internal/execx`'s tests fail when a fleet program gives a flag free text rather than one short line its own source fixes, and name the few that stay, each with why ([docs/pipeline.md](../pipeline.md)).
+  `internal/sourceguard`'s tests fail when a fleet program gives a flag free text rather than one short line its own source fixes, and name the few that stay, each with why ([docs/pipeline.md](../pipeline.md)).
 - A signed release signs its `install.ps1` with the certificate that signs its programs, and stops when that signature does not verify: Defender sends an unsigned script that downloads and runs programs to Microsoft from every PC that meets it, while the signed programs downloaded beside it are not sent.

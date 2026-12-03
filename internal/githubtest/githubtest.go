@@ -108,8 +108,9 @@ func PullRequestNodes(pulls []byte) ([]map[string]any, error) {
 
 // PullRequestNode is pull, in the shape gh pr view --json printed it, as
 // GitHub's GraphQL API gives the same pull request: its checks as the check
-// rollup of its head's commit, each check run with the workflow and the
-// branch it ran for, each commit status started when it was set, its labels as
+// rollup of its head's commit, each check run with the workflow, how its
+// suite ended (suiteStatus and suiteConclusion) and the branch it ran for,
+// each commit status started when it was set, its labels as
 // nodes, and the pull requests its head branch is the head of, when listed, as
 // that branch's.
 func PullRequestNode(pull map[string]any) map[string]any {
@@ -138,6 +139,9 @@ func PullRequestNode(pull map[string]any) map[string]any {
 			}
 			delete(context, "workflowName")
 			delete(context, "branch")
+			delete(context, "suiteStatus")
+			delete(context, "suiteConclusion")
+			delete(context, "workflowRunUrl")
 			if _, hasSuite := check["checkSuite"]; !hasSuite {
 				suite := map[string]any{
 					"id": check["checkSuiteNodeId"], "databaseId": check["checkSuiteId"],
@@ -146,6 +150,8 @@ func PullRequestNode(pull map[string]any) map[string]any {
 					"repository":  map[string]any{"nameWithOwner": check["repository"]},
 					"workflowRun": nil,
 					"branch":      nil,
+					"status":      check["suiteStatus"],
+					"conclusion":  check["suiteConclusion"],
 				}
 				if branch, _ := check["branch"].(string); branch != "" {
 					suite["branch"] = map[string]any{"name": branch}
@@ -153,7 +159,7 @@ func PullRequestNode(pull map[string]any) map[string]any {
 				if workflow, _ := check["workflowName"].(string); workflow != "" {
 					suite["workflowRun"] = map[string]any{
 						"id": check["workflowRunNodeId"], "databaseId": check["workflowRunId"],
-						"runAttempt": check["runAttempt"], "event": check["event"],
+						"runAttempt": check["runAttempt"], "event": check["event"], "url": check["workflowRunUrl"],
 						"file":     map[string]any{"path": check["workflowPath"], "repositoryName": check["workflowRepository"]},
 						"workflow": map[string]any{"id": check["workflowNodeId"], "databaseId": check["workflowId"], "name": workflow},
 					}

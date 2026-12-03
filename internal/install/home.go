@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/fpresta0607/code-goblins/internal/access"
@@ -349,15 +350,15 @@ func (s Service) copyBinary(report *reporter) error {
 	if err != nil {
 		return fmt.Errorf("install: read the running binary %s: %w", s.Binary, err)
 	}
-	changed, stillRunning, err := replaceProgram(filepath.Join(s.bin(), "goblins.exe"), data)
+	changed, stillRunning, err := replaceProgram(filepath.Join(s.bin(), home.Program), data)
 	if err != nil {
 		return err
 	}
 	if !changed {
-		report.same("binary", "goblins.exe in "+s.bin()+" is already this build")
+		report.same("binary", home.Program+" in "+s.bin()+" is already this build")
 		return nil
 	}
-	report.change("binary", fmt.Sprintf("copied %s to goblins.exe in %s", s.Binary, s.bin()))
+	report.change("binary", fmt.Sprintf("copied %s to %s in %s", s.Binary, home.Program, s.bin()))
 	if stillRunning {
 		report.detail("the previous build still runs, such as the supervisor; goblins stop, then goblins --board, restarts it on this one")
 	}
@@ -474,7 +475,7 @@ func (s Service) adoptEarlierWindow(report *reporter) error {
 
 // rootPrograms are the files an older install put at the home's root, which
 // now live in bin.
-var rootPrograms = []string{"goblins.exe", windowName, windowPicture}
+var rootPrograms = []string{home.Program, windowName, windowPicture}
 
 // rootAliases are the root programs that stay where an older install put
 // them, as this build. Sessions started before this install run them there:
@@ -482,7 +483,7 @@ var rootPrograms = []string{"goblins.exe", windowName, windowPicture}
 // they started with, and by the full path a goblin's brief names. Taking them
 // away would leave a running fleet's hooks and commands failing until each
 // session restarts.
-var rootAliases = map[string]bool{"goblins.exe": true}
+var rootAliases = map[string]bool{home.Program: true}
 
 // retireRootBinaries takes the programs an older install put at the home's
 // root out of it, except the root aliases, which it brings up to this build.
@@ -636,6 +637,13 @@ func replaceProgram(target string, data []byte) (bool, bool, error) {
 			err = errors.Join(err, os.Rename(aside, target))
 		}
 		return false, false, fmt.Errorf("install: replace %s: %w", target, err)
+	}
+	// Off Windows a program runs only with its executable bits, which a
+	// written file does not get.
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(target, 0o755); err != nil {
+			return false, false, fmt.Errorf("install: make %s runnable: %w", target, err)
+		}
 	}
 	return changed, removeAsideCopies(target) > 0, nil
 }
