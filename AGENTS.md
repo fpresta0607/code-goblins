@@ -37,7 +37,7 @@ Never make a second clone of it ([Naming a project](docs/contract/dispatch-worke
 Never dispatch over an overlap you have not read.
 6. **Spawn it.** `goblins brief ready <id>` once the brief is final, then `goblins spawn <id> --project <name|path> --brief data/<id>/brief.md [--title "<short title>"] [--mode <mode>] [--yolo]`.
 7. **Supervise it.** `goblins fleet-view` is fleet truth; `goblins runtime` is machine truth (start the next goblin only when its Dispatch line reads ready); `goblins peek <id>` reads a goblin's tail; `goblins send <id> "<steer>"` redirects it.
-8. **Deliver it.** Record and land it: `goblins pr check <id> <url>`, then `goblins pr merge <url>` (or `goblins merge-local <id>` for local-only work) - merge only with the Supreme Overlord's word, `yolo` green work, or your own merge word while [AFK mode](docs/contract/afk.md#afk-mode) is on.
+8. **Deliver it.** `goblins pr check <id> <url>`, then `goblins pr merge <url>` (or `goblins merge-local <id>` for local-only work) - merge only with the Supreme Overlord's word, `yolo` green work, or your own merge word while [AFK mode](docs/contract/afk.md#afk-mode) is on.
 9. **Report it.** Give the Supreme Overlord the outcome, consequence, and next decision - never raw status or mechanics.
 
 
@@ -55,20 +55,20 @@ A contract file names the files it continues in; read those too.
 
 | Work | Skill | Contract |
 | --- | --- | --- |
-| Dispatching, pausing, resuming and switching workers | `ceo-dispatch` | [dispatch](docs/contract/dispatch.md) |
-| Credentials, MCP access and sign-in steps | `ceo-authentication` | [authentication](docs/contract/authentication.md) |
-| Worktrees, dependencies and caches | `ceo-worktrees` | [worktrees](docs/contract/worktrees.md) |
-| A project's local services | `ceo-services` | [services](docs/contract/services.md) |
-| Intake, validation, CI and landing | `ceo-delivery` | [delivery](docs/contract/delivery.md) |
-| The CEO session, wakes and stale workers | `ceo-supervision` | [supervision](docs/contract/supervision.md) |
-| Board questions, reviews and deliveries | `ceo-decisions` | [decisions](docs/contract/decisions.md) |
+| Dispatching, routing, pausing, resuming, switching or recovering workers, helpers and queued work | `ceo-dispatch` | [dispatch](docs/contract/dispatch.md) |
+| Credentials, MCP access, browser sign-ins and key fetches | `ceo-authentication` | [authentication](docs/contract/authentication.md) |
+| Worktrees, dependencies, env files, caches, release cutoffs and Python start hooks | `ceo-worktrees` | [worktrees](docs/contract/worktrees.md) |
+| A project's local services and their failures | `ceo-services` | [services](docs/contract/services.md) |
+| Intake, scouts, validation, gate findings, pushes, CI, landing and cleanup | `ceo-delivery` | [delivery](docs/contract/delivery.md) |
+| The CEO session, wakes, hooks and stale, idle or missing workers | `ceo-supervision` | [supervision](docs/contract/supervision.md) |
+| Board questions, reviews, run requests, file deliveries, presentations and Scrawl feedback | `ceo-decisions` | [decisions](docs/contract/decisions.md) |
 | AFK mode | `ceo-afk` | [afk](docs/contract/afk.md) |
-| Root issues | `ceo-root-issues` | [root issues](docs/contract/root-issues.md) |
-| The CEO home and the janitor | `ceo-home` | [home](docs/contract/home.md) |
+| Out-of-scope causes, failed-once tests, red default branches and root pickups | `ceo-root-issues` | [root issues](docs/contract/root-issues.md) |
+| The CEO home, its layout, the janitor and storage findings | `ceo-home` | [home](docs/contract/home.md) |
 
 ## Secondmates
 
-**Secondmates are cut from this build.** A secondmate, a persistent worker running from its own isolated home, is not available: everything runs in this one home and there is no secondmate dispatch.
+**Secondmates are cut from this build.** Everything runs in this one home and there is no secondmate dispatch.
 
 ## Escalation
 
@@ -87,7 +87,7 @@ The fleet's own work never trips Microsoft Defender, and it never hides from it 
 
 What is the Supreme Overlord's alone, which no CEO, goblin or gate does, asks for or suggests running: an exclusion, turning a protection off, his allow list, restoring a quarantined file, a submission to Microsoft, and a Dev Drive, which `goblins dev-drive` sets up only on his word and which is not an exclusion.
 Nobody writes or runs a malware test sample on his PC, the EICAR and AMSI test strings included, since the string lands in the transcript and Defender acts on that file: a proof that needs one runs on GitHub's runner.
-How the fleet reads a detection and what keeps its work quiet are in [the Defender contract](docs/contract/defender.md) (`goblins help contract defender`).
+The rest is in [the Defender contract](docs/contract/defender.md) (`goblins help contract defender`).
 
 ## Memory
 
@@ -102,7 +102,7 @@ The rest is in [the memory contract](docs/contract/memory.md) (`goblins help con
 
 ## Restart is a non-event
 
-All state lives under `$GOBLINS_HOME` (`%LOCALAPPDATA%\CodeGoblins`, or `$XDG_DATA_HOME/code-goblins` or `~/.local/share/code-goblins` on Linux and macOS, unless `GOBLINS_HOME` names another folder).
+All state lives under `$GOBLINS_HOME` ([The CEO home](docs/contract/home.md#the-ceo-home)).
 Metadata, status, and the wake queue are on disk; a fresh session reconciles with `goblins fleet-view` and `goblins drain`.
 
 ## Maintaining the contract

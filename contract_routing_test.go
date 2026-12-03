@@ -157,3 +157,29 @@ func TestEveryExtractedSectionHasAnInventoryOwner(t *testing.T) {
 		}
 	}
 }
+
+// A skill and goblins help contract enter a contract at its first file, so
+// each file it continues in, named <first>-<topic>.md, is linked from there.
+func TestEveryContinuationFileIsRoutedFromItsContractEntry(t *testing.T) {
+	files, err := fs.Glob(Contract, "docs/contract/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		stem := strings.TrimSuffix(path.Base(file), ".md")
+		for index, character := range stem {
+			if character != '-' {
+				continue
+			}
+			entry := path.Join("docs/contract", stem[:index]+".md")
+			body, err := fs.ReadFile(Contract, entry)
+			if err != nil {
+				continue
+			}
+			if !slices.ContainsFunc(localReferences(entry, body), func(reference contractReference) bool { return reference.file == file }) {
+				t.Errorf("%s continues the %s contract but %s does not link to it", file, entry, entry)
+			}
+			break
+		}
+	}
+}

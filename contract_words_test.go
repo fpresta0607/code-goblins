@@ -11,6 +11,8 @@ import (
 
 // Every session reads the core, so it stays short and routes procedure
 // detail to the contract files, which each stay readable in one sitting.
+// A word is any run of non-space characters, markup such as table pipes
+// included.
 const (
 	coreWordCap     = 1500
 	contractWordCap = 3000
