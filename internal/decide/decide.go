@@ -117,6 +117,9 @@ type Question struct {
 	Use          string
 	Instructions string
 	Options      []Option
+	// Floor is the certainty this question's answer needs when it asks more
+	// than the settings' floor.
+	Floor float64
 }
 
 func (q Question) allows(value string) bool {
@@ -228,14 +231,15 @@ func (c Client) ask(ctx context.Context, question Question, state string) Answer
 	if !question.allows(answer.Proposed) || answer.Certainty < 0 || answer.Certainty > 1 {
 		return Answer{Outcome: Failed, Reason: "schema", Model: answer.Model, InputTokens: answer.InputTokens, OutputTokens: answer.OutputTokens, CostUSD: answer.CostUSD, IsCostReported: answer.IsCostReported}
 	}
-	return c.Settings.settle(answer)
+	return c.Settings.settle(answer, question)
 }
 
-// settle makes the model's proposal an answer at or above the floor and an
-// abstention below it.
-func (s Settings) settle(answer Answer) Answer {
+// settle makes the model's proposal an answer at or above the floor, the
+// settings' or the question's whichever is higher, and an abstention below
+// it.
+func (s Settings) settle(answer Answer, question Question) Answer {
 	answer.Value, answer.Reason = "", ""
-	if floor := s.floor(); answer.Certainty < floor {
+	if floor := max(s.floor(), question.Floor); answer.Certainty < floor {
 		answer.Outcome, answer.Reason = Abstained, fmt.Sprintf("below %.2f", floor)
 		return answer
 	}
