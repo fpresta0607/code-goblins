@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -786,16 +785,25 @@ func taskWorktree(t *testing.T, h *HTTP) string {
 }
 
 // nativeView is a test's view of a native terminal: everything the terminal
-// showed, how many bytes of output it received, and how the view closed. Once
-// acking is set it acknowledges each output message as a browser does.
+// showed, its output alone, each text message with how much output came
+// before it, and how the view closed. Once acking is set it acknowledges each
+// output message as a browser does.
 type nativeView struct {
-	conn   *websocket.Conn
-	mu     sync.Mutex
-	screen strings.Builder
-	output int64
-	acking atomic.Bool
-	closed chan struct{}
-	err    error
+	conn    *websocket.Conn
+	mu      sync.Mutex
+	screen  strings.Builder
+	printed strings.Builder
+	told    []toldMessage
+	acking  atomic.Bool
+	closed  chan struct{}
+	err     error
+}
+
+// toldMessage is a text message a view was sent and how many bytes of output
+// it had received when the message arrived.
+type toldMessage struct {
+	text   string
+	output int
 }
 
 func dialNative(server *httptest.Server, query, origin string) (*websocket.Conn, *http.Response, error) {
@@ -830,9 +838,11 @@ func openNativeView(t *testing.T, server *httptest.Server, query string) *native
 			}
 			v.screen.Write(data)
 			if kind == websocket.MessageBinary {
-				v.output += int64(len(data))
+				v.printed.Write(data)
+			} else {
+				v.told = append(v.told, toldMessage{text: string(data), output: v.printed.Len()})
 			}
-			output := v.output
+			output := int64(v.printed.Len())
 			v.mu.Unlock()
 			if kind == websocket.MessageBinary && v.acking.Load() {
 				v.acknowledge(output)
@@ -853,26 +863,40 @@ func (v *nativeView) acknowledge(output int64) {
 func (v *nativeView) ackAll() {
 	v.acking.Store(true)
 	v.mu.Lock()
-	output := v.output
+	output := int64(v.printed.Len())
 	v.mu.Unlock()
 	v.acknowledge(output)
 }
 
+// shows reports whether the view was sent text, as one text message or as
+// output, whose bytes a text message sent meanwhile can fall between.
 func (v *nativeView) shows(text string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return strings.Contains(v.screen.String(), text)
+	return strings.Contains(v.screen.String(), text) || strings.Contains(v.printed.String(), text)
+}
+
+// toldBetween reports whether the view was told message after output that
+// holds before and ahead of output that holds after, wherever the view's other
+// text messages fell among the output's bytes (#2232).
+func (v *nativeView) toldBetween(before, message, after string) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	printed := v.printed.String()
+	return slices.ContainsFunc(v.told, func(told toldMessage) bool {
+		return told.text == message && strings.Contains(printed[:told.output], before) && strings.Contains(printed[told.output:], after)
+	})
 }
 
 func (v *nativeView) waitFor(t *testing.T, text string) {
 	t.Helper()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		if v.shows(text) {
+			return
+		}
 		v.mu.Lock()
 		screen := v.screen.String()
 		v.mu.Unlock()
-		if strings.Contains(screen, text) {
-			return
-		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the terminal never showed %q; it shows %q", text, screen[max(0, len(screen)-300):])
 		}
@@ -2071,11 +2095,57 @@ func TestANativeViewIsToldEachSizeBetweenTheOutputDrawnBeforeAndAfterIt(t *testi
 	held.ackAll()
 
 	held.waitFor(t, "size 100x30")
-	held.mu.Lock()
-	screen := held.screen.String()
-	held.mu.Unlock()
-	if pattern := `size 80x24[\s\S]*\{"type":"size","cols":100,"rows":30\}[\s\S]*size 100x30`; !regexp.MustCompile(pattern).MatchString(screen) {
+	if !held.toldBetween("size 80x24", `{"type":"size","cols":100,"rows":30}`, "size 100x30") {
+		held.mu.Lock()
+		screen := held.screen.String()
+		held.mu.Unlock()
 		t.Errorf("the held view was shown %q, want the new size between the output before and after it", screen)
+	}
+}
+
+// A test's native view reads the terminal's output whole and in order with
+// the size it was told, however the board's text messages fell among the
+// output's bytes, as a status message sent while a line is still being
+// written splits it (#2232).
+func TestANativeViewReadsOutputWholeWhateverTextMessagesFallInsideIt(t *testing.T) {
+	const told = `{"type":"size","cols":100,"rows":30}`
+	for name, test := range map[string]struct {
+		messages      []string
+		isToldBetween bool
+	}{
+		"a status message inside the line before the size": {[]string{"size ", `{"type":"screen","working":true}`, "80x24\r\n", told, "size ", `{"type":"held","reason":""}`, "100x30\r\n"}, true},
+		"the size told before the line it follows":         {[]string{told, "size ", `{"type":"screen","working":true}`, "80x24\r\n", "size 100x30\r\n"}, false},
+		"the size told after the line it precedes":         {[]string{"size 80x24\r\n", "size ", `{"type":"screen","working":true}`, "100x30\r\n", told}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer conn.CloseNow()
+				for _, message := range test.messages {
+					kind := websocket.MessageBinary
+					if strings.HasPrefix(message, "{") {
+						kind = websocket.MessageText
+					}
+					if conn.Write(r.Context(), kind, []byte(message)) != nil {
+						return
+					}
+				}
+				_, _, _ = conn.Read(context.Background())
+			}))
+			t.Cleanup(server.Close)
+			view := openNativeView(t, server, viewQuery)
+
+			view.waitFor(t, "size 80x24")
+			view.waitFor(t, "size 100x30")
+			view.waitFor(t, told)
+
+			if isBetween := view.toldBetween("size 80x24", told, "size 100x30"); isBetween != test.isToldBetween {
+				t.Errorf("toldBetween = %v, want %v", isBetween, test.isToldBetween)
+			}
+		})
 	}
 }
 
@@ -2267,9 +2337,9 @@ func TestANativeTerminalHoldsOutputAViewHasNotAcknowledged(t *testing.T) {
 		t.Fatal("the view received everything without acknowledging any of it")
 	}
 	v.mu.Lock()
-	output := v.output
+	output := v.printed.Len()
 	v.mu.Unlock()
-	if output > int64(h.terminalWindow) {
+	if output > h.terminalWindow {
 		t.Fatalf("the view received %d bytes it had not acknowledged, beyond its %d-byte window", output, h.terminalWindow)
 	}
 	v.ackAll()
