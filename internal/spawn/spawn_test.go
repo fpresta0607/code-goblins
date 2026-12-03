@@ -559,7 +559,7 @@ func TestDeliveryInstructionNamesThePipelineOnlyForAGatedTask(t *testing.T) {
 }
 
 // Only a no-mistakes goblin of a project whose CI runs every test is kept to
-// named tests: a direct-PR goblin runs goblins verify before each push, and a
+// named tests: a direct-PR worker runs the tests its change touches, and a
 // local-only one has no CI to leave its suites to (#3066).
 func TestNamedTestsInstructionKeepsOnlyANoMistakesGoblinOfACIProjectToNamedTests(t *testing.T) {
 	for _, test := range []struct {
