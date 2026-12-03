@@ -1854,7 +1854,7 @@ Modern is what a browser that saved no choice draws, for the CEO and every gobli
 Classic draws the session's terminal alone, as the board drew it before Modern Chat: no message box under it, even while it is busy or reconnecting, and no Copy terminal text beside it, and the terminal's own microphone shows.
 A hold keeps the box under Classic's terminal, since a gate hold delays delivery only, never composing or queueing (the Overlord, 2026-10-24): his words go to the board's queue until the gate lets go, as Modern's do, and the terminal's own keys stay held (#3202).
 A hold that starts while the terminal has the keyboard hands it to the box, so no key goes unheard into a terminal that takes none.
-A box shown under the terminal stays while it holds his words, so a hold that lets go while he writes takes neither his draft nor his keyboard away.
+A box a hold kept under the terminal stays while it holds the words he wrote there, so a hold that lets go while he writes takes neither his draft nor his keyboard away, while a box its own work kept still goes once that work ends.
 A box with work of its own stays under Classic's terminal as [The message box](#the-message-box) describes.
 The session's picture in the panel's header opens the choice of style, Modern chat or Terminal, with the style shown checked (#1987).
 Modern chat saves Modern and shows the conversation with the keyboard in its box; Terminal saves Classic and hands the keyboard to the terminal, or to the box while a hold or work of its own keeps it under the terminal; the style already shown changes nothing.

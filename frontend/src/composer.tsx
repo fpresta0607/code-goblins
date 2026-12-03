@@ -340,11 +340,14 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
       document.removeEventListener("focusin", leave, true);
     };
   }, [isReplacing]);
-  // A box shown under the terminal stays while it holds his words, as it
-  // does for a failed Send, so a hold that lets go while he writes takes
-  // neither his draft nor his keyboard away (#3202).
-  const isDraftingUnderTerminal = isShown && isTerminalShown && !!draft.trim();
-  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing || isDraftingUnderTerminal);
+  // A box a hold kept under the terminal stays while it holds the words he
+  // wrote there, so a hold that lets go while he writes takes neither his
+  // draft nor his keyboard away (#3202). A box its own work kept still goes
+  // once that work ends, draft or not (#2327).
+  const [wasDraftedUnderHold, setDraftedUnderHold] = useState(false);
+  const isDraftedUnderHold = isShown && isTerminalShown && !!draft.trim() && (!!live?.held || wasDraftedUnderHold);
+  if (isDraftedUnderHold !== wasDraftedUnderHold) setDraftedUnderHold(isDraftedUnderHold);
+  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing || isDraftedUnderHold);
   useEffect(() => {
     onActive?.(terminal, isActive);
     return () => onActive?.(terminal, false);
