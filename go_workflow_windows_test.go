@@ -665,6 +665,9 @@ const draftJobCondition = "github.event.pull_request.draft"
 // their own, so only a newer push whose event also saw a draft, or a person,
 // cancels one, and a required check it started would fail on a head it never
 // finished testing.
+//
+// A job that starts in another's place, as the browser-named job does in the
+// browser job's, starts on a run whose plan names browser specs.
 func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(".github", "workflows", "*.yml"))
 	if err != nil {
@@ -738,7 +741,13 @@ func TestWorkflowsRunNothingOnADraftAndEverythingOnceItIsReady(t *testing.T) {
 					"the run that saw a draft was cancelled before it read":         {pullRequestRun{isDraftSeen: true, draft: "cancelled", others: "cancelled", isCancelled: true}, false},
 					"the run that saw a draft was cancelled after it read it ready": {pullRequestRun{isDraftSeen: true, draft: "success", read: "false", others: "cancelled", isCancelled: true}, false},
 				} {
-					if starts := jobStarts(t, jobs, job, test.run); starts != test.shouldStart {
+					starts := false
+					for _, specs := range []string{"", "tests/home.spec.ts"} {
+						run := test.run
+						run.specs = specs
+						starts = starts || jobStarts(t, jobs, job, run)
+					}
+					if starts != test.shouldStart {
 						t.Errorf("%s job %s runs if %q, so it starts %v when %s, want %v", name, job, spec.If, starts, when, test.shouldStart)
 					}
 				}
