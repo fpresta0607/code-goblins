@@ -8,6 +8,7 @@ import { runLabel, shellLabel, shellMark } from "./connectors";
 import { age } from "./presentation";
 import { personaFor } from "./workflow";
 import { RunTerminal } from "./run-terminal";
+import { LoadingLine } from "./loading-line";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { goblinName } from "./task-words";
 import { SkipWithNote } from "./skip-with-note";
@@ -59,7 +60,8 @@ export function RunCard({ run, goblin, connected, now, instance, sending, error,
     {run.reason && !mark.trouble && !mark.label.includes(run.reason) && <p className="muted">{linkedText(run.reason)}</p>}
     {running && (run.terminal
       ? <RunTerminal run={run} instance={instance} connected={connected} />
-      : <p className="muted run-waiting" role="status"><Icon name={run.admin ? "shield" : "terminal"} />{run.admin ? "Confirm the Windows prompt to run it as administrator. It runs here once you do." : "Starting its terminal"}</p>)}
+      : run.admin ? <p className="muted run-waiting" role="status"><Icon name="shield" />Confirm the Windows prompt to run it as administrator. It runs here once you do.</p>
+      : <LoadingLine text="Starting its terminal" />)}
     {(run.state === "ready" || pager) && <div className="card-actions">
       <ClickFeedback text={feedback} />
       {pager}

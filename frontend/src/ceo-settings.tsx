@@ -8,6 +8,7 @@ import { isCeoRestartOffered, RestartCeoButton } from "./restart-ceo-button";
 import type { Snapshot } from "./types";
 import { harnessName } from "./workflow";
 import { parseWorkspace } from "./WorkspaceDetails";
+import { LoadingLine } from "./loading-line";
 
 // The CEO's part of Settings (#3041), as its panel held it: where it works,
 // the dev drive, and its harness with Restart, which picks the harness it
@@ -17,7 +18,7 @@ export function CeoSettings({ snapshot }: { snapshot: Snapshot }) {
   const details = resource.data;
   const harness = details ? harnessName(details.harness) : "";
   return <>
-    {resource.error ? <button className="icon-button raised" aria-label="Retry" onClick={resource.reload}><Icon name="refresh" /></button> : !details ? <p className="loading" role="status">Reading workspace…</p> : <>
+    {resource.error ? <button className="icon-button raised" aria-label="Retry" onClick={resource.reload}><Icon name="refresh" /></button> : !details ? <LoadingLine text="Reading workspace" /> : <>
       <dl>{[["Repository", details.repository], ["Branch", details.branch], ["CEO project root", details.root]].filter(([, value]) => value).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {details.notes.map((note) => <p key={note}>{linkedText(note)}</p>)}
     </>}

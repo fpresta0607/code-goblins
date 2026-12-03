@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { boolean, number, object, string } from "./types";
 import { Icon } from "./Icon";
+import { LoadingLine } from "./loading-line";
 import { Notice } from "./notice";
 import { isLeaveKey, isPasteKey, keyMessage, mouseMessage, pagePoint, wheelMessage, type FrameSize } from "./screen-input";
 import "./screen-view.css";
@@ -262,7 +263,7 @@ export function ScreenView({ task, generation, name, instance, connected, isFull
   const pageName = state?.hasPage ? (state.title || "an untitled page") + (state.host ? " on " + state.host : "") : "no page";
   const status = !isLive ? (connected ? "" : "Reconnecting to the board")
     : closedWhy ? ""
-    : !state ? "Connecting to " + name + "'s browser"
+    : !state ? ""
     : isDriving ? "You are driving " + name + "'s browser. Your clicks and keys on the screen go to its page. F6 leaves the screen."
     : state.isDriven ? name + "'s browser is being driven from the board on your PC or your private board."
     : name + " drives its browser.";
@@ -278,7 +279,7 @@ export function ScreenView({ task, generation, name, instance, connected, isFull
       <label>What you did <input ref={handBackWords} value={words} maxLength={300} autoComplete="off" placeholder="Signed in" onChange={(event) => setWords(event.target.value)} /></label>
       <button type="submit" className="primary">Hand back</button>
     </form>}
-    <p className="screen-status" role="status">{status}</p>
+    {isLive && !closedWhy && !state ? <LoadingLine text={"Connecting to " + name + "'s browser"} className="screen-status" /> : <p className="screen-status" role="status">{status}</p>}
     {closedWhy && <Notice form="box" tone="warning" actions={<button type="button" disabled={!connected} onClick={() => setAttempt((prior) => prior + 1)}>Reconnect</button>}>{closedWhy}</Notice>}
     <div className="screen-stage">
       <canvas ref={canvas} className="screen-canvas" hidden={!hasFrame} tabIndex={isDriving ? 0 : -1}

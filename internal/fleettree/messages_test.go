@@ -936,7 +936,7 @@ func reply(seq int, id string, blocks ...Block) Message {
 }
 
 func callBlock(id, tool, subject, state, result string) Block {
-	return Block{Kind: BlockCall, CallID: id, Tool: tool, Subject: subject, State: state, Result: result}
+	return Block{Kind: BlockCall, CallID: id, Tool: tool, Subject: subject, State: state, Started: at, Result: result}
 }
 
 // entryOffsets is where each entry of the conversation at path begins.
@@ -1436,7 +1436,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 				}
 			},
 			want: []Message{
-				reply(0, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Bash", Subject: "go test ./...", State: CallDone, Result: "ok  internal/monitor\nok  internal/fleettree", Spilled: 44}),
+				reply(0, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Bash", Subject: "go test ./...", State: CallDone, Started: at, Result: "ok  internal/monitor\nok  internal/fleettree", Spilled: 44}),
 			},
 		},
 		{
@@ -1450,7 +1450,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 				}
 			},
 			want: []Message{
-				reply(0, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "mcp__docs__fetch", Subject: "https://example.com/spec", State: CallDone, Result: "# Spec", Spilled: 40960}),
+				reply(0, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "mcp__docs__fetch", Subject: "https://example.com/spec", State: CallDone, Started: at, Result: "# Spec", Spilled: 40960}),
 			},
 		},
 		{
@@ -1488,9 +1488,9 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 			},
 			want: []Message{
 				reply(0, "msg_1",
-					Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Edit", Subject: "main.go", State: CallDone, Result: "The file has been updated.", Edit: Edit{Added: 2, Removed: 1, Diff: []string{" package main", "-var a = 1", "+var b = 2", "+var c = 3"}}},
-					Block{Kind: BlockCall, CallID: "toolu_2", Tool: "Write", Subject: "new.go", State: CallDone, Result: "File created successfully.", Edit: Edit{Added: 3, Diff: []string{"+package x", "+", "+func X() {}"}}},
-					Block{Kind: BlockCall, CallID: "toolu_3", Tool: "Agent", Subject: "Map the monitor", State: CallDone, Result: "Async agent launched successfully.", Agent: AgentLink{Node: "subagent:toolu_3", Type: "Explore"}}),
+					Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Edit", Subject: "main.go", State: CallDone, Started: at, Result: "The file has been updated.", Edit: Edit{Added: 2, Removed: 1, Diff: []string{" package main", "-var a = 1", "+var b = 2", "+var c = 3"}}},
+					Block{Kind: BlockCall, CallID: "toolu_2", Tool: "Write", Subject: "new.go", State: CallDone, Started: at, Result: "File created successfully.", Edit: Edit{Added: 3, Diff: []string{"+package x", "+", "+func X() {}"}}},
+					Block{Kind: BlockCall, CallID: "toolu_3", Tool: "Agent", Subject: "Map the monitor", State: CallDone, Started: at, Result: "Async agent launched successfully.", Agent: AgentLink{Node: "subagent:toolu_3", Type: "Explore"}}),
 			},
 		},
 		{
@@ -1504,7 +1504,7 @@ func TestMessagesReadEachKindOfEntry(t *testing.T) {
 			},
 			want: []Message{
 				{ID: "u1", Seq: 0, Kind: MessagePrompt, At: at, Source: FromOverlord, Text: "Why is this red?", Pictures: []Picture{{ID: "0.0", MediaType: "image/png", Bytes: 12}}},
-				reply(1, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Read", Subject: "shot.png", State: CallDone, Pictures: []Picture{{ID: "2.0.0", MediaType: "image/png", Bytes: 8}}}),
+				reply(1, "msg_1", Block{Kind: BlockCall, CallID: "toolu_1", Tool: "Read", Subject: "shot.png", State: CallDone, Started: at, Pictures: []Picture{{ID: "2.0.0", MediaType: "image/png", Bytes: 8}}}),
 			},
 		},
 		{

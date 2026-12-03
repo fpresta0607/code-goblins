@@ -25,6 +25,7 @@
 .engine-pane-title .mark { width: 16px; height: 16px; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .engine-pane-title .mark svg, .engine-pane-title .mark .icon { width: 14px; height: 14px; }
 .engine-pane-note { margin: 4px 8px 8px; color: var(--muted); font-size: .875rem; }
+.engine-pane > .loading-line { padding: 4px 8px 8px; font-size: .875rem; }
 .engine-pane-retry { justify-self: start; margin: 4px 8px 8px; }
 /* What is chosen wears its check alone, and what he points at, the keyboard
    is on or whose efforts are out wears the lit patch (#3179). */

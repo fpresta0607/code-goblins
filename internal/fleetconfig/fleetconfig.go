@@ -83,6 +83,10 @@ type Settings struct {
 	// conversations held in a working folder of the fleet's before the
 	// janitor removes them, once no live or paused task holds that folder.
 	ConversationDays int `json:"conversation_days"`
+	// DefaultAnswerMinutes is how long a goblin's low-stakes question waits
+	// for the CEO before the supervisor answers it with the goblin's own
+	// recommended option (#3172). 0 turns it off.
+	DefaultAnswerMinutes int `json:"default_answer_minutes"`
 	// ClaudeAccounts are the Claude accounts goblins run on, each signed in
 	// to a Claude Code folder of its own, each with its own week, which
 	// keeps the claude floor back (#3032). A home that names none runs every
@@ -180,6 +184,10 @@ func Defaults() Settings {
 		CheckForUpdates:  true,
 		StaleWorkDays:    7,
 		ConversationDays: 7,
+		// Most questions a goblin parks on end with the CEO choosing the
+		// option the goblin recommended, so ten minutes of the CEO's silence
+		// buys nothing more on a low-stakes one.
+		DefaultAnswerMinutes: 10,
 	}
 }
 
@@ -287,6 +295,9 @@ func parse(data []byte) (Settings, error) {
 	}
 	if settings.ConversationDays < 1 {
 		return Settings{}, errors.New("conversation_days must be at least 1")
+	}
+	if settings.DefaultAnswerMinutes < 0 {
+		return Settings{}, errors.New("default_answer_minutes must be at least 0, and 0 turns it off")
 	}
 	for _, pattern := range settings.TempPatterns {
 		if _, err := filepath.Match(pattern, ""); err != nil || pattern == "" || pattern == "*" || filepath.Base(pattern) != pattern {

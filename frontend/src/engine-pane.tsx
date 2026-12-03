@@ -5,6 +5,7 @@ import { HarnessMark } from "./harness-mark";
 import { Icon } from "./Icon";
 import { shortModel } from "./model-name";
 import { linkedText } from "./messageText";
+import { LoadingLine } from "./loading-line";
 import "./engine-pane.css";
 
 // The most models the list shows at once before it scrolls, but for a
@@ -127,7 +128,7 @@ export function EnginePane({ setting, harness, model, effort, control, onPick, o
     <div ref={pane} className={"engine-pane" + (edges.hasMoreAbove ? " more-above" : "") + (edges.hasMoreBelow ? " more-below" : "")} role="menu" aria-label="Model" tabIndex={-1} onScroll={measure}>
       <p className="engine-pane-title"><HarnessMark harness={harness} />Model</p>
       {catalogError ? <button type="button" className="labelled-button engine-pane-retry" onClick={reload}><Icon name="refresh" />Retry</button>
-        : !catalog ? <p className="engine-pane-note" role="status">Reading the session's models…</p>
+        : !catalog ? <LoadingLine text="Reading the session's models" />
         : offered?.reason ? <p className="engine-pane-note" role="status">{linkedText(offered.reason)}</p>
         : !listed.length ? <p className="engine-pane-note" role="status">This harness lists no models.</p>
         : listed.map((each) => {

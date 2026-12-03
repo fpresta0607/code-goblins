@@ -1,4 +1,4 @@
-import { expect, openTaskList, test, type Page } from "./site";
+import { CEO_DOOR, expect, openTaskList, test, type Page } from "./site";
 import { box, card, field, GOBLIN, open, openGoblin, OTHER, pasted, pickStyle, snapshot, typed } from "./session-board";
 
 // watchTerminals records each terminal connection the page opens from now on
@@ -75,7 +75,7 @@ test("showing a terminal and returning to Chat keep one connection and stop its 
   // Assert
   await expect(page.locator(".xterm")).toHaveCount(0);
   expect(relay.views).toBe(connections);
-  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "terminal-spin").length);
+  const spinners = await page.evaluate(() => document.getAnimations().filter((animation) => animation.playState === "running" && (animation as CSSAnimation).animationName === "loading-spin").length);
   expect(spinners).toBe(0);
   await field(page).fill("Continue after switching back");
   await field(page).press("Enter");
@@ -274,7 +274,7 @@ for (const view of ["Board", "Orchestration"] as const) {
     await expect(page.locator(".host-terminal")).toHaveCount(0);
 
     // Act
-    await page.getByRole("button", { name: "Open CEO", exact: true }).click();
+    await page.getByRole("button", { name: CEO_DOOR }).click();
 
     // Assert
     await expect.poll(liveTerminals).toEqual([CEO_TERMINAL]);

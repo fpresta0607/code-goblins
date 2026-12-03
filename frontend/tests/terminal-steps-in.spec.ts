@@ -463,7 +463,7 @@ test("a step the terminal does not take says why, from the mode's name as from S
   await shownMode(page).click();
 
   // Assert
-  await expect(box(page).locator(".composer-banner")).toHaveText("Typing is paused.");
+  await expect(box(page).locator(".composer-banner")).toHaveText("Not sent. The review gate holds this branch, so the terminal takes no keys until it lets go.");
   expect(typed(relay)).toBe("");
 });
 

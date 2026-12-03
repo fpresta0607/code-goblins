@@ -125,6 +125,12 @@ func BuildIndex(dataDir, stateDir string, now time.Time) (*Index, error) {
 			index.superseded[previous] = true
 		}
 	}
+	index.post()
+	return index, nil
+}
+
+// post indexes the words of every item for scoring.
+func (index *Index) post() {
 	total := 0
 	index.lengths = make([]int, len(index.Items))
 	for position, item := range index.Items {
@@ -143,7 +149,6 @@ func BuildIndex(dataDir, stateDir string, now time.Time) (*Index, error) {
 	if len(index.Items) > 0 {
 		index.average = float64(total) / float64(len(index.Items))
 	}
-	return index, nil
 }
 
 // IsChanged reports whether any source the index was built from changed,

@@ -26,13 +26,16 @@ async function openInTurn(page: Page, who: "CEO" | "goblin") {
   return { relay, name };
 }
 
-// pausedKey has the box refuse its mode key, Shift+Tab, while typing is
-// paused, over draft.
+// pausedKey has the box refuse its mode key, Shift+Tab, while a review gate
+// holds typing, over draft, and the gate then lets go, since a hold keeps
+// Classic's box by itself (#3202).
 const pausedKey = (draft: string) => async (page: Page, name: string, relay: Relay) => {
   relay.say({ type: "held", reason: "pipeline owns this task" });
   await expect(box(page, name).getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
   await field(page, name).fill(draft);
   await field(page, name).press("Shift+Tab");
+  await expect(refusal(page, name)).toBeVisible();
+  relay.say({ type: "held", reason: "" });
 };
 
 // lostFile has the box refuse a file the board could not keep.
@@ -43,8 +46,8 @@ const lostFile = async (page: Page, name: string) => {
 
 // Each is a refusal that was no Send, so nothing waits in the box for it.
 const REFUSALS: { of: string; says: string; cause: (page: Page, name: string, relay: Relay) => Promise<void> }[] = [
-  { of: "a key while typing was paused", says: "Typing is paused.", cause: pausedKey("") },
-  { of: "a key while typing was paused, over a draft it holds", says: "Typing is paused.", cause: pausedKey("not sent yet") },
+  { of: "a key while typing was paused", says: "Not sent. The review gate holds this branch, so the terminal takes no keys until it lets go.", cause: pausedKey("") },
+  { of: "a key while typing was paused, over a draft it holds", says: "Not sent. The review gate holds this branch, so the terminal takes no keys until it lets go.", cause: pausedKey("not sent yet") },
   { of: "a file it could not keep", says: "That file was not added: A pasted file may be at most 10 MiB.", cause: lostFile },
 ];
 

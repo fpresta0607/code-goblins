@@ -30,13 +30,18 @@ type preparedGit struct{ head, branch, dirty string }
 func (git *preparedGit) Run(_ context.Context, request execx.Request) (execx.Result, error) {
 	switch request.Args[0] {
 	case "rev-parse":
+		// The branch was never pushed.
+		if strings.HasPrefix(request.Args[len(request.Args)-1], "refs/remotes/") {
+			return execx.Result{ExitCode: 1}, nil
+		}
 		return execx.Result{Stdout: []byte(git.head)}, nil
 	case "symbolic-ref":
-		return execx.Result{Stdout: []byte(git.branch)}, nil
+		if slices.Contains(request.Args, "--short") {
+			return execx.Result{Stdout: []byte(git.branch)}, nil
+		}
+		return execx.Result{Stdout: []byte("refs/heads/" + git.branch)}, nil
 	case "status":
 		return execx.Result{Stdout: []byte(git.dirty)}, nil
-	case "for-each-ref":
-		return execx.Result{Stdout: []byte("*\trefs/heads/" + git.branch + "\t" + git.head + "\n")}, nil
 	}
 	return execx.Result{}, errors.New("unexpected prepared source read")
 }

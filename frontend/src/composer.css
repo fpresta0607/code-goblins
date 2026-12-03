@@ -11,6 +11,9 @@
 .composer-sent-state { flex: none; color: var(--muted); font-size: .875rem; }
 .composer-sent .icon-button { align-self: center; width: 32px; height: 32px; min-height: 32px; margin-block: -6px; color: var(--muted); }
 .composer-sent .icon-button .icon { width: 18px; height: 18px; }
+/* The one line over Classic's box while a review gate holds the branch: what
+   holds his words and that they wait for it (#3202). */
+.composer-held { margin: 0; padding-inline: 12px; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .composer-box { position: relative; display: grid; gap: 4px; }
 /* Its edge is the edge every pane of the chat wears (popup.css), whether he
    writes in it or not (the Overlord, 2026-10-28: "remove the chat input

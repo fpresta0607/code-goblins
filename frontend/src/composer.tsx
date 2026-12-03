@@ -29,7 +29,7 @@ import { tellTyped, useTerminalLink, useTypedMessage, watchLink } from "./termin
 import { readClipboard } from "./terminal-keys";
 import { keepFile } from "./terminal-image";
 import { TerminalStatus } from "./terminal-status";
-import { detachedHoldReason, inputBytes } from "./terminalInput";
+import { detachedHoldReason, GATE_CUSTODY, inputBytes, keysHeldReason } from "./terminalInput";
 import { appendDictation, useDictation } from "./useDictation";
 import { linkedText } from "./messageText";
 import "./composer.css";
@@ -338,13 +338,34 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
       document.removeEventListener("focusin", leave, true);
     };
   }, [isReplacing]);
-  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing);
+  // A box a hold kept under the terminal stays while it holds the words he
+  // wrote there, so a hold that lets go while he writes takes neither his
+  // draft nor his keyboard away (#3202). A box its own work kept still goes
+  // once that work ends, draft or not (#2327).
+  const [wasDraftedUnderHold, setDraftedUnderHold] = useState(false);
+  const isDraftedUnderHold = isShown && isTerminalShown && !!draft.trim() && (!!live?.held || wasDraftedUnderHold);
+  if (isDraftedUnderHold !== wasDraftedUnderHold) setDraftedUnderHold(isDraftedUnderHold);
+  const isActive = !!(adding || isSending || unsent || dictation.listening || isReplacing || isDraftedUnderHold);
   useEffect(() => {
     onActive?.(terminal, isActive);
     return () => onActive?.(terminal, false);
   }, [terminal, isActive, onActive]);
   const post = (body: object) => request("/api/actions", undefined, { method: "POST", headers: { "Content-Type": "application/json", "X-CEO-Token": snapshot.instance }, body: JSON.stringify(body) });
   const isHeld = !!live?.held;
+  // What a key the terminal could not take says over the box while a hold is
+  // on: what holds it, never a bare Typing is paused (#3202).
+  const heldKeysWhy = live?.held && live.phase === "live" && !live.isReconnecting ? "Not sent. " + keysHeldReason(live.held) : "";
+  // Under Classic's terminal a review gate's hold keeps the box open, with one
+  // line over it naming the gate and saying his words wait for it, as the
+  // Overlord ruled on 24 Oct that a gate hold delays delivery only (#3202).
+  // Modern Chat says nothing of it, since a held message is assumed there.
+  const isGateHeldUnderTerminal = isTerminalShown && !!live?.held && GATE_CUSTODY.test(live.held);
+  // A hold that starts while the terminal over this box has the keyboard
+  // hands it to the box, which queues his words: the terminal takes no keys
+  // until the hold lets go (#3202).
+  useEffect(() => {
+    if (isTerminalShown && isHeld && document.activeElement?.closest(".terminal-view")) field.current?.focus();
+  }, [isTerminalShown, isHeld, terminal]);
   // A question with choices or an explicit Enter hint is drawn and answered
   // here, and takes what he writes as its answer. A dialog whose footer
   // offers only to close it, as Claude Code answers /cost and /status with,
@@ -460,7 +481,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
   };
   // stepMode presses Shift+Tab in the session's terminal, which steps it to
   // its next permission mode, or says why the terminal did not take it.
-  const stepMode = () => { if (!live?.control("\x1b[Z")) refuse(isHeld ? "Typing is paused." : unsentWhy); };
+  const stepMode = () => { if (!live?.control("\x1b[Z")) refuse(heldKeysWhy || unsentWhy); };
   // What this box saves as a board action types nothing into the terminal, so
   // a harness picker or a busy program does not stop it: those guard direct
   // typing, which is the path they were written for.
@@ -945,16 +966,17 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
     }
     if (event.key.toLowerCase() === "c" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.currentTarget.selectionStart === event.currentTarget.selectionEnd) {
       event.preventDefault();
-      if (!live?.control("\x03")) refuse(isHeld ? "Typing is paused." : unsentWhy);
+      if (!live?.control("\x03")) refuse(heldKeysWhy || unsentWhy);
       return;
     }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
   };
   // A message sent while the session works, or while a review holds it, is
   // queued, and he assumes it, so no note says so (the Overlord, 2026-10-28:
-  // "this text not needed on working goblins resumes are assumed"); a goblin
-  // whose detached worktree holds typing says why its messages wait, in the
-  // gate's words.
+  // "this text not needed on working goblins resumes are assumed"), apart
+  // from the gate's line under Classic's terminal (isGateHeldUnderTerminal);
+  // a goblin whose detached worktree holds typing says why its messages wait,
+  // in the gate's words.
   const detachedWhy = live?.held ? detachedHoldReason(live.held) : "";
   const queueNote = detachedWhy ? `Working copy on no branch. Send to queue while typing is held: ${detachedWhy}.` : "";
   const notes: Record<NoteSource, string> = { adding: adding ? "Adding " + (adding > 1 ? adding + " files" : "the file") + "…" : "",
@@ -1008,6 +1030,7 @@ export function Composer({ snapshot, task, name, terminal, focus = 0, onSend, mo
         </li>;
       })}
     </ol>}
+    {isGateHeldUnderTerminal && <p className="composer-held">The review gate holds this branch, so the terminal takes no keys. What you send waits for it and goes once it lets go.</p>}
     <div ref={composerBox} className="composer-box" onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (pane) { event.stopPropagation(); setPane(null); field.current?.focus(); }

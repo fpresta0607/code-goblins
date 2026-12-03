@@ -531,6 +531,52 @@ func TestWaitedReadsToTheMinuteAndNeverNegative(t *testing.T) {
 	}
 }
 
+// A question the supervisor answered in the CEO's place, with the goblin's
+// own recommendation or with the ruling its question named, reads so in the
+// drain, with the command that changes it, and the drain acks it like any
+// answered question (#3172, #3173).
+func TestAnAnswerTakenForTheCEOReadsSoWithTheCommandThatChangesIt(t *testing.T) {
+	cases := []struct {
+		name, by, want string
+	}{
+		{"by default", AnsweredByDefault, "taken by default, its own recommendation once it waited for you: SQLite"},
+		{"by ruling", AnsweredByRuling, "taken by the ruling its question names: SQLite"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			dir := t.TempDir()
+			question, err := Append(dir, "notify", "g1", "blocked: which store? options: SQLite (Recommended) | Postgres")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := MarkAnswered(dir, question.Seq, tc.by, "SQLite"); err != nil {
+				t.Fatal(err)
+			}
+			pending, err := Pending(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			var out bytes.Buffer
+			err = Render(&out, pending, Episode{}, time.Now())
+
+			// Assert
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pending) != 1 || pending[0].AnsweredBy != tc.by || !IsTakenForCEO(pending[0].AnsweredBy) {
+				t.Fatalf("pending = %+v, want the question answered %s", pending, tc.name)
+			}
+			want := fmt.Sprintf("%s; the goblin has it, so ack it normally, or change it with `goblins answer notify-g1-%d --option", tc.want, question.Seq)
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("drain rendering:\n%s\nwant it to contain %q", out.String(), want)
+			}
+		})
+	}
+}
+
 // A board answer rides along with its record until the CEO acks it, and the
 // ack retires the answer with the record.
 func TestMarkAnsweredRidesAlongUntilTheAck(t *testing.T) {

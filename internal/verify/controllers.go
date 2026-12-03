@@ -12,7 +12,8 @@ import (
 )
 
 // Controllers reads local controller identities from the queue, held slots,
-// light turns and worker custody together. Callers must match their PID and
+// light turns and worker custody together, leaving out a record a joining run
+// is still writing beside its place. Callers must match their PID and
 // creation time against the processes they observed; an old record protects
 // nothing.
 func Controllers(ctx context.Context, dir string) (controllers []lock.Info, failure error) {
@@ -40,7 +41,7 @@ func Controllers(ctx context.Context, dir string) (controllers []lock.Info, fail
 		}
 		for _, entry := range entries {
 			name := entry.Name()
-			if entry.IsDir() || strings.HasSuffix(name, ".run") || folder == dir && name != "slot-1" && name != "slot-2" && !lightName.MatchString(name) {
+			if entry.IsDir() || strings.HasSuffix(name, ".run") || strings.HasPrefix(name, ".") || folder == dir && name != "slot-1" && name != "slot-2" && !lightName.MatchString(name) {
 				continue
 			}
 			record, err := lock.ReadNamedStrictContext(ctx, folder, name)

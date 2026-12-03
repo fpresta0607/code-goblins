@@ -82,6 +82,11 @@ func streamBlock(id sessionstream.Identity, turn string, message Message, at int
 		call.Kind = sessionstream.KindToolCall
 		call.CallID, call.Tool, call.Subject, call.Input, call.State = block.CallID, block.Tool, block.Subject, block.Input, block.State
 		call.Plan, call.Agent = streamPlan(block.Plan), streamAgent(block.Agent)
+		// A call happened when its harness recorded it, which may be after its
+		// reply began.
+		if !block.Started.IsZero() {
+			call.At = block.Started
+		}
 		if block.State == CallRunning || block.State == "" {
 			return []sessionstream.Event{call}
 		}
@@ -252,7 +257,7 @@ func MessagesOf(events []sessionstream.Event) []Message {
 			}
 			if event.Kind == sessionstream.KindToolCall {
 				block.Kind, block.CallID, block.Tool, block.Subject, block.Input = BlockCall, event.CallID, event.Tool, event.Subject, event.Input
-				block.State, block.Plan, block.Agent = event.State, messagesPlan(event.Plan), messagesAgent(event.Agent)
+				block.State, block.Started, block.Plan, block.Agent = event.State, event.At, messagesPlan(event.Plan), messagesAgent(event.Agent)
 			}
 			block.Pictures = messagesPictures(event.Pictures)
 		case sessionstream.KindToolResult:
