@@ -240,7 +240,7 @@ func TestATerminalElsewhereSaysWhyItEnded(t *testing.T) {
 		logged string
 		want   string
 	}{
-		{"a machine ssh could not reach", "ssh: connect to host laptop.a-tailnet-name-long-enough-to-cut-the-cause.ts.net port 22: Connection timed out\r\n", "The terminal on laptop ended. ssh could not connect: Connection timed out"},
+		{"a machine ssh could not reach", "ssh: connect to host laptop.a-long-tailnet-subdomain-to-cut-it.example.ts.net port 22: Connection timed out\r\n", "The terminal on laptop ended. ssh could not connect: Connection timed out"},
 		{"a machine that ended it", "Connection to laptop.example.ts.net closed by remote host.\r\n", "The terminal on laptop ended. Connection to laptop.example.ts.net closed by remote host."},
 		{"ssh saying nothing", "", "The terminal on laptop ended."},
 	} {
