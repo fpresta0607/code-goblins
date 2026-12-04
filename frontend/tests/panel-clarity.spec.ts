@@ -1,4 +1,4 @@
-import { expect, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, openTaskList, test, type Page } from "./site";
 import { events } from "./panel-states";
 
 // The task panel says each thing once, in plain words: one true status in its
@@ -24,7 +24,7 @@ async function open(page: Page, calls: string[] = []) {
     return route.fulfill({ status: 404, json: { error: "No fixture for this resource" } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await expect(page.locator(".board-column").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
 }

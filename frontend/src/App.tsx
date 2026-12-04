@@ -590,9 +590,10 @@ export function App() {
   const isHomeShown = isHome && !!snapshot && !!cardStart;
   // Once the board has its snapshot the CEO stands in the middle of the top
   // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
-  // is then one row, its menu with Settings at its start and the Command
-  // Center at its end, with the views in a navigation at the foot of the
-  // screen; a wider screen keeps the brand, the views and the cog.
+  // is then one row, its menu with the views and Settings at its start and
+  // the Command Center at its end, and no navigation sits at the foot of the
+  // screen (the Overlord, 2026-12-04: "dont need bottom nav on codeg oblins
+  // mobile"); a wider screen keeps the brand, the views and the cog.
   const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
   const isCeoInPhoneBar = compact && isCeoInBar;
   const divided = paneOpen && !panelWide && !compact && !isHome;
@@ -660,12 +661,14 @@ export function App() {
   // and leaves it as it was, without the tour, which lights a board first run
   // does not show.
   const openSettings = () => setSettingsTab("General");
-  // A phone's menu at the bar's start: the views not showing, then Settings
-  // (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left
-  // on mobile").
+  // A phone's menu at the bar's start, its one way between the views: the
+  // views not showing, then Settings (the Overlord, 2026-12-04: "settings cog
+  // can be in hamburger menu on left on mobile"). Until the CEO is in the
+  // bar, as in first run, no view shows, so it offers all three, and the cog
+  // keeps Settings.
   const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
-    ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
-    { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
+    ...VIEWS.filter((name) => !isCeoInBar || name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+    ...isCeoInPhoneBar ? [{ id: "settings", name: "Settings", label: "Settings", icon: "settings" as const, importance: 0, onPress: openSettings }] : [],
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
@@ -673,6 +676,7 @@ export function App() {
   }}>
     <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
       {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
+        {compact && phoneMenu}
         {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
@@ -772,15 +776,6 @@ export function App() {
         {panelWide && !child && <div ref={setSide} className="panel-side" />}
         </div>
       </aside>
-    </div>}
-    {/* A phone's views, each one tap from the others, at the foot of the
-        screen as the Overlord's Dots reference has them (#3391), as icons
-        alone, evenly spaced (the Overlord, 2026-12-03: "we don't have to
-        include the words, but I would rather have like icons for each one").
-        A panel that fills the phone puts it away with the top bar, and its
-        keyboard does too (styles.css). */}
-    {compact && <div className="phone-nav" role="group" aria-label="Workspace view" hidden={fillsPhone && !isHomeShown}>
-      {VIEWS.map((name) => <button key={name} aria-label={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}><Icon name={VIEW_ICONS[name]} /></button>)}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,

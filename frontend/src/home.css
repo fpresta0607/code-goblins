@@ -38,7 +38,7 @@
 .messages-view:has(.composer textarea:focus) .home-greeting .home-starts { display: none; }
 
 /* On a phone Home is the phone's top bar (styles.css), then the conversation
-   and the box with 12 px gutters, then the views' navigation. The shell's own
-   6 px edge and 6 px here make the 12 px gutters. */
+   and the box with 12 px gutters, the box 12 px over the screen's foot. The
+   shell's own 6 px edge and 6 px here make the 12 px gutters. */
 .fills-phone .context-pane.home .conversation { padding-inline: 6px; }
 .fills-phone .context-pane.home .composer-dock { padding-inline: 6px; padding-bottom: 6px; }

@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import { CEO_DOOR, expect, openChat, openTaskList, test, type Page } from "./site";
+import { CEO_DOOR, chooseView, expect, openChat, openTaskList, test, type Page } from "./site";
 import { GOBLIN, open as openSession, openGoblin, snapshot } from "./session-board";
 
 // The board's render budget (#1599, #1580). The Overlord, 2026-10-27: "every
@@ -109,7 +109,7 @@ test("orchestration helper content redraws only when its rendered values change"
     tree: { task_id: task.id, generation: task.generation, harness: "claude", children: [{ ...(index === 0 ? updated : child), id: "helper-" + index }, ...(index === 0 ? [{ ...child, id: "steady-helper", label: "Keep branch active" }] : [])] },
   } : task)), revision });
   await open(page, report(1, child));
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".tree-branches .tree-child")).toHaveCount(3);
   await reset(page);
 
@@ -141,7 +141,7 @@ test("orchestration redraws only the goblin whose report changed", async ({ page
   await page.clock.install({ time: new Date("2026-10-27T12:00:05Z") });
   const snapshot = fleet(WORKING);
   await open(page, snapshot);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".flow-node")).toHaveCount(8);
   await reset(page);
 
@@ -159,7 +159,7 @@ test("orchestration redraws no node for a meter reading", async ({ page }) => {
   // Arrange
   await page.clock.install({ time: new Date("2026-10-27T12:00:05Z") });
   await open(page, fleet(WORKING));
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".flow-node")).toHaveCount(8);
   await openTaskList(page);
   const line = page.getByRole("group", { name: "Memory" }).locator(":scope > .memory-line");
@@ -181,7 +181,7 @@ test("orchestration with seven goblins and Chat stays within its idle budget", a
   await page.clock.install({ time: new Date("2026-10-27T12:00:05Z") });
   await page.routeWebSocket("**/api/terminal/native?*", () => {});
   await open(page, { ...fleet(WORKING), ceo_terminal: "fixture-terminal", ceo_harness: "claude" });
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".messages-view")).toBeVisible();
   await page.waitForTimeout(1000);
   await page.evaluate(() => {

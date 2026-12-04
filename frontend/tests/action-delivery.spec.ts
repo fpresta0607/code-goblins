@@ -1,4 +1,4 @@
-import { expect, openTaskList, test, type Page } from "./site";
+import { chooseView, expect, openTaskList, test, type Page } from "./site";
 
 // #1611: a task's progress checks were 234 of the 256 actions every board's
 // snapshot carried, though only the task's Details lists them. The snapshot
@@ -50,7 +50,7 @@ test("a task's actions are read when its Activity opens and again only when the 
   const held = { actions: [FIRST] };
   const reads = await open(page, held);
   await send(page, board(1, FIRST.updated_at));
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.locator(".task-card").filter({ has: page.locator(".card-title").filter({ hasText: TITLE }) }).first().click();
   await openTaskList(page);
   await expect(page.locator("#task-activity")).toBeVisible();

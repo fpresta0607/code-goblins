@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "./site";
+import { chooseView, expect, test, type Page } from "./site";
 
 // The Overlord, 2026-11-11, of the Orchestration tab on his phone: "Where it
 // says dispatched and spawned in the orchestration tab on mobile ... It
@@ -47,7 +47,7 @@ async function openOrchestration(page: Page) {
   await page.route("**/api/**", (route) => route.fulfill({ status: 404, json: { error: "No fixture for this resource" } }));
   await page.goto("/");
   await expect(page.locator(".board-column").first()).toBeVisible();
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   return (next: object) => page.evaluate((data) => { window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: data })); }, JSON.stringify(next));
 }
 

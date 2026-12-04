@@ -1,4 +1,4 @@
-import { expect, openChat, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, openChat, openTaskList, test, type Page } from "./site";
 import { parseSnapshot, type Snapshot } from "../src/types";
 
 test.use({ timezoneId: "UTC", viewport: { width: 1440, height: 900 } });
@@ -45,7 +45,7 @@ for (const workspace of ["Board", "Orchestration"]) {
     if (workspace === "Board") {
       await page.locator(".task-card").filter({ hasText: "Terminal fixes and handoff" }).click();
     } else {
-      await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+      await chooseView(page, "Orchestration");
       await page.getByRole("button", { name: /Terminal fixes and handoff/ }).click();
     }
     await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeVisible();

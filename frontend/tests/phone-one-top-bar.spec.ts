@@ -4,9 +4,9 @@ import { at, GOBLIN, OTHER, open, snapshot } from "./session-board";
 // One top bar on a phone for Home, Board and Orchestration (#3391, the
 // Overlord, 2026-12-03: "the board and orchestration toggle doesn't include it
 // ... unify banner nav and banner on mobile"): the same parts in the same
-// places on all three views, a navigation that holds all three and marks the
-// one showing, and one tap from each view to each other. A tablet and a
-// desktop keep today's bar. The supervisor is played by tests/session-board.ts.
+// places on all three views, and a menu at its start that holds the views
+// not showing, with no navigation at the foot of the screen (the Overlord,
+// 2026-12-04). A tablet and a desktop keep the bar's switch of the views. The supervisor is played by tests/session-board.ts.
 test.use({ opensOnBoard: false });
 
 const CEO = { id: "ceo-1", native_id: "n-ceo", harness: "claude", role: "ceo", task_id: "", generation: "ceo-g1", phase: "working" };
@@ -16,6 +16,13 @@ const board = () => snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOB
 const VIEWS = ["Home", "Board", "Orchestration"] as const;
 type View = typeof VIEWS[number];
 const navigation = (page: Page) => page.getByRole("group", { name: "Workspace view", exact: true });
+
+// choose picks a view from the menu at a phone's bar's start, which holds
+// the views not showing.
+async function choose(page: Page, view: View) {
+  await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem", { name: view, exact: true }).click();
+}
 
 // shows waits for a view's own content: Home's conversation, the Board's
 // cards, or Orchestration's graph.
@@ -48,9 +55,9 @@ test.describe("on a phone", () => {
       await shows(page, "Home");
       const parts: Record<string, unknown> = {};
 
-      // Act: each view in turn, from the bar's navigation.
+      // Act: each view in turn, from the bar's menu.
       for (const view of VIEWS) {
-        await navigation(page).getByRole("button", { name: view, exact: true }).click();
+        if (view !== "Home") await choose(page, view);
         await shows(page, view);
         parts[view] = await barParts(page);
         expect((await page.locator(".topbar").boundingBox())!.height, view + "'s bar").toBeLessThanOrEqual(56);
@@ -65,26 +72,26 @@ test.describe("on a phone", () => {
     });
   }
 
-  test("on a phone the navigation holds Home, Board and Orchestration as evenly spaced icons with their names, and marks Home while Home shows", async ({ page }) => {
+  // The Overlord, 2026-12-04: "dont need bottom nav on codeg oblins mobile",
+  // since the bar's menu reaches every view.
+  test("on a phone no navigation sits at the foot of the screen on Home, the Board or Orchestration, and nothing keeps room for one", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
-
-    // Act
     await open(page, board());
     await shows(page, "Home");
 
-    // Assert
-    const buttons = navigation(page).getByRole("button");
-    await expect(buttons).toHaveCount(3);
-    for (const [index, view] of VIEWS.entries()) await expect(buttons.nth(index)).toHaveAccessibleName(view);
-    await expect(navigation(page), "icons, no words").toHaveText("");
-    await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(navigation(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await expect(navigation(page).getByRole("button", { name: "Orchestration", exact: true })).toHaveAttribute("aria-pressed", "false");
-    const boxes = await Promise.all((await buttons.all()).map(async (button) => (await button.boundingBox())!));
-    for (const box of boxes) {
-      expect(box.height, "a 44 px target").toBeGreaterThanOrEqual(44);
-      expect(Math.abs(box.width - boxes[0].width), "evenly spaced").toBeLessThanOrEqual(1);
+    for (const view of VIEWS) {
+      // Act
+      if (view !== "Home") await choose(page, view);
+      await shows(page, view);
+
+      // Assert
+      await expect(page.locator(".phone-nav"), view).toHaveCount(0);
+      await expect(page.getByRole("group", { name: "Workspace view", exact: true }), view).toHaveCount(0);
+      const [foot, scrollPadding] = await page.evaluate(() => [getComputedStyle(document.querySelector(".app-shell")!).paddingBottom, getComputedStyle(document.documentElement).scrollPaddingBottom]);
+      expect(parseFloat(foot), view + ": the shell's foot keeps its 6 px edge alone").toBeLessThanOrEqual(6);
+      expect(scrollPadding, view + ": no room kept for it when a control scrolls into view").toBe("auto");
+      await page.screenshot({ path: testInfo.outputPath(`no-nav-${view.toLowerCase()}-375.png`) });
     }
   });
 
@@ -107,7 +114,8 @@ test.describe("on a phone", () => {
     await expect(goblins.getByRole("button")).toHaveText(["CEOWorking", "Zeke - Touch WranglerWorking", "Ivy - Window PainterWaiting on you"]);
     await expect(goblins.getByRole("switch", { name: "AFK mode", exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(1);
-    await expect(goblins.locator(".goblin-loop.builder-working")).toHaveCount(1);
+    await expect(goblins.locator(".goblin-avatar"), "the 2D goblins, the CEO's and each goblin's").toHaveCount(3);
+    await expect(goblins.locator(".goblin-loop")).toHaveCount(0);
     const shown = (await goblins.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     expect(shown.x + shown.width, "inside the screen").toBeLessThanOrEqual(375);
@@ -142,7 +150,6 @@ test.describe("on a phone", () => {
 
     // Assert
     await shows(page, "Home");
-    await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
@@ -186,7 +193,8 @@ test.describe("on a phone", () => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
-    await navigation(page).getByRole("button", { name: "Board", exact: true }).tap();
+    await shows(page, "Home");
+    await choose(page, "Board");
     await shows(page, "Board");
 
     // Act: the chat button on the Board's CEO card.
@@ -194,26 +202,26 @@ test.describe("on a phone", () => {
 
     // Assert
     await shows(page, "Home");
-    await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator(".topbar")).toBeVisible();
   });
 
   for (const from of VIEWS) {
     for (const to of VIEWS.filter((view) => view !== from)) {
-      test(`on a phone ${from} reaches ${to} in one tap and marks it`, async ({ page }) => {
+      test(`on a phone ${from} reaches ${to} from the bar's menu, which then offers the others`, async ({ page }) => {
         // Arrange
         await page.setViewportSize({ width: 375, height: 812 });
         await open(page, board());
         await shows(page, "Home");
-        if (from !== "Home") await navigation(page).getByRole("button", { name: from, exact: true }).tap();
+        if (from !== "Home") await choose(page, from);
         await shows(page, from);
 
         // Act
-        await navigation(page).getByRole("button", { name: to, exact: true }).tap();
+        await choose(page, to);
 
         // Assert
         await shows(page, to);
-        for (const view of VIEWS) await expect(navigation(page).getByRole("button", { name: view, exact: true })).toHaveAttribute("aria-pressed", String(view === to));
+        await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+        await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText([...VIEWS.filter((view) => view !== to), "Settings"]);
       });
     }
   }

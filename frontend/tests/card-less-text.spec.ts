@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 
 // The Overlord, 2026-10-17, of cards carrying a "claude-opus-5-5 · high" line
 // and an "explicit choice" line: "when you hover the icon, it should tell you
@@ -43,7 +43,7 @@ test("a goblin's card and canvas node show no model or route line, and its harne
   await expect(working).not.toContainText("claude-opus-5-5");
   await expect(working).not.toContainText("explicit choice");
   await expect(page.getByRole("tooltip")).toHaveText("Claude Code · Opus 5.5 · xhigh");
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   const node = page.locator(".flow-node").filter({ has: page.locator("strong").getByText("working-one", { exact: true }) });
   await expect(node).toBeVisible();
   await expect(node).not.toContainText("claude-opus-5-5");

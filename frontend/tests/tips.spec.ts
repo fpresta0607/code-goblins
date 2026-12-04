@@ -1,4 +1,4 @@
-import { expect, holdStream, type Locator, openItem, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openItem, openTaskList, test, type Locator, type Page } from "./site";
 
 // Every tip on the board touches its own part, holds its whole text on a
 // solid surface, stays inside the window and is cut off by nothing, wherever
@@ -201,7 +201,7 @@ for (const [size, viewport] of [["wide", { width: 1440, height: 900 }], ["phone"
 test("every tip on the Orchestration canvas is whole, solid and inside the window", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".canvas-controls")).toBeVisible();
   const { shown, faults } = await walk(page.locator(".canvas-region"));
   expect(shown).toBeGreaterThanOrEqual(3);
@@ -288,7 +288,7 @@ test("no part on the board, a task's panel, the Command Center or the canvas car
   await expect(page.locator("dialog.question-modal")).toBeVisible();
   seen.push(...await titled());
   await page.locator("dialog.question-modal").getByRole("button", { name: "Close the Command Center", exact: true }).click();
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".canvas-controls")).toBeVisible();
   seen.push(...await titled());
 
@@ -447,7 +447,7 @@ test("a press takes a tip away, even on a part that keeps the press to itself", 
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, [task("working-one", "working", { harness: "codex", goblin_name: "Jerry", goblin_title: "Code Designer" })]);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   // Focus leaving a part takes its tip away too, so nothing holds it here.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const node = page.locator(".flow-node .task-card[data-tip]").first();

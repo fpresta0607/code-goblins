@@ -1,4 +1,4 @@
-import { expect, holdStream, test } from "./site";
+import { chooseView, expect, holdStream, test } from "./site";
 
 const NOW = "2026-12-01T12:00:00Z";
 const asks = [
@@ -17,7 +17,7 @@ for (const width of [1440, 390, 320]) {
     await page.clock.install({ time: new Date(NOW) });
     await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, scheduled_asks: asks });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     const schedule = page.getByRole("region", { name: "Tasks", exact: true }).getByRole("region", { name: "Scheduled", exact: true });
     await expect(schedule.getByRole("heading")).toHaveText("Scheduled2");
     const opener = schedule.getByRole("button", { name: /^pull-requests/ });
@@ -49,7 +49,7 @@ test("a board with nothing scheduled shows no schedule list", async ({ page }) =
   await page.clock.install({ time: new Date(NOW) });
   await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, ceo_runs: true });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await expect(page.getByRole("region", { name: "Tasks", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Scheduled", exact: true })).toHaveCount(0);
 });
@@ -68,7 +68,7 @@ for (const { name, fields, row, says } of ceoRows) {
     await page.clock.install({ time: new Date(NOW) });
     await holdStream(page, { instance: "schedule-fixture", revision: 1, healthy: true, example: true, at: NOW, scheduled_asks: asks, ...fields });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     const ceoRow = page.locator(".ceo-pin").locator(row);
     await expect(ceoRow).toContainText(says);
     await expect(page.locator(".ceo-pin").getByRole("button", { name: /^Scheduled asks/ })).toHaveCount(0);

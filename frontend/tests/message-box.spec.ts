@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./site";
+import { chooseView, expect, test, type Page } from "./site";
 import { recordingBegins } from "./dictation-hold";
 
 // The Overlord, 2026-10-09, of Bernie's paused panel, his message "i can
@@ -369,7 +369,7 @@ for (const { state, first, says } of [
     // Arrange: Orchestration opens on the CEO's terminal.
     const { posted, publish } = await open(page, first);
     if (!first.ceo_closed) await page.getByRole("button", { name: "Open the board without a CEO" }).click();
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const deck = page.locator(".terminal-deck");
     const box = deck.getByRole("region", { name: "Messages to CEO" });
     const draft = box.getByRole("textbox", { name: "Message CEO" });
@@ -403,7 +403,7 @@ for (const { status, label, press, asks, isGone } of [
     // Arrange
     const ended = { id: "m1", kind: "message", task_id: "", generation: "", status, message: "The terminal closed before it took it.", text: "check the train", created_at: "2026-11-13T19:02:00Z", updated_at: "2026-11-13T19:03:00Z" };
     const { posted } = await open(page, { ...CLOSED_CEO, actions: [ended] });
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const entry = page.locator(".terminal-deck").getByRole("region", { name: "Messages to CEO" }).locator(".queued-message.queue").filter({ hasText: "check the train" });
     await expect(entry).toContainText(label);
 

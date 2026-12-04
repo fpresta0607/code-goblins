@@ -1,4 +1,4 @@
-import { expect, holdStream, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openTaskList, test, type Page } from "./site";
 
 // Every goblin goes by its fun name and title, with its avatar, on its card,
 // a queued task's card in Tasks included, on the merge train, on the
@@ -114,7 +114,7 @@ for (const viewport of [{ name: "in his window", width: 1707, height: 1067 }, { 
 
     test("the canvas names each goblin with its avatar, and its task in its tip or under its name", async ({ page }) => {
       await open(page);
-      await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+      await chooseView(page, "Orchestration");
       if (viewport.width > 640) {
         const node = page.locator(".flow-node").filter({ hasText: "Jerry - Code Designer" });
         await expect(node).toHaveCount(1);

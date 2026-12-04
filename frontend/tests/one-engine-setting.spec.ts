@@ -1,4 +1,4 @@
-import { expect, openTaskList, test, type Locator, type Page } from "./site";
+import { chooseView, expect, openTaskList, test, type Locator, type Page } from "./site";
 import { box, GOBLIN, NAME, open, openGoblin, PAGE, pasted, snapshot, typed } from "./session-board";
 
 // A session has one record of its model and effort, a goblin's task record
@@ -114,7 +114,7 @@ test("the CEO's card and box show its engine record, and a model set in its term
   // Arrange
   await open(page, snapshot({ ceo_engine: engine("claude", "claude-opus-5-5", "high") }), "", { ...PAGE, usage: USAGE });
   await page.route("**/api/engines", (route) => route.fulfill({ json: CATALOG }));
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await page.keyboard.press("Control+Alt+1");
   await expect(page.locator("#panel-title")).toHaveText("CEO");
   await shows(page, ceo(page), "CEO", { tip: "Claude Code · Opus 5.5 · high", model: "Opus 5.5", effort: "high" });

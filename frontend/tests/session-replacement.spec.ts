@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./site";
+import { chooseView, expect, test, type Page } from "./site";
 import { at, box, card, field, GOBLIN, NAME, open, PAGE, pasted, pickStyle, snapshot, typed, type Relay } from "./session-board";
 
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
@@ -254,7 +254,7 @@ for (const style of ["classic", "modern"] as const) {
     await page.addInitScript((style) => localStorage.setItem("ceo-chat-style", style), style);
     const initial = snapshot({ sessions: [pi], actions: [pending] }, { harness: "pi", session: pi.id, generation: pi.generation });
     const relay = await open(page, initial, "", PAGE, HISTORY);
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     await page.getByRole("button", { name: new RegExp(NAME) }).click();
     await expect.poll(() => relay.addresses.some((address) => new URL(address).searchParams.get("generation") === pi.generation)).toBe(true);
     await expect(page.locator(".deck-slot:not([hidden]) .terminal-view:not(.staged)")).toHaveCount(1);

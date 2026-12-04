@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, openTaskList, test, type Page } from "./site";
+import { CEO_DOOR, chooseView, expect, openTaskList, test, type Page } from "./site";
 import { box, card, field, GOBLIN, open, openGoblin, OTHER, pasted, pickStyle, snapshot, typed } from "./session-board";
 
 // watchTerminals records each terminal connection the page opens from now on
@@ -260,7 +260,7 @@ for (const view of ["Board", "Orchestration"] as const) {
     // Arrange
     const relay = await open(page);
     const liveTerminals = await watchTerminals(page);
-    if (view === "Orchestration") await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    if (view === "Orchestration") await chooseView(page, "Orchestration");
     else await page.keyboard.press("Control+Alt+1");
     await expect(page.locator("#panel-title")).toHaveText("CEO");
     await expect.poll(liveTerminals).toEqual([CEO_TERMINAL]);

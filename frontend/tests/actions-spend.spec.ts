@@ -1,4 +1,4 @@
-import { expect, holdStream, servePages, test, type Page } from "./site";
+import { chooseView, expect, holdStream, servePages, test, type Page } from "./site";
 
 const NOW = "2026-10-15T12:00:00Z";
 // A month GitHub bills in part: its use at list price is $3.50 above its bill.
@@ -44,7 +44,7 @@ for (const width of [1440, 390, 320]) {
     });
     await page.route("**/api/actions-spend?*", (route) => route.fulfill({ json: { ...unavailable, recovery: { run_id: "billing-consent", state: "ready" } } }));
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     const opener = page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true });
     await opener.click();
     const panel = page.getByRole("dialog", { name: "GitHub Actions" });
@@ -74,7 +74,7 @@ test("transient billing failure retries once and displays the refreshed reading"
     await route.fulfill({ json: reading({ checked_at: "2026-10-15T12:00:01Z" }) });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   await expect(panel.getByRole("button", { name: "Allow billing access" })).toHaveCount(0);
@@ -95,7 +95,7 @@ test("a retry is one icon in the title row that turns only while the read runs",
     await route.fulfill({ json: reading({ checked_at: "2026-10-15T12:00:01Z" }) });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   const retry = panel.getByRole("button", { name: "Retry", exact: true });
@@ -130,7 +130,7 @@ test("the month opens a menu of this month and last month, each with its own fig
       read_at: "2026-10-02T09:00:00Z", checked_at: "2026-10-02T09:00:00Z" }) });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   const header = page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true });
   await header.click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
@@ -189,7 +189,7 @@ test("environment billing credential offers update guidance without CLI consent"
   await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
     actions_spend: reading({ status: "unavailable", total: null, repositories: [], detail: "Update the selected environment credential.", problem: { kind: "permission", action: "update", account: "example-user", credential: "GH_TOKEN" } }) });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   await panel.getByRole("button", { name: "Update GH_TOKEN", exact: true }).click();
@@ -207,7 +207,7 @@ test("a missing CLI login offers sign-in guidance and Retry, never a consent run
     await route.fulfill({ json: reading({ checked_at: "2026-10-15T12:00:01Z" }) });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   await panel.getByRole("button", { name: "Renew GitHub login", exact: true }).click();
@@ -225,7 +225,7 @@ test("sign-in guidance leaves once a retried reading needs billing access instea
   await page.route("**/api/actions-spend/repair", (route) => route.fulfill({ json: reading({ status: "unavailable", total: null, repositories: [], detail: "Billing permission is missing.", checked_at: "2026-10-15T12:00:01Z",
     problem: { kind: "permission", action: "allow", account: "example-user", credential: "gh" } }) }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   await panel.getByRole("button", { name: "Renew GitHub login", exact: true }).click();
@@ -248,7 +248,7 @@ test("billing repair shows loading and a recoverable owner refusal", async ({ pa
     await route.fulfill({ status: 403, json: { error: "Allow billing access in the Code Goblins window on this PC." } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "GitHub Actions" });
   await expect(panel.getByRole("button", { name: "Close Actions spend" })).toBeFocused();
@@ -278,7 +278,7 @@ for (const state of ["succeeded", "failed", "withdrawn", "stopped"]) {
       return route.fulfill({ json: { ...(state === "succeeded" ? reading({ checked_at: "2026-10-15T12:00:01Z" }) : unavailable), recovery: { run_id: "billing-consent", state } } });
     });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await page.getByRole("button", { name: "GitHub Actions spend: unavailable", exact: true }).click();
     const panel = page.getByRole("dialog", { name: "GitHub Actions" });
     await panel.getByRole("button", { name: "Allow billing access", exact: true }).click();
@@ -302,7 +302,7 @@ test.describe("device-local Actions month", () => {
     await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
       actions_spend: reading({ read_at: "2026-11-01T00:30:00Z", checked_at: "2026-11-01T00:30:00Z" }) });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true }).click();
     await expect(page.getByRole("dialog", { name: "GitHub Actions" })).toContainText("October 2026");
   });
@@ -329,7 +329,7 @@ for (const scenario of [
       await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, ceo_closed: scenario.isClosed,
         actions_spend: reading({ month: scenario.now.slice(0, 7), total: total(40), read_at: scenario.now, checked_at: scenario.now }) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       await page.getByRole("button", { name: `GitHub Actions spend: ${spent(scenario.amount)}`, exact: true }).click();
       const panel = page.getByRole("dialog", { name: "GitHub Actions" });
       await expect(panel).toContainText(scenario.label);
@@ -372,7 +372,7 @@ test.describe("Actions rollover on an open device", () => {
       await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
         actions_spend: reading({ month: "2026-11", total: total(40), read_at: "2026-11-01T00:05:00Z", checked_at: "2026-11-01T00:05:00Z" }) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       const initialLabel = scenario.initial === "unavailable" ? "unavailable" : spent(8.5) + (scenario.initial === "stale" ? " (old)" : "");
       await page.getByRole("button", { name: `GitHub Actions spend: ${initialLabel}`, exact: true }).click();
       const panel = page.getByRole("dialog", { name: "GitHub Actions" });
@@ -433,7 +433,7 @@ test.describe("Actions rollover on an open device", () => {
       await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
         actions_spend: reading({ month: "2026-11", total: total(40), read_at: "2026-11-01T00:05:00Z", checked_at: "2026-11-01T00:05:00Z" }) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       const initialLabel = scenario.initial === "unavailable" ? "unavailable" : spent(8.5) + (scenario.initial === "stale" ? " (old)" : "");
       await page.getByRole("button", { name: `GitHub Actions spend: ${initialLabel}`, exact: true }).click();
       const panel = page.getByRole("dialog", { name: "GitHub Actions" });
@@ -480,7 +480,7 @@ test.describe("Actions rollover on an open device", () => {
     const push = await pushedStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
       actions_spend: reading({ month: "2026-11", total: total(40), read_at: "2026-11-01T00:30:00Z", checked_at: "2026-11-01T00:30:00Z" }) });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await expect(page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true })).toBeVisible();
     await page.clock.pauseAt(new Date("2026-11-01T02:31:30Z"));
     await expect.poll(() => requests).toBeGreaterThanOrEqual(2);
@@ -508,7 +508,7 @@ test.describe("Actions rollover on an open device", () => {
       actions_spend: reading({ month: "2026-11", total: total(40), read_at: "2026-11-01T00:30:00Z", checked_at: "2026-11-01T00:30:00Z" }) };
     const push = await pushedStream(page, snapshot);
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await expect.poll(() => requests).toBe(1);
     await page.clock.pauseAt(new Date("2026-11-01T02:31:30Z"));
     // The bar's new words show this snapshot's render, whose effects run
@@ -534,7 +534,7 @@ test.describe("Actions rollover on an open device", () => {
     await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
       actions_spend: reading({ month: "2026-11", total: total(40), read_at: "2026-11-01T00:30:00Z", checked_at: "2026-11-01T00:30:00Z" }) });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await expect(page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true })).toBeVisible();
     await page.clock.pauseAt(new Date("2026-10-31T21:31:00Z"));
 
@@ -558,7 +558,7 @@ test.describe("Actions rollover on an open device", () => {
     await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
       actions_spend: reading({ read_at: "2026-11-01T04:59:30Z", checked_at: "2026-11-01T04:59:30Z" }) });
     await page.goto("/");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true }).click();
     const panel = page.getByRole("dialog", { name: "GitHub Actions" });
     await expect(panel).toContainText("October 2026");
@@ -591,7 +591,7 @@ for (const scenario of [
       await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true,
         actions_spend: reading({ month: scenario.before, read_at: scenario.now, checked_at: scenario.now }) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       await page.getByRole("button", { name: `GitHub Actions spend: ${spent(8.5)}`, exact: true }).click();
       await page.clock.runFor(30_000);
       const panel = page.getByRole("dialog", { name: "GitHub Actions" });
@@ -626,7 +626,7 @@ test("devices in different zones select independent months from the same board",
       await holdStream(page, { instance: "same-board", revision: 1, healthy: true, example: true, ceo_runs: true,
         actions_spend: reading({ month: "2026-11", total: total(40), read_at: now, checked_at: now }) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       await page.getByRole("button", { name: `GitHub Actions spend: ${spent(amount)}`, exact: true }).click();
       await expect(page.getByRole("dialog", { name: "GitHub Actions" })).toContainText(label);
     }
@@ -652,7 +652,7 @@ test.describe("Actions spend panel", () => {
         await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, ceo_harness: "codex",
           subscriptions: [{ provider: "codex", status: "available", source: "oauth", percent_remaining: 75, read_at: NOW, resets_at: "2026-10-20T00:00:00Z", floor_percent: 20 }], actions_spend: reading(month.changes) });
         await page.goto("/");
-        await page.getByRole("button", { name: "Board", exact: true }).click();
+        await chooseView(page, "Board");
         const button = page.getByRole("button", { name: `GitHub Actions spend: ${month.label}`, exact: true });
         await expect(button).toBeVisible();
         await expect(button.locator("svg")).toBeVisible();
@@ -722,7 +722,7 @@ test.describe("Actions spend panel", () => {
       await page.route("**/api/actions-spend?*", (route) => route.fulfill({ json: reading({ status: "unavailable", total: null, repositories: [], detail: "Waiting for this month's GitHub Actions usage." }) }));
       await holdStream(page, { instance: "actions-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, actions_spend: reading(changes) });
       await page.goto("/");
-      await page.getByRole("button", { name: "Board", exact: true }).click();
+      await chooseView(page, "Board");
       await page.getByRole("button", { name: `GitHub Actions spend: ${label}`, exact: true }).click();
       const panel = page.getByRole("dialog", { name: "GitHub Actions" });
       await expect(panel.locator("p")).toHaveText([...lines]);

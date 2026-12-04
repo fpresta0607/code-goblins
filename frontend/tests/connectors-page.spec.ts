@@ -621,7 +621,7 @@ for (const width of [1440, 390]) {
 // The top bar's switch once had a third view, Connectors, and at 320px it was
 // wider than the bar, so the whole board scrolled sideways. Settings' cog
 // took its place (#3041), and on a phone it is now in the menu at the bar's
-// start, with the views at the foot of the screen (#3391).
+// start, with the views not showing (#3391).
 for (const width of [320, 360]) {
   test(`the top bar's menu and the views fit a ${width}px screen, each name whole`, async ({ page }) => {
     // Arrange
@@ -630,8 +630,6 @@ for (const width of [320, 360]) {
     await holdStream(page, BOARD);
     await play(page, fleet());
     await page.goto("/");
-    const views = page.getByRole("group", { name: "Workspace view" });
-    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.getByRole("button").nth(index)).toHaveAccessibleName(name);
     const menu = page.locator(".topbar").getByRole("button", { name: "Menu", exact: true });
     await expect(menu).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => document.fonts.ready);
@@ -643,7 +641,7 @@ for (const width of [320, 360]) {
     const items = page.getByRole("menu", { name: "Menu", exact: true });
     await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the board does not scroll sideways").toBe(true);
-    for (const part of [views, items]) await expect(part).toBeInViewport({ ratio: 1 });
+    for (const part of [menu, items]) await expect(part).toBeInViewport({ ratio: 1 });
     const cut = await items.evaluate((list) => [...list.querySelectorAll("[role=menuitem]")].filter((item) => {
       const words = document.createRange();
       words.selectNodeContents(item);

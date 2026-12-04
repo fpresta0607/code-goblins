@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CEO_DOOR, expect, openTaskList, ORIGIN, test, type Locator, type Page, type Route } from "./site";
+import { CEO_DOOR, chooseView, expect, openTaskList, ORIGIN, test, type Locator, type Page, type Route } from "./site";
 
 // AFK mode on the board: the toggle on the CEO's bar, what that bar says while
 // it is on, the offer when he is back and the link to his page
@@ -302,7 +302,7 @@ test("a press on the switch keeps its spinner and its refusal when the bar chang
 // answers the switch: his press and its question belong to the board, so they
 // carry over to whichever switch is drawn, or stay open with none drawn.
 const card = (page: Page) => page.locator(".flow-node");
-const showView = (page: Page, view: string) => page.getByRole("button", { name: view, exact: true }).click();
+const showView = (page: Page, view: string) => chooseView(page, view);
 for (const [from, to] of [["Board", "Orchestration"], ["Orchestration", "Board"]] as const) {
   test(`a press made on ${from} keeps its spinner and its refusal on ${to}`, async ({ page }) => {
     // Arrange
@@ -1044,7 +1044,7 @@ for (const [state, count] of [["off", 0], ["on", 1], ["unreadable", 1]] as const
     await push(page, snapshot({ ceo_runs: false, afk: state === "on" ? on() : { state } }));
 
     // Act
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
 
     // Assert
     await expect(bar(page)).toContainText("No CEO is running.");

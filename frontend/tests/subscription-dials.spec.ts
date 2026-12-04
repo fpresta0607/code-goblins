@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 
 const NOW = "2026-10-03T13:07:00Z";
 const RESET = "Oct 9, 2026, 5:27 PM CDT";
@@ -12,7 +12,7 @@ async function open(page: Page, subscriptions = [usage("claude", null, "auth_req
   await page.clock.install({ time: new Date(NOW) });
   await holdStream(page, { instance: "usage-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, ceo_harness: "claude", memory, subscriptions, tasks: [] });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await expect(page.getByRole("region", { name: "Tasks", exact: true }).getByRole("group", { name: "Memory" })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return page.getByRole("group", { name: "CEO" });

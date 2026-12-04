@@ -56,7 +56,9 @@ for (const width of [320, 360, 393, 430, 1440]) {
     // Arrange
     await page.setViewportSize({ width, height: 844 });
     await open(page);
-    await expectInsideTheScreen(page, page.getByRole("group", { name: "Workspace view", exact: true }), "the view switch");
+    // A phone's bar holds the views in the menu at its start (#3391).
+    if (width <= 640) await expectInsideTheScreen(page, page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }), "the menu");
+    else await expectInsideTheScreen(page, page.getByRole("group", { name: "Workspace view", exact: true }), "the view switch");
 
     // Act
     await commandCenter(page).locator("summary").click();

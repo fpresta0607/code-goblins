@@ -1,4 +1,4 @@
-import { expect, holdStream, type Locator, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openTaskList, test, type Locator, type Page } from "./site";
 
 // The Overlord, 2026-10-08, with the Tasks list and Zane's panel: his card
 // read "Not started" with Start while the supervisor had already started
@@ -74,7 +74,7 @@ for (const state of STATES) {
     await expect(page.locator("#panel-title")).toHaveText(ZANE);
     await openTaskList(page);
     const onPanel = await read(details(page).locator(".panel-status"));
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const node = page.locator(".flow-node").filter({ has: page.locator("strong", { hasText: ZANE }) });
     const onCanvas = state.column === "Tasks" ? null : await read(node.locator(".plain-status"));
 

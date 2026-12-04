@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, holdStream, openBoardPastFirstRun, openItem, test, type Page } from "./site";
+import { CEO_DOOR, chooseView, expect, holdStream, openBoardPastFirstRun, openItem, test, type Page } from "./site";
 
 // The Overlord, 2026-12-02, back on his board after a restart: "in the header
 // banner, you have a reopen the CEO ... there's like three places to open the
@@ -43,7 +43,7 @@ async function open(page: Page, snapshot: object) {
     return route.fulfill({ status: 404, json: { error: "No fixture for this resource" } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await expect(page.getByRole("group", { name: "CEO" })).toBeVisible();
   const closePanel = page.getByRole("button", { name: "Close panel", exact: true });
   if (await closePanel.isVisible()) await closePanel.click();
@@ -73,7 +73,7 @@ test("while a start brings the CEO back, Home reads Starting and the CEO's slot 
   await open(page, comingBack);
 
   // Act
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await chooseView(page, "Home");
 
   // Assert
   await expect(page.locator(".topbar").getByRole("button", { name: "CEO, Starting. The goblins", exact: true })).toBeVisible();

@@ -5,14 +5,10 @@ import { expect, test, type Page } from "./site";
 // CSS plays one picture after another at five a second. A crew goblin's still
 // is one picture, a loop held at rest or on a screen set to reduce motion
 // shows its first picture, and nothing still runs an animation.
-const LOOPS = [
-  { loop: "ceo-working", size: 96 },
-  { loop: "ceo-demon", size: 96 },
-  ...["builder", "reviewer", "tester"].flatMap((goblin) => [
-    { loop: goblin + "-working", size: 40 },
-    { loop: goblin + "-demon", size: 40 },
-  ]),
-];
+const LOOPS = ["builder", "reviewer", "tester"].flatMap((goblin) => [
+  { loop: goblin + "-working", size: 40 },
+  { loop: goblin + "-demon", size: 40 },
+]);
 const STILLS = ["builder-still", "reviewer-still", "tester-still"];
 
 const picture = (page: Page) => page.locator(".goblin-loop");
@@ -102,7 +98,7 @@ test.describe("on a sharp screen", () => {
 });
 
 test("each loop's sheets hold eight pictures across, and each still one, at their sizes", async ({ page }) => {
-  await open(page, "?loop=ceo-working");
+  await open(page, "?loop=builder-working");
 
   const sheets = [...LOOPS.map(({ loop, size }) => ({ name: loop, size, count: 8 })), ...STILLS.map((name) => ({ name, size: 40, count: 1 }))]
     .flatMap(({ name, size, count }) => [1, 2].map((scale) => ({ path: `/assets/goblin-${name}-${size * scale}.webp`, count, size: size * scale })));
@@ -121,11 +117,11 @@ for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const sheets = await open(page, "");
 
-    await expect(page.locator(".goblin-loop")).toHaveCount(15);
-    await expect.poll(() => new Set(sheets).size).toBe(12);
-    // The four working loops and the four in demon time play. The stills and
-    // the loops held at rest run nothing.
-    expect(await page.evaluate(() => document.getAnimations().length)).toBe(8);
+    await expect(page.locator(".goblin-loop")).toHaveCount(12);
+    await expect.poll(() => new Set(sheets).size).toBe(9);
+    // The three working loops and the three in demon time play. The stills
+    // and the loops held at rest run nothing.
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(6);
     await testInfo.attach(`goblin-loops-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   });
 }

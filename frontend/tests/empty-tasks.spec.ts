@@ -1,4 +1,4 @@
-import { expect, type Locator, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, openTaskList, test, type Locator, type Page } from "./site";
 
 const GB = 2 ** 30;
 const snapshot = {
@@ -75,7 +75,7 @@ test("the CEO's Task view adds nothing for an empty queue beside the board, and 
   await expect(queue).toHaveCount(0);
 
   // Act
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await openTaskList(page);
   await expect(queue).toBeVisible();
   const words = await wordsBesideTheMeters(queue);

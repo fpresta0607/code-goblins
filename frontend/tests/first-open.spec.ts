@@ -200,12 +200,42 @@ for (const width of [1440, 390]) {
     await expect(cog).toBeFocused();
     await expect(page.getByRole("main", { name: "First run" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toBeVisible();
-    await expect(views).toHaveCount(3);
-    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
-    for (const view of await views.all()) await expect(view).toHaveAttribute("aria-pressed", "false");
+    // A phone's views are in the bar's menu (#3391).
+    if (width > 640) {
+      await expect(views).toHaveCount(3);
+      for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
+      for (const view of await views.all()) await expect(view).toHaveAttribute("aria-pressed", "false");
+    } else await expect(page.locator(".topbar").getByRole("button", { name: "Menu", exact: true })).toBeVisible();
     await expect(page.locator("dialog.quick-tour")).toHaveCount(0);
   });
 }
+
+// On a phone the bar's menu holds the views (#3391), first run too, where
+// none shows, so it offers all three, as the views' navigation at the foot of
+// the screen did before it went (the Overlord, 2026-12-04: "dont need bottom
+// nav on codeg oblins mobile"), and the Board leaves first run.
+test("in first run on a phone the bar's menu offers Home, Board and Orchestration, and the Board leaves first run", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, { ...running, ceo_runs: false, ceo_terminal: "", ceo_harness: "" });
+  await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toBeVisible();
+  const menu = page.locator(".topbar").getByRole("button", { name: "Menu", exact: true });
+
+  // Act
+  await menu.click();
+
+  // Assert
+  const items = page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem");
+  await expect(items).toHaveText(["Home", "Board", "Orchestration"]);
+
+  // Act
+  await items.filter({ hasText: "Board" }).click();
+
+  // Assert
+  await expect(page.getByRole("main", { name: "First run" })).toHaveCount(0);
+  await expect(page.locator(".task-board")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), "no sideways scroll").toBe(false);
+});
 
 // besideTheBoard is the default view: the Board with the CEO's panel on its
 // Chat view, its messages, to the right of it, neither covering the other,

@@ -94,8 +94,15 @@ for (const width of [1440, 390]) {
     await open(page, snapshot());
     await play(page, fleet());
     await serveSettings(page);
-    const views = page.getByRole("group", { name: "Workspace view" }).getByRole("button");
-    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
+    // A phone's bar holds the views in the menu at its start (#3391).
+    if (width > 640) {
+      const views = page.getByRole("group", { name: "Workspace view" }).getByRole("button");
+      for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
+    } else {
+      await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+      await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
+      await page.keyboard.press("Escape");
+    }
     await pressCog(page);
     const narrow = (await settings(page).boundingBox())!.width;
 

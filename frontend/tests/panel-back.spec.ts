@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 
 // The panel of anything but the CEO has Back where Close was: an icon button
 // with its arrow, named Back to the CEO, which returns the panel to the CEO's
@@ -100,7 +100,7 @@ test("Back returns to the CEO's panel, and a maximized panel stays maximized", a
 test("on Orchestration a goblin's panel has Back, and the CEO's has Close", async ({ page }) => {
   await open(page);
   await card(page, "working-one").click();
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(title(page)).toHaveText("working-one");
   await expect(close(page)).toHaveCount(0);
   await back(page).click();

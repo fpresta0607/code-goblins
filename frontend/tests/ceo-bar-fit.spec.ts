@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Locator, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Locator, type Page } from "./site";
 
 // The Overlord, 2026-11-18, of the board on a tablet while something waited
 // on him: "On tablet sized screen board ceo commmand center header when
@@ -32,7 +32,7 @@ async function open(page: Page, width: number, isPanelOpen: boolean) {
   await page.clock.install({ time: new Date(NOW) });
   await holdStream(page, SNAPSHOT);
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   const close = page.getByRole("button", { name: "Close panel" });
   if (isPanelOpen) await expect(close).toBeVisible();
   else if (await close.isVisible()) await close.click();
