@@ -3,9 +3,9 @@ import { message, reportToCeo, request } from "./api";
 import { Icon, type IconName } from "./Icon";
 import { keptFileAddress, keptPictures, pastedTexts } from "./kept-files";
 import { MessagePictures } from "./message-pictures";
-import { isHarnessHeld, isNotSent, messageState } from "./messages";
 import { PastedTexts } from "./pasted-texts";
-import { answerQueued, isShown, pressQueued, refuseQueued, useQueuedPresses, type QueuedPress } from "./queued-presses";
+import { answerQueued, pressQueued, refuseQueued, useQueuedPresses, type QueuedPress } from "./queued-presses";
+import { queuedState, sendNowOf, type HarnessState } from "./queued-state";
 import type { Action } from "./types";
 import { linkedText } from "./messageText";
 
@@ -18,16 +18,11 @@ export const TAKE_BACK_MESSAGE = "ceo-take-back-message";
 // itself (composer.tsx).
 export const QUEUED_NOTICE = "ceo-queued-notice";
 
-// HARNESS_HOLDS is why a prompt its harness holds waits: Claude Code, whose
-// record alone lists such prompts, takes one at its next tool call or as its
-// turn ends (#3188).
-export const HARNESS_HOLDS = "Its session takes it at its next tool call, or as its turn ends.";
-
 // STATE_MARKS marks a message's state on its way beside its word, as chat
 // apps mark one, a clock while it waits to go and a tick once sent (#3339).
 // A state with no mark, one that went wrong or left the board, is its word
 // alone.
-const STATE_MARKS: Partial<Record<string, IconName>> = { Queued: "clock", Starting: "clock", Sending: "clock", Sent: "check" };
+export const STATE_MARKS: Partial<Record<string, IconName>> = { Queued: "clock", Starting: "clock", Sending: "clock", Sent: "check" };
 
 // One message the board holds for delivery, shown where it waits: its words,
 // what it waits on in the supervisor's own plain reason, and the three things
@@ -39,7 +34,9 @@ const STATE_MARKS: Partial<Record<string, IconName>> = { Queued: "clock", Starti
 // it back unsent, by its own row, so it never reaches the harness. pane draws
 // it as his own bubble at the conversation's end, in its one scroll, the
 // pictures the box kept for it above its bubble in place of their paths as his
-// sent message shows them; queue in the message box's own list. It shows each
+// sent message shows them; line as one line of the one card his messages to a
+// session stack as, whose Send now and state at its corner are the card's
+// (queued-stack.tsx, #3339); queue in the message box's own list. It shows each
 // state it is really in (the CEO, 2026-11-02): held by the board, dimmed with
 // its three controls, Queued, or Starting while its session starts for it;
 // typed into the session, solid with no controls, Sent, since it is then its
@@ -116,56 +113,34 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   };
   // While he reads up the row shows the message as it was, and its controls
   // act on the board's live copy of it, which the board may hold no longer.
-  const current = liveAction === undefined ? action : liveAction;
-  const shownPress = isShown(press, current) ? press : undefined;
-  if (isSentAgain || shownPress?.kind === "withdraw") return null;
-  // A message waits where he can still act on it: on the board, or in its
-  // harness's own queue, typed into a turn that has not taken it, where Send
-  // now, Edit and Cancel act on that queue (#2332). One its harness is
-  // handing to a turn, or has, is out of his hands.
-  const waits = (message: Action) => message.status === "queued" || message.status === "running" && !message.awaiting || isHarnessHeld(message);
-  const isHeld = harnessState !== "Sending" && (harnessState === "Queued" || waits(action));
-  const isTyped = action.status === "running" && !!action.awaiting && !isHeld;
-  const isUnsent = !harnessState && isNotSent(action);
-  // One he sent now reads Sending, solid, from his press, as one the board
-  // has been asked to type at once does on every board.
-  const isSentNow = shownPress?.kind === "now" || !harnessState && !!current?.sent_now && (current.status === "queued" || current.status === "running" && !current.awaiting);
-  const state = isSentNow && (isHeld || isUnsent) ? "Sending" : harnessState ?? messageState(action);
-  const canActNow = isHeld && !!current && (harnessState === "Queued" || waits(current));
-  // A message in its harness's queue is sent now by that harness's own key,
-  // which he may press again while the message still waits there.
-  const isInHarness = !!current && (harnessState === "Queued" || isHarnessHeld(current));
-  const canSendNow = !isSentNow && canActNow;
-  // A press the message no longer allows, as one shown while he reads up
-  // that has moved on since, says why over the box: the board has it on its
-  // way, it has left the queue, or, for a send the board has not taken yet,
-  // what that send says of itself.
-  const movedWhy = current ? "It is already on its way to its session." : action.created_at ? "It has already left the queue." : action.send_now_why || "It is still reaching the board.";
-  const reason = harnessState === "Queued" && !isSentNow ? HARNESS_HOLDS : harnessState ?? (isHeld || isTyped || isUnsent ? action.message : "");
+  const standing = queuedState(action, liveAction, harnessState, press);
+  const { current, state, isHeld, isUnsent, isSentNow, isActionable, isSendable, movedWhy, reason } = standing;
+  if (isSentAgain || standing.isWithdrawn) return null;
   const mark = STATE_MARKS[state];
   const pasted = pastedTexts(action.text);
   const kept = keptPictures(pasted.text);
   const keptFile = (path: string) => keptFileAddress(instance, action.task_id || undefined, path);
   const why = "queued-why-" + action.id;
+  const isInConversation = variant !== "queue";
   return <div className={"queued-message " + variant} data-queued={action.id} data-message={row}>
-    {variant === "pane" && <MessagePictures sources={kept.paths.map(keptFile)} />}
-    {variant === "pane" && <PastedTexts pastes={pasted.pastes} source={keptFile} />}
-    {variant === "pane" && kept.text && <div className={"message-bubble queued-bubble" + (isHeld && !isSentNow ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
+    {isInConversation && <MessagePictures sources={kept.paths.map(keptFile)} />}
+    {isInConversation && <PastedTexts pastes={pasted.pastes} source={keptFile} />}
+    {isInConversation && kept.text && <div className={(variant === "pane" ? "message-bubble " : "") + "queued-bubble" + (isHeld && !isSentNow ? " waiting" : "")} aria-describedby={why}>{linkedText(kept.text)}</div>}
     {variant === "pane" && <p className="queued-state">{mark && <Icon name={mark} />}{state}</p>}
     {variant === "queue" && <span className="composer-sent-text" aria-describedby={why}>{linkedText(action.text)}</span>}
     {variant === "queue" && <p className="queued-line"><strong>{state}</strong></p>}
     <p className="sr-only" id={why}>{reason || state}</p>
     {isHeld && <div className="queued-actions">
-      <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} aria-disabled={!canSendNow}
+      {variant !== "line" && <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} aria-disabled={!isSendable}
         onClick={() => {
-          if (!canSendNow || !current) refuse(current?.send_now_why || movedWhy);
-          else if (isInHarness || current.can_send_now) void act(current, "now");
-          else refuse(current.send_now_why || "It cannot be typed into its session now.");
-        }}><Icon name="arrow-up" /></button>
-      <button type="button" className="icon-button" aria-label="Edit" disabled={isPressing} aria-disabled={!canActNow}
-        onClick={() => { if (canActNow) window.dispatchEvent(new CustomEvent<string>(TAKE_BACK_MESSAGE, { detail: action.id })); else refuse(movedWhy); }}><Icon name="edit" /></button>
-      <button type="button" className="icon-button" aria-label="Cancel" disabled={isPressing} aria-disabled={!canActNow}
-        onClick={() => { if (canActNow && current) void act(current, "withdraw"); else refuse(movedWhy); }}><Icon name="close" /></button>
+          const sent = sendNowOf(standing);
+          if (typeof sent === "string") refuse(sent);
+          else void act(sent, "now");
+        }}><Icon name="arrow-up" /></button>}
+      <button type="button" className="icon-button" aria-label="Edit" disabled={isPressing} aria-disabled={!isActionable}
+        onClick={() => { if (isActionable) window.dispatchEvent(new CustomEvent<string>(TAKE_BACK_MESSAGE, { detail: action.id })); else refuse(movedWhy); }}><Icon name="edit" /></button>
+      <button type="button" className="icon-button" aria-label="Cancel" disabled={isPressing} aria-disabled={!isActionable}
+        onClick={() => { if (isActionable && current) void act(current, "withdraw"); else refuse(movedWhy); }}><Icon name="close" /></button>
     </div>}
     {isUnsent && <div className="queued-actions">
       <button type="button" className="icon-button" aria-label="Send now" disabled={isPressing || isSentNow} onClick={() => void act(action, "now")}><Icon name="arrow-up" /></button>
@@ -178,7 +153,7 @@ export const QueuedMessage = memo(function QueuedMessage({ action, harnessState,
   </div>;
 }, isSameQueued);
 
-type QueuedProps = { action: Action; harnessState?: "Queued" | "Sending"; liveAction?: Action | null; instance: string; name: string; variant: "pane" | "queue"; row?: string; onPutAway?: (id: string) => void };
+type QueuedProps = { action: Action; harnessState?: HarnessState; liveAction?: Action | null; instance: string; name: string; variant: "pane" | "line" | "queue"; row?: string; onPutAway?: (id: string) => void };
 
 // Each snapshot parses every action anew, so a comparison by identity drew
 // every queued message again on every snapshot, 315 times in 120 s of a live

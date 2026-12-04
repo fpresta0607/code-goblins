@@ -25,8 +25,10 @@ import { useTerminalLink } from "./terminal-link";
 import { usageReadings } from "./session-usage";
 import { UsageBar } from "./usage-bar";
 import { harnessInk } from "./harness-ink";
-import { HARNESS_HOLDS, QueuedMessage } from "./queued-message";
+import { QueuedMessage } from "./queued-message";
 import { useQueuedPresses } from "./queued-presses";
+import { QueuedStack } from "./queued-stack";
+import { HARNESS_HOLDS, isStacked, type QueuedLine } from "./queued-state";
 import { isUndelivered, sameWords, UNDELIVERED_ROW, withTakenCommands, withUndelivered } from "./messages";
 import { sessionEnd } from "./session-end";
 import { usePendingSends, type PendingSend } from "./pending-sends";
@@ -988,12 +990,26 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
     const row = prompt.action ? queued.findIndex((action) => action.id === prompt.action) : -1;
     if (row >= 0) harnessActions.set(prompt.id, queued.splice(row, 1)[0]);
   }
-  const queuedIDs = [...held.waiting, ...queued].map((each) => each.id).join("\0");
+  // What the harness already holds was typed first, so it comes before what
+  // the board still holds. A prompt of a message he took off the board is
+  // gone with it, as the session's record may still list it a moment.
+  const lines = [
+    ...held.waiting.filter((prompt) => presses.get(prompt.action)?.kind !== "withdraw").map((prompt): QueuedLine => {
+      const action = harnessActions.get(prompt.id);
+      return action ? { key: "queued-" + action.id, action, live: pending.find((each) => each.id === action.id) ?? null, harnessState: prompt.sending ? "Sending" : "Queued" } : { key: "waiting-" + prompt.id, prompt };
+    }),
+    ...queued.map((action): QueuedLine => ({ key: "queued-" + action.id, action, live: pending.find((each) => each.id === action.id) ?? null })),
+  ];
+  // Two or more of his own stack as one card where the first of them was
+  // (queued-stack.tsx, #3339).
+  const stacked = lines.filter((line) => isStacked(line, presses));
+  const isStack = stacked.length > 1;
+  const queuedIDs = lines.map((line) => (isStack && stacked.includes(line) ? "stacked-" : "") + line.key).join("\0");
   const isEmpty = phase === "live" && !conversation.length && !queued.length && !held.waiting.length;
   const hasRun = !!run;
   useLayoutEffect(() => {
     const observer = new ResizeObserver(settle);
-    for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > .run-progress, :scope > [data-queued], :scope > .conversation-ask") ?? []) observer.observe(row);
+    for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > .run-progress, :scope > [data-queued], :scope > .queued-stack, :scope > .conversation-ask") ?? []) observer.observe(row);
     settle();
     return () => observer.disconnect();
   }, [queuedIDs, held.isWorking, hasRun, reachesEnd, phase, shown, settle]);
@@ -1035,21 +1051,17 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
               "the double scrolls and having its own little scroll for queued
               messages doesn't really work"), so whatever the session prints
               comes before them and the list, following its end, keeps them
-              right above the box. What the harness already holds was typed
-              first, so it comes before what the board still holds. */}
-          {/* A prompt of a message he took off the board is gone with it, as
-              the session's record may still list it a moment. */}
-          {held.waiting.filter((prompt) => presses.get(prompt.action)?.kind !== "withdraw").map((prompt) => {
-            const action = harnessActions.get(prompt.id);
-            return action
-              ? <QueuedMessage key={"queued-" + action.id} action={action} harnessState={prompt.sending ? "Sending" : "Queued"} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />
-              : <div key={"waiting-" + prompt.id} className={"queued-message pane " + prompt.source} data-queued={prompt.id}>
-                <div className={"message-bubble queued-bubble" + (prompt.sending ? "" : " waiting")} aria-describedby={prompt.sending ? undefined : "waiting-why-" + prompt.id}>{linkedText(prompt.text)}</div>
-                <p className="queued-state"><Icon name="clock" />{prompt.sending ? "Sending" : "Queued"}</p>
-                {!prompt.sending && <p className="sr-only" id={"waiting-why-" + prompt.id}>{HARNESS_HOLDS}</p>}
-              </div>;
+              right above the box. */}
+          {lines.flatMap((line) => {
+            if (isStack && stacked.includes(line)) return line === stacked[0] ? [<QueuedStack key="queued-stack" lines={stacked} task={held.task?.id ?? ""} instance={instance} name={name} />] : [];
+            return ["action" in line
+              ? <QueuedMessage key={line.key} action={line.action} harnessState={line.harnessState} liveAction={line.live} instance={instance} name={name} variant="pane" />
+              : <div key={line.key} className={"queued-message pane " + line.prompt.source} data-queued={line.prompt.id}>
+                <div className={"message-bubble queued-bubble" + (line.prompt.sending ? "" : " waiting")} aria-describedby={line.prompt.sending ? undefined : "waiting-why-" + line.prompt.id}>{linkedText(line.prompt.text)}</div>
+                <p className="queued-state"><Icon name="clock" />{line.prompt.sending ? "Sending" : "Queued"}</p>
+                {!line.prompt.sending && <p className="sr-only" id={"waiting-why-" + line.prompt.id}>{HARNESS_HOLDS}</p>}
+              </div>];
           })}
-          {queued.map((action) => <QueuedMessage key={"queued-" + action.id} action={action} liveAction={pending.find((each) => each.id === action.id) ?? null} instance={instance} name={name} variant="pane" />)}
           {/* What the harness's own screen asks, a question, a permission prompt
               or a picker, is the conversation's last message, right above the
               box that answers it, and never a popup over the box (#2223). */}

@@ -3,6 +3,7 @@ package proc
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -105,30 +106,60 @@ func TestProcessesGivesEachProcessTheStartIdentifyProvesItBy(t *testing.T) {
 // it puts the started process in, including one whose parent has already
 // exited, the way a harness leaves a server behind. JobProcesses lists
 // exactly those for the waiting shell, and they can be named by their
-// command line. The cmd waits a second before starting its background ping,
-// because the shell adds it to the job only just after starting it.
+// command line. The shell puts the cmd in its job only after starting it,
+// and a process the cmd starts before that is in no job the shell waits on,
+// which a loaded runner showed when its shell took longer than the second the
+// cmd used to wait (issue 2268). So the cmd starts its background ping only
+// once the test has seen the cmd in the shell's job, and the shell's
+// -PassThru output holds that back for two seconds, as that runner did.
 func TestJobProcessesListsWhatStartProcessWaitIsWaitingOn(t *testing.T) {
-	shell := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "Start-Process -FilePath cmd.exe -ArgumentList '/c ping -n 2 127.0.0.1 >NUL & start /b ping -n 30 127.0.0.1 >NUL' -Wait -NoNewWindow")
+	signal := filepath.Join(t.TempDir(), "start-the-ping")
+	shell := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `Start-Process -FilePath cmd.exe -ArgumentList '/c for /l %i in (1,1,180) do @if exist "%JOB_TEST_SIGNAL%" (start /b ping -n 30 127.0.0.1 >NUL & exit) else ping -n 2 127.0.0.1 >NUL' -Wait -NoNewWindow -PassThru | ForEach-Object { Start-Sleep -Seconds 2 }`)
+	shell.Env = append(os.Environ(), "JOB_TEST_SIGNAL="+signal)
 	if err := shell.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = shell.Process.Kill(); _, _ = shell.Process.Wait() })
-
-	var ping Entry
-	for deadline := time.Now().Add(time.Minute); ping.PID == 0 && time.Now().Before(deadline); {
-		time.Sleep(250 * time.Millisecond)
-		jobbed, err := JobProcesses(shell.Process.Pid)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range jobbed {
-			if strings.EqualFold(entry.ExeBase, "PING.EXE") && entry.Start.After(time.Now().Add(-time.Minute)) {
-				if line, err := CommandLine(entry.PID); err == nil && strings.Contains(line, "-n 30 127.0.0.1") {
-					ping = entry
-				}
+	listed := func(isWanted func(Entry) bool) Entry {
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); {
+			time.Sleep(250 * time.Millisecond)
+			jobbed, err := JobProcesses(shell.Process.Pid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if at := slices.IndexFunc(jobbed, isWanted); at >= 0 {
+				return jobbed[at]
 			}
 		}
+		return Entry{}
 	}
+
+	cmd := listed(func(entry Entry) bool {
+		return strings.EqualFold(entry.ExeBase, "cmd.exe") && entry.ParentPID == shell.Process.Pid
+	})
+	if cmd.PID == 0 {
+		t.Fatal("the waiting shell's job never listed the cmd it started")
+	}
+	// Found before the signal, while the cmd still waits for it, so a test
+	// that fails ends the cmd's loop and no later process that took its pid.
+	waiting, err := os.FindProcess(cmd.PID)
+	if err != nil {
+		t.Fatalf("find the cmd, pid %d: %v", cmd.PID, err)
+	}
+	t.Cleanup(func() {
+		_ = waiting.Kill()
+		_ = waiting.Release()
+	})
+	if err := os.WriteFile(signal, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ping := listed(func(entry Entry) bool {
+		if !strings.EqualFold(entry.ExeBase, "PING.EXE") || !entry.Start.After(time.Now().Add(-time.Minute)) {
+			return false
+		}
+		line, err := CommandLine(entry.PID)
+		return err == nil && strings.Contains(line, "-n 30 127.0.0.1")
+	})
 	if ping.PID == 0 {
 		t.Fatal("the waiting shell's job never listed the ping its exited cmd left running")
 	}

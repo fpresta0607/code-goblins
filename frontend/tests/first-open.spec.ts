@@ -200,7 +200,8 @@ for (const width of [1440, 390]) {
     await expect(cog).toBeFocused();
     await expect(page.getByRole("main", { name: "First run" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Start Code Goblins" })).toBeVisible();
-    await expect(views).toHaveText(width === 1440 ? ["Home", "Board", "Orchestration"] : ["Board", "Orchestration"]);
+    await expect(views).toHaveCount(3);
+    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
     for (const view of await views.all()) await expect(view).toHaveAttribute("aria-pressed", "false");
     await expect(page.locator("dialog.quick-tour")).toHaveCount(0);
   });

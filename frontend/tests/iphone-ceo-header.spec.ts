@@ -10,43 +10,57 @@ import { open } from "./session-board";
 // avatar, and that should take us back to the home screen." Since #1987 the
 // picture opens the choice of chat style instead (the Overlord, 2026-11-03:
 // "when you click on cfo avatar the dropdown with both options"), so Back is
-// the header's way back. His phone is an iPhone, so this runs in WebKit, at
-// the private board's address, since WebKit refuses the suite's own port.
+// the header's way back. On a phone the CEO's Modern chat is Home's (#3391),
+// so the Board's button to it opens Home under the top bar. His phone is an
+// iPhone, so this runs in WebKit, at the private board's address, since
+// WebKit refuses the suite's own port.
 const PRIVATE = "https://pc.example.ts.net:4311";
 test.use({ ...devices["iPhone 15"], browserName: "webkit", baseURL: PRIVATE });
 
 const pane = (page: Page) => page.locator(".context-pane");
 const header = (page: Page) => page.locator(".goblin-panel > .panel-header");
 
-async function openCeo(page: Page, style: "classic" | "modern") {
+async function openBoard(page: Page, style: "classic" | "modern") {
   await page.addInitScript((chosen) => localStorage.setItem("ceo-chat-style", chosen), style);
   await servePages(page.context(), PRIVATE);
   await open(page);
+}
+
+test("on an iPhone the CEO's classic panel has nothing above its header, and Back to Board in it goes back to the board", async ({ page }, testInfo) => {
+  // Arrange
+  await openBoard(page, "classic");
   await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().tap();
   await expect(header(page).locator("#panel-title")).toHaveText("CEO");
-  if (style === "classic") await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeVisible();
-  else await expect(page.getByRole("region", { name: "Messages", exact: true })).toBeVisible();
-}
+  await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeVisible();
+  const button = header(page).getByRole("button", { name: "Back to Board", exact: true });
+  await expect(header(page).getByRole("button", { name: "Chat style", exact: true }).locator(".goblin-avatar")).toBeVisible();
 
-for (const style of ["classic", "modern"] as const) {
-  test(`on an iPhone the CEO's ${style} panel has nothing above its header, and Back to Board in it goes back to the board`, async ({ page }, testInfo) => {
-    // Arrange
-    await openCeo(page, style);
-    const button = header(page).getByRole("button", { name: "Back to Board", exact: true });
-    await expect(header(page).getByRole("button", { name: "Chat style", exact: true }).locator(".goblin-avatar")).toBeVisible();
+  // Assert: the header is the panel's top, with its way back in it.
+  const paneBox = (await pane(page).boundingBox())!;
+  const headerBox = (await header(page).boundingBox())!;
+  await testInfo.attach("ceo-classic.png", { body: await page.screenshot(), contentType: "image/png" });
+  expect(headerBox.y - paneBox.y, "the header's distance from the panel's top").toBeLessThanOrEqual(1);
+  await expect(button).toBeInViewport();
 
-    // Assert: the header is the panel's top, with its way back in it.
-    const paneBox = (await pane(page).boundingBox())!;
-    const headerBox = (await header(page).boundingBox())!;
-    await testInfo.attach(`ceo-${style}.png`, { body: await page.screenshot(), contentType: "image/png" });
-    expect(headerBox.y - paneBox.y, "the header's distance from the panel's top").toBeLessThanOrEqual(1);
-    await expect(button).toBeInViewport();
+  // Act
+  await button.tap();
 
-    // Act
-    await button.tap();
+  // Assert
+  await expect(pane(page)).toBeHidden();
+  await expect(page.locator(".task-board")).toBeVisible();
+});
 
-    // Assert
-    await expect(pane(page)).toBeHidden();
-    await expect(page.locator(".task-board")).toBeVisible();
-  });
-}
+test("on an iPhone the Board's button to the CEO's modern chat opens Home, under the top bar at the top of the screen", async ({ page }, testInfo) => {
+  // Arrange
+  await openBoard(page, "modern");
+
+  // Act
+  await page.locator(".ceo-pin").getByRole("button", { name: "Open the CEO's chat", exact: true }).last().tap();
+
+  // Assert
+  await expect(page.getByRole("complementary", { name: "Home" }).getByRole("region", { name: "Messages", exact: true })).toBeVisible();
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await testInfo.attach("ceo-modern.png", { body: await page.screenshot(), contentType: "image/png" });
+  expect((await page.locator(".topbar").boundingBox())!.y, "the top bar at the top of the screen").toBeLessThanOrEqual(12);
+});

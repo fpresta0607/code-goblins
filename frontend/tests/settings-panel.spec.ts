@@ -18,7 +18,13 @@ async function serveSettings(page: Page) {
   await page.route("**/api/link/machines", (route) => route.fulfill({ json: { machines: [] } }));
 }
 
-const cog = (page: Page) => page.getByRole("button", { name: "Settings", exact: true });
+// The cog, or on a phone the menu at the bar's start that holds Settings
+// (#3391).
+const cog = (page: Page) => page.locator(".topbar").getByRole("button", { name: /^(Settings|Menu)$/ });
+async function pressCog(page: Page) {
+  await cog(page).click();
+  if (await cog(page).getAttribute("aria-label") === "Menu") await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
+}
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const tab = (page: Page, name: string) => settings(page).getByRole("tab", { name, exact: true });
 const shown = (page: Page) => settings(page).getByRole("tabpanel");
@@ -35,7 +41,7 @@ for (const width of [1440, 390]) {
     expect(loaded, "Settings' code waits for the cog").toEqual([]);
 
     // Act
-    await cog(page).click();
+    await pressCog(page);
 
     // Assert: its tabs, on General.
     await expect(settings(page).getByRole("tab")).toHaveText(["General", "Connectors", "CEO", "Devices"]);
@@ -88,8 +94,9 @@ for (const width of [1440, 390]) {
     await open(page, snapshot());
     await play(page, fleet());
     await serveSettings(page);
-    await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button")).toHaveText(width === 1440 ? ["Home", "Board", "Orchestration"] : ["Board", "Orchestration"]);
-    await cog(page).click();
+    const views = page.getByRole("group", { name: "Workspace view" }).getByRole("button");
+    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
+    await pressCog(page);
     const narrow = (await settings(page).boundingBox())!.width;
 
     // Act
@@ -133,7 +140,7 @@ for (const width of [1440, 390]) {
       await route.fulfill({ json: { message: "Store card is ready in the Command Center.", run_id: REPAIR.id } });
     });
     const commandCenter = page.locator("dialog.question-modal");
-    await cog(page).click();
+    await pressCog(page);
     await tab(page, "Connectors").click();
     await shown(page).getByRole("region", { name: "Needs a look", exact: true }).locator(".connector-open").filter({ hasText: /^Supabase$/ }).click();
     await expect(commandCenter).not.toBeVisible();
@@ -156,7 +163,7 @@ test("Replay the tour in Settings closes it and starts the tour", async ({ page 
   await serveSettings(page);
 
   // Act
-  await cog(page).click();
+  await pressCog(page);
   await settings(page).getByRole("button", { name: "Replay the tour" }).click();
 
   // Assert
