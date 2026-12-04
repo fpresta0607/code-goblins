@@ -28,11 +28,11 @@ export async function servePages(context: BrowserContext, origin = ORIGIN, hadTo
   if (hadTour) await context.addInitScript(() => localStorage.setItem("ceo-tour", "seen"));
   if (opensOnBoard) await context.addInitScript(() => {
     if (!location.protocol.startsWith("http") || location.pathname !== "/") return;
-    // The top bar and its views are drawn before the first snapshot
-    // arrives, so the Board is open before the board shows anything of the
-    // fleet. A phone's bar has no Home tab, so there no view reads pressed.
+    // The views, in the top bar or a phone's navigation, are drawn before
+    // the first snapshot arrives, so the Board is open before the board shows
+    // anything of the fleet.
     const views = new MutationObserver(() => {
-      const board = [...document.querySelectorAll<HTMLButtonElement>(".view-switch button")].find((button) => button.textContent === "Board");
+      const board = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace view"] button')].find((button) => (button.getAttribute("aria-label") || button.textContent) === "Board");
       if (!board) return;
       views.disconnect();
       if (board.getAttribute("aria-pressed") !== "true") board.click();
@@ -122,15 +122,20 @@ export async function openChat(page: Page) {
   await expect(taskList(page)).toBeHidden();
 }
 
-// openSettings opens Settings from the top bar's cog (#3041) on its tab:
-// General with the tour and the chat style, Connectors, CEO with the CEO's
-// workspace, Dev Drive and harness with Restart, or Devices with Remote
-// access. It returns the dialog. A panel that fills a phone puts the top bar
-// away, so there it steps back to the board first.
+// openSettings opens Settings from the top bar's cog (#3041), or a phone's
+// menu at the bar's start (#3391), on its tab: General with the tour and the
+// chat style, Connectors, CEO with the CEO's workspace, Dev Drive and harness
+// with Restart, or Devices with Remote access. It returns the dialog. A panel
+// that fills a phone puts the top bar away, so there it steps back to the
+// board first.
 export async function openSettings(page: Page, tab: "General" | "Connectors" | "CEO" | "Devices" = "General"): Promise<Locator> {
-  const cog = page.getByRole("button", { name: "Settings", exact: true });
-  if (!await cog.isVisible()) await page.locator(".context-pane").getByRole("button", { name: /^Back to / }).first().click();
-  await cog.click();
+  const bar = page.locator(".topbar");
+  if (!await bar.isVisible()) await page.locator(".context-pane").getByRole("button", { name: /^Back to / }).first().click();
+  const menu = bar.getByRole("button", { name: "Menu", exact: true });
+  if (await menu.isVisible()) {
+    await menu.click();
+    await bar.getByRole("menuitem", { name: "Settings", exact: true }).click();
+  } else await bar.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings).toBeVisible();
   await settings.getByRole("tab", { name: tab, exact: true }).click();
@@ -207,6 +212,20 @@ export async function roomForATest({ free, limit, pause, ci }: Room = MACHINE): 
 // The board's button to the CEO, named for what it opens in the saved chat
 // style.
 export const CEO_DOOR = /^Open the CEO's (chat|terminal)$/;
+
+// openCeoPanel opens the CEO's panel by the Board's button to it. On a phone
+// that button opens Home while it opens the CEO's chat (#3391), and the
+// CEO's panel shows under Orchestration's graph, so there it opens
+// Orchestration from the views' navigation and waits for the graph, which
+// loads with its view and moves the panel down once it is drawn.
+export async function openCeoPanel(page: Page) {
+  const door = page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last();
+  if (page.viewportSize()!.width <= 640 && await door.getAttribute("aria-label") === "Open the CEO's chat") {
+    await page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Orchestration", exact: true }).click();
+    await expect(page.getByText("Loading Orchestration", { exact: true })).toHaveCount(0);
+  } else await door.click();
+  await expect(page.locator("#panel-title")).toHaveText("CEO");
+}
 
 export const test = base.extend<{ room: Room; paced: void; hadTour: boolean; chatStyle: string | null; opensOnBoard: boolean; isSteppedIn: boolean }>({
   room: [MACHINE, { option: true }],

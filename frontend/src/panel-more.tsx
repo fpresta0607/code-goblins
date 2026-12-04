@@ -7,7 +7,8 @@ import type { PanelControl } from "./panel-row";
 // the keyboard back to More, and on a press anywhere else; Up and Down move
 // through it. When the row finds room for every control again, More goes and
 // the keyboard it held goes to the panel. name and icon are its button's:
-// More, unless Home's row on a phone names it for the views it opens.
+// More, unless a phone's top bar names it Menu for the views and Settings it
+// opens.
 export function PanelMore({ controls, name = "More", icon = "more" }: { controls: PanelControl[]; name?: string; icon?: IconName }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);

@@ -139,6 +139,18 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
 .view-switch button:hover { color: #edf4f3; }
 .view-switch button[aria-pressed="true"] { color: #f4fbff; border-color: transparent; background: var(--glass-bg-hover) padding-box, linear-gradient(var(--hero-surface), var(--hero-surface)) padding-box, var(--electric-ring) border-box; box-shadow: var(--electric-glow); }
 .topbar-controls { display: flex; justify-content: flex-end; align-items: center; gap: 18px; min-width: 0; }
+/* Once the board has its snapshot the CEO takes the bar's middle (#3391),
+   and the views join the brand at its start. The start is at least as wide
+   as what it holds, so where the window has no room to centre the CEO it
+   stands aside rather than over the views, and the end wraps its controls
+   before the bar is wider than the window. */
+.topbar.ceo-bar { grid-template-columns: minmax(max-content, 1fr) auto minmax(min-content, 1fr); }
+.ceo-bar > .topbar-controls { flex-wrap: wrap; }
+.topbar-start { display: contents; }
+.ceo-bar > .topbar-start { display: flex; align-items: center; gap: 20px; }
+/* There the switch's buttons fit their words, so on a 1440 px screen the
+   brand and the views fit the bar's left half and the CEO stays centred. */
+.ceo-bar .view-switch button { min-width: 0; padding-inline: 16px; }
 .topbar-controls > .notice { flex: none; white-space: nowrap; }
 /* The layout button while the board is too narrow for either layout to differ. */
 .topbar-controls [aria-disabled="true"] { cursor: not-allowed; }
@@ -693,6 +705,10 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   .brand h1 { font-size: 1.25rem; }
   .view-switch button { min-width: 0; padding-inline: 16px; }
   .topbar-controls { gap: 10px; }
+  /* Where the brand and the views have no room beside a centred CEO, the
+     views take a row of their own under it, as on a tablet. */
+  .ceo-bar > .topbar-start { display: contents; }
+  .ceo-bar .view-switch { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
 }
 /* A narrow board stops filling the canvas height and tightens its columns. */
 @container (max-width: 960px) {
@@ -718,22 +734,52 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   .task-cards { grid-template-columns: minmax(0, 1fr); }
 }
 /* A small screen's top bar is the brand with the Command Center and the
-   connection beside it, the view switch under them; the tour, the layout
-   button and Open details are left off there (App.tsx), and while a panel fills
-   the screen the switch goes too, so the bar is one row. */
+   connection beside it until the board has its snapshot; the tour, the layout
+   button and Open details are left off there (App.tsx). */
 @media (max-width: 40rem) {
+  /* Every view keeps the edges Home's held shell has (below), so the top
+     bar stands in the same place on each. */
+  .app-shell { padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); gap: 6px; }
   .topbar { min-height: 0; padding: 8px 12px; }
   .brand { flex-wrap: wrap; gap: 4px 10px; }
-  /* Three views share a phone's width: the switch is never wider than the
-     bar, each name keeps its own width and the room left over is split
-     between them, down to a 320px screen. */
-  .view-switch { width: 100%; max-width: 21.5rem; }
-  .view-switch button { flex: 1 1 auto; padding-inline: 2px; font-size: 1rem; }
-  .fills-phone .view-switch { display: none; }
+  /* The views' navigation gives way to the keyboard of a box it would sit
+     over, as the box sits alone over the keyboard in his Dots reference. */
+  .app-shell:has(.composer textarea:focus) .phone-nav { display: none; }
+  /* A control the keyboard reaches stops above the views' navigation, which
+     stays over the foot of a scrolled view. Only while it shows there and
+     no modal covers it: a page without it, or a modal over it, keeps its
+     whole height, or a control the modal scrolls to would scroll the page
+     under the modal too. */
+  html:has(.app-shell:not(.fills-phone) > .phone-nav:not([hidden])):not(:has(dialog[open])) { scroll-padding-bottom: 76px; }
 }
-@media (max-width: 21.25rem) {
-  .view-switch button { padding-inline: 0; font-size: 0.9375rem; }
-}
+/* Then it is one 56 px row, the same on Home, the Board and Orchestration
+   (#3391): the menu at its start, the CEO in the middle of the screen (see
+   CeoMenu), the connection's words and the Command Center's button with its
+   count at its end. The menu is the same round button as the Command
+   Center's, as two round buttons frame the character in his Dots reference,
+   and opens down from its left edge, each item a 48 px target. The end keeps
+   to one line, so a connection problem's words sit right before the Command
+   Center's button and the CEO steps aside for them while they show. */
+.topbar.phone-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; min-height: 56px; height: 56px; padding: 0 6px; }
+.phone-bar > .panel-more { justify-self: start; }
+.phone-bar > .panel-more > .icon-button { width: 48px; height: 48px; border: 1px solid var(--glass-border); border-radius: 50%; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
+.phone-bar .panel-more-menu { left: 0; right: auto; z-index: 8; min-width: 200px; }
+.phone-bar .panel-more-menu .labelled-button { min-height: 48px; }
+.phone-bar > .topbar-controls { flex-wrap: nowrap; justify-self: end; gap: 8px; }
+/* A phone's views at the foot of the screen, an icon each in a third of the
+   bar, the one showing lit as the desktop's switch lights it. It closes
+   Home's held column 12 px under the box. On the Board and Orchestration,
+   whose page scrolls, it is fixed to the foot of the screen over a shell
+   that keeps its room clear, since a tap focuses its button and a browser
+   scrolls a focused part that sits in the page's flow to its place there,
+   the page's end. */
+.phone-nav { z-index: 5; display: flex; flex: none; gap: 4px; margin-top: 6px; padding: 4px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); backdrop-filter: blur(16px); }
+.app-shell:not(.fills-phone):has(> .phone-nav:not([hidden])) { padding-bottom: calc(max(6px, env(safe-area-inset-bottom)) + 64px); }
+.app-shell:not(.fills-phone) > .phone-nav { position: fixed; right: max(6px, env(safe-area-inset-right)); bottom: max(6px, env(safe-area-inset-bottom)); left: max(6px, env(safe-area-inset-left)); margin: 0; }
+.phone-nav button { display: grid; flex: 1 1 0; place-items: center; min-width: 0; min-height: 48px; padding: 0; border-color: transparent; border-radius: 999px; background: transparent; color: var(--muted); }
+.phone-nav button:hover { color: #edf4f3; }
+.phone-nav .icon { width: 24px; height: 24px; }
+.phone-nav button[aria-pressed="true"] { color: #f4fbff; background: var(--glass-bg-hover) padding-box, linear-gradient(var(--hero-surface), var(--hero-surface)) padding-box, var(--electric-ring) border-box; box-shadow: var(--electric-glow); }
 /* On a small screen a panel opened on anything is the whole view below the
    top bar, and the shell is held to the visual viewport, which a phone's
    on-screen keyboard shrinks, so a terminal's input line and last rows stay
