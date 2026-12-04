@@ -368,3 +368,72 @@ func TestSendNowOnAGoblinsMessageTheBoardHasNotTriedYetIsKeptForItsTry(t *testin
 		t.Errorf("delivery = %v, typed %q, sent now %q; want his message typed once for its harness to take at once", err, *received, *sentNow)
 	}
 }
+
+// The one Send now of his messages queued to a goblin, stacked as one card
+// (#3339), names the first and the board's others beside it, and the goblin
+// is typed them once, as one message in their order with a blank line between
+// them, for its harness to take at once; a Send now of anything else names
+// none.
+func TestTheOneSendNowOfAGoblinsStackTypesItsMessagesAsOne(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	meta := makeNative(t, h.State, "task-1")
+	gitWorktree(t, meta.Worktree)
+	goblinTerminal(t, h.State, meta.ID)
+	service := &Service{Store: store, Instance: "instance-1", Options: Options{CEO: &CEOConnection{State: h.State}, Gate: fakeProgress{err: pipeline.ErrNoProgress}}}
+	for at, text := range []string{"stop and rebase", "then run the specs", "and push"} {
+		messageTo(t, store, meta, fmt.Sprintf("message-%d", at+1), text)
+	}
+	isWorking := true
+	received, sentNow := inTurnGoblin(t, &isWorking)
+	board := NewHTTP(service, "board.local", nil)
+
+	// Act
+	refused := boardRequest(board, "POST", "/api/actions", `{"id":"withdraw-message-2","kind":"message_withdraw","task_id":"task-1","target":"message-2","text":"then run the specs","with":["message-3"]}`)
+	pressed := boardRequest(board, "POST", "/api/actions", `{"id":"now-1","kind":"message_now","task_id":"task-1","target":"message-1","with":["message-2","message-3"]}`)
+	first := store.ProcessOne(context.Background(), service.execute)
+	second := store.ProcessOne(context.Background(), service.execute)
+
+	// Assert
+	if refused.Code != 400 {
+		t.Errorf("a withdraw naming messages to send with it = %d %s; want it refused", refused.Code, refused.Body)
+	}
+	if pressed.Code != 202 {
+		t.Fatalf("the stack's Send now = %d %s; want it taken", pressed.Code, pressed.Body)
+	}
+	// One message is typed as any is, on one line of its terminal.
+	want := goblinLine(fromOverlord("stop and rebase\n\nthen run the specs\n\nand push"))
+	if err := errors.Join(first, second); err != nil || !slices.Equal(*received, []string{want}) || !slices.Equal(*sentNow, []string{want}) {
+		t.Errorf("delivery = %v, typed %q, sent now %q; want his three messages typed once, as one, %q, for its harness to take at once", err, *received, *sentNow, want)
+	}
+}
+
+// A stack's one Send now goes from the board alone (#3339): once the first of
+// its messages has been typed into its goblin's turn since the board drew it,
+// the press says so and presses no key, and the board's message named with it
+// waits as it did, rather than the key taking the first alone while the rest
+// read as sent.
+func TestTheOneSendNowOfAStackWhoseFirstItsHarnessTookSinceJoinsNoneAndPressesNoKey(t *testing.T) {
+	// Arrange
+	store, service, terminal, task, _ := heldQueue(t, true, "claude-busy", "stop and rebase")
+	meta, err := state.ReadTaskMeta(store.Home.State, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	messageTo(t, store, meta, "m2", "then run the specs")
+	before := terminal.lines(t)
+
+	// Act
+	pressed := boardRequest(NewHTTP(service, "board.local", nil), "POST", "/api/actions", fmt.Sprintf(`{"id":"now-m1","kind":"message_now","task_id":%q,"target":"m1","with":["m2"]}`, task))
+
+	// Assert
+	if pressed.Code != 409 || !strings.Contains(pressed.Body.String(), "already typed") {
+		t.Errorf("the stack's Send now = %d %s; want it refused for where its first went", pressed.Code, pressed.Body)
+	}
+	if lines := terminal.lines(t); !slices.Equal(lines, before) {
+		t.Errorf("terminal input = %q; want no key pressed after %q", lines, before)
+	}
+	if waiting := actionOf(store, "m2"); waiting.Status != "queued" || waiting.IsSentNow || waiting.Text != "then run the specs" {
+		t.Errorf("m2 = %+v; want it waiting on the board as it did", waiting)
+	}
+}
