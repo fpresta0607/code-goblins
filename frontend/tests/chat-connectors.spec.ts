@@ -160,7 +160,7 @@ for (const width of [375, 768, 1440]) {
       const list = pane(page, "CEO");
       const search = list.getByRole("switch", { name: "Globex Search", exact: true });
       const reports = list.getByRole("switch", { name: "Initech Reports", exact: true });
-      const row = list.locator(".connector-row").filter({ has: reports });
+      const row = list.locator(".connector-row").filter({ has: page.getByRole("switch", { name: "Initech Reports", exact: true }) });
       await expect(reports).toBeVisible();
       const shot = testInfo.outputPath(`chat-connectors-plugins-${width}.png`);
       await page.screenshot({ path: shot });
