@@ -151,16 +151,17 @@ func holdTurn(t *testing.T, slots, cardTask string, environment ...string) {
 	if err := holder.Start(); err != nil {
 		t.Fatal(err)
 	}
+	if line, err := bufio.NewReader(said).ReadString('\n'); err != nil || line != "held\n" {
+		_ = holder.Process.Kill()
+		_ = holder.Wait()
+		t.Fatalf("the run holding a turn said %q, %v; want held", line, err)
+	}
 	t.Cleanup(func() {
 		release.Close()
 		if err := holder.Wait(); err != nil {
 			t.Errorf("the run holding a turn ended with %v", err)
 		}
 	})
-	if line, err := bufio.NewReader(said).ReadString('\n'); err != nil || line != "held\n" {
-		holder.Process.Kill()
-		t.Fatalf("the run holding a turn said %q, %v; want held", line, err)
-	}
 }
 
 func runTurnHolderTestProgram() (int, bool) {
