@@ -70,7 +70,7 @@ export function SettingsPanel({ snapshot, connected, canTour, tab, connectorsSta
         : each === "CEO" ? <CeoSettings snapshot={snapshot} />
         : <>
           <RemoteAccessSetting instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
-          <WorkerMachines />
+          <WorkerMachines instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
           <MachineAdd instance={snapshot.instance} runs={snapshot.runs || []} connected={connected} />
         </>}
       </div>)}

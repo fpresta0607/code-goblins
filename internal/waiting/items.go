@@ -81,7 +81,7 @@ func Items(snapshot []byte) (string, []Item, error) {
 			ID, Title, State, Task string
 			CredentialRequest      string `json:"credential_request"`
 			RemoteFix              string `json:"remote_fix"`
-			MachineAdd             string `json:"machine_add"`
+			ForMachine             string `json:"for_machine"`
 			CreatedAt              string `json:"created_at"`
 			Update                 *struct {
 				From, To string
@@ -160,7 +160,7 @@ func Items(snapshot []byte) (string, []Item, error) {
 		items = append(items, review)
 	}
 	for _, r := range view.Runs {
-		if r.State != "ready" && r.State != "running" || r.CredentialRequest != "" || r.RemoteFix != "" || r.MachineAdd != "" {
+		if r.State != "ready" && r.State != "running" || r.CredentialRequest != "" || r.RemoteFix != "" || r.ForMachine != "" {
 			continue
 		}
 		switch {

@@ -1,4 +1,4 @@
-import type { Disk, Gpu, Memory, PauseCondition, Processors, Snapshot, Task } from "./types";
+import type { Disk, Gpu, GpuAdapter, Memory, PauseCondition, Processors, Snapshot, Task } from "./types";
 import { queuedTasks } from "./workflow.ts";
 import { pausedWithParent, waitStatus } from "./task-words.ts";
 
@@ -164,23 +164,35 @@ export function diskScale(disk: DiskReading): { fill: number; wake: number; floo
   return { fill: percent(disk.free), wake: percent(disk.wake), floor: percent(disk.floor) };
 }
 
-// A free share as a whole percent, rounded down so a share just under a mark
-// never reads as the mark itself.
-export function freeShare(share: number): string {
-  return `${wholePercent(share)}%`;
-}
-
 const wholePercent = (share: number) => Math.floor(Math.min(1, Math.max(0, share)) * 100);
-const busyPercent = (free: number) => 100 - wholePercent(free);
+const tenths = (value: number) => Math.round(value * 10) / 10;
 
 // The cores the CPU meter counts: the performance cores, or all of them on a
 // processor with cores of one kind.
 const countedCores = (processors: Processors) => processors.efficiency_cores > 0 ? "performance cores" : "cores";
 
+// How many of cores sit free at a free share, to one decimal, rounded down so
+// cores just under a mark never read as the mark itself; taking twelve
+// figures first drops only the rounding error of the product, so a share such
+// as 0.57 of 10 reads 5.7, not 5.6.
+const freeCoreCount = (share: number, cores: number) => Math.floor(Number((Math.min(1, Math.max(0, share)) * cores * 10).toPrecision(12))) / 10;
+
+// A count of cores to one decimal, as a person says it: "1 core", "2.5 cores".
+export function coreCount(cores: number): string {
+  const shown = tenths(cores);
+  return `${shown} ${shown === 1 ? "core" : "cores"}`;
+}
+
+// The CPU meter's reading: the counted cores free, out of how many there are,
+// with performance cores short as P-cores so the line fits a phone's width.
+export function freeCores(processors: Processors): string {
+  return `${freeCoreCount(processors.free, processors.performance_cores)} of ${processors.performance_cores} ${processors.efficiency_cores > 0 ? "P-cores" : "cores"}`;
+}
+
 // The CPU meter under the disk meter: under the mark the supervisor starts
 // no goblin by itself, so the Overlord's own apps keep room.
 export function processorState(processors: Processors): { tone: "ready" | "waiting"; text: string } {
-  if (processors.free < processors.next) return { tone: "waiting", text: `Under ${wholePercent(processors.next)}% of the ${countedCores(processors)} free: the supervisor starts no goblin by itself until they free.` };
+  if (processors.free < processors.next) return { tone: "waiting", text: `Under ${tenths(processors.next * processors.performance_cores)} of the ${processors.performance_cores} ${countedCores(processors)} free: the supervisor starts no goblin by itself until they free.` };
   return { tone: "ready", text: "Enough processor for the next start." };
 }
 
@@ -190,28 +202,42 @@ export function processorScale(processors: Processors): { fill: number; next: nu
 }
 
 // What the CPU bar shows and what its mark means, for its tip: the cores by
-// kind and how busy each kind was, and the apps that used the most processor.
+// kind and how many of each kind were busy, and the apps that used the most
+// processor with the cores each used.
 export function processorMarks(processors: Processors): string {
-  const parts = [`${processors.performance_cores} ${countedCores(processors)} ${busyPercent(processors.free)}% busy.`];
-  if (processors.efficiency_cores > 0) parts.push(`${processors.efficiency_cores} efficiency cores ${busyPercent(processors.efficiency_free)}% busy.`);
-  if (processors.busiest.length > 0) parts.push(`Most used by ${processors.busiest.join(" and ")}.`);
-  parts.push(`White mark: ${wholePercent(processors.next)}%, where the next task starts by itself.`);
+  const busy = (share: number, cores: number) => tenths(cores - freeCoreCount(share, cores));
+  const parts = [`${processors.performance_cores} ${countedCores(processors)}, ${busy(processors.free, processors.performance_cores)} busy.`];
+  if (processors.efficiency_cores > 0) parts.push(`${processors.efficiency_cores} efficiency cores, ${busy(processors.efficiency_free, processors.efficiency_cores)} busy.`);
+  if (processors.busiest.length > 0) parts.push(`Most used by ${processors.busiest.map((app) => `${app.name} (${coreCount(app.cores)})`).join(" and ")}.`);
+  parts.push(`White mark: ${coreCount(processors.next * processors.performance_cores)} free, where the next task starts by itself.`);
   return parts.join(" ");
 }
 
-// The GPU meter shows how free the busiest graphics adapter is, the one the
-// Overlord's apps are drawing on.
-export function gpuFree(gpu: Gpu): number {
-  return 1 - Math.max(0, ...gpu.adapters.map((adapter) => adapter.busy));
+// The GPU meter shows the graphics adapter with the most memory of its own,
+// the one the Overlord's apps draw on (an adapter built into the processor
+// borrows the machine's memory instead), or none when no adapter has any.
+export function gpuShown(gpu: Gpu): GpuAdapter | null {
+  const shown = gpu.adapters.reduce<GpuAdapter | null>((most, adapter) => !most || adapter.memory > most.memory ? adapter : most, null);
+  return shown && shown.memory > 0 ? shown : null;
 }
 
-// Each graphics adapter and how busy it was, with the app using most of it,
+// An adapter's own memory free, rounded down as free memory is, out of all of it.
+export function gpuFreeMemory(adapter: GpuAdapter): string {
+  return `${freeGigabytes(adapter.memory - adapter.memory_used)} of ${gigabytes(adapter.memory).toFixed(1)} GB`;
+}
+
+// How far the GPU bar fills: the share of the adapter's own memory free.
+export function gpuFill(adapter: GpuAdapter): number {
+  return Math.min(100, Math.max(0, (adapter.memory - adapter.memory_used) / adapter.memory * 100));
+}
+
+// Each graphics adapter's own memory free, with the app holding most of it,
 // for the GPU bar's tip.
 export function gpuMarks(gpu: Gpu): string {
   return gpu.adapters.map((adapter) => {
-    const busy = busyPercent(1 - adapter.busy);
-    if (busy === 0) return `${adapter.name} idle.`;
-    return `${adapter.name} ${busy}% busy${adapter.busiest ? `, most by ${adapter.busiest}` : ""}.`;
+    if (adapter.memory <= 0) return `${adapter.name} has no memory of its own.`;
+    const held = gigabytes(adapter.busiest_memory);
+    return `${adapter.name}: ${gpuFreeMemory(adapter)} free${adapter.busiest ? `, most held by ${adapter.busiest} (${held > 0 ? `${held.toFixed(1)} GB` : "under 0.1 GB"})` : ""}.`;
   }).join(" ");
 }
 

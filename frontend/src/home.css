@@ -13,13 +13,12 @@
 @keyframes home-fade { to { --home-fade: 56px; } }
 .context-pane.home .conversation { mask-image: linear-gradient(to bottom, transparent, #000 var(--home-fade)); animation: home-fade linear both; animation-timeline: scroll(self); animation-range: 0 56px; }
 
-.home-crew { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 0 16px; }
+.home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 0 16px; }
 .home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .home-side:first-child { justify-content: flex-end; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
 .home-goblin > span:not(.home-goblin-picture) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-goblin .goblin-avatar { width: 40px; height: 40px; }
 .home-goblin.waiting { color: var(--amber); }
 .home-goblin[aria-pressed="true"] { background: var(--glass-bg-hover); box-shadow: inset 0 0 0 1px var(--mint); }
 /* Each one's status is a small glass light in its picture's top right
@@ -36,23 +35,6 @@
   :is(.home-goblin-picture, .home-ceo):is(.phase-working, .phase-busy, .phase-active, .phase-started) .status-dot { animation: home-light 2.8s ease-in-out infinite; }
 }
 @keyframes home-light { 50% { opacity: .55; } }
-
-/* Demon time (#3335): while AFK mode is on, the CEO and each goblin glow red
-   off their own edges, their pictures being cut out, with no wash behind
-   them, and embers rise over the crew. */
-.demon-time .goblin-avatar, .demon-time .ceo-state { filter: drop-shadow(0 0 1.5px #ff5a44) drop-shadow(0 0 8px #ff3b2a99); }
-.home-embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.home-embers > span { position: absolute; bottom: 8px; width: 3px; height: 3px; border-radius: 50%; background: #ffb08a; box-shadow: 0 0 6px 2px #ff5a3cb3; opacity: .6; animation-duration: 3.6s; }
-.home-embers > span:nth-child(1) { left: 16%; }
-.home-embers > span:nth-child(2) { left: 29%; animation-duration: 4.2s; animation-delay: -1.4s; }
-.home-embers > span:nth-child(3) { left: 41%; animation-delay: -2.6s; }
-.home-embers > span:nth-child(4) { left: 58%; animation-duration: 4.6s; animation-delay: -.7s; }
-.home-embers > span:nth-child(5) { left: 71%; animation-duration: 3.9s; animation-delay: -2s; }
-.home-embers > span:nth-child(6) { left: 84%; animation-delay: -3.1s; }
-@media (prefers-reduced-motion: no-preference) {
-  .home-embers > span { opacity: 0; animation-name: home-ember; animation-timing-function: linear; animation-iteration-count: infinite; }
-}
-@keyframes home-ember { 20% { opacity: 1; } to { transform: translateY(-120px); opacity: 0; } }
 
 /* An empty Home chat says what it is for in the middle of the conversation,
    with the quick starts under the box, or under that line on a phone, each
