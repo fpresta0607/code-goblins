@@ -30,8 +30,10 @@ type processCommit struct {
 }
 
 // shellHosts start apps without being part of them: the Windows shell and
-// service hosts, which every app a person opens or a service runs hangs from.
-var shellHosts = []string{"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "svchost.exe", "explorer.exe", "sihost.exe", "userinit.exe"}
+// service hosts, which every app a person opens or a service runs hangs from,
+// and on Linux the init system, each user's own, and the sign-in and SSH
+// servers.
+var shellHosts = []string{"system", "registry", "smss.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "svchost.exe", "explorer.exe", "sihost.exe", "userinit.exe", "systemd", "init", "login", "sshd", "sshd-session"}
 
 // appNames returns what names the app each of processes belongs to: the
 // ancestor it descends from just under a shell host or where its parent is
