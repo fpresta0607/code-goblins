@@ -25,7 +25,7 @@ const STATES: GoblinState[] = [
   { id: "nw-cid", name: "Cid - Check Chaser", fields: { phase: "waiting", waiting_on: "ci" }, text: "Waiting on CI", isPaused: false },
   { id: "nw-dot", name: "Dot - Deploy Driver", fields: { phase: "waiting", waiting_on: "deploy" }, text: "Waiting on its deploy", isPaused: false },
   { id: "nw-nell", name: "Nell - Schema Sculptor", fields: { phase: "waiting", waiting_on: "nw-wren" }, text: "Waiting on Wren", isPaused: false },
-  { id: "nw-tess", name: "Tess - Train Rider", fields: landing(512, HEAD), text: "Landing on a train", isPaused: false },
+  { id: "nw-tess", name: "Tess - Train Rider", fields: landing(512, HEAD), text: "On the merge train, CI testing", isPaused: false },
   { id: "nw-mae", name: "Mae - Bug Hunter", fields: landing(513, "b".repeat(40)), text: "Landing, waits to merge", isPaused: false },
   { id: "nw-otis", name: "Otis - Ledger Clerk", fields: pause("memory"), text: "Paused until memory frees", isPaused: true },
   { id: "nw-sid", name: "Sid - Memory Keeper", fields: pause("dependency", "pr:" + REPO + "/pull/514"), text: "Paused until PR #514 merges", isPaused: true },

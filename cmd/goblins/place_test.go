@@ -102,7 +102,7 @@ func startOnDesk(t *testing.T) twoHomes {
 		return deskSaid.String(), nil
 	}, caller)
 	// The desk's free memory is this PC's in a test, which may be short, and
-	// is read only on Windows: here the desk has room.
+	// is not read on every system: here the desk has room.
 	worker.Admit = func() (string, error) { return "", nil }
 	homes := twoHomes{board: board, desk: desk, deskCheckout: deskCheckout, boardExit: boardExit, boardSaid: boardSaid, boardStart: boardStart, worker: worker, link: &fleetlink.Board{Dir: linkDir(board)}}
 	// The desk beats, at most a hundred times, until the board hears its
@@ -154,9 +154,9 @@ func TestAGoblinStartedFromThisBoardStartsOnTheOtherMachine(t *testing.T) {
 // start check finds no room there: the desk's worker, served as goblins
 // serve serves it, beats, finds its memory under the floor its settings
 // keep, takes nothing, and the board lists the desk full with the task
-// still waiting. Off Windows free memory is not read, which says nothing
-// of room: the desk takes the task, and its start says why it did not
-// start.
+// still waiting. Where free memory is not read, as on macOS, which says
+// nothing of room, the desk takes the task, and its start says why it did
+// not start.
 func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T) {
 	// Arrange
 	asTheCEO(t)
@@ -180,7 +180,7 @@ func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T)
 	deskHTTP := supervisor.NewHTTP(&supervisor.Service{}, "127.0.0.1:4310", nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	isWindows := goruntime.GOOS == "windows"
+	isMemoryRead := goruntime.GOOS == "windows" || goruntime.GOOS == "linux"
 
 	// Act
 	serveLink(ctx, deskHTTP.Service, worker, remoteaccess.NewGate(ctx, deskRemote, deskHTTP), func(string) {})
@@ -194,7 +194,7 @@ func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T)
 		if machines, err = link.Machines(); err != nil {
 			t.Fatal(err)
 		}
-		if isWindows && len(machines) == 1 && machines[0].IsFull || !isWindows && placed.State == fleetlink.Failed {
+		if isMemoryRead && len(machines) == 1 && machines[0].IsFull || !isMemoryRead && placed.State == fleetlink.Failed {
 			break
 		}
 	}
@@ -203,7 +203,7 @@ func TestAServedMachineTakesNoTaskWhileItsOwnStartCheckFindsNoRoom(t *testing.T)
 	// Assert
 	mu.Lock()
 	defer mu.Unlock()
-	if isWindows {
+	if isMemoryRead {
 		if len(machines) != 1 || !machines[0].IsFull || placed.State != fleetlink.Waiting || len(spawns) != 0 {
 			t.Errorf("the board lists %+v and the task is %s, the desk ran %q; want the desk full, the task waiting and nothing run", machines, placed.State, spawns)
 		}
