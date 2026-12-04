@@ -10,18 +10,25 @@ const memory = { total: 32 * GB, commit_limit: 48 * GB, floor: 4 * GB, next: 5 *
 const disk = { drive: "C:", total: 953 * GB, floor: 15 * GB, wake: 10 * GB, free: 331.3 * GB, drives: [{ drive: "C:", total: 953 * GB, free: 331.3 * GB, dev_drive: false, error: "" }] };
 // The Overlord's processor on 2026-10-09: six performance cores, four
 // efficiency cores kept full by two programs outside the fleet.
-const cores = { performance_cores: 6, efficiency_cores: 4, efficiency_free: 0, next: 0.25, busiest: ["WmiPrvSE", "MsMpEng"] };
+const cores = { performance_cores: 6, efficiency_cores: 4, efficiency_free: 0, next: 0.25, busiest: [{ name: "WmiPrvSE", cores: 1.3 }, { name: "MsMpEng", cores: 0.85 }] };
 // The performance cores with room for the next start, and under the mark at
 // which the supervisor starts nothing by itself.
 const states = {
   roomy: { ...cores, free: 0.55 },
-  busy: { ...cores, free: 0.08, busiest: ["goblins", "WmiPrvSE"] },
+  busy: { ...cores, free: 0.08, busiest: [{ name: "goblins", cores: 3 }, { name: "WmiPrvSE", cores: 1.3 }] },
 };
-const gpu = { adapters: [{ name: "Intel(R) Graphics", busy: 0.705, busiest: "siqshift-desktop" }, { name: "NVIDIA GeForce RTX 5060 Laptop GPU", busy: 0 }] };
+// His graphics adapters on 2026-12-03: the Intel one borrows the machine's
+// memory beside its own 128 MB, and the NVIDIA one has 7.7 GB of its own.
+const gpu = {
+  adapters: [
+    { name: "Intel(R) Graphics", memory: 128 * 2 ** 20, memory_used: 0 },
+    { name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8_282_701_824, memory_used: 2 * GB, busiest: "siqshift-desktop", busiest_memory: 1.5 * GB },
+  ],
+};
 const tips = {
-  roomy: "6 performance cores 45% busy. 4 efficiency cores 100% busy. Most used by WmiPrvSE and MsMpEng. White mark: 25%, where the next task starts by itself.",
-  busy: "6 performance cores 92% busy. 4 efficiency cores 100% busy. Most used by goblins and WmiPrvSE. White mark: 25%, where the next task starts by itself.",
-  gpu: "Intel(R) Graphics 71% busy, most by siqshift-desktop. NVIDIA GeForce RTX 5060 Laptop GPU idle.",
+  roomy: "6 performance cores, 2.7 busy. 4 efficiency cores, 4 busy. Most used by WmiPrvSE (1.3 cores) and MsMpEng (0.9 cores). White mark: 1.5 cores free, where the next task starts by itself.",
+  busy: "6 performance cores, 5.6 busy. 4 efficiency cores, 4 busy. Most used by goblins (3 cores) and WmiPrvSE (1.3 cores). White mark: 1.5 cores free, where the next task starts by itself.",
+  gpu: "Intel(R) Graphics: 0.1 of 0.1 GB free. NVIDIA GeForce RTX 5060 Laptop GPU: 5.7 of 7.7 GB free, most held by siqshift-desktop (1.5 GB).",
 };
 
 async function board(page: Page, machine: object) {
@@ -37,7 +44,7 @@ async function board(page: Page, machine: object) {
   await expect(page.locator(".board-column").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const column = page.getByRole("region", { name: "Tasks", exact: true });
-  await expect(column.getByRole("group", { name: "Memory" })).toBeVisible();
+  await expect(column.getByRole("group", { name: "Disk" })).toBeVisible();
   return column;
 }
 
@@ -94,11 +101,11 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
         // Assert
         expect(measured).toEqual(clean);
         const cpu = column.getByRole("group", { name: "CPU" }), graphics = column.getByRole("group", { name: "GPU" });
-        await expect(cpu.locator(".memory-line")).toHaveText(`CPU free${state === "roomy" ? "55%" : "8%"}`);
+        await expect(cpu.locator(".memory-line")).toHaveText(`CPU free${state === "roomy" ? "3.3" : "0.4"} of 6 P-cores`);
         await expect(cpu.locator(".memory-fill")).toHaveClass(new RegExp(state === "roomy" ? "ready" : "waiting"));
         await expect(cpu.locator(".memory-mark")).toHaveCount(1);
         await expect(cpu.locator(".memory-bar")).toHaveAttribute("data-tip", tips[state as keyof typeof states]);
-        await expect(graphics.locator(".memory-line")).toHaveText("GPU free29%");
+        await expect(graphics.locator(".memory-line")).toHaveText("GPU memory free5.7 of 7.7 GB");
         await expect(graphics.locator(".memory-fill")).toHaveClass(/ready/);
         await expect(graphics.locator(".memory-mark")).toHaveCount(0);
         await expect(graphics.locator(".memory-bar")).toHaveAttribute("data-tip", tips.gpu);
@@ -116,13 +123,62 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
     await expect(column.getByRole("group", { name: "GPU" })).toHaveCount(0);
   });
 
-  test("a machine with no graphics adapter shows the CPU meter and no GPU meter", async ({ page }) => {
-    // Act: such a machine's snapshot carries no gpu at all.
-    const column = await board(page, { processors: states.roomy });
+  // A snapshot carries no gpu on a machine with no graphics adapter, and an
+  // adapter with no memory of its own, such as a virtual machine's, has no
+  // gigabytes to show.
+  for (const [machine, graphics] of [["no graphics adapter", undefined], ["an adapter with no memory of its own", { adapters: [{ name: "Virtual display adapter", memory: 0, memory_used: 0 }] }]] as const) {
+    test(`a machine with ${machine} shows the CPU meter and no GPU meter`, async ({ page }) => {
+      // Act
+      const column = await board(page, { processors: states.roomy, gpu: graphics });
+
+      // Assert
+      await expect(column.getByRole("group", { name: "CPU" })).toBeVisible();
+      await expect(column.getByRole("group", { name: "GPU" })).toHaveCount(0);
+    });
+  }
+});
+
+// The supervisor's watch of the machine on 2026-12-02: file access on C:
+// past its 1-second line, free memory within its 6 GB line.
+const stalled = { key: "file-access:C:", name: "File access on C:", unit: "ms", value: 130_400, line: 1000, is_over: true, since: "2026-12-02T21:37:00Z", worst: 130_400,
+  holds: "every git and file step of the goblins and the gate on C:" };
+const roomyMemory = { key: "memory", name: "Free memory and commit", unit: "GB", value: 9.1, line: 6, is_floor: true };
+
+test.describe("the watch of the machine, in British time at UTC", () => {
+  test.use({ viewport: { width: 1707, height: 1067 }, locale: "en-GB", timezoneId: "UTC" });
+
+  test("a measure past its line is a red row of its own in the memory box, and one within its line shows none", async ({ page }) => {
+    // Act
+    const column = await board(page, { processors: states.roomy, gpu, resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, stalled] } });
 
     // Assert
-    await expect(column.getByRole("group", { name: "CPU" })).toBeVisible();
-    await expect(column.getByRole("group", { name: "GPU" })).toHaveCount(0);
+    const crossed = column.getByRole("group", { name: "Memory", exact: true }).getByRole("group", { name: "File access on C:" });
+    await expect(crossed.locator(".memory-line")).toHaveText("File access on C:2m10s");
+    await expect(crossed.locator(".memory-fill")).toHaveClass(/under/);
+    await expect(crossed.locator(".memory-mark")).toHaveCount(1);
+    await expect(crossed.locator(".memory-bar")).toHaveAttribute("data-tip",
+      "Past its 1.0 s line since 21:37, at worst 2m10s. It holds up every git and file step of the goblins and the gate on C:. White mark: the 1.0 s line.");
+    await expect(crossed.locator(".memory-bar + :not(.sr-only)")).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "Free memory and commit" })).toHaveCount(0);
+  });
+
+  test("no row shows while every measure is within its line", async ({ page }) => {
+    // Act
+    const column = await board(page, { resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, { ...stalled, value: 0.1, is_over: false, since: "", worst: 0, holds: "" }] } });
+
+    // Assert
+    await expect(column.getByRole("group", { name: "Disk" })).toBeVisible();
+    await expect(column.getByRole("group", { name: "File access on C:" })).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "Free memory and commit" })).toHaveCount(0);
+  });
+
+  test("a measure past its line still shows beside the disk meter while the board has no memory reading", async ({ page }) => {
+    // Act
+    const column = await board(page, { memory: null, resources: { at: "2026-12-02T21:40:00Z", measures: [roomyMemory, stalled] } });
+
+    // Assert
+    await expect(column.getByRole("group", { name: "Memory", exact: true })).toHaveCount(0);
+    await expect(column.getByRole("group", { name: "File access on C:" }).locator(".memory-line")).toHaveText("File access on C:2m10s");
   });
 });
 
