@@ -7,12 +7,13 @@ const machine = { total: 32 * GB, commit_limit: 48 * GB, floor: 4 * GB, next: 5 
 
 // One reading of every meter in the box: free memory and free commit, what
 // the kernel's pools hold, free disk, the share of the performance cores
-// free and the GPU's own memory in use.
-interface Reading { available: number; commit: number; pools: number; disk: number; cpu: number; gpuUsed: number }
-const READING: Reading = { available: 9.4 * GB, commit: 20 * GB, pools: GB, disk: 331.3 * GB, cpu: 0.55, gpuUsed: 2 * GB };
+// free, the GPU's own memory in use and how long a file access on C: took,
+// past its 1 s line.
+interface Reading { available: number; commit: number; pools: number; disk: number; cpu: number; gpuUsed: number; fileAccess: number }
+const READING: Reading = { available: 9.4 * GB, commit: 20 * GB, pools: GB, disk: 331.3 * GB, cpu: 0.55, gpuUsed: 2 * GB, fileAccess: 1200 };
 // The next reading, every meter in it moved far enough to pass through
 // readings between.
-const MOVED: Reading = { available: 5.2 * GB, commit: 18 * GB, pools: 3 * GB, disk: 200 * GB, cpu: 0.1, gpuUsed: 6 * GB };
+const MOVED: Reading = { available: 5.2 * GB, commit: 18 * GB, pools: 3 * GB, disk: 200 * GB, cpu: 0.1, gpuUsed: 6 * GB, fileAccess: 1800 };
 
 const snapshot = (revision: number, reading: Reading) => ({
   instance: "steady-meters-fixture", revision, healthy: true, ceo_runs: true, attention: [], tasks,
@@ -20,6 +21,8 @@ const snapshot = (revision: number, reading: Reading) => ({
   disk: { drive: "C:", total: 953 * GB, floor: 15 * GB, wake: 10 * GB, free: reading.disk, drives: [{ drive: "C:", total: 953 * GB, free: reading.disk }] },
   processors: { performance_cores: 6, efficiency_cores: 4, efficiency_free: 0, next: 0.25, busiest: [], free: reading.cpu },
   gpu: { adapters: [{ name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8 * GB, memory_used: reading.gpuUsed }] },
+  resources: { at: "2026-12-03T22:00:00Z", measures: [{ key: "file-access:C:", name: "File access on C:", unit: "ms", value: reading.fileAccess, line: 1000, is_floor: false, is_over: true,
+    since: "2026-12-03T21:55:00Z", worst: 1800, holds: "every git and file step of the goblins and the gate on C:", unread: "" }] },
 });
 
 // board opens the board on the first reading and returns how to publish the
@@ -49,9 +52,9 @@ async function board(page: Page): Promise<(revision: number, reading: Reading) =
 
 const meters = (page: Page) => page.getByRole("region", { name: "Tasks", exact: true }).getByRole("group", { name: "Memory" });
 
-// The meters in the box, in the order memory, pools, disk, CPU, GPU, as
-// selectors inside the memory meter's box.
-const ROWS = [":scope", '[aria-label="Held by Windows"]', ".disk-drive", '[aria-label="CPU"]', '[aria-label="GPU"]'];
+// The meters in the box, in the order memory, pools, disk, CPU, GPU and the
+// watch's measure past its line, as selectors inside the memory meter's box.
+const ROWS = [":scope", '[aria-label="Held by Windows"]', ".disk-drive", '[aria-label="CPU"]', '[aria-label="GPU"]', '[aria-label="File access on C:"]'];
 
 // The Overlord, 2026-12-03: "Memory diagnostic not smooth? Are they read in
 // ram natively to show stream clean stats? Also memory "commit free" print
@@ -154,7 +157,7 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
     // of a percent off, none enough to change its number or a whole percent
     // of its bar.
     await publish(2, READING);
-    await publish(3, { available: READING.available + 20 * MB, commit: READING.commit + 20 * MB, pools: READING.pools + 10 * MB, disk: READING.disk + 20 * MB, cpu: 0.552, gpuUsed: READING.gpuUsed - 10 * MB });
+    await publish(3, { available: READING.available + 20 * MB, commit: READING.commit + 20 * MB, pools: READING.pools + 10 * MB, disk: READING.disk + 20 * MB, cpu: 0.552, gpuUsed: READING.gpuUsed - 10 * MB, fileAccess: READING.fileAccess + 1 });
     await page.waitForTimeout(1000);
 
     // Assert
