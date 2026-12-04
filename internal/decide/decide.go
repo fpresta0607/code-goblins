@@ -47,11 +47,27 @@ var errReplyTooLong = errors.New("reply too long")
 // Settings is the decide block of the home's routing.json. With no model it
 // is off.
 type Settings struct {
-	Model   string  `json:"model"`
-	API     string  `json:"api,omitempty"`
-	KeyEnv  string  `json:"key_env,omitempty"`
-	Floor   float64 `json:"floor,omitempty"`
-	BaseURL string  `json:"base_url,omitempty"`
+	Model  string `json:"model"`
+	API    string `json:"api,omitempty"`
+	KeyEnv string `json:"key_env,omitempty"`
+	// KeyProject is the project whose scope in the home's credential store
+	// holds the key, read when the environment does not hold KeyEnv.
+	KeyProject string  `json:"key_project,omitempty"`
+	Floor      float64 `json:"floor,omitempty"`
+	BaseURL    string  `json:"base_url,omitempty"`
+	// Uses switches each use of the model on by itself; each is off until
+	// its switch is on.
+	Uses Uses `json:"uses,omitzero"`
+	// Projects names the projects whose text may be sent to the model; with
+	// none named, every project's may.
+	Projects []string `json:"projects,omitempty"`
+}
+
+// Uses holds one switch for each use the fleet asks the model on its own.
+type Uses struct {
+	// Kind asks a brief's class before a spawn, a route and a resume's
+	// reroute choose its lane.
+	Kind bool `json:"kind,omitempty"`
 }
 
 // IsOn says whether the settings name a model to ask.
@@ -167,8 +183,8 @@ type Answer struct {
 // Client asks questions with one model's settings.
 type Client struct {
 	Settings Settings
-	// Getenv reads the key from the variable Settings.KeyEnv names.
-	Getenv func(string) string
+	// Key reads the key from the variable Settings.KeyEnv names.
+	Key func(string) (string, error)
 	// HTTP makes the call; nil uses http.DefaultClient under Timeout.
 	HTTP *http.Client
 }
@@ -190,7 +206,10 @@ func (c Client) ask(ctx context.Context, question Question, state string) Answer
 	if err := c.Settings.Check(); err != nil || !c.Settings.IsOn() {
 		return Answer{Outcome: Failed, Reason: "settings"}
 	}
-	key := c.Getenv(c.Settings.KeyEnv)
+	key, err := c.Key(c.Settings.KeyEnv)
+	if err != nil {
+		return Answer{Outcome: Failed, Reason: "key-store"}
+	}
 	if key == "" {
 		return Answer{Outcome: Failed, Reason: "no-key"}
 	}

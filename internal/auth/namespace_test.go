@@ -824,3 +824,57 @@ func TestAToolsOwnWarningIsNotTakenAsEvidence(t *testing.T) {
 		t.Errorf("detail = %q, want the real error rather than the tool's standing warning", status.Detail)
 	}
 }
+
+func TestKeyReaderReadsTheEnvironmentFirstThenOnlyItsProjectsScope(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		env     string
+		project string
+		stored  map[Key]string
+		want    string
+	}{
+		{name: "the environment wins", env: "from-env", project: "home", stored: map[Key]string{Scoped("home", "DECIDE_KEY"): "from-store"}, want: "from-env"},
+		{name: "the project's scope", project: "home", stored: map[Key]string{Scoped("home", "DECIDE_KEY"): "from-store"}, want: "from-store"},
+		{name: "never another project's scope", project: "home", stored: map[Key]string{Scoped("client", "DECIDE_KEY"): "theirs"}},
+		{name: "never the shared scope", project: "home", stored: map[Key]string{Shared("DECIDE_KEY"): "shared"}},
+		{name: "no project reads the environment only", stored: map[Key]string{Shared("DECIDE_KEY"): "shared"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			vault := t.TempDir()
+			t.Setenv(StoreDirEnv, vault)
+			t.Setenv("DECIDE_KEY", test.env)
+			store, err := OpenFileStore(vault)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, value := range test.stored {
+				if err := store.Set(key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			got, err := KeyReader(test.project)("DECIDE_KEY")
+
+			// Assert
+			if err != nil || got != test.want {
+				t.Errorf("KeyReader = %q, %v; want %q", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestKeyReaderRefusesAProjectNoScopeCouldHold(t *testing.T) {
+	// Arrange
+	t.Setenv(StoreDirEnv, t.TempDir())
+	t.Setenv("DECIDE_KEY", "")
+
+	// Act
+	got, err := KeyReader("..")("DECIDE_KEY")
+
+	// Assert
+	if err == nil || got != "" {
+		t.Errorf("KeyReader = %q, %v; want an error and no value", got, err)
+	}
+}
