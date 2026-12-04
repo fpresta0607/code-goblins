@@ -68,6 +68,9 @@ type Uses struct {
 	// Kind asks a brief's class before a spawn, a route and a resume's
 	// reroute choose its lane.
 	Kind bool `json:"kind,omitempty"`
+	// Overlap asks, while goblins run, whether two live goblins of one
+	// repository overlap, once their branches share a file or an issue.
+	Overlap bool `json:"overlap,omitempty"`
 }
 
 // IsOn says whether the settings name a model to ask.

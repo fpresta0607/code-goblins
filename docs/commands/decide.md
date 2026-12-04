@@ -21,6 +21,12 @@ The key is read from that environment variable, or, when the environment does no
 No key ships with the product and none is read from anywhere else, not the shared scope nor another project's.
 A store that cannot be read fails the question as `key-store`.
 Each use the fleet asks on its own has its own switch under `uses`, off until it is `true`: `kind` asks a brief's kind before a routed spawn, `goblins route` and a resume's reroute choose its lane.
+`overlap` is the model's part of the goblin pair watcher.
+Every CI poll, two minutes apart, the supervisor reads each live goblin's head from local git, rebuilds its footprint (the files its branch changes and the issues it names) only when its head moves, and measures each two live goblins of one repository whose footprints meet from their own merge base: the files both changed since it, and where `git merge-tree` finds conflicts.
+Git alone tells the CEO of a conflict, with decide on or off: one `goblin_overlap:` wake, one status line on each task and one short note of facts to each goblin, which never says stop, wait or merge.
+With `overlap` on, a pair that merges clean but changed the same files is also asked, once for its two heads: the model is sent the repository, each task's title, the issues it names with their titles and the file paths, never a diff or a brief body, and an answer other than `none` at its floor tells the CEO and both goblins the same way.
+With decide off, `overlap` off or the project left out, or when the model answers `none`, abstains or fails, a pair that merges clean is not told.
+It only tells; it never starts, pauses or stops a goblin.
 A `projects` list names the projects whose text may be sent, such as `"projects": ["code-goblins"]`: a brief of any other project is routed by the keyword rules without asking, and with no list every project's may be sent.
 The commands below ask when run by hand whatever the switches say.
 A `decide` block no question could be asked with, such as one that names a model but no `key_env`, fails every question as `settings`, and `goblins decide` says what is wrong without asking, while the rest of the routing table still loads.

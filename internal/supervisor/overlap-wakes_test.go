@@ -72,6 +72,8 @@ func (f *overlapForge) Run(ctx context.Context, request execx.Request) (execx.Re
 			f.onOrigin()
 		}
 		return execx.Result{Stdout: []byte("https://github.com/o/r.git\n")}, nil
+	case strings.HasPrefix(command, "git rev-parse --verify -q HEAD"):
+		return execx.Result{Stdout: []byte(f.head + "\n")}, nil
 	case strings.HasPrefix(command, "git rev-parse HEAD"):
 		if deadline, ok := ctx.Deadline(); ok {
 			f.headDeadlines = append(f.headDeadlines, deadline)
@@ -406,8 +408,8 @@ func TestOverlapReadGivesEachGoblinsAreaADeadlineOfItsOwn(t *testing.T) {
 	if len(forge.activityDeadlines) == 0 || len(forge.headDeadlines) == 0 {
 		t.Fatalf("activity deadlines %v, head deadlines %v; want both read", forge.activityDeadlines, forge.headDeadlines)
 	}
-	if shared := forge.activityDeadlines[0]; !forge.headDeadlines[0].After(shared) {
-		t.Fatalf("the goblin's area was read under the GitHub read's deadline %v (its own: %v)", shared, forge.headDeadlines[0])
+	if shared := forge.activityDeadlines[0]; !forge.headDeadlines[len(forge.headDeadlines)-1].After(shared) {
+		t.Fatalf("the goblin's area was read under the GitHub read's deadline %v (its own: %v)", shared, forge.headDeadlines[len(forge.headDeadlines)-1])
 	}
 }
 

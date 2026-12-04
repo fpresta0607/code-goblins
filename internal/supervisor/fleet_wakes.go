@@ -199,6 +199,12 @@ type fleetWakes struct {
 	OverlapPolled  map[string]time.Time     `json:"overlap_polled,omitempty"`
 	OverlapUnread  map[string]string        `json:"overlap_unread,omitempty"`
 	OverlapNotices map[string]overlapNotice `json:"overlap_notices,omitempty"`
+	// Footprints holds, by task, what each live goblin's branch changes,
+	// rebuilt when its head moves.
+	Footprints map[string]Footprint `json:"footprints,omitempty"`
+	// GoblinPairs holds, by the two task ids of two live goblins, sorted,
+	// the last measure of their branches.
+	GoblinPairs map[string]Pair `json:"goblin_pairs,omitempty"`
 	// Failing counts, by read, the passes in a row on which a read failed,
 	// until a pass reads it again: the overlap read of a repository, an
 	// awaited run, the account gh works as for a merge train, a repository's
@@ -865,7 +871,7 @@ func (s *Service) pollCI(ctx context.Context, w *fleetWakes, now time.Time, curr
 	goblins := ciGoblins(ctx, runner, s.Store.Home.State)
 	settings, settingsErr := fleetconfig.Read(s.Store.Home.Root)
 	owners := &fleetOwners{named: settings.GitHubOwners}
-	errs := errors.Join(settingsErr, s.pollAwaitedRuns(ctx, w, now))
+	errs := errors.Join(settingsErr, s.pollAwaitedRuns(ctx, w, now), s.watchGoblinPairs(ctx, runner, w, goblins, currentTime))
 	repos := w.watch(goblins, now)
 	for _, repo := range repos {
 		if currentTime().Before(w.BackOff[repo]) {
