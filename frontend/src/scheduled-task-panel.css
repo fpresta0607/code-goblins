@@ -1,0 +1,27 @@
+/* A scheduled goblin's panel is one calm card in the Scheduled list's glass:
+   its picture beside when it runs, the largest words on it, then what it is
+   and why it waits (#3427). One choice under the time changes it, and one
+   button applies the choice. Nothing on it moves. */
+.scheduled-task { display: grid; gap: 18px; padding: 20px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg); }
+.scheduled-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 16px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--field-bg); }
+.scheduled-hero .goblin-avatar { width: 72px; height: 72px; border-radius: 12px; }
+.scheduled-runs { display: grid; gap: 2px; min-width: 0; }
+.scheduled-label, .scheduled-facts dt { margin: 0; color: var(--muted); font-size: .8125rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.scheduled-when { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.2; overflow-wrap: break-word; }
+.scheduled-until { margin: 0; color: var(--mint); font-weight: 700; }
+.scheduled-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.scheduled-facts > div { display: contents; }
+.scheduled-facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
+.scheduled-change { grid-column: 1 / -1; display: grid; gap: 10px; }
+.scheduled-change select, .scheduled-change input { width: 100%; min-width: 0; min-height: 44px; }
+.scheduled-change label { font-weight: 700; }
+.scheduled-change .labelled-button { justify-self: start; }
+.scheduled-reading { margin: 0; font-weight: 700; }
+.scheduled-reading.problem { color: var(--amber); font-weight: 400; }
+.scheduled-chat { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
+.scheduled-chat .icon { width: 18px; height: 18px; }
+@media (max-width: 40rem) {
+  .scheduled-task { padding: 16px; }
+  .scheduled-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .scheduled-facts > div + div dt { margin-top: 8px; }
+}

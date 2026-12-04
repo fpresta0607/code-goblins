@@ -203,6 +203,7 @@ While the CEO works, the row that says so is a pill at the left holding the harn
 The CEO's panel on the Board keeps the plain replies and the working row with no pill.
 Over it, under the CEO in the header, the goblins at work, the ones the CEO's bar counts, sit in a row centred on the screen as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
 As on the Board's bar, a CEO that is not running keeps the AFK switch only while AFK mode is not off.
+Under 50rem, where the board's panes stack, Home's pane takes the screen's height below the top bar, so its box sits at the screen's foot with the conversation above it rather than empty room under it (#3409).
 Each one's state shows as a small glass light in its picture's top right corner, in its card's colour, with no words beside it (#3335, the Overlord, 2026-12-03: "Don't say working just have a blue dot"): a light whose goblin works breathes slowly, every other stands steady, so a board at rest moves nothing, and a screen set to reduce motion keeps them all still.
 The words go to the CEO's name and each goblin's description: Working and how long it has worked, by its card's own clock, counting by the minute, amber for one whose wait is in his Command Center, with no time, since that clock counts from the goblin's start, or whatever else its card reads, such as Waiting on the CEO (#3203).
 Each goblin there is its kind's short loop (#3354): its working loop while it works, as its light breathes, and its still while it waits, is paused or sits idle.
@@ -243,6 +244,12 @@ Tasks holds three groups one under another, each under a thin divider with its c
 - **Waiting** is each paused goblin, with what resumes it.
 - **Scheduled** is one list of the tasks held until a time, a goblin paused until a date and not resuming or a queued task whose every wait is a time, and the [scheduled asks](commands/schedule.md): a row each with its name, when it next runs in the owner's time zone, such as Starts Fri 11:00 PM or Next Thu 8:00 AM, or Paused, and whether it is a task or an ask with its project or last result, soonest first and the paused asks last (`scheduleRows` in `frontend/src/task-placement.ts`).
   A task's row opens its panel, and an ask's row opens the window that lists every scheduled ask in full.
+  A goblin paused until a time opens to its schedule, never its chat or terminal, at every width (#3427): its picture, when it runs in the browser's time zone with the zone named and how long until then, its title, project and goal, and why it waits in its own last words (`frontend/src/scheduled-task-panel.tsx`).
+  One choice under the time, Change when it runs, acts on the goblin itself, and one button applies what he picked (the Overlord on his review, 2026-12-04: "too many buttons simplify to one or two boxes time is a selection and run now is selection").
+  A quick time, or Another time typed in his words, such as "tomorrow 9am", "Friday at 8" or "Dec 6 2pm", says what it understood or that it could not read it, and Save pauses the goblin again until then through `goblins pause --until`, the command the CEO runs when he asks in the CEO chat (`frontend/src/schedule-words.ts`).
+  Run now resumes it, Wait with no time pauses it until his Resume, and Stop it asks before it stops it.
+  The new time shows on its row and its panel at once, and the goblin reads paused throughout, since a pause of a paused goblin only changes what resumes it.
+  Open its last conversation shows its chat, still, with its Task view's switch back.
 Waiting shows only while a goblin is paused, pausing or resuming and not held until a time, or one held until a time is resuming or waits its turn to resume, and Scheduled only while something is scheduled.
 Waiting runs top first as its goblins resume (`resumeOrder` in `frontend/src/start.ts`): a goblin resuming now or whose Resume the Overlord clicked, then each whose pause cleared or clears with memory, in the In progress order the supervisor resumes them in, so the Next up card is first, then each paused until an allowance reset, earliest first, then each waiting on another task, a pull request, CI, a deploy or a person, in the In progress order (the Overlord, 2026-10-17: "whatever goblins are going to resume first are at the top").
 A goblin whose time passes moves up among those resuming at the next tick of the board's clock.
@@ -298,7 +305,13 @@ When nothing waits to start, `text` is empty.
 The board reads none of it: whatever the scheduler did, no text sits under a meter's bar or between two meters, and with memory free and no `slot_hold` the memory meter's screen-reader text is **Enough memory for the next task**.
 It also carries the kernel's paged and nonpaged pool sizes, read with `GetPerformanceInfo`, since a pool that keeps growing is a driver leaking memory, `pool_line`, the line past which the PC is better restarted, `pool_growth`, the pool tags that grew most since the Windows sign-in began, and, while commit is the tighter of the two, `holders`: the three apps holding the most commit, each counting its first process and every process it started, so the Codex app's MCP servers count as its program rather than as python, read from one system process list.
 It also carries `handle_holder`, the process holding the most handles open, by its pid, program, start and count, read from the same kind of system process list, which opens no process, with its command line only when it holds a million or more.
-The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free (memory plus page file)" when it is commit and followed by one line naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
+The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free" when it is commit, with its tip saying commit is memory plus page file and naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
+Its label keeps room for both words, so the line keeps one size and place as the tighter changes (#3393).
+Every meter in the box moves its number and bar from one reading to the next over 600 ms, or at once with reduced motion or when it starts counting something else, such as commit in place of memory.
+Its bar moves by a transform, which the compositor runs with no layout or paint, and its number's text is written frame by frame outside React, so a reading costs its meter one render (#1716).
+Its bar fills by whole percents rounded down, and at least one for any reading above none, so a change too small to see redraws nothing.
+The snapshot keeps its memory and disk readings for 10 seconds, as the CPU and GPU readers already keep theirs, so a meter's reading changes at most every 10 seconds rather than at each snapshot build, which runs on every change and at least every 15 seconds.
+A failed reading is taken again at the next build.
 Under it, **Held by Windows** shows both pools together on a bar spanning the machine's memory, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
 The pools are memory Windows holds for drivers that no goblin can use and that only a restart of the PC frees once a driver leaks it.
 
@@ -435,6 +448,13 @@ Keyed `turn`: when the CEO's turn ends with no goblin at work while work that co
 The same next work reopens a turn at most once every 30 minutes, and only the session holding the home, or the registered native CEO, is reopened.
 `stale_row:` (wake kind `notify`), keyed by the task: a row under `## Queued` whose task the CEO retired, with `goblins cleanup` or `goblins kill`, and that has no brief written since is not started by the scheduler, which wakes the CEO once for that retirement naming the row, so the CEO moves it to `## Done` or queues new work under a new id.
 `ceo_wait:` (wake kind `check`), keyed by the goblin: a live goblin that has waited 10 minutes on the CEO, by a `waiting on ceo` report, a `done` on a pull request no merge train takes because it is a draft or held, or a wait or pause on a backlog row of kind `goblins`, done or not, wakes the CEO naming what it waits for and how long, and again at most every 30 minutes until it reports again, takes a prompt, a pause takes hold, it stops or is retired ([Supervision](contract/supervision.md#supervision)).
+`cloud-place` (wake kind `cloud-place`), keyed `cloud-place:<task>:<event>`, with the head after a `pull-request` event and `queued` or the head after a `stalled` one: every two minutes `serve` reads each task with a record under `state/cloud-places/` that has not failed, been stopped or finished, from GitHub and from its place's provider, each read bounded by thirty seconds, and wakes the CEO once for each of its events.
+The events are a pull request holding the task's marker that opens or moves its head (once per head), a failure (the place says so, or the pull request closes unmerged), a stall, and a task past its time limit.
+A stall is a run still queued, or a pull request whose checks failed at a head that has not moved, for `cloud_places.stall_minutes` (45) minutes, and it is raised once for what it is about.
+At the limit the supervisor stops the task through its place's provider, saves its record as stopped whether or not the stop worked, and says in the wake when it did not.
+A place with no provider yet cannot be stopped from this PC, so its task's limit wake says so and the task is still watched.
+Each wake is raised before the task's record moves on, so one that cannot be raised is raised on the next pass.
+A task whose read failed is left as it was and read again two minutes later, and is reported as a supervisor error once its read has failed three passes in a row, never taken for a task with no pull request.
 `disk_low` (wake kind `disk`): `serve` reads the disk with the memory meter, and when free disk falls under the mark it wakes the CEO once with what is free, what each part of the home holds, what the gate's home holds, which bucket holds the most and what the janitor last freed; it wakes again only after a reading back at or above the floor, and never twice within fifteen minutes.
 `gate_growth` (wake kind `disk`), keyed `gate-growth`: when the janitor's last pass counted completed gate runs' checkouts that the gate's home keeps past its `worktree.retention`, under repository folders that are directory junctions or under its own, `serve` wakes the CEO once for each cause it had not woken for, with the gate's home size, the counts and the oldest, and files the junction cause as a root issue on the gate's repository; it wakes for a cause again only after a pass finds it gone and a later one finds it back ([Home contract](contract/home.md)).
 The goblin folder notice is no wake: a live goblin whose worktrees or scratch folder the janitor's last pass, made since the task was first spawned, measured past `goblin_disk_gb` is told once in its own terminal to clear what it can rebuild, and a send that reaches no terminal is tried on the next two readings and then reported to the CEO as a supervisor error.
@@ -1707,7 +1727,9 @@ Each row is the Connectors tab's own, the whole row one switch, under sections t
 It draws one focus ring, the board's, as the Connectors tab does: around the search's box and around a row, and on each of its other buttons, never the message box's mint ring as well (the Overlord, 2026-12-03: "dont show the focus green ring in connetors it looks messy", #3342).
 A goblin's switch gives it a server or takes it back, as `goblins auth grant` and `goblins auth revoke` do, which its harness takes up at its next terminal, and the list says so.
 The CEO's switch types Claude Code's own `/mcp disable` or `/mcp enable` into the CEO's terminal while it runs and is idle, so the change lands at once, in Claude Code's own settings for the CEO's home: never in a checked-in file, and no server is ever removed.
-The row then waits for the session's record to say the server moved, and a server whose config name the board cannot tell, as one a plugin brings, has no switch.
+The row then waits for the session's record to say the server moved.
+A server a plugin brings switches by the name Claude Code's config gives it, `plugin:<plugin>:<server>` (the Overlord, 2026-12-03: "i cant toggle them off anymore", #3344).
+A server whose config name the board cannot tell has no switch, and its row says why.
 A server reads On only while the session's own record says it loaded.
 A failed server reads Failed with its reason whole on the line under it, and its Reconnect types Claude Code's own `/mcp reconnect` for it while the terminal is idle; one that waits for a sign-in says its terminal's own `/mcp` starts it.
 Add connectors opens Settings at the Connectors tab's Discover, and Manage connectors at the tab's start.
@@ -1754,9 +1776,13 @@ A record shorter than the offset was replaced, and is read again from the start.
 A goblin whose session has not recorded its servers yet, or whose harness does not record them, says so in its note instead of listing servers.
 
 The CEO's own session is read as a goblin's is, for its chat's list, once a CEO is registered and running (`internal/connections/ceo.go`).
-For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json` and the home's `.mcp.json`, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
+For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json`, the home's `.mcp.json` and the plugins under `~/.claude/plugins`, those `installed_plugins.json` records for every folder or for the home alone and those synced from a claude.ai account, whether each is on or not, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
 A server turned on again stays listed, starting, while its config names it, until its record names it from its next turn.
-Settings or a record it cannot read leave what the list showed of them as it was, and settings it cannot read are said.
+A plugin is read as Claude Code loads it (`harness.ReadClaudePlugin`, which a goblin's connectors are read with too): the servers of its own `.mcp.json`, under `mcpServers` or at its top level, then each shape its manifest's `mcpServers` declares, in order, a server declared later replacing an earlier one of its name: servers it holds, a file inside the plugin it names, or a list of these; a bundle, an `.mcpb` or `.dxt` file, keeps its servers inside its archive, so such a server's row says its name could not be read.
+A plugin's own `.mcp.json` it cannot read is said and adds no servers, as Claude Code passes over it, and the servers the plugin's manifest declares still switch.
+A plugin is named by its manifest, as Claude Code names a plugin's components, and by its `installed_plugins.json` record only when its manifest gives no name.
+Settings or a record it cannot read leave what the list showed of them as it was, and settings or plugins it cannot read are said, a plugin that declares servers under no name among them; the servers of a plugin it cannot read that are known only by their tools are dimmed until it can be read again, and the other plugins still switch.
+A change to `installed_plugins.json` reads the CEO's list again, as a change to `~/.claude.json` or the home's `.mcp.json` does.
 A CEO on Codex or pi has a note in place of servers.
 
 The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json`, `goblins/<task>.json` and `ceo.json`, each written whole in one step and holding names, states and times and never a value.
@@ -2314,6 +2340,24 @@ Sizing on a switch of style follows [the message box's presentation lifecycle](#
 Every terminal spec whose terminal a fixture page draws, including `terminal-held`, runs a second time in a Messages view's place, in the board's own stage (the stepped-in project in `frontend/playwright.config.ts`), and the terminal specs that load the whole board run under Terminal on a Codex goblin and on a Claude Code one.
 A goblin whose terminal is gone, as one that did not come back after a restart, shows its messages, its box still taking a message, which starts it, and its terminal's own notice is behind them, while its task list names what brings it back.
 
+### What the goblins made, in the CEO's chat
+
+The CEO's chat, on Home and in the CEO's panel, shows the pictures the goblins read, took or made as they work above its conversation and out of its scroll, under a heading that counts the goblins, such as Pictures from 2 goblins (the Overlord, 2026-12-03: "hey, Wanda's like currently in this phase and she produced this"; #3409; `docs/plans/2026-12-03-goblin-highlights.md`).
+It holds one group per goblin, the goblin with the newest picture first, so a busy goblin updates its own group and never adds a row to the CEO's conversation.
+A group shows the goblin's name and title, its status as its card reads it, its task, its newest pictures drawn as a row of its own chat draws them (`frontend/src/call-pictures.tsx`, three and then how many more, each a square of one size), and a line on the newest: its call's verb and its file's or page's name.
+The shelf sits in the conversation's own column and gutter, each group on the chat's picture card, and on a narrow screen its groups swipe sideways with the next one's edge showing.
+A click opens the chat's picture viewer, which steps through every picture on the shelf.
+The shelf folds to its one line, which the browser keeps, and under 50rem the pane takes the shelf's height on top of its own least, so the conversation keeps its room.
+It raises no Command Center item, no wake and no notification, asks nothing, and types nothing into the CEO's session.
+
+`GET /api/highlights?token=TOKEN` lists them, refused with 403 without the board's token: `{"goblins":[{"task":"...","generation":"...","conversation":"...","pictures":[{"id":"...","tool":"Read","name":"after-phone.png","at":"..."}]}]}`, at most four pictures a goblin, newest first, from the newest page of each goblin whose task is not queued, paused, failed, done, merged, stopped, ended or settled, read as [A session read as messages](#a-session-read-as-messages) reads a newest page, from the tail of a long conversation.
+Each picture is drawn from `GET /api/messages` with that task, generation, conversation and `picture`, so it is read where the goblin's harness wrote it and nothing is copied or sent anywhere.
+The board reads the list on opening, every fifteen seconds while the chat shows and the tab is in view, and when the tab comes back into view; a picture open in the viewer stays open when a later read no longer lists it.
+
+The supervisor screens each picture before it lists it, so a picture that could show a secret is never named to the browser.
+It lists only a picture that a tool which reads a picture file, Read or `view_image`, returned for the file it names (`.png`, `.jpg`, `.jpeg`, `.gif` or `.webp`), or that a connector's tool returned for the page it names by address; a file is shown by its own name and a page by its host and path, never its query.
+It never lists a picture pasted into a prompt, a screenshot whose call names no file or page, a picture from a command, a computer-use or desktop tool, or one whose tool, file or address names a sign-in, sign-up or account page, a password, secret, token, key, credential or cookie, a settings or billing page, a vault or one-time code, or a terminal, console or shell, matched by the words of each, split at punctuation, between letters and digits and at case changes, a word that starts with a sign-in, password, token, credential, settings, terminal or like stem refused as the stem is (`internal/supervisor/highlights.go`).
+
 
 ### The session event stream
 
@@ -2703,9 +2747,10 @@ goblins question --id layout-choice-001 --text "Which layout should I use?" --op
 Omit `--option` when the question needs a written answer.
 `--recommend` must exactly match a supplied option, which the modal shows first with its real recommendation; omit the flag when no option is recommended.
 `--for <task>` names the goblin whose decision the question puts to him, which the fleet must know: while the question waits, that goblin's waits on him must declare whether they are this decision, and one it declares with `goblins notify --follows <this question's ID>` is hidden while the question waits and closed by its answer, never a card of its own.
-The Supreme Overlord Command Center shows each supplied choice as a button, the recommended one first as the lantern button, and always offers Other for a written answer.
-One press of a choice sends it, and keys 1 to 4 send the first four choices of the card in view, each shown beside its choice, except while he types in a box (#3042).
-Other opens the box for his own words, with dictation and its own Send decision, and a send that fails shows Retry there.
+The Supreme Overlord Command Center shows each supplied choice as a radio, the recommended one first and marked Recommended, and always offers Other for a written answer.
+A press of a choice, or keys 1 to 4 for the first four choices of the card in view except while he types in a box, picks it, and nothing is sent until Send decision, so he can change his pick first (#3345).
+Every choice, Other included, lights alike under the pointer, and Skip sits beside Send decision.
+Other opens the box for his own words, with dictation, and a send that fails shows Retry.
 The box for a written answer has a microphone at its bottom right corner, and Ctrl+Shift+Space held anywhere in its card, as on the Other just chosen, dictates into the box and puts the caret there: until 15 October 2026 only the box itself heard the keys, and choosing Other leaves the keyboard on the choice, so a dictation held there was never typed.
 On a pending question the box also takes a picture pasted into it, a file dropped on it and one picked with Add files at its bottom left corner, which on a touch screen opens Paste a picture and Photos or files, as the message box does (#2206).
 Each is kept through `POST /api/composer/file` in the asking goblin's `composer-files` folder, or the state folder's for the CEO, and shows above his words with a Remove button.
@@ -2722,7 +2767,7 @@ A local path in either is a link to the whole path, as one in the question's wor
 The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
 A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
 The [decisions procedure](contract/decisions.md#user-decisions-on-the-board) sets how long a title and the words before `Details:` may be, and which questions are refused for going over.
-No choice is preselected and written text is sent only from Other, by its Send decision.
+No choice is preselected and written text is sent only when Other is picked.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
 The publisher walks up to 32 process ancestors and verifies the registered CEO PID, creation time and live native identity; a worker cannot escalate on the CEO's behalf.
 For a CEO in a native terminal, a publisher whose chain of parents stops short of the CEO is proven instead by the terminal's proof value, as for a goblin's question.
@@ -2845,11 +2890,10 @@ A question's first choice that ends with `(Recommended)` is shown first and mark
 A question that writes `options:` more than once, such as in a detail, or has fewer than two choices after it on its line, is refused before anything is recorded, since no reader could tell its choices from its words.
 The same question sent again while its notify still waits unanswered wakes the CEO once: the goblin is told it already asked it, and once it is answered the same words are a new ask.
 Every reader takes the choices after the last marker, so one named in a detail of a notify recorded before that refusal stays part of its question.
-The card shows the choices as a plain list of buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
-Only the History change card, where he changes an answer already given, keeps them as radio buttons.
+The card shows the choices as a plain list of radio buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
 `goblins notify` and `goblins question` refuse, recording nothing, a choice that is only a letter or number, such as `a`, `B)`, `(c)` or `2`, and say to write the answer itself as the choice.
 When every choice starts with the goblin's own letter in order, such as `A) `, `b. `, `(c) ` or `D: `, the card drops those letters from what it shows; the answer is still the goblin's choice word for word.
-A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that sends that image's choice at once, as one press of the choice does, and shows only while the card could send it.
+A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that picks that image's choice, for Send decision to send, and shows only while the card could change its pick.
 While the gallery is open it replaces the card, so a strip of the question's thumbnails under the image jumps straight to any other image.
 When the asking goblin has a review page live, the card and its gallery offer it with Open review; [Review items](#review-items) says which page.
 An image must be a PNG, JPEG, GIF or WebP of at most 10 MiB inside the task's worktree, task scratch or data directory, reached without a symlink or junction, and `goblins notify` refuses a wrong count or a bad image before anything is recorded.

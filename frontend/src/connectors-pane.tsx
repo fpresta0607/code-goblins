@@ -131,7 +131,7 @@ export function ConnectorsPane({ snapshot, task, name, harness, canType, control
   const hasFailed = sections.some((section) => section.picks.some((pick) => pick.row.group === "failed"));
   const foot = task ? ["A change reaches " + first + " at its next terminal.", hasFixed && goblin ? "Dimmed ones come with every goblin of " + goblin.project + "." : "", hasFailed && !canType ? "Reconnect works while " + first + "'s terminal is idle." : ""].filter(Boolean).join(" ")
     : harness !== "claude" ? "Only a CEO on Claude Code turns a server on or off from here."
-    : canType ? "A change applies in the CEO's session at once, for its home alone." + (hasFixed ? " Dimmed ones turn on or off in its terminal's own /mcp." : "")
+    : canType ? "A change applies in the CEO's session at once, for its home alone."
     : "The CEO's terminal takes a change only while it runs and is idle.";
   // The ways to the Connectors tab close the list, as the last rows of the
   // connector menus of other chat apps do: Add connectors opens it at

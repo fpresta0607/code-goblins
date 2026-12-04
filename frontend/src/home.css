@@ -6,9 +6,11 @@
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
-/* Where the workspace stacks its parts, a pane keeps to its own height
-   under the Board (styles.css); Home has no board over it, so its shell is
-   the screen's height and its pane fills it, its box at the foot. */
+/* Under 50rem the workspace stacks its parts and a pane keeps to its own
+   height under the Board (styles.css); Home has no board over it, so its
+   shell is the screen's height and its pane fills the screen below the top
+   bar, the box at the screen's foot with the conversation above it, not
+   empty room under it, and the conversation scrolls inside it. */
 @media (max-width: 50rem) {
   .app-shell:has(.context-pane.home:not([hidden])) { height: 100dvh; }
   .context-pane.home { flex: 1; max-height: none; }

@@ -53,14 +53,21 @@ export function goblinPicks(rows: ConnectorRow[], task: string, project: string)
   return sections.filter((section) => section.picks.length > 0);
 }
 
+// What the row of a CEO's server whose config name the board cannot tell says
+// of its dimmed switch (#3344).
+const UNNAMED_REASON = "Its name in Claude Code's config could not be read, so only /mcp in the CEO's terminal turns it off.";
+
 // The CEO's servers: those its session holds, which a press turns off, then
 // those its Claude Code turned off for the CEO's home, which a press turns on.
 // A press names a server as the CEO's config does, the row's own name, and a
-// server whose config name the board cannot tell has none.
+// server whose config name the board cannot tell has none, which its row says.
 export function ceoPicks(rows: ConnectorRow[]): PickSection[] {
   const own = rows.filter((row) => row.level === "ceo" && row.kind === "mcp");
   const sections: PickSection[] = [
-    { title: "Its session", picks: own.filter((row) => SESSION_GROUPS.has(row.group)).map((row) => ({ ...sessionWords(row), isOn: true, press: row.grant, connection: row.logoName })) },
+    { title: "Its session", picks: own.filter((row) => SESSION_GROUPS.has(row.group)).map((row) => {
+      const words = sessionWords(row);
+      return { ...words, reason: row.grant ? words.reason : UNNAMED_REASON, isOn: true, press: row.grant, connection: row.logoName };
+    }) },
     { title: "Turned off", picks: own.filter((row) => row.group === "disabled").map((row) => ({ row, said: "Off", isOn: false, press: row.grant, connection: row.logoName })) },
   ];
   return sections.filter((section) => section.picks.length > 0);

@@ -63,7 +63,7 @@ func TestARepositoryIsReadWithItsDefaultBranchsProtection(t *testing.T) {
 		},
 		"classic protection this account may not read": {
 			answers: map[string]string{
-				"repos/owner/demo":                    `{"private":true,"default_branch":"main"}`,
+				"repos/owner/demo":                     `{"private":true,"default_branch":"main"}`,
 				"repos/owner/demo/rules/branches/main": `[]`,
 			},
 			forbidden: "repos/owner/demo/branches/main/protection",

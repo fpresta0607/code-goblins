@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { object, type Snapshot, type Task } from "./types";
+import { useState } from "react";
+import type { Snapshot, Task } from "./types";
 import type { CardStart } from "./useStart";
 import { message, reportToCeo, request } from "./api";
 import { queueBlock } from "./start";
@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 import { StopTaskDialog } from "./stop-task-dialog";
 import { withoutHarness } from "./task-words";
 import { taskColumn } from "./workflow";
-import { isOnItsWay, recordClick } from "./use-task-clicks";
+import { useTaskAction } from "./use-task-action";
 
 // A task's controls, the labelled buttons of its panel's action row, where
 // start starts a queued task. A queued task has not started, so it is
@@ -26,7 +26,6 @@ import { isOnItsWay, recordClick } from "./use-task-clicks";
 // display").
 export function TaskControls({ task, snapshot, start }: { task: Task; snapshot: Snapshot; start?: CardStart }) {
   const [confirmation, setConfirmation] = useState<{ generation: string; revision: string } | null>(null);
-  const attempt = useRef<{ payload: string; operation: string } | null>(null);
   if (confirmation && (confirmation.generation !== task.generation || confirmation.revision !== task.queue_revision)) setConfirmation(null);
   const isChanging = task.starting || task.switching || ["pausing", "stopping", "resuming"].includes(task.phase);
   const isQueued = task.phase === "queued";
@@ -45,21 +44,10 @@ export function TaskControls({ task, snapshot, start }: { task: Task; snapshot: 
       await request("/api/tasks/engine", undefined, { method: "POST", headers: { "Content-Type": "application/json", "X-CEO-Token": snapshot.instance }, body: JSON.stringify({ task: task.id, generation: task.generation, when: isUpdatePending ? "cancel" : "update" }) });
     } catch (error: unknown) { reportToCeo("the harness update of " + task.id, message(error)); }
   };
-  const act = async (action: "pause" | "handoff" | "resume" | "stop") => {
-    if (isChanging || isOnItsWay(task.id)) return;
+  const send = useTaskAction(task, snapshot, isChanging);
+  const act = (action: "pause" | "handoff" | "resume" | "stop") => {
     setConfirmation(null);
-    const payload = JSON.stringify({ task: task.id, generation: task.generation, revision: task.queue_revision, action });
-    if (attempt.current?.payload !== payload) attempt.current = { payload, operation: crypto.randomUUID() };
-    recordClick(task.id, { action, revision: null });
-    try {
-      const response = object(await request("/api/tasks/lifecycle", undefined, { method: "POST", headers: { "Content-Type": "application/json", "X-CEO-Token": snapshot.instance }, body: JSON.stringify({ task: task.id, generation: task.generation, revision: task.queue_revision, action, operation: attempt.current.operation }) }));
-      if (typeof response.revision !== "number") throw new Error("The board did not confirm this action.");
-      recordClick(task.id, { action, revision: response.revision });
-      attempt.current = null;
-    } catch (error: unknown) {
-      recordClick(task.id, null);
-      reportToCeo("the " + action + " of " + task.id, message(error));
-    }
+    return send(action);
   };
   // A card in Completed has nothing running to pause or stop, whatever
   // session its goblin left before cleanup retires it, and a task placed on

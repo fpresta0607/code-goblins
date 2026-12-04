@@ -76,8 +76,8 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   const [column, field] = await Promise.all([home(page).locator(".conversation-items"), box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
   expect(column.width).toBeLessThanOrEqual(720);
   expect(field.width).toBeLessThanOrEqual(720);
-  // The conversation keeps a scrollbar's gutter on its right, as in the
-  // CEO's panel, so its column sits that half gutter left of the box.
+  // The conversation draws no scroll bar (#3346), so its column sits over
+  // the box.
   expect(Math.abs(field.x + field.width / 2 - (column.x + column.width / 2)), "the box under the conversation's column").toBeLessThan(8);
   expect(await sidewaysScroll(page)).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });

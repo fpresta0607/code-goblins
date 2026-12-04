@@ -41,7 +41,8 @@ async function goThrough(page: Page) {
 // enough for the next card to follow.
 async function answer(page: Page, choice: string) {
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: choice }).click();
+  await dialog.getByRole("radio", { name: choice }).check();
+  await dialog.getByRole("button", { name: "Send decision" }).click();
   await page.clock.runFor(1000);
 }
 
@@ -100,7 +101,7 @@ test("choosing another answer there sends the change once, and Next goes on to w
   expect(posted[1]).toMatchObject({ generation: "f".repeat(64), answer_kind: "option" });
   await dialog.getByRole("button", { name: "Next" }).click();
   await expect(dialog.locator(".stack-count")).toHaveText("2 of 3");
-  await expect(dialog.locator("button.question-choice").first()).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "Send decision" })).toBeVisible();
 });
 
 test("You're all done after the last answer shows no Back, and the Command Center closes by itself", async ({ page }, testInfo) => {
