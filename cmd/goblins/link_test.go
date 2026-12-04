@@ -41,7 +41,7 @@ func TestPairingIsRefusedInAGoblinsOrAGateAgentsTerminal(t *testing.T) {
 			h := testHome(t)
 			deps := testCommandRuntimeForHome(h)
 
-			for _, args := range [][]string{{"link"}, {"link", "add", "you@desk"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}} {
+			for _, args := range [][]string{{"link"}, {"link", "add", "you@desk"}, {"link", "leave", "desk"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}, {"leave"}} {
 				var stdout, stderr bytes.Buffer
 
 				// Act
@@ -71,6 +71,7 @@ func TestPairingNeedsTheTailnet(t *testing.T) {
 		"adding while remote access is off":  {[]string{"link", "add", "you@desk"}, "Turn remote access on first"},
 		"a join without Tailscale":           {[]string{"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}, "Tailscale is not ready"},
 		"cutting off a machine never paired": {[]string{"link", "remove", "desk"}, `no machine named "desk"`},
+		"leaving a machine never paired":     {[]string{"link", "leave", "desk"}, `no machine named "desk"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -274,6 +275,10 @@ func (d *deskOverSSH) Run(_ context.Context, r execx.Request) (execx.Result, err
 		var stdout, stderr bytes.Buffer
 		exit := runWithRuntime([]string{"join", strings.TrimPrefix(command, "cmd /c goblins join ")}, &stdout, &stderr, d.deps)
 		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
+	case command == "cmd /c goblins leave" && d.runs != "":
+		var stdout, stderr bytes.Buffer
+		exit := runWithRuntime([]string{"leave"}, &stdout, &stderr, d.deps)
+		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
 	}
 	return execx.Result{ExitCode: 9009, Stderr: []byte("'" + command + "' is not recognized as an internal or external command\r\n")}, nil
 }
@@ -407,6 +412,38 @@ func TestGoblinsLinkAddPairsAMachineByItsAddressWithNoLinkToCarry(t *testing.T) 
 			}
 			if string(pins) != c.wantPins {
 				t.Errorf("known hosts = %q, want %q", pins, c.wantPins)
+			}
+		})
+	}
+}
+
+// goblins link leave takes a machine's name and goblins leave nothing, and
+// each refuses any other words before it touches the home.
+func TestGoblinsLeaveRefusesAnyOtherWords(t *testing.T) {
+	for name, c := range map[string]struct {
+		args  []string
+		usage string
+	}{
+		"link leave with no machine":   {[]string{"link", "leave"}, "goblins link leave <machine>"},
+		"link leave with a word after": {[]string{"link", "leave", "desk", "now"}, "goblins link leave <machine>"},
+		"leave with a word after":      {[]string{"leave", "desk"}, "usage: goblins leave"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			h := testHome(t)
+			deps := testCommandRuntimeForHome(h)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime(c.args, &stdout, &stderr, deps)
+
+			// Assert
+			if exit != 2 || !strings.Contains(stderr.String(), c.usage) {
+				t.Errorf("%q: exit %d, stderr %q; want the usage", c.args, exit, stderr.String())
+			}
+			if _, err := os.Stat(h.State); !os.IsNotExist(err) {
+				t.Errorf("a refused leave touched the home's state: %v", err)
 			}
 		})
 	}

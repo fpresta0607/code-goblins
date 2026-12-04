@@ -45,10 +45,12 @@ type standIn struct {
 	// hostKey, when set, is the host key it shows, which ssh pins in the
 	// board's known hosts the first time and refuses once another is
 	// pinned there.
-	hostKey  string
-	copied   map[string][]byte
-	requests []execx.Request
-	commands []string
+	hostKey string
+	// leaveFails, when set, is what its goblins leave says as it fails.
+	leaveFails string
+	copied     map[string][]byte
+	requests   []execx.Request
+	commands   []string
 }
 
 func newStandIn(f *fleet, t *testing.T, system, version, program string) *standIn {
@@ -139,6 +141,15 @@ func (s *standIn) answer(ctx context.Context, command string) execx.Result {
 			return execx.Result{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}
 		}
 		return execx.Result{Stdout: []byte("This machine, " + paired.Machine + ", now works for the board on " + paired.Name + ".\n")}
+	case slices.Equal(words, []string{"goblins", "leave"}) && s.program != "":
+		if s.leaveFails != "" {
+			return execx.Result{ExitCode: 1, Stderr: []byte(s.leaveFails)}
+		}
+		left, err := LeaveBoard(s.dir)
+		if err != nil {
+			return execx.Result{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}
+		}
+		return execx.Result{Stdout: []byte("Start at login is off.\nThis machine no longer works for the board on " + left + ".\nSaved each goblin's place and stopped Code Goblins.\n")}
 	}
 	return missing
 }
@@ -197,8 +208,8 @@ func TestAddingAWindowsMachinePutsThisBuildThereAndPairsItWithNoLinkToCarry(t *t
 	if !slices.Contains(said, "desk runs no Code Goblins, so this home's build goes there first.") {
 		t.Errorf("Add said %q, want it to say the desk runs no Code Goblins", said)
 	}
-	if listed := f.machines(t); !slices.Equal(listed, []MachineState{{Name: "desk", State: "out_of_reach"}}) {
-		t.Errorf("the board lists %+v, want the desk paired", listed)
+	if listed := f.machines(t); !slices.Equal(listed, []MachineState{{Name: "desk", State: "out_of_reach", Address: "you@" + deskHost}}) {
+		t.Errorf("the board lists %+v, want the desk paired at the address it was added by", listed)
 	}
 	if _, err := os.Stat(filepath.Join(desk.dir, boardFile)); err != nil {
 		t.Errorf("the desk keeps no board it works for: %v", err)
