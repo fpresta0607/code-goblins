@@ -303,9 +303,12 @@ func (b *Board) Machines() ([]MachineState, error) {
 		if !isRecord || !validName(name) {
 			continue
 		}
+		// A record removed since the folder was read is a machine that left.
+		// One that cannot be read is listed by its name alone, with no
+		// address to reach it by: acting on it says how to pair it again.
 		record, err := b.machine(name)
-		if err != nil {
-			return nil, err
+		if errors.Is(err, errNotPaired) {
+			continue
 		}
 		state := MachineState{Name: name, State: "out_of_reach", Address: record.Address}
 		data, err := fsx.ReadFile(filepath.Join(b.Dir, heardDir, name+".json"))
