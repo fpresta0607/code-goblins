@@ -163,7 +163,7 @@ for (const viewport of [{ width: 1707, height: 1067 }, { width: 390, height: 844
     await page.route("**/api/dictation", (route) => route.fulfill({ json: route.request().method() === "GET"
       ? { engine: "test-model", state: "ready" } : { text: "use a trial account", engine: "test-model" } }));
     const shown = await openCard(page, "Open the question");
-    await shown.getByRole("button", { name: /^Other/ }).click();
+    await shown.getByRole("radio", { name: /^Other/ }).check();
     const answer = shown.getByLabel("Your written answer");
     await answer.focus();
 
@@ -513,7 +513,7 @@ test("a question with choices and its own Other has a plain Skip beside its Send
   // Arrange
   const sent = await record(page);
   const shown = await openCard(page, "Open the question");
-  const hasOtherChoice = await shown.getByRole("button", { name: /^Other/ }).isVisible();
+  const hasOtherChoice = await shown.getByRole("radio", { name: /^Other/ }).isVisible();
   const pencils = await pencilOf(shown).count();
 
   // Act
