@@ -17,7 +17,7 @@ import (
 
 const placeBrief = "Add a dark-mode toggle to the settings page, as https://github.com/owner/demo/issues/12 asks.\n\n## Authentication\n\ncredentials: github\nmcp: none\n\n## Delivery\n\nmode: direct-PR\n"
 
-// placedProject sets the route test's project, C:\project, to run where
+// placedProject sets the route test's project, a checkout named project, to run where
 // runsOn says, with manifest as its project.json, its checkout's origin
 // owner/demo, a public repository whose main requires a pull request, and
 // GitHub answering with answers beside that.
@@ -34,7 +34,7 @@ func placedProject(t *testing.T, h home.Home, deps *commandRuntime, runsOn, mani
 		t.Fatal(err)
 	}
 	all := map[string]string{
-		"repos/owner/demo":                    `{"private":false,"default_branch":"main"}`,
+		"repos/owner/demo":                     `{"private":false,"default_branch":"main"}`,
 		"repos/owner/demo/rules/branches/main": `[{"type":"pull_request"}]`,
 	}
 	for path, body := range answers {
@@ -55,7 +55,7 @@ const plainManifest = `{"project":"project"}`
 
 var runnerReady = map[string]string{
 	"repos/owner/demo/contents/.github/workflows/goblins-task.yml?ref=main": `{}`,
-	"repos/owner/demo/actions/secrets/CLAUDE_CODE_OAUTH_TOKEN":               `{}`,
+	"repos/owner/demo/actions/secrets/CLAUDE_CODE_OAUTH_TOKEN":              `{}`,
 }
 
 type placePreview struct {
@@ -70,7 +70,10 @@ type placePreview struct {
 func routePlace(t *testing.T, deps commandRuntime, brief string) placePreview {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	exit := runWithRuntime([]string{"route", "--project", `C:\project`, brief}, &stdout, &stderr, deps)
+	// A path of this machine's own form, since filepath.Base reads C:\project
+	// whole on Linux and the project would be named for all of it.
+	checkout := filepath.Join(t.TempDir(), "project")
+	exit := runWithRuntime([]string{"route", "--project", checkout, brief}, &stdout, &stderr, deps)
 	var preview placePreview
 	if exit != 0 || json.Unmarshal(stdout.Bytes(), &preview) != nil {
 		t.Fatalf("exit %d, stdout %s, stderr %s", exit, stdout.String(), stderr.String())
