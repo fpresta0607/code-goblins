@@ -95,6 +95,91 @@ func TestBoardLifecycleCallsTheCLIAndRefusesStaleGeneration(t *testing.T) {
 	}
 }
 
+// A scheduled goblin's panel moves its start by pausing it again until the
+// new time, through the same goblins pause --until the CEO runs, and a time
+// that is no time or has passed is refused before anything runs (#3427).
+func TestBoardPauseUntilATimeRunsGoblinsPauseUntilThatTime(t *testing.T) {
+	later := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	for _, tc := range []struct {
+		name, until string
+		code        int
+		args        []string
+	}{
+		{"a time ahead", later, 202, []string{"pause", "task", "--generation", "generation-1", "--revision", "", "--operation", "pause-1", "--until", later}},
+		{"no time", "", 202, []string{"pause", "task", "--generation", "generation-1", "--revision", "", "--operation", "pause-1", "--reason", "overlord"}},
+		{"a time that passed", "2026-01-01T09:00:00Z", 400, nil},
+		{"no RFC3339 time", "tomorrow 9am", 400, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			spawner := &spawnRecorder{}
+			handler, h := startBoard(t, 5*gigabyte, spawner)
+			if err := state.WriteTaskMeta(h.State, state.TaskMeta{ID: "task", Title: "Do work", SpawnGen: "generation-1", Project: h.Root, Worktree: h.Root, Backend: "native"}); err != nil {
+				t.Fatal(err)
+			}
+
+			// Act
+			response := taskControlRequest(handler, "/api/tasks/lifecycle", map[string]string{"task": "task", "generation": "generation-1", "action": "pause", "operation": "pause-1", "until": tc.until})
+			waitForChange(t, handler, "task")
+
+			// Assert
+			if response.Code != tc.code {
+				t.Fatalf("pause=%d %s, want %d", response.Code, response.Body, tc.code)
+			}
+			calls := spawner.recorded()
+			if tc.args == nil && len(calls) != 0 || tc.args != nil && (len(calls) != 1 || !slices.Equal(calls[0], tc.args)) {
+				t.Fatalf("CLI calls=%q, want %q", calls, tc.args)
+			}
+		})
+	}
+}
+
+// A paused goblin paused again only changes what resumes it, so while that
+// runs its card reads paused with its new condition rather than Pausing or
+// its old time, and a second change before it ends is refused rather than
+// dropped (#3427).
+func TestRepausingAPausedGoblinShowsItsNewConditionWhileItRuns(t *testing.T) {
+	// Arrange
+	spawner := &spawnRecorder{release: make(chan struct{})}
+	handler, h := startBoard(t, 5*gigabyte, spawner)
+	meta := state.TaskMeta{ID: "task", Title: "Retained task", SpawnGen: "generation-1", Project: h.Root, Worktree: h.Root, Backend: "native"}
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	if err := state.WriteLifecycle(h.State, state.Lifecycle{ID: "task", Generation: meta.SpawnGen, RequestGeneration: meta.SpawnGen, Operation: "pause-0", Action: "pause", Phase: "paused", Updated: time.Now(), Pause: &state.PauseCondition{Reason: "dependency", Until: "date:" + later.Format(time.RFC3339), At: time.Now().UTC()}}); err != nil {
+		t.Fatal(err)
+	}
+	sooner := later.Add(-24 * time.Hour).Format(time.RFC3339)
+
+	// Act
+	first := taskControlRequest(handler, "/api/tasks/lifecycle", map[string]string{"task": "task", "generation": meta.SpawnGen, "action": "pause", "operation": "pause-1", "until": sooner})
+	snapshot, err := handler.Service.Snapshot()
+	second := taskControlRequest(handler, "/api/tasks/lifecycle", map[string]string{"task": "task", "generation": meta.SpawnGen, "action": "pause", "operation": "pause-2", "until": later.Add(time.Hour).Format(time.RFC3339)})
+	same := taskControlRequest(handler, "/api/tasks/lifecycle", map[string]string{"task": "task", "generation": meta.SpawnGen, "action": "pause", "operation": "pause-1", "until": sooner})
+	close(spawner.release)
+	waitForChange(t, handler, "task")
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Code != 202 || second.Code != 409 || same.Code != 202 {
+		t.Fatalf("first=%d second=%d %s same=%d, want 202, 409 and 202", first.Code, second.Code, second.Body, same.Code)
+	}
+	index := slices.IndexFunc(snapshot.Tasks, func(task Task) bool { return task.ID == "task" })
+	if index < 0 {
+		t.Fatalf("tasks=%+v, want task", snapshot.Tasks)
+	}
+	shown := snapshot.Tasks[index]
+	if shown.Phase != "paused" || shown.Lifecycle == nil || shown.Lifecycle.Pause == nil || shown.Lifecycle.Pause.Reason != "dependency" || shown.Lifecycle.Pause.Until != "date:"+sooner {
+		t.Fatalf("task phase=%s lifecycle=%+v, want paused until %s", shown.Phase, shown.Lifecycle, sooner)
+	}
+	if calls := spawner.recorded(); len(calls) != 1 {
+		t.Fatalf("CLI calls=%q, want the first change alone", calls)
+	}
+}
+
 func TestQueuedAdjustmentRetryReturnsItsReceiptWithoutRepeatingTheChange(t *testing.T) {
 	for _, action := range []string{"save", "note"} {
 		t.Run(action, func(t *testing.T) {

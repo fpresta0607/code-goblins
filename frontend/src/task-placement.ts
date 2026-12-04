@@ -28,10 +28,16 @@ export function waiting(snapshot: Snapshot, now: number): Task[] {
   return resumeOrder(snapshot.tasks.filter((task) => taskGroup(task, now) === "Waiting"), snapshot.tasks, now);
 }
 
+// A goblin paused until a time still ahead, which opens to its schedule
+// rather than its chat (#3427).
+export function isTimedPause(task: Task, now: number): boolean {
+  return taskGroup(task, now) === "Scheduled" && task.phase !== "queued";
+}
+
 // The goblins paused until a time, which the In progress order keeps after
 // the waiting goblins, so a drop in In progress or Waiting keeps them.
 export function timedPaused(snapshot: Snapshot, now: number): Task[] {
-  return snapshot.tasks.filter((task) => taskGroup(task, now) === "Scheduled" && task.phase !== "queued");
+  return snapshot.tasks.filter((task) => isTimedPause(task, now));
 }
 
 // The whole queue's order once Up next is dropped in a new order: each place
@@ -45,7 +51,7 @@ export function queueOrder(queue: string[], reordered: string[]): string[] {
 // When a task held only by time starts: a goblin paused until a date, or a
 // queued task whose every wait is a time, at the latest of them. NaN for any
 // other task.
-function startTime(task: Task): number {
+export function startTime(task: Task): number {
   if (task.phase === "queued") {
     return task.waits.length && task.waits.every((wait) => wait.kind === "time") ? Math.max(...task.waits.map((wait) => Date.parse(wait.until))) : NaN;
   }
