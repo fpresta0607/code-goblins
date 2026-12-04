@@ -4,7 +4,7 @@
 
 `goblins decide triage <owner>/<repository>#<issue>`
 
-`goblins decide score kind|triage --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]`
+`goblins decide score kind|triage|overlap --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]`
 
 Ask a small model one closed-set question and get back one of the question's own answers with the model's certainty, or none.
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
@@ -39,7 +39,8 @@ The key goes only in the request's authorization header and is never recorded or
 `score` asks the question of every item of a labelled set with one model, so a model and its floor are chosen by measurement.
 The set is JSON lines of `id`, `input` and `label`, the answer the item's real outcome says is right, and a label the question does not allow is refused before any call.
 A `kind` item's input is a brief, and a `triage` item's is a string holding the case `triage` reads as JSON: `repository`, `number`, `title`, `body`, `merged_pull_requests` with each one's `number`, `title`, `merged_at`, `body` and `files`, and `similar_issues` with each one's `number`, `title` and `state`.
-An input that is no case, such as one without its repository, number or title or with a key a case does not hold, is refused before any call.
+An `overlap` item's input is a string holding a pair as JSON: `repository`, and `new` and `running`, each with its `task`, `summary`, `files` and `issues` with each one's `number` and `title`; its labels are `none`, `same_files`, `same_feature`, `same_issue` and `duplicate`, at a floor of 0.8.
+An input that is no case, such as a `triage` case without its repository, number or title, an `overlap` case without its repository or either task's id, or one with a key a case does not hold, is refused before any call.
 Each call is added to `--record`, and a later run with the same record asks only what that model has not answered or abstained on yet in the question's present words, so a run stopped at the budget continues where it stopped, and an item that failed, or a question reworded since, is asked again.
 A reused answer is judged again against this run's floor.
 `--worst-usd` is what one call may cost at most and has no default, so each run states its own bound.
