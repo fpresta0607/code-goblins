@@ -1003,7 +1003,9 @@ for (const { what, harness, refusal, isLasting, recalled, asked } of [
     });
     await openGoblin(page);
     await page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "page", data } })), PAGE);
-    await expect(entry(page).filter({ hasText: WORDS }).locator(".queued-state")).toHaveText(WAITING);
+    // His two wait as the lines of one card, which reads Queued (#3339).
+    await expect(page.locator(".queued-stack .queued-message.line")).toHaveCount(2);
+    await expect(page.locator(".queued-stack > .queued-state")).toHaveText(WAITING);
     await field(page).focus();
     await page.keyboard.press("ArrowUp");
     await expect(box(page).locator(".composer-banner")).toHaveText("Not taken back. " + refusal);
@@ -1028,7 +1030,9 @@ test("Up takes back a message once the queue the supervisor refused for as long 
   });
   await openGoblin(page);
   await page.evaluate((data) => window.dispatchEvent(new CustomEvent("fixture-messages", { detail: { type: "page", data } })), PAGE);
-  await expect(entry(page).filter({ hasText: WORDS }).locator(".queued-state")).toHaveText(WAITING);
+  // His two wait as the lines of one card, which reads Queued (#3339).
+  await expect(page.locator(".queued-stack .queued-message.line")).toHaveCount(2);
+  await expect(page.locator(".queued-stack > .queued-state")).toHaveText(WAITING);
   await field(page).focus();
   await page.keyboard.press("ArrowUp");
   await expect(box(page).locator(".composer-banner")).toHaveText("Not taken back. " + TOO_SHORT);

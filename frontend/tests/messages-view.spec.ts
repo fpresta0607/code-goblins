@@ -1293,9 +1293,14 @@ for (const state of ["unsubmitted", "older terminal prompt", "before this send s
     await send(page, "messages", { conversation: "fixture-conversation", messages: null, waiting: [{
       id: "q1", at, source: state === "CEO prompt" ? "ceo" : "overlord", text: words,
     }] });
-    const rows = talk.locator(".queued-message.pane").filter({ hasText: words });
+    // Each of his messages is a row: a card of its own, or a line of the one
+    // card two or more of his that wait stack as, which reads Queued at its
+    // corner for them all (#3339).
+    const rows = talk.locator(":is(.queued-message.pane, .queued-message.line)").filter({ hasText: words });
+    const isEachWaiting = state === "unsubmitted" || state === "before this send started";
     await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: "Queued" })).toHaveCount(state === "unsubmitted" || state === "before this send started" ? 2 : 1);
+    await expect(rows.locator(".queued-bubble.waiting")).toHaveCount(isEachWaiting ? 2 : 1);
+    await expect(talk.locator(".queued-stack > .queued-state")).toHaveText(isEachWaiting ? ["Queued"] : []);
     if (state === "CEO prompt") await expect(talk.locator(".queued-message.ceo")).toContainText(words);
   });
 }
