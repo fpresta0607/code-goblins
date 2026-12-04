@@ -139,6 +139,23 @@ test("a time it cannot read is refused in plain words and nothing is saved", asy
   expect(posted).toEqual([]);
 });
 
+test("a time that passes before Save is refused in the panel and nothing is sent", async ({ page }) => {
+  // Arrange
+  const posted = await openScheduled(page, 1440);
+  await schedule(page).getByRole("button", { name: "Change time", exact: true }).click();
+  await schedule(page).getByRole("textbox", { name: "When should it run?", exact: true }).fill("today at 9:01am");
+  await schedule(page).getByRole("textbox", { name: "When should it run?", exact: true }).press("Enter");
+  await expect(schedule(page).getByRole("status")).toHaveText("Runs Thu, Dec 3, 9:01 AM CST");
+
+  // Act
+  await page.clock.setFixedTime(NOW + 2 * 60_000);
+  await schedule(page).getByRole("button", { name: "Save", exact: true }).click();
+
+  // Assert
+  await expect(schedule(page).getByRole("status")).toHaveText("That time has passed. Choose a time ahead.");
+  expect(posted).toEqual([]);
+});
+
 for (const [control, body] of [["Run now", { action: "resume" }], ["Keep waiting with no time", { action: "pause" }]] as const) {
   test(`${control} acts on the goblin itself`, async ({ page }) => {
     // Arrange

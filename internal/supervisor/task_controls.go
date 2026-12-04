@@ -57,13 +57,16 @@ type taskChangeError struct {
 
 // lifecycleRequest is a Pause, Resume or Stop clicked on the board, naming
 // the task, its session and queued revision, and the operation that makes a
-// retry of the same click one operation.
+// retry of the same click one operation. A Pause with Until, an RFC3339 time
+// ahead, pauses the goblin until then, as a scheduled goblin's panel moves
+// its start (#3427); one without it waits for his Resume.
 type lifecycleRequest struct {
 	Task       string `json:"task"`
 	Generation string `json:"generation"`
 	Revision   string `json:"revision"`
 	Operation  string `json:"operation"`
 	Action     string `json:"action"`
+	Until      string `json:"until,omitempty"`
 }
 
 // taskRefusal is why a Pause, Resume or Stop does not run now. A passing one
@@ -91,6 +94,17 @@ func (h *HTTP) lifecycleTask(w http.ResponseWriter, r *http.Request) {
 	if state.ValidTaskID(input.Task) != nil || state.ValidTaskID(input.Operation) != nil || input.Action != "pause" && input.Action != "handoff" && input.Action != "resume" && input.Action != "stop" {
 		apiError(w, 400, "Invalid task action")
 		return
+	}
+	if input.Until != "" {
+		at, err := time.Parse(time.RFC3339, input.Until)
+		if input.Action != "pause" || err != nil {
+			apiError(w, 400, "Invalid time to pause until")
+			return
+		}
+		if !at.After(time.Now()) {
+			apiError(w, 400, "That time has passed. Choose a time ahead.")
+			return
+		}
 	}
 	s := h.Service
 	if s.Options.Dispatch == nil {
@@ -178,9 +192,19 @@ func (s *Service) checkChange(input lifecycleRequest) (meta state.TaskMeta, prio
 // refuses or fails goes to the CEO unless the CLI's own lifecycle record
 // already told it.
 func (s *Service) changeTask(input lifecycleRequest) error {
+	pause := state.PauseCondition{Reason: "overlord", At: time.Now().UTC()}
+	if input.Until != "" {
+		pause.Reason, pause.Until = "dependency", "date:"+input.Until
+	}
 	s.starts.Lock()
 	if s.changing[input.Task] == input.Action {
+		// A Pause with another condition than the one running now would be
+		// lost, so it is refused until that one ends.
+		running, isBoardPause := s.pausing[input.Task]
 		s.starts.Unlock()
+		if input.Action == "pause" && (!isBoardPause || running.Reason != pause.Reason || running.Until != pause.Until) {
+			return taskRefusal{reason: "This task is already changing"}
+		}
 		return nil
 	}
 	if s.starting == input.Task || s.changing[input.Task] != "" {
@@ -192,12 +216,19 @@ func (s *Service) changeTask(input lifecycleRequest) error {
 		return taskRefusal{reason: launching + " is starting or resuming", isPassing: true}
 	}
 	s.markChanging(input.Task, input.Action)
+	if input.Action == "pause" {
+		if s.pausing == nil {
+			s.pausing = map[string]state.PauseCondition{}
+		}
+		s.pausing[input.Task] = pause
+	}
 	s.starts.Unlock()
 	isDispatched := false
 	defer func() {
 		if !isDispatched {
 			s.starts.Lock()
 			delete(s.changing, input.Task)
+			delete(s.pausing, input.Task)
 			s.starts.Unlock()
 			s.notify()
 		}
@@ -220,7 +251,11 @@ func (s *Service) changeTask(input lifecycleRequest) error {
 	args := []string{command, input.Task, "--generation", input.Generation, "--revision", input.Revision, "--operation", input.Operation, "--reason", "Requested from the board"}
 	switch input.Action {
 	case "pause":
-		args[len(args)-1] = "overlord"
+		if input.Until != "" {
+			args = append(args[:len(args)-2], "--until", input.Until)
+		} else {
+			args[len(args)-1] = "overlord"
+		}
 	case "handoff":
 		args = []string{"handoff", input.Task}
 	case "resume":
@@ -260,6 +295,7 @@ func (s *Service) changeTask(input lifecycleRequest) error {
 		}
 		s.starts.Lock()
 		delete(s.changing, input.Task)
+		delete(s.pausing, input.Task)
 		if err != nil {
 			s.changeErrors[input.Task] = failure
 		}
