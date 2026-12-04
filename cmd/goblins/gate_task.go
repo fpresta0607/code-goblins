@@ -35,9 +35,19 @@ func gateRunTask(root string, runtime commandRuntime) (task string, isGateRun bo
 		return "", false, err
 	}
 	root = fsx.LongPath(root)
-	worktrees := filepath.Dir(filepath.Dir(root))
-	if !fsx.EqualPath(worktrees, filepath.Join(filepath.Dir(worktrees), "worktrees")) {
-		return taskID(os.Getenv), false, nil
+	gateHome, err := pipeline.DefaultRoot()
+	if err != nil {
+		return "", false, err
+	}
+	// A run folder may be spelled past a junction in the gate's home, as git
+	// and a resolved working folder spell it, so the gate's home is the one
+	// whose run it resolves to, and the spelling's own ancestor otherwise.
+	worktrees := filepath.Join(gateHome, "worktrees")
+	if !fsx.SamePath(root, filepath.Join(worktrees, filepath.Base(filepath.Dir(root)), filepath.Base(root))) {
+		worktrees = filepath.Dir(filepath.Dir(root))
+		if !fsx.EqualPath(worktrees, filepath.Join(filepath.Dir(worktrees), "worktrees")) {
+			return taskID(os.Getenv), false, nil
+		}
 	}
 	h, err := runtime.resolveHome()
 	if err != nil {
