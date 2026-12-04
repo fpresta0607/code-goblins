@@ -10,12 +10,12 @@ import { useEased } from "./use-eased";
 // under its bar, and is left out when no adapter has memory of its own.
 export function GpuMeter({ gpu }: { gpu: Gpu }) {
   const shown = gpuShown(gpu);
-  const used = useEased(shown ? shown.memory_used : 0);
+  const used = useEased(shown ? shown.memory_used : 0, shown?.name);
   if (!shown) return null;
   const tip = gpuMarks(gpu);
   return <div className="disk-meter" role="group" aria-label="GPU">
     <div className="memory-line"><span>GPU memory free</span><strong>{gpuFreeMemory({ ...shown, memory_used: used })}</strong></div>
-    <div className="memory-bar" data-tip={tip} data-tip-align="start">
+    <div className="memory-bar" key={shown.name} data-tip={tip} data-tip-align="start">
       <span className="memory-fill ready" style={{ width: fillWidth(gpuFill(shown)) }} />
     </div>
     <p className="sr-only">{tip}</p>

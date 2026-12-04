@@ -155,9 +155,11 @@ func TestSnapshotsBuiltWithinOneBeatShowOneMemoryAndDiskReading(t *testing.T) {
 	}
 }
 
-// A reading is taken again once its beat has passed, and a reading that
-// failed waits out its beat as one that worked does.
-func TestASteadyReadingIsTakenAgainOnlyOnceItsBeatPassed(t *testing.T) {
+// A reading is taken again once its beat has passed, at the next build after
+// one that failed, as before #3393 kept a reading for its beat, and once the
+// clock is set back, which would otherwise hold the reading until the clock
+// caught up.
+func TestASteadyReadingIsTakenAgainAfterItsBeatAFailureOrAClockSetBack(t *testing.T) {
 	// Arrange
 	var reading steadyReading[int]
 	began := time.Date(2026, 12, 3, 22, 0, 0, 0, time.UTC)
@@ -172,13 +174,13 @@ func TestASteadyReadingIsTakenAgainOnlyOnceItsBeatPassed(t *testing.T) {
 
 	// Act
 	got := []string{}
-	for _, at := range []time.Duration{0, processorWindow - time.Millisecond, processorWindow, processorWindow + time.Second, 2 * processorWindow} {
+	for _, at := range []time.Duration{0, processorWindow - time.Millisecond, processorWindow, processorWindow + time.Second, 2 * processorWindow, -time.Hour} {
 		value, err := reading.read(began.Add(at), read)
 		got = append(got, fmt.Sprint(value, err))
 	}
 
 	// Assert
-	want := []string{"1 <nil>", "1 <nil>", "0 no reading", "0 no reading", "3 <nil>"}
+	want := []string{"1 <nil>", "1 <nil>", "0 no reading", "3 <nil>", "3 <nil>", "4 <nil>"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("readings = %v, want %v", got, want)
 	}

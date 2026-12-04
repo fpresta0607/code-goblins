@@ -197,8 +197,8 @@ test("the memory label keeps room for the other word, and the tip says what comm
   assert.equal(commitLine(memory(3.4, 20)), "", "memory is the tighter");
 });
 
-test("a bar fills by whole percents rounded down, so a change too small to see redraws nothing", () => {
-  for (const [percent, width] of [[0, "0%"], [29.375, "29%"], [29.99, "29%"], [100, "100%"], [100 * (0.3 / 0.1) / 3, "100%"]] as const) {
+test("a bar fills by whole percents rounded down, at least one for any reading, so a change too small to see redraws nothing", () => {
+  for (const [percent, width] of [[0, "0%"], [0.4, "1%"], [29.375, "29%"], [29.99, "29%"], [100, "100%"], [100 * (0.3 / 0.1) / 3, "100%"]] as const) {
     assert.equal(fillWidth(percent), width, `${percent}%`);
   }
 });

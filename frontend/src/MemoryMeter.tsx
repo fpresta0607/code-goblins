@@ -30,11 +30,11 @@ import { useEased } from "./use-eased";
 // after GPU while it stays past it (ResourceMeter).
 export function MemoryMeter({ memory, disk = null, processors = null, gpu = null, resources = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null; resources?: ResourceWatch | null }) {
   const state = meterState(memory), scale = meterScale(memory), label = memoryLabel(memory);
-  const free = useEased(tighter(memory).free);
+  const free = useEased(tighter(memory).free, label.shown);
   const tip = [memoryMarks(memory), commitLine(memory), holdersLine(memory)].filter(Boolean).join(" ");
   return <div className="memory" role="group" aria-label="Memory">
     <div className="memory-line"><span className="steady-label" data-room={label.other}>{label.shown}</span><strong>{freeGigabytes(free)} GB</strong></div>
-    <div className="memory-bar" data-tip={tip}>
+    <div className="memory-bar" key={label.shown} data-tip={tip}>
       {scale && <>
         <span className={"memory-fill " + state.tone} style={{ width: fillWidth(scale.fill) }} />
         <span className="memory-mark floor" style={{ left: `${scale.floor}%` }} />

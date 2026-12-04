@@ -56,6 +56,26 @@ const meters = (page: Page) => page.getByRole("region", { name: "Tasks", exact: 
 // watch's measure past its line, as selectors inside the memory meter's box.
 const ROWS = [":scope", '[aria-label="Held by Windows"]', ".disk-drive", '[aria-label="CPU"]', '[aria-label="GPU"]', '[aria-label="File access on C:"]'];
 
+// readFrames publishes the next snapshot and reads each row's line and fill at
+// every frame for a second: the different ones each showed, in order.
+async function readFrames(page: Page, rows: string[], next: object): Promise<{ texts: string[]; fills: string[] }[]> {
+  return meters(page).evaluate(async (box, { rows, next }) => {
+    const frames: { text: string; fill: string }[][] = [];
+    const read = () => frames.push(rows.map((row) => {
+      const meter = row === ":scope" ? box : box.querySelector(row)!;
+      return { text: meter.querySelector(":scope > .memory-line")!.textContent ?? "", fill: meter.querySelector(":scope > .memory-bar .memory-fill")!.getBoundingClientRect().width.toFixed(1) };
+    }));
+    read();
+    window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next }));
+    const began = performance.now();
+    while (performance.now() - began < 1000) {
+      await new Promise(requestAnimationFrame);
+      read();
+    }
+    return rows.map((_, index) => ({ texts: [...new Set(frames.map((frame) => frame[index].text))], fills: [...new Set(frames.map((frame) => frame[index].fill))] }));
+  }, { rows, next });
+}
+
 // The Overlord, 2026-12-03: "Memory diagnostic not smooth? Are they read in
 // ram natively to show stream clean stats? Also memory "commit free" print
 // shows cause jitter" (#3393).
@@ -70,7 +90,10 @@ for (const width of [1707, 390]) {
       await expect(line).toHaveText("Memory free9.4 GB");
       const measure = () => line.evaluate((element) => {
         const box = (part: Element) => { const rect = part.getBoundingClientRect(); return [rect.left, rect.top, rect.width, rect.height].map(Math.round); };
-        return { line: box(element), label: box(element.querySelector(":scope > span")!), valueRight: Math.round(element.querySelector(":scope > strong")!.getBoundingClientRect().right) };
+        const label = element.querySelector(":scope > span")!, value = element.querySelector(":scope > strong")!.getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        return { line: box(element), label: box(label), wordsTop: Math.round(words.getBoundingClientRect().top), valueTop: Math.round(value.top), valueRight: Math.round(value.right) };
       });
       const before = await measure();
 
@@ -83,7 +106,9 @@ for (const width of [1707, 390]) {
       await expect(line).toHaveText("Memory free9.4 GB");
       const after = await measure();
 
-      // Assert
+      // Assert: the label's words sit on its number's row, and the line keeps
+      // its size and place.
+      for (const measured of [before, commit, after]) expect(Math.abs(measured.wordsTop - measured.valueTop), `the words at ${measured.wordsTop}, the number at ${measured.valueTop}`).toBeLessThanOrEqual(1);
       expect(commit).toEqual(before);
       expect(after).toEqual(before);
     });
@@ -100,23 +125,9 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
       await board(page);
       await expect(meters(page).locator('[aria-label="GPU"] .memory-line')).toHaveText("GPU memory free6.0 of 8.0 GB");
 
-      // Act: the next reading arrives, and each meter's number and fill are
+      // Act: the next reading arrives, and each meter's line and fill are
       // read at every frame for a second.
-      const seen = await meters(page).evaluate(async (box, { rows, next }) => {
-        const frames: { text: string; fill: string }[][] = [];
-        const read = () => frames.push(rows.map((row) => {
-          const meter = row === ":scope" ? box : box.querySelector(row)!;
-          return { text: meter.querySelector(":scope > .memory-line strong")!.textContent ?? "", fill: meter.querySelector(":scope > .memory-bar .memory-fill")!.getBoundingClientRect().width.toFixed(1) };
-        }));
-        read();
-        window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: next }));
-        const began = performance.now();
-        while (performance.now() - began < 1000) {
-          await new Promise(requestAnimationFrame);
-          read();
-        }
-        return rows.map((_, index) => ({ texts: [...new Set(frames.map((frame) => frame[index].text))], fills: [...new Set(frames.map((frame) => frame[index].fill))] }));
-      }, { rows: ROWS, next: snapshot(2, MOVED) });
+      const seen = await readFrames(page, ROWS, snapshot(2, MOVED));
 
       // Assert: with motion each passes through at least one reading
       // between; with reduced motion each goes straight from one to the next.
@@ -131,6 +142,22 @@ test.describe("in the Overlord's window, 1707 px wide", () => {
       }
     });
   }
+
+  test("a reading that changes what a meter counts, commit for memory or another adapter, shows the new count at once", async ({ page }) => {
+    // Arrange
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await board(page);
+    await expect(meters(page).locator('[aria-label="GPU"] .memory-line')).toHaveText("GPU memory free6.0 of 8.0 GB");
+    const adapters = [{ name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8 * GB, memory_used: 2 * GB }, { name: "AMD Radeon PRO W7900", memory: 48 * GB, memory_used: 40 * GB }];
+
+    // Act: the next reading has commit the tighter, and an adapter with more
+    // memory of its own than the one shown.
+    const seen = await readFrames(page, [":scope", '[aria-label="GPU"]'], { ...snapshot(2, { ...READING, commit: 2.5 * GB }), gpu: { adapters } });
+
+    // Assert: no reading between two counts of different things shows.
+    expect(seen.map((meter) => meter.texts)).toEqual([["Memory free9.4 GB", "Commit free2.5 GB"], ["GPU memory free6.0 of 8.0 GB", "GPU memory free8.0 of 48.0 GB"]]);
+    expect(seen.map((meter) => meter.fills.length), `fills went ${seen.map((meter) => meter.fills.join(", ")).join(" and ")}`).toEqual([2, 2]);
+  });
 
   test("the same reading again, or a change too small to show, redraws nothing in the box", async ({ page }) => {
     // Arrange: frames come seldom and late, as on a busy machine, where a
