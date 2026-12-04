@@ -21,7 +21,7 @@ import { RestartPcButton } from "./restart-pc-button";
 import { UpdateCheckButton } from "./update-check-button";
 import { finishedEvidence, goblinName, taskSummary } from "./task-words";
 import { RawDetails } from "./raw-details";
-import { ceoStatus, taskStatus } from "./task-status";
+import { ceoStatus, taskStatus, type TaskStatus } from "./task-status";
 import { PeopleRow } from "./people-row";
 import { TicketLink } from "./ticket-link";
 import { PullRequestTestLink } from "./pull-request-test-link";
@@ -49,6 +49,9 @@ import vscodeLogo from "/assets/vscode.svg";
 // session up again (chatState, #3188), and a dropped connection is a quiet dot on the
 // picture, which takes no room, so nothing moves while it reconnects
 // (2026-10-28): neither is ever a notice over the conversation (#2438).
+// While a goblin's verify, gate run or CI runs, and once it ended until the
+// goblin reports again, its status, the one its card reads, takes a line
+// there too (#3368).
 // While the Chat view shows a conversation both styles can draw, the picture,
 // the CEO's and every goblin's, opens the choice of chat style, styleChoice,
 // with the style shown chosen (PanelStyleMenu); Close or Back goes back to
@@ -76,7 +79,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
   const trains = snapshot.merge_trains ?? [];
   // A goblin's own panel reads its task's one status, as its card does; the
   // CEO and a child session read their sessions'.
-  const { text: status, phase } = owner ? taskStatus(task, snapshot)
+  const { text: status, phase, isRun }: TaskStatus = owner ? taskStatus(task, snapshot)
     : ceo ? ceoStatus(snapshot)
       : { text: nodeStatus({ id: title, title, task, session: node, relation: "" }, false, snapshot.tasks, trains), phase: node?.runtime?.state || node?.phase || "" };
   const harness = task?.harness || node?.harness || "";
@@ -160,6 +163,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
       <QuitButton snapshot={snapshot} />
       {updateCheck}
     </div> : updateCheck && <div className="panel-header-line">{updateCheck}</div>}
+    {isRun && <p className={"panel-run plain-status phase-" + phase} role="status" aria-label="Run"><span className="status-dot" />{status}</p>}
     {(chatState?.trouble || chatState?.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
   </>;
 }

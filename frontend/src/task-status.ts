@@ -3,9 +3,12 @@ import { hasItemWaitingOnHim } from "./commandQueue.ts";
 import { turnStatus } from "./start.ts";
 import { pausedWithParent, pauseStatus } from "./task-words.ts";
 import { asksOverlord, liveCeoSession, nodeStatus, statusPhase } from "./workflow.ts";
+import { isRunShown, runStatus, type RunLine } from "./run-status.ts";
 
 // A task's status: the words it reads and the phase its dot is drawn in.
-export interface TaskStatus { text: string; phase: string }
+// isRun says they are its run's, which its session's header shows too, and
+// run is the line at the end of its session while that run runs.
+export interface TaskStatus { text: string; phase: string; isRun?: boolean; run?: RunLine }
 
 // How long after its session starts a goblin the supervisor has no evidence
 // of yet still reads as starting. goblins spawn ends once its goblin took its
@@ -38,6 +41,8 @@ export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
   if (phase === task.phase && isStartingUp(task, snapshot)) return { text: "Starting", phase: "started" };
   if (phase === "paused" && task.phase === "paused") return { text: task.cloud_handoff ? "In the cloud" : pauseStatus(task.lifecycle?.pause, snapshot.tasks, snapshot.ci_usual, pausedWithParent(task, snapshot.tasks)), phase };
   const isWaitingOnYou = asksOverlord(snapshot, task.id) && hasItemWaitingOnHim(snapshot, task.id);
+  const run = !isWaitingOnYou && [task.phase, "working"].includes(phase) && isRunShown(task) ? runStatus(task, Date.parse(snapshot.at)) : undefined;
+  if (run) return { text: run.text, phase: run.phase, isRun: true, ...(run.run ? { run: run.run } : {}) };
   return { text: nodeStatus({ id: task.id, title: task.title, task, relation: "" }, isWaitingOnYou, snapshot.tasks, trains), phase };
 }
 
