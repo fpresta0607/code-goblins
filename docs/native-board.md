@@ -293,7 +293,13 @@ When nothing waits to start, `text` is empty.
 The board reads none of it: whatever the scheduler did, no text sits under a meter's bar or between two meters, and with memory free and no `slot_hold` the memory meter's screen-reader text is **Enough memory for the next task**.
 It also carries the kernel's paged and nonpaged pool sizes, read with `GetPerformanceInfo`, since a pool that keeps growing is a driver leaking memory, `pool_line`, the line past which the PC is better restarted, `pool_growth`, the pool tags that grew most since the Windows sign-in began, and, while commit is the tighter of the two, `holders`: the three apps holding the most commit, each counting its first process and every process it started, so the Codex app's MCP servers count as its program rather than as python, read from one system process list.
 It also carries `handle_holder`, the process holding the most handles open, by its pid, program, start and count, read from the same kind of system process list, which opens no process, with its command line only when it holds a million or more.
-The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free (memory plus page file)" when it is commit and followed by one line naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
+The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free" when it is commit, with its tip saying commit is memory plus page file and naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
+Its label keeps room for both words, so the line keeps one size and place as the tighter changes (#3393).
+Every meter in the box moves its number and bar from one reading to the next over 600 ms, or at once with reduced motion or when it starts counting something else, such as commit in place of memory.
+Its bar moves by a transform, which the compositor runs with no layout or paint, and its number's text is written frame by frame outside React, so a reading costs its meter one render (#1716).
+Its bar fills by whole percents rounded down, and at least one for any reading above none, so a change too small to see redraws nothing.
+The snapshot keeps its memory and disk readings for 10 seconds, as the CPU and GPU readers already keep theirs, so a meter's reading changes at most every 10 seconds rather than at each snapshot build, which runs on every change and at least every 15 seconds.
+A failed reading is taken again at the next build.
 Under it, **Held by Windows** shows both pools together on a bar spanning the machine's memory, marked at the line, whose fill turns red past it; its tip gives each pool and the tags that grew most since the sign-in began.
 The pools are memory Windows holds for drivers that no goblin can use and that only a restart of the PC frees once a driver leaks it.
 
