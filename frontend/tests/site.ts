@@ -213,6 +213,20 @@ export async function roomForATest({ free, limit, pause, ci }: Room = MACHINE): 
 // style.
 export const CEO_DOOR = /^Open the CEO's (chat|terminal)$/;
 
+// openCeoPanel opens the CEO's panel by the Board's button to it. On a phone
+// that button opens Home while it opens the CEO's chat (#3391), and the
+// CEO's panel shows under Orchestration's graph, so there it opens
+// Orchestration from the views' navigation and waits for the graph, which
+// loads with its view and moves the panel down once it is drawn.
+export async function openCeoPanel(page: Page) {
+  const door = page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last();
+  if (page.viewportSize()!.width <= 640 && await door.getAttribute("aria-label") === "Open the CEO's chat") {
+    await page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Orchestration", exact: true }).click();
+    await expect(page.getByText("Loading Orchestration", { exact: true })).toHaveCount(0);
+  } else await door.click();
+  await expect(page.locator("#panel-title")).toHaveText("CEO");
+}
+
 export const test = base.extend<{ room: Room; paced: void; hadTour: boolean; chatStyle: string | null; opensOnBoard: boolean; isSteppedIn: boolean }>({
   room: [MACHINE, { option: true }],
   hadTour: [true, { option: true }],

@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, test, type Locator, type Page } from "./site";
+import { expect, openCeoPanel, test, type Locator, type Page } from "./site";
 import { NAME, open, openGoblin, pressRow, snapshot } from "./session-board";
 
 // The Overlord, 2026-10-29: "Minimize height and maximize the space", and of
@@ -16,11 +16,6 @@ const ROW_PX = 56;
 const REPORT = "/api/afk/report/index.html";
 const header = (page: Page) => page.locator(".goblin-panel > .panel-header");
 
-async function openCeo(page: Page) {
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await expect(page.locator("#panel-title")).toHaveText("CEO");
-}
-
 async function box(part: Locator) {
   await expect(part).toBeVisible();
   return (await part.boundingBox())!;
@@ -35,7 +30,7 @@ for (const width of [1440, 393, 360]) {
 
       // Act
       if (who === "goblin") await openGoblin(page);
-      else await openCeo(page);
+      else await openCeoPanel(page);
 
       // Assert: one row, with no separate row above it or under it, no taller
       // than a control and its padding where its name is one line. A goblin's
@@ -166,7 +161,7 @@ for (const { where, viewport, pane } of NARROWEST) {
         await open(page, snapshot(isUpdateWaiting ? { ceo_update: UPDATE } : {}));
 
         // Act
-        await openCeo(page);
+        await openCeoPanel(page);
 
         // Assert: one row, and what the identity draws, cut at its edge
         // where it hides what overflows it, ends before the switch.
@@ -220,7 +215,7 @@ test("on a 360 px panel beside the board, Restart PC's notice lies inside the pa
   await open(page, snapshot({ pc_restart: { state: "stopped", problem: "not every working goblin paused", at: new Date().toISOString() } }));
 
   // Act
-  await openCeo(page);
+  await openCeoPanel(page);
 
   // Assert
   const panel = await box(page.locator(".context-pane"));
@@ -246,7 +241,7 @@ test("a goblin's name shows whole with its task id in its Task view", async ({ p
 test("the CEO's last AFK report opens from its Task view, not from the header", async ({ page }) => {
   // Arrange
   await open(page, snapshot({ afk: { state: "off", page: REPORT } }));
-  await openCeo(page);
+  await openCeoPanel(page);
   const report = page.getByRole("button", { name: "Open your last AFK report", exact: true });
   await expect(report).toHaveCount(0);
 
@@ -271,7 +266,7 @@ for (const width of [1440, 390]) {
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     await open(page, snapshot({ afk: { state: "off", page: REPORT } }));
-    await openCeo(page);
+    await openCeoPanel(page);
     const task = page.locator(".goblin-panel > .panel-task");
     const report = task.getByRole("button", { name: "Open your last AFK report", exact: true });
 

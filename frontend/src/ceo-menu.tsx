@@ -9,6 +9,7 @@ import type { AfkToggleState } from "./useAfkToggle";
 import { crewLoop } from "./home-crew";
 import { isAtWork } from "./workflow";
 import "./goblin-loop.css";
+import "./home.css";
 import "./ceo-menu.css";
 
 // The goblin's picture for each phase the CEO's status reads, so the picture
@@ -21,13 +22,6 @@ const CEO_PICTURES: Record<string, CeoState> = {
   idle: "idle", interrupted: "idle", done: "done", settled: "done",
   waiting: "waiting", blocked: "waiting", ended: "failed", stale: "failed", unavailable: "failed", failed: "failed",
 };
-
-// As on the Board's bar, a CEO that is not running keeps the AFK switch only
-// while AFK is not off or a press of it is still owed an answer.
-function isAfkSwitchShown(snapshot: Snapshot, afkToggle: AfkToggleState): boolean {
-  const isRunning = snapshot.ceo_runs && !snapshot.ceo_closed && !snapshot.ceo_opening;
-  return isRunning || snapshot.afk.state !== "off" || afkToggle.pending || !!afkToggle.problem;
-}
 
 // The CEO in the middle of the top bar, the same on Home, the Board and
 // Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered
@@ -49,13 +43,20 @@ export function CeoMenu({ snapshot, afkToggle, isMoving, onHome, onOpen }: { sna
   const crewId = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  // What stays inside it: the drop-down itself, and an AFK dialog its switch
+  // or his first press back opened, so he is back at the switch after it.
+  const isInside = (target: EventTarget | null) => target instanceof Element && (!!root.current?.contains(target) || !!target.closest(".afk-dialog"));
   useEffect(() => {
     if (!isOpen) return;
-    const closeOutside = (event: PointerEvent) => { if (!(event.target instanceof Node && root.current?.contains(event.target))) setIsOpen(false); };
+    const closeOutside = (event: PointerEvent) => { if (!isInside(event.target)) setIsOpen(false); };
     document.addEventListener("pointerdown", closeOutside);
     return () => document.removeEventListener("pointerdown", closeOutside);
   }, [isOpen]);
   const { text, phase } = ceoStatus(snapshot);
+  // As on the Board's bar, a CEO that is not running keeps the AFK switch
+  // only while AFK is not off or a press of it is still owed an answer.
+  const isRunning = snapshot.ceo_runs && !snapshot.ceo_closed && !snapshot.ceo_opening;
+  const shouldShowSwitch = isRunning || snapshot.afk.state !== "off" || afkToggle.pending || !!afkToggle.problem;
   const isDemonTime = snapshot.afk.state === "on";
   const crew = snapshot.tasks.filter(isAtWork);
   const state = CEO_PICTURES[phase] ?? "idle";
@@ -73,7 +74,9 @@ export function CeoMenu({ snapshot, afkToggle, isMoving, onHome, onOpen }: { sna
       </button>
     </li>;
   };
-  return <div ref={root} className={"ceo-menu" + (isDemonTime ? " demon-time" : "")} onKeyDown={(event) => {
+  // It closes when the keyboard leaves it for anything outside it, as a
+  // press outside closes it.
+  return <div ref={root} className={"ceo-menu" + (isDemonTime ? " demon-time" : "")} onBlur={(event) => { if (event.relatedTarget && !isInside(event.relatedTarget)) setIsOpen(false); }} onKeyDown={(event) => {
     if (event.key !== "Escape" || !isOpen) return;
     event.preventDefault();
     setIsOpen(false);
@@ -89,7 +92,7 @@ export function CeoMenu({ snapshot, afkToggle, isMoving, onHome, onOpen }: { sna
           <span className={"ceo-menu-picture home-goblin-picture phase-" + phase}>{ceoPicture}<span className="status-dot" /></span>
           <span className="ceo-menu-words"><strong>CEO</strong><span>{text}</span></span>
         </button>
-        {isAfkSwitchShown(snapshot, afkToggle) && <AfkToggle afk={snapshot.afk} toggle={afkToggle} />}
+        {shouldShowSwitch && <AfkToggle afk={snapshot.afk} toggle={afkToggle} />}
       </div>
       {crew.length > 0 && <ul>{crew.map(goblin)}</ul>}
     </div>}

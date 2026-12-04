@@ -586,7 +586,7 @@ export function App() {
   // Center at its end, with the views in a navigation at the foot of the
   // screen; a wider screen keeps the brand, the views and the cog.
   const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
-  const phoneCeo = compact && isCeoInBar;
+  const isCeoInPhoneBar = compact && isCeoInBar;
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -663,8 +663,8 @@ export function App() {
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
-    <header className={"topbar" + (phoneCeo ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
-      {phoneCeo ? phoneMenu : <div className="topbar-start">
+    <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
+      {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
         {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
@@ -678,7 +678,7 @@ export function App() {
       <div className="topbar-controls">
         {/* A small screen has no room for the layout's button, since a
             board that narrow is always stacked. */}
-        {!phoneCeo && settingsButton}
+        {!isCeoInPhoneBar && settingsButton}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a

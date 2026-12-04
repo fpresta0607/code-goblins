@@ -234,15 +234,18 @@ test("on a 768 px tablet each view keeps the brand, the switch of all three view
     await expect(page.locator(".topbar").getByRole("group", { name: "Workspace view", exact: true }).getByRole("button")).toHaveText(["Home", "Board", "Orchestration"]);
     await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toContainText("Code Goblins");
     await expect(page.locator(".topbar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
-    const ceo = (await page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true }).boundingBox())!;
-    expect(Math.abs(ceo.x + ceo.width / 2 - 768 / 2), "the CEO in the middle").toBeLessThanOrEqual(1);
+    const [bar, ceo] = await Promise.all([page.locator(".topbar"), page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true })].map(async (part) => (await part.boundingBox())!));
+    expect(Math.abs(ceo.x + ceo.width / 2 - (bar.x + bar.width / 2)), view + ": the CEO in the middle of the bar").toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`${view.toLowerCase()}-768.png`) });
   }
 });
 
-// Between a tablet and a wide desktop the brand and the views take more of
-// the bar's start than half the room beside the CEO, so the CEO stands aside
-// there rather than over the views.
+// Between a tablet and a wide desktop the brand and the views may take more
+// of the bar's start than half the room beside the CEO, so up to 1088 px the
+// views take a row of their own under it, and past that the CEO stands aside
+// rather than over them.
+interface Box { x: number; y: number; width: number; height: number }
+const overlaps = (one: Box, other: Box) => one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
 for (const width of [801, 900, 1000, 1100, 1280]) {
   test(`at ${width} px the bar's start, the CEO and its end never overlap, and nothing scrolls sideways`, async ({ page }) => {
     // Arrange
@@ -255,9 +258,34 @@ for (const width of [801, 900, 1000, 1100, 1280]) {
     // Assert
     const bar = page.locator(".topbar");
     const [views, ceo, cog] = await Promise.all([bar.getByRole("group", { name: "Workspace view", exact: true }), bar.getByRole("button", { name: "CEO, Working. The goblins", exact: true }), bar.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
-    expect(views.x + views.width, "the views before the CEO").toBeLessThanOrEqual(ceo.x);
-    expect(ceo.x + ceo.width, "the CEO before the cog").toBeLessThanOrEqual(cog.x);
+    expect(overlaps(views, ceo), "the views off the CEO").toBe(false);
+    expect(overlaps(ceo, cog), "the CEO off the cog").toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  });
+}
+
+// A bar whose sides hold the most they do, the example workspace's label at
+// its start and the Board's layout button and a connection problem at its
+// end, still fits the window: its end wraps before the page scrolls sideways.
+for (const width of [641, 800, 1100, 1280]) {
+  test(`at ${width} px the bar with the example workspace's label and a connection problem fits the window`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, snapshot({ example: true, ceo_session: CEO.id, sessions: [CEO] }));
+    await page.locator(".topbar").getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Board", exact: true }).click();
+    await expect(page.locator(".task-board")).toBeVisible();
+
+    // Act
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("fixture-snapshot", { detail: 42 })));
+
+    // Assert
+    await expect(page.locator(".topbar-controls > .notice")).toHaveText("Invalid stream");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), "scrolls sideways").toBe(false);
+    const bar = (await page.locator(".topbar").boundingBox())!;
+    for (const part of await page.locator(".topbar :is(a, button, summary, .notice):visible").all()) {
+      const box = (await part.boundingBox())!;
+      expect(box.x + box.width, (await part.getAttribute("aria-label")) ?? (await part.textContent()) ?? "a part").toBeLessThanOrEqual(bar.x + bar.width);
+    }
   });
 }
 
@@ -280,7 +308,25 @@ test("on a 1440 px desktop the top bar is one row: the brand and the switch of a
   expect(Math.abs(ceo.x + ceo.width / 2 - 720), "the CEO in the middle").toBeLessThanOrEqual(1);
   expect(views.x + views.width, "the views at its start").toBeLessThan(ceo.x);
   expect(cog.x, "the cog at its end").toBeGreaterThan(ceo.x + ceo.width);
-  expect((await bar.boundingBox())!.height).toBe(76);
+  expect(Math.round((await bar.boundingBox())!.height), "one row").toBe(76);
   await expect(page.locator(".phone-nav")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
+});
+
+test("the CEO's drop-down closes when the keyboard leaves it, as a press outside closes it", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, board());
+  await shows(page, "Home");
+  const ceo = page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true });
+  await ceo.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "The goblins", exact: true })).toBeVisible();
+
+  // Act
+  await page.keyboard.press("Shift+Tab");
+
+  // Assert
+  await expect(page.getByRole("group", { name: "The goblins", exact: true })).toHaveCount(0);
+  await expect(ceo).toHaveAttribute("aria-expanded", "false");
 });

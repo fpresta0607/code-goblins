@@ -591,6 +591,9 @@ for (const [what, afk] of [["a refusal", AFK_ON], ["the words of a switch that c
     await page.route("**/api/afk", (route) => route.fulfill({ status: 403, json: { error: "Switch AFK in the Code Goblins window." } }));
     await page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ }).click();
     const dropDown = goblins(page);
+    // With AFK on, his first press back offers to turn it off; he stays AFK
+    // and is back at the drop-down.
+    if (afk.state === "on") await page.getByRole("dialog", { name: "Welcome back", exact: true }).getByRole("button", { name: "Stay AFK", exact: true }).click();
 
     // Act
     if (afk.state === "on") await dropDown.getByRole("switch", { name: "AFK mode", exact: true }).click();
