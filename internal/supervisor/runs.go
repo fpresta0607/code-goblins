@@ -120,9 +120,9 @@ type Run struct {
 	// draws its terminal, and it is never a Command Center item.
 	RemoteFix string `json:"remote_fix,omitempty"`
 	// ForMachine is the machine a Devices tab run acts on with goblins
-	// link: the address its Add adds, or the name of the machine its Leave
-	// makes leave. The tab draws its terminal, and it is never a Command
-	// Center item.
+	// link: the address its Add adds, or the name of the machine its Restart
+	// restarts or its Leave makes leave. The tab draws its terminal, and it
+	// is never a Command Center item.
 	ForMachine string `json:"for_machine,omitempty"`
 	// CEOUnwoken is the oldest wake the supervisor could not type into the
 	// CEO, for the item that offers the Overlord its restart.

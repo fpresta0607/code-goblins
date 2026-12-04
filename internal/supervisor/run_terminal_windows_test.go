@@ -302,7 +302,7 @@ func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 		"a command not running":  {query: "run=" + ready.ID + "&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"an unknown command":     {query: "run=missing-item-1&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"values through a proxy": {query: "run=" + credential.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Values are typed only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
-		"an add through a proxy": {query: "run=" + add.ID + "&token=instance", header: "Tailscale-User-Login", reason: "A machine is added or made to leave only from the board's own page on this PC.", code: websocket.StatusPolicyViolation},
+		"an add through a proxy": {query: "run=" + add.ID + "&token=instance", header: "Tailscale-User-Login", reason: "A machine is added, restarted or made to leave only from the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 		"a fix through a proxy":  {query: "run=" + fix.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Remote access is mended only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 	} {
 		t.Run(name, func(t *testing.T) {

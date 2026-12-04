@@ -814,7 +814,7 @@ func (s *Service) nativeBinding(query url.Values) (nativeBinding, error) {
 		case r.RemoteFix != "":
 			localOnly = "Remote access is mended only on the board's own page on this PC."
 		case r.ForMachine != "":
-			localOnly = "A machine is added or made to leave only from the board's own page on this PC."
+			localOnly = "A machine is added, restarted or made to leave only from the board's own page on this PC."
 		case r.Billing != nil:
 			localOnly = "GitHub billing consent is completed only on the board's own page on this PC."
 		}
