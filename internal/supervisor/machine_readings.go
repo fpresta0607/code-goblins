@@ -76,6 +76,10 @@ func (m *processorMeter) read() (Processors, error) {
 	}
 	processors, err := readProcessors(m.cores, m.times, times)
 	if err != nil {
+		// The cores may have changed since they were read, as when a thread
+		// is taken offline on Linux: the next reading reads them again, and
+		// watches a moment of its own.
+		m.cores, m.at = nil, time.Time{}
 		return Processors{}, err
 	}
 	processes, err := machineProcessList()
