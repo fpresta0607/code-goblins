@@ -121,6 +121,32 @@ func TestClaudePluginConnectorReturnsTheEntryAsThePluginDefinesIt(t *testing.T) 
 			},
 			want: mobbinEntry,
 		},
+		{
+			name: "default servers file beside the servers the manifest declares",
+			files: map[string]string{
+				".claude-plugin/plugin.json": `{"name":"mobbin","mcpServers":{"other":{"url":"https://other.test"}}}`,
+				".mcp.json":                  `{"mcpServers":{"mobbin":` + mobbinEntry + `}}`,
+			},
+			want: mobbinEntry,
+		},
+		{
+			name: "servers file after the bundles the manifest names first",
+			files: map[string]string{
+				".claude-plugin/plugin.json": `{"name":"mobbin","mcpServers":["./tools.mcpb","./tools.dxt","./mcp.json"]}`,
+				"tools.mcpb":                 "PK\x03\x04 an archive",
+				"tools.dxt":                  "PK\x03\x04 an archive",
+				"mcp.json":                   `{"mcpServers":{"mobbin":` + mobbinEntry + `}}`,
+			},
+			want: mobbinEntry,
+		},
+		{
+			name: "manifest's server replacing the default servers file's of its name",
+			files: map[string]string{
+				".claude-plugin/plugin.json": `{"name":"mobbin","mcpServers":{"mobbin":` + spacedEntry + `}}`,
+				".mcp.json":                  `{"mcpServers":{"mobbin":` + mobbinEntry + `}}`,
+			},
+			want: spacedEntry,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -164,6 +190,87 @@ func TestClaudePluginConnectorTakesTheFirstInstallInSortedOrder(t *testing.T) {
 	}
 	if want := `{"url":"https://alpha.test"}`; string(got) != want {
 		t.Fatalf("entry = %s, want %s", got, want)
+	}
+}
+
+// Claude Code names a plugin's components by the name its manifest gives it,
+// which its marketplace may give otherwise.
+func TestClaudePluginConnectorFindsAPluginByTheNameItsManifestGives(t *testing.T) {
+	tests := []struct {
+		name   string
+		server string
+		want   string
+	}{
+		{name: "by its manifest's name", server: "plugin:mobbin:mobbin", want: mobbinEntry},
+		{name: "not by its marketplace's name", server: "plugin:mobbin-tools:mobbin"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			configDir, installPath := t.TempDir(), t.TempDir()
+			installConnectorPlugin(t, configDir, "mobbin-tools@market", "user", installPath)
+			writeConnectorFile(t, installPath, `{"name":"mobbin"}`, ".claude-plugin", "plugin.json")
+			writeConnectorFile(t, installPath, `{"mobbin":`+mobbinEntry+`}`, ".mcp.json")
+
+			got, err := ClaudePluginConnector(configDir, test.server)
+
+			if test.want == "" && !errors.Is(err, ErrConnectorNotInstalled) {
+				t.Fatalf("entry %s, error = %v, want ErrConnectorNotInstalled", got, err)
+			}
+			if test.want != "" && (err != nil || string(got) != test.want) {
+				t.Fatalf("entry = %s, error %v, want %s", got, err, test.want)
+			}
+		})
+	}
+}
+
+// Finding a plugin by its manifest's name reads each plugin's manifest, and a
+// plugin that cannot be read never hides another's connector.
+func TestClaudePluginConnectorReadsPastAnotherPluginItCannotRead(t *testing.T) {
+	configDir, root := t.TempDir(), t.TempDir()
+	installed, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
+		"broken@market": []map[string]any{{"scope": "user", "installPath": filepath.Join(root, "broken")}},
+		"mobbin@mobbin": []map[string]any{{"scope": "user", "installPath": filepath.Join(root, "mobbin")}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConnectorFile(t, configDir, string(installed), "plugins", "installed_plugins.json")
+	writeConnectorFile(t, root, `{"name":`, "broken", ".claude-plugin", "plugin.json")
+	writeConnectorFile(t, root, `{"mobbin":`+mobbinEntry+`}`, "mobbin", ".mcp.json")
+
+	got, err := ClaudePluginConnector(configDir, "plugin:mobbin:mobbin")
+
+	if err != nil || string(got) != mobbinEntry {
+		t.Fatalf("entry = %s, error %v, want %s", got, err, mobbinEntry)
+	}
+}
+
+// A plugin's own .mcp.json that cannot be read adds no servers, as Claude Code
+// passes over it, and the servers its manifest declares still count.
+func TestClaudePluginConnectorFindsWhatItsManifestDeclaresPastAnUnreadableMCPJSON(t *testing.T) {
+	configDir, installPath := t.TempDir(), t.TempDir()
+	installConnectorPlugin(t, configDir, "mobbin@mobbin", "user", installPath)
+	writeConnectorFile(t, installPath, `{"name":"mobbin","mcpServers":{"mobbin":`+mobbinEntry+`}}`, ".claude-plugin", "plugin.json")
+	writeConnectorFile(t, installPath, "{secret-value", ".mcp.json")
+
+	got, err := ClaudePluginConnector(configDir, "plugin:mobbin:mobbin")
+
+	if err != nil || string(got) != mobbinEntry {
+		t.Fatalf("entry = %s, error %v, want %s", got, err, mobbinEntry)
+	}
+}
+
+// A server no plugin defines is not installed, and a plugin that could not be
+// read is named with it, since it may be the one that defines it.
+func TestClaudePluginConnectorNamesAPluginItCouldNotReadWhenNoneDefinesTheServer(t *testing.T) {
+	configDir, installPath := t.TempDir(), t.TempDir()
+	installConnectorPlugin(t, configDir, "mobbin-tools@mobbin", "user", installPath)
+	writeConnectorFile(t, installPath, `{"name":`, ".claude-plugin", "plugin.json")
+
+	_, err := ClaudePluginConnector(configDir, "plugin:mobbin:mobbin")
+
+	if !errors.Is(err, ErrConnectorNotInstalled) || !strings.Contains(err.Error(), filepath.Join(installPath, ".claude-plugin", "plugin.json")) {
+		t.Fatalf("error = %v, want it not installed, naming the plugin it could not read", err)
 	}
 }
 
