@@ -21,7 +21,8 @@ import "./merge-train.css";
 // its month and day or, for today, its time. A click anywhere on it but a
 // link or its CEO job's Details opens its panel. tasks are the board's, which
 // hold a goblin still on it. jobs are the CEO's jobs that land it, each a
-// line under its status (#3383).
+// line after its cars (#3383). A card in the Train history fold opens its
+// panel all the same: only the job's own fold is not the card's click.
 export function MergeTrainCard({ train, tasks, jobs = [], now, selected, onSelect }: { train: MergeTrain; tasks: Task[]; jobs?: CeoJob[]; now: number; selected: boolean; onSelect: (train: MergeTrain, source: HTMLElement) => void }) {
   const look = trainLook(train);
   const said = train.state === "testing" ? "riding" : look.tone === "passed" ? "landed" : train.cars.some((car) => car.state === "culprit") ? "culprit" : "";
@@ -30,7 +31,7 @@ export function MergeTrainCard({ train, tasks, jobs = [], now, selected, onSelec
   const status = <><span className="status-dot" />{look.text}</>;
   const tip = train.note ? { "data-tip": train.note } : {};
   return <section className={"train-card" + (selected ? " selected" : "")} aria-label={"Merge train " + train.id}
-    onClick={(event) => { if (!(event.target as Element).closest("a, details")) onSelect(train, event.currentTarget); }}>
+    onClick={(event) => { if (!(event.target as Element).closest("a, .ceo-job-details")) onSelect(train, event.currentTarget); }}>
     <button type="button" className="train-head" aria-pressed={selected} aria-label={"Open merge train " + train.repository + " into " + train.base}>
       <span className="train-mark"><Icon name="merge" /></span>
       <span className="train-title"><strong>Merge train</strong><span className="card-repo">{train.repository} into {train.base}</span></span>
