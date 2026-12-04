@@ -728,7 +728,7 @@ test("Escape on Home keeps the CEO's conversation, since Home has no panel to cl
   await expect(box(page, "CEO")).toBeVisible();
 });
 
-test("on a 390 px phone Home's top bar is one 56 px row, the menu, the CEO in the middle with its state's light, + and the Command Center with its count, then the conversation, its box and the views' navigation", async ({ page }, testInfo) => {
+test("on a 390 px phone Home's top bar is one 56 px row, the menu, the CEO in the middle with its state's light, and the Command Center with its count, then the conversation, its box and the views' navigation", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -745,7 +745,6 @@ test("on a 390 px phone Home's top bar is one 56 px row, the menu, the CEO in th
   expect(light.x + light.width / 2, "the light in the picture's right corner").toBeGreaterThan(picture.x + picture.width * 0.75);
   expect(light.y + light.height / 2, "and its top").toBeLessThan(picture.y + picture.height * 0.25);
   await expect(row.getByRole("switch", { name: "AFK mode", exact: true }), "the AFK switch is in the CEO's drop-down").toHaveCount(0);
-  await expect(row.getByRole("button", { name: "Add", exact: true })).toBeVisible();
   expect((await row.boundingBox())!.height).toBe(56);
   await expect(row.getByRole("button", { name: "Menu", exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "Settings", exact: true }), "Settings is in the menu").toHaveCount(0);

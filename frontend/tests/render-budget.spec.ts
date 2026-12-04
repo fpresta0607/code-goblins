@@ -394,8 +394,9 @@ test("a disk reading redraws only the drive it moved", async ({ page }) => {
 // nearly every snapshot, every three seconds on 2026-10-28, and their bars
 // eased each new width over 0.4 s: about 30 frames of layout and paint for
 // each snapshot, 1,470 frames in two minutes of the live fleet (#1716). A bar
-// takes its new width at once.
-test("a meter's new reading moves its bar at once, with no animation", async ({ page }) => {
+// takes its new width at once. Since #3393 it glides to a new reading by a
+// transform alone, which the compositor runs with no layout or paint.
+test("a meter's new reading moves its bar with no width animation, by transform alone", async ({ page }) => {
   // Arrange: the memory bar's animations are read as the board writes its
   // new width, before any frame, since an eased width is over in 0.4 s.
   const snapshot = fleet([...WORKING, ...RESTING]);
@@ -410,7 +411,7 @@ test("a meter's new reading moves its bar at once, with no animation", async ({ 
 
   // Assert
   const animated = await page.evaluate(() => (window as unknown as { widthWritten: Promise<string[]> }).widthWritten);
-  expect(animated).toEqual([]);
+  expect(animated.filter((property) => property !== "transform")).toEqual([]);
 });
 
 test("a snapshot that changes one goblin draws its card alone", async ({ page }) => {

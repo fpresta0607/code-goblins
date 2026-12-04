@@ -45,6 +45,7 @@ import { Alerts } from "./Alerts";
 import { AfkBoard } from "./afk-board";
 import { showsFirstRun, type FirstRunChoice } from "./firstRunStart";
 import { panelViews } from "./cards";
+import { isTimedPause } from "./task-placement";
 import { startOutcome, type AcceptedStart } from "./start";
 import { useStart } from "./useStart";
 import { watchTips } from "./tips";
@@ -156,6 +157,8 @@ export function App() {
   // The view the panel chose: its conversation or its task panel, from the
   // selector at its top, held while he moves between goblins.
   const [panelView, setPanelView] = useState<PanelView>("terminal");
+  // The scheduled goblin whose last conversation he opened from its schedule.
+  const [chatAsked, setChatAsked] = useState("");
   // The column a maximized panel draws its task list into, beside the stage.
   const [side, setSide] = useState<HTMLElement | null>(null);
   const [selectionEpoch, setSelectionEpoch] = useState(0);
@@ -298,6 +301,7 @@ export function App() {
   const select = (next: Selection, source: HTMLElement, panel?: PanelView) => {
     returnFocus.current = source;
     if (panel) setPanelView(panel);
+    setChatAsked("");
     // An empty selection is the supervisor root drawn for the CEO.
     const session = snapshot?.sessions.find((session) => session.id === next.session);
     const ceo = !next.session && !next.task && !next.train || session?.role === "ceo";
@@ -456,7 +460,10 @@ export function App() {
   const messagesSource = !snapshot || !showsPanel || train || child ? ""
     : ceoShown ? messagesQuery(snapshot)
       : selected && task && (!selectedSession || ownsTaskSession(selectedSession, task)) ? messagesQuery(snapshot, task) : "";
-  const views = panelViews(selected ? task : undefined, selected ? selectedSession : undefined);
+  // A goblin paused until a time opens to its schedule, with no chat and no
+  // terminal, until he opens its last conversation from there (#3427).
+  const isSchedulePanel = !!selected && !!task && !child && ownsTaskSession(selectedSession, task) && isTimedPause(task, now) && chatAsked !== task.id;
+  const views: PanelView[] = isSchedulePanel ? ["task"] : panelViews(selected ? task : undefined, selected ? selectedSession : undefined);
   // A queued task has no terminal yet, so its panel is its task list alone,
   // and a baby goblin's panel is its terminal alone. A Screen view whose
   // browser closed gives way to the conversation, which stays when a browser
@@ -563,7 +570,7 @@ export function App() {
   // Only a panel that shows something is maximized: with nothing chosen it
   // shows the review placeholder, which takes no view's choice, so a
   // terminal maximized before a reload never hides the board behind it.
-  const panelWide = showsPanel && maximized && !compact && !isHome;
+  const panelWide = showsPanel && maximized && !compact && !isHome && !isSchedulePanel;
   // On a small screen a panel opened on anything, a task, a train or the CEO,
   // is the whole view, and its corner's Back returns to the board or the graph
   // it was opened from (the Overlord, 2026-10-20: "It should become the full
@@ -631,12 +638,12 @@ export function App() {
   // Home's tiles (#3125, #3208): on a desktop every open one, at most three,
   // in the grid beside the chat, and on a phone the last one opened, over
   // the chat. A press in the row opens a tile after the others or closes it,
-  // and on a phone the + menu opens one in place of the one shown. A goblin's
-  // browser shows while its goblin is on the board, a window shared from this
-  // PC while it is shared, and one in full screen covers the chat as a
-  // phone's tile does. Any change to the tiles leaves full screen, so a tile
-  // opened shows, the tiles kept are those shown, and a shared window whose
-  // tile closed stops being shared.
+  // and on a phone the header's menu opens one in place of the one shown. A
+  // goblin's browser shows while its goblin is on the board, a window shared
+  // from this PC while it is shared, and one in full screen covers the chat
+  // as a phone's tile does. Any change to the tiles leaves full screen, so a
+  // tile opened shows, the tiles kept are those shown, and a shared window
+  // whose tile closed stops being shared.
   const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
   const homeShown = compact ? homeKept.slice(-1) : homeKept;
   const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
@@ -747,11 +754,14 @@ export function App() {
   // and leaves it as it was, without the tour, which lights a board first run
   // does not show.
   const openSettings = () => setSettingsTab("General");
-  // A phone's menu at the bar's start: the views not showing, then Settings
-  // (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left
-  // on mobile").
+  // A phone's menu at the bar's start: the views not showing, then on Home
+  // the tiles it opens over the chat (#3208), then Settings (the Overlord,
+  // 2026-12-04: "settings cog can be in hamburger menu on left on mobile"), so
+  // the bar keeps the same parts on every view.
   const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
     ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+    ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))] : [])
+      .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
     { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
@@ -791,8 +801,6 @@ export function App() {
         {/* Before the first snapshot the words are the one pill centered
             on the screen (#3360). */}
         {!connected && snapshot && <Notice tone="warning">{connection}</Notice>}
-        {phoneHome && snapshot && <PanelMore name="Add" icon="plus" controls={[...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))]
-          .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) }))} />}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
         {/* The CEO opens from its bar on the Board and its card on the
             canvas, its one way to open there, so the top bar opens only
@@ -837,7 +845,7 @@ export function App() {
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} onOpenChat={() => { setChatAsked(task?.id ?? ""); setPanelView("terminal"); }} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>

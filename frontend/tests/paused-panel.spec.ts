@@ -88,6 +88,9 @@ const PAUSES: [string, { reason: string; until?: string } | undefined, string | 
   ["Datura", { reason: "dependency", until: "date:2026-10-10T09:00:00Z" }, "Paused until Sat"],
   ["Tansy", { reason: "dependency", until: "task:pd-whats-new" }, "Paused until Bernie delivers"],
 ];
+// A goblin paused until a time opens to its schedule rather than this header
+// (#3427), as scheduled-task-panel.spec.ts reads it.
+const HEADED = PAUSES.filter(([, pause]) => !pause?.until?.startsWith("date:"));
 
 // What Chromium tells a screen reader about the element a selector finds.
 async function announced(page: Page, selector: string) {
@@ -103,14 +106,14 @@ for (const [size, viewport, scale] of [["the Overlord's window", { width: 1707, 
     test.use({ viewport, deviceScaleFactor: scale });
 
     test("a paused panel has no line under its status that only repeats it", async ({ page }) => {
-      // It opens nine goblins' panels one after another at the window's
+      // It opens eight goblins' panels one after another at the window's
       // scale, which a loaded machine stretches past the default time.
       test.slow();
 
       // Arrange
       await open(page, [BERNIE, ...PAUSES.map(([name, pause]) => paused(name, pause))], "Bernie");
 
-      for (const [name, status] of [["Bernie", "Paused until you resume it"], ...PAUSES.map(([name, , status]) => [name, status])] as [string, string | RegExp][]) {
+      for (const [name, status] of [["Bernie", "Paused until you resume it"], ...HEADED.map(([name, , status]) => [name, status])] as [string, string | RegExp][]) {
         // Act
         const detailsHeader = await select(page, name);
 
@@ -123,17 +126,16 @@ for (const [size, viewport, scale] of [["the Overlord's window", { width: 1707, 
     });
 
     test("a paused goblin's Details is one plain description of what it did last, then what it waits for", async ({ page }) => {
-      // It opens six goblins' panels and their Details at the window's
+      // It opens five goblins' panels and their Details at the window's
       // scale, which a loaded machine stretches past the default time.
       test.slow();
 
-      // Arrange: a goblin paused for memory, for a task, for a time, for CI
-      // and by him, and one paused before pauses had reasons.
+      // Arrange: a goblin paused for memory, for a task, for CI and by him,
+      // and one paused before pauses had reasons.
       await open(page, [BERNIE, ...PAUSES.map(([name, pause]) => paused(name, pause)), paused("Old")], "Bernie");
       const cases: [string, string, string, RegExp][] = [
         ["Mabel", "Paused until memory frees", did("Mabel"), /^It resumes by itself once 5 GB of memory is free\.$/],
         ["Tansy", "Paused until Bernie delivers", did("Tansy"), /^It resumes by itself when Bernie - Merge Maestro finishes\.$/],
-        ["Datura", "Paused until Sat", did("Datura"), /^It resumes by itself on Sat\.$/],
         ["Cogsworth", "Paused until CI finishes", did("Cogsworth"), /^It resumes by itself when its CI run finishes\.$/],
         ["Bernie", "Paused until you resume it", "PR 1523 is green. Answering the two review notes on the connector page.", /^It stays paused until you resume it\.$/],
         ["Old", "Paused", did("Old"), /^It stays paused until you resume it\.$/],
