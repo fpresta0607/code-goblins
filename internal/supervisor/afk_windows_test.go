@@ -27,7 +27,7 @@ import (
 // in its environment. A test names it because its own process runs under go
 // test, and often under a goblin's harness, which the supervisor refuses.
 func asOverlordsTerminal(s *Service) {
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{
 			{PID: pid, ParentPID: 4242, ExeBase: "goblins.exe", Start: started},
@@ -40,8 +40,8 @@ func asOverlordsTerminal(s *Service) {
 // asGoblinsTerminal makes every pipe client read as a command a goblin runs.
 func asGoblinsTerminal(s *Service) {
 	asOverlordsTerminal(s)
-	clean := s.inspectCaller
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	clean := s.Options.InspectCaller
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		ancestry, env, err := clean(pid)
 		return ancestry, append(env, "GOBLINS_ROLE=goblin"), err
 	}
@@ -128,6 +128,8 @@ func TestOnlyATerminalOfTheOverlordsOwnSwitchesAFKMode(t *testing.T) {
 		}, env: []string{"USERNAME=overlord"}, refusal: "nothing says this terminal is the Overlord's own: run it in PowerShell or cmd, or switch it in the Code Goblins window", hisToMeet: true},
 		{name: "shells above it whose parents are cut off", ancestry: shell(above("bash.exe")), env: []string{"USERNAME=overlord"}, refusal: "nothing says this terminal is the Overlord's own", hisToMeet: true},
 		{name: "his own shell opened from the desktop", ancestry: shell(above("Explorer.EXE")), env: []string{"USERNAME=overlord"}, from: "his own terminal (powershell.exe pid 4242)"},
+		// An SSH session counts as his for a quit alone (#3314).
+		{name: "his SSH session", ancestry: shell(above("sshd-session.exe")), env: []string{"USERNAME=overlord"}, refusal: "nothing says this terminal is the Overlord's own", hisToMeet: true},
 		// A terminal run as administrator is one the supervisor cannot read, and
 		// it is the Overlord himself who meets this refusal, so it says what to do.
 		{name: "a process that cannot be read", unread: errors.New("access is denied"), refusal: "this terminal could not be read, as one run as administrator cannot: run it in PowerShell or cmd without administrator rights", hisToMeet: true},
@@ -135,7 +137,7 @@ func TestOnlyATerminalOfTheOverlordsOwnSwitchesAFKMode(t *testing.T) {
 		{name: "a process that started after the request", ancestry: late, refusal: "this terminal could not be read", hisToMeet: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := &Service{Store: store, inspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}
+			s := &Service{Store: store, Options: Options{InspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}}
 
 			// Act
 			from, err := s.overlordsTerminal(7001, time.Now(), askingCommand)

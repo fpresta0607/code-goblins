@@ -331,7 +331,7 @@ func TestAPressOfQuitIsRefusedUnlessHisOwnBoardCanQuitNow(t *testing.T) {
 			return postOnHisPhone(t, throughTheGate(t, s), "/api/quit", "{}", nil)
 		}, wantCode: http.StatusForbidden},
 		{name: "a browser Claude Code started", press: func(t *testing.T, s *Service) (int, string) {
-			s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+			s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 				started := time.Now().Add(-time.Hour)
 				return []proc.Entry{
 					{PID: pid, ParentPID: 4242, ExeBase: "msedge.exe", Start: started},
@@ -377,27 +377,35 @@ func TestAPressOfQuitIsRefusedUnlessHisOwnBoardCanQuitNow(t *testing.T) {
 	}
 }
 
-// goblins quit asks over the supervisor's pipe, which reads the process at
-// its other end: it quits from a terminal of the Overlord's own, and a
-// terminal a goblin runs in is refused in the quit's own words.
+// goblins quit asks over the supervisor's pipe, which only his account
+// reaches, and which reads the process at its other end: it quits from a
+// terminal of the Overlord's own, or from an SSH session signed in as him, as
+// the board's Leave reaches a machine of his (#3314), and a terminal a goblin
+// runs in, over SSH too, or one that reaches neither, is refused in the
+// quit's own words.
 func TestGoblinsQuitQuitsOnlyFromATerminalOfTheOverlordsOwn(t *testing.T) {
 	for _, c := range []struct {
 		name        string
+		parent      string
 		environment []string
 		refusal     string
 	}{
-		{name: "his own shell", environment: []string{"USERNAME=overlord"}},
-		{name: "a goblin's terminal", environment: []string{"GOBLINS_ROLE=goblin"}, refusal: "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"},
+		{name: "his own shell", parent: "explorer.exe", environment: []string{"USERNAME=overlord"}},
+		{name: "his SSH session", parent: "sshd-session.exe", environment: []string{"USERNAME=overlord", "SSH_CONNECTION=100.64.0.1 50000 100.64.0.2 22"}},
+		{name: "his SSH session on an OpenSSH before sshd-session", parent: "sshd.exe", environment: []string{"USERNAME=overlord"}},
+		{name: "a goblin's terminal", parent: "explorer.exe", environment: []string{"GOBLINS_ROLE=goblin"}, refusal: "Quitting Code Goblins is the Supreme Overlord's alone, and this command runs in a goblin's terminal: he presses Quit on a board of his own, or runs goblins quit in a terminal of his own"},
+		{name: "a goblin's terminal over SSH", parent: "sshd-session.exe", environment: []string{"GOBLINS_ROLE=goblin"}, refusal: "this command runs in a goblin's terminal"},
+		{name: "a shell a service started", parent: "services.exe", environment: []string{"USERNAME=overlord"}, refusal: "nothing says this terminal is the Overlord's own"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
 			s, h, log, _ := quitBoard(t)
-			s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+			s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 				started := time.Now().Add(-time.Hour)
 				return []proc.Entry{
 					{PID: pid, ParentPID: 4242, ExeBase: "goblins.exe", Start: started},
 					{PID: 4242, ParentPID: 900, ExeBase: "powershell.exe", Start: started.Add(-time.Minute)},
-					{PID: 900, ExeBase: "explorer.exe", Start: started.Add(-time.Hour)},
+					{PID: 900, ExeBase: c.parent, Start: started.Add(-time.Hour)},
 				}, c.environment, nil
 			}
 			runPipe(t, s)

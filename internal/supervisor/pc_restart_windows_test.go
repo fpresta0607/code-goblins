@@ -424,7 +424,7 @@ func TestOnlyThePCsOwnBoardRestartsThePC(t *testing.T) {
 			return code
 		},
 		"a browser Claude Code started": func(t *testing.T, s *Service) int {
-			s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+			s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 				started := time.Now().Add(-time.Hour)
 				return []proc.Entry{
 					{PID: pid, ParentPID: 4242, ExeBase: "msedge.exe", Start: started},

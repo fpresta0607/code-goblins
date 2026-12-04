@@ -72,8 +72,15 @@ type Processors struct {
 	// meter's mark.
 	Next float64 `json:"next"`
 	// Busiest names the apps that used the most processor over the reading,
-	// most first (see busiestApps).
-	Busiest []string `json:"busiest,omitempty"`
+	// most first, with the cores each used (see busiestApps).
+	Busiest []BusyApp `json:"busiest,omitempty"`
+}
+
+// BusyApp is an app that used the processor over a reading, and how many
+// cores it used: its processor time over the reading's.
+type BusyApp struct {
+	Name  string  `json:"name"`
+	Cores float64 `json:"cores"`
 }
 
 // processorTime is one thread's idle time and whole time since the machine

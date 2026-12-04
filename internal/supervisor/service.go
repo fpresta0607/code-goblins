@@ -261,6 +261,10 @@ type Options struct {
 	// Fleet is the fleet this supervisor owns, which the board's Quit and
 	// goblins quit end. Without it neither quits (quit.go).
 	Fleet *Fleet
+	// InspectCaller reads the ancestry and environment of the process a
+	// request only the Overlord makes came from, such as a quit or the AFK
+	// switch; nil reads the process itself.
+	InspectCaller func(pid int) ([]proc.Entry, []string, error)
 	// Clocks reads the machine's two clocks at once, which time a fleet
 	// reading: the wall clock, which runs on while the machine sleeps, and
 	// how long the machine has been awake, which its sleep does not move;
@@ -518,9 +522,6 @@ type Service struct {
 	// hisSettled are the cards of steps only he can take whose steps the log
 	// holds settled, which afkChange guards.
 	hisSettled map[string]bool
-	// inspectCaller reads the ancestry and environment of the process a
-	// request for the switch came from; nil reads the process itself.
-	inspectCaller func(pid int) ([]proc.Entry, []string, error)
 	// peerOf names the process at the other end of a connection to the board;
 	// nil asks Windows.
 	peerOf func(peer, board netip.AddrPort) (int, error)
@@ -2012,8 +2013,9 @@ type Snapshot struct {
 	// Processors is how free the machine's performance cores are for the
 	// meter beside disk, absent on a board that cannot read them.
 	Processors *Processors `json:"processors,omitempty"`
-	// GPU is the machine's graphics adapters and how busy each is for the
-	// meter beside the processors, absent on a board that cannot read them.
+	// GPU is the machine's graphics adapters and how much of each one's own
+	// memory is in use, for the meter beside the processors, absent on a
+	// board that cannot read them.
 	GPU *GPU `json:"gpu,omitempty"`
 	// Resources is the watch of the machine at its latest sample, whose
 	// measures past their lines the board shows at once; absent on a board
