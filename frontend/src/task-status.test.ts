@@ -271,7 +271,7 @@ test("every phase and wait of a goblin reads one state, in its column, and only 
     ["waiting on a task gone from the board", { phase: "waiting", waiting_on: "later-task" }, {}, "Waiting on later-task", "waiting", "In progress"],
     ["waiting on its gate run", { phase: "waiting", waiting_on: "01M65HF9WKBPKK3F15TEPT3NYZ" }, {}, "Waiting on its gate", "waiting", "In progress"],
     ["in its review gate", { phase: "review", gate_step: "test" }, {}, "In review gate: tests", "review", "In progress"],
-    ["done, its pull request on a train", done(checks("passed")), { merge_trains: [riding] }, "Landing on a train", "pr-pending", "In progress"],
+    ["done, its pull request on a train", done(checks("passed")), { merge_trains: [riding] }, "On the merge train, CI testing", "pr-pending", "In progress"],
     ["done, its checks running", done(checks("pending")), {}, "Landing, waits to merge", "pr-pending", "In progress"],
     ["done, its checks passed", done(checks("passed")), {}, "Landing, waits to merge", "pr-passed", "In progress"],
     ["done, its checks failed", done(checks("failed")), {}, "Checks failed", "pr-failed", "In progress"],
@@ -406,4 +406,49 @@ test("a task placed on another machine that did not start says what its start sa
   assert.deepEqual(status, { text: "Did not start on desk", phase: "failed" });
   assert.equal(line, said);
   assert.deepEqual({ sentence: summary.sentence, details: summary.details, isFailure: summary.isFailure }, { sentence: "", details: [said], isFailure: false });
+});
+
+// The Overlord, 2026-12-03: "make sure the card is synced with the merge
+// train", and of the CEO's jobs: "it's like in a verification state ... CEO
+// verification essentially". A goblin's card reads where its pull request
+// stands on the train its train's card reads, from that same record, and a
+// job the CEO runs on its task reads as one CEO verification (#3383).
+test("a goblin's card keeps step with the merge train that carries its pull request, and reads the CEO's job on its task as CEO verification", () => {
+  // Arrange
+  const AT = "2026-12-03T22:00:00Z", PR = "https://github.com/o/code-goblins/pull/512";
+  const train = (state: string, carState: string, finished = "") => ({ id: "t1", repository: "o/code-goblins", base: "main", pr: "https://github.com/o/code-goblins/pull/900", state, runs: 1,
+    started: "2026-12-03T21:30:00Z", finished, note: "", cars: [{ number: 512, url: PR, title: "", task: "zane", goblin: "Zane", goblin_title: "", head: "", state: carState, note: "" }] });
+  const job = (fields: Record<string, unknown>) => ({ id: "20261203T215700Z-abcdef", subject: "zane", args: ["pipeline", "respond", "zane", "--action", "approve"], limit_seconds: 7200,
+    started: "2026-12-03T21:57:00Z", state: "running", exit: 0, ...fields });
+  const asksYou = { reviews: [{ id: "waiting-zane-1", identity: "g", task: "zane", title: "Waiting on you: sign in", state: "open", created_at: AT, updated_at: AT }] };
+  const cases: [string, Record<string, unknown>, Record<string, unknown>, string, string][] = [
+    ["working while the train tests it", { phase: "working" }, { merge_trains: [train("testing", "riding")] }, "On the merge train, CI testing", "pr-pending"],
+    ["waiting on CI while it waits its turn", { phase: "waiting", waiting_on: "ci" }, { merge_trains: [train("testing", "waiting")] }, "On the merge train, waiting its turn", "pr-pending"],
+    ["the train landed it after its last report", { phase: "idle", report: "done", reported_at: "2026-12-03T21:20:00Z" }, { merge_trains: [train("landed", "landed", "2026-12-03T21:58:00Z")] }, "Landed on the merge train", "pr-passed"],
+    ["the train dropped it after its last report", { phase: "working", reported_at: "2026-12-03T21:20:00Z" }, { merge_trains: [train("stopped", "culprit", "2026-12-03T21:58:00Z")] }, "Dropped from the merge train, it breaks CI", "pr-failed"],
+    ["it reported since the train dropped it", { phase: "working", reported_at: "2026-12-03T21:59:00Z" }, { merge_trains: [train("stopped", "culprit", "2026-12-03T21:58:00Z")] }, "Working", "working"],
+    ["the CEO verifies its step", { phase: "blocked", gate_step: "test", reason: "Pipeline decision required at test" }, { ceo_jobs: [job({})] }, "CEO verifying tests, 3 min", "pr-pending"],
+    ["the CEO's verification comes before the train", { phase: "working" }, { ceo_jobs: [job({})], merge_trains: [train("testing", "riding")] }, "CEO verifying the work, 3 min", "pr-pending"],
+    ["the CEO's verification ended a minute ago", { phase: "working" }, { ceo_jobs: [job({ state: "ended", ended: "2026-12-03T21:59:00Z", exit: 0 })] }, "CEO verification finished 1 minute ago", "pr-passed"],
+    ["the CEO's verification ended long ago", { phase: "working" }, { ceo_jobs: [job({ state: "ended", ended: "2026-12-03T21:30:00Z", exit: 0 })] }, "Working", "working"],
+    ["a wait on him comes first", { phase: "waiting", waiting_on: "overlord" }, { ceo_jobs: [job({})], merge_trains: [train("testing", "riding")], ...asksYou }, "Waiting on you", "waiting"],
+    ["a stopped goblin reads stopped", { phase: "stopped" }, { ceo_jobs: [job({})], merge_trains: [train("testing", "riding")] }, "Stopped", "stopped"],
+    ["a merged pull request reads merged", { phase: "idle", report: "done", merged: true }, { ceo_jobs: [job({})], merge_trains: [train("landed", "landed", "2026-12-03T21:58:00Z")] }, "Merged, verifying", "merged"],
+    ["a failed resume reads so", { phase: "working", lifecycle: { phase: "failed", action: "resume", at: AT, kept: [], stopped: [], problems: [], handoff_saved: true, validation_kept: false } }, { ceo_jobs: [job({})] }, "Resume failed", "failed"],
+  ];
+
+  for (const [name, fields, extra, text, phase] of cases) {
+    const snapshot = parseSnapshot({ healthy: true, revision: 7, at: AT, memory: memoryWith(9), ...extra,
+      tasks: [{ id: "zane", title: "Train history", project: "code-goblins", generation: "s1", verified: false, pr: PR, ...fields }] });
+
+    // Act
+    const status = taskStatus(zane(snapshot), snapshot);
+
+    // Assert
+    assert.deepEqual([status.text, status.phase], [text, phase], name);
+  }
+  const verifying = parseSnapshot({ healthy: true, revision: 7, at: AT, memory: memoryWith(9), ceo_jobs: [job({})],
+    tasks: [{ id: "zane", title: "Train history", project: "code-goblins", generation: "s1", verified: false, pr: PR, phase: "working" }] });
+  const { isRun, isVerification, run } = taskStatus(zane(verifying), verifying);
+  assert.deepEqual({ isRun, isVerification, run }, { isRun: true, isVerification: true, run: { head: "CEO verifying the work", progress: "3 min so far" } }, "a running verification is the run its session's line shows");
 });

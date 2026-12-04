@@ -1,4 +1,4 @@
-import { isOpen, itemFor, openKeys, waitingItems, waitReason, waitsOnOverlord, type Item } from "./commandQueue.ts";
+import { asksHim, isOpen, itemFor, openKeys, waitingItems, waitReason, waitsOnOverlord, type AskedItem, type Item } from "./commandQueue.ts";
 import { cloudWork, type CloudWork } from "./cloud-work.ts";
 import { credentialAsk } from "./credentials.ts";
 import { signInHeading } from "./browser-signins.ts";
@@ -39,7 +39,7 @@ const nameOf = (tasks: Task[], id: string) => { const task = tasks.find((candida
 // and the same ID with another created_at is a new item.
 const itemAlertKey = (item: Item) => item.key + "@" + publishedAt(item);
 
-function itemAlert(item: Item, tasks: Task[]): BoardAlert {
+function itemAlert(item: AskedItem, tasks: Task[]): BoardAlert {
   const alert = (task: string, text: string): BoardAlert => ({ key: itemAlertKey(item), says: "item:" + (task || "ceo") + ":" + text, speaker: task ? nameOf(tasks, task) : "CEO", text: shortened(text), item: item.key });
   const asker = (task: string) => task ? shortened(nameOf(tasks, task), NAME_LIMIT) : "The CEO";
   if (item.kind === "question") {
@@ -77,7 +77,7 @@ export function boardAlerts(previous: Snapshot | null, next: Snapshot): BoardAle
   const known = openKeys(previous);
   const knownCloud = new Set(cloudWork(previous).map((work) => work.key));
   return [
-    ...waitingItems(next).filter((item) => !known.has(item.key) && !(item.kind === "question" && item.question.task)).map((item) => itemAlert(item, next.tasks)),
+    ...waitingItems(next).filter(asksHim).filter((item) => !known.has(item.key) && !(item.kind === "question" && item.question.task)).map((item) => itemAlert(item, next.tasks)),
     ...cloudWork(next).filter((work) => !knownCloud.has(work.key)).map((work) => cloudAlert(work, next.tasks)),
   ];
 }

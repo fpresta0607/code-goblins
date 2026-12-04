@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { message, request, useResource } from "./api";
-import { object, parseAction, parseClosedItems, string, type BoardActivity, type BrowserSignIn, type CredentialRequest, type Question, type Review, type Run, type Snapshot } from "./types";
+import { object, parseAction, parseClosedItems, string, type BoardActivity, type BrowserSignIn, type CredentialRequest, type Question, type Review, type Run, type Shipped, type Snapshot } from "./types";
 import { deliveryMark, hasReachedItsAsker, runMark, runNext, submissionFor } from "./feedback";
 import { Avatar } from "./Avatar";
 import { Chevron } from "./Chevron";
 import { Icon } from "./Icon";
 import { rowAge } from "./presentation";
-import { answerMark, answerReason, answeredElsewhere, answeredHere, asItems, canChange, closedAt, closedElsewhere, doneLine, holdsUnsent, isOpen, itemFor, nextOpenKey, notSent, questionPage, sendState, settledIcon, reviewLine, settledItems, settledLabel, waitingItems, withClosed, type Item } from "./commandQueue";
+import { answerMark, answerReason, answeredElsewhere, answeredHere, asItems, asksHim, canChange, closedAt, closedElsewhere, doneLine, holdsUnsent, isOpen, itemFor, nextOpenKey, notSent, questionPage, sendState, settledIcon, reviewLine, settledItems, settledLabel, waitingItems, withClosed, type Item } from "./commandQueue";
 import { publicationKey, publishedAt, type Sent } from "./item-state";
 import { RunCard } from "./RunCard";
 import { UpdateCard } from "./update-card";
@@ -22,6 +22,7 @@ import { linkedText, plainMessage, questionTitle } from "./messageText";
 import { personaFor, WAITING_ON_YOU } from "./workflow";
 import { EMPTY_DRAFT, QuestionCard, type Draft } from "./QuestionCard";
 import { ReviewCard, reviewImages } from "./ReviewCard";
+import { ShippedCard } from "./shipped-card";
 import { ImageGallery } from "./ImageGallery";
 import { Disclosure } from "./Disclosure";
 import { CommandCenterButton } from "./command-center-button";
@@ -365,6 +366,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
   // which the press shows and starts at once.
   const retryItem = (target: Run) => target.state === "failed" ? (snapshot.runs || []).find((other) => other.id !== target.id && other.state === "ready" && other.update?.to === target.update?.to) : undefined;
   const clear = (target: Review) => void post("review:" + target.id, { kind: "review_clear", review_id: target.id, generation: target.identity });
+  const clearShipped = (target: Shipped) => void post("shipped:" + target.id, { kind: "shipped_clear", shipped_id: target.id, generation: target.identity });
   const dismiss = (target: Question) => void post("question:" + target.id, { kind: "question_clear", question_id: target.id, generation: target.identity });
   // His change of an answer shows as the answer on its card the moment he
   // makes it. It goes under one request ID until the supervisor has it, so a
@@ -403,21 +405,21 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
     const timer = setTimeout(() => { for (const [key, payload] of waiting) void resend.current(key, object(JSON.parse(payload))); }, RESEND_MS);
     return () => clearTimeout(timer);
   }, [connected, keptBackKey]);
-  const taskOf = (candidate: Item) => candidate.kind === "browser-signin" ? candidate.signin.task : candidate.kind === "question" ? candidate.question.task : candidate.kind === "review" ? candidate.review.task : candidate.kind === "credential" ? candidate.request.task : candidate.run.task;
+  const taskOf = (candidate: Item) => candidate.kind === "shipped" ? "" : candidate.kind === "browser-signin" ? candidate.signin.task : candidate.kind === "question" ? candidate.question.task : candidate.kind === "review" ? candidate.review.task : candidate.kind === "credential" ? candidate.request.task : candidate.run.task;
   // An Update item is Code Goblins' own, not the CEO's or a goblin's.
   const release = (candidate: Item) => candidate.kind === "run" ? candidate.run.update : null;
   const askerOf = (candidate: Item) => {
     const goblin = snapshot.tasks.find((task) => task.id === taskOf(candidate));
-    return release(candidate) ? "Code Goblins" : taskOf(candidate) ? goblin ? goblinName(goblin) : taskOf(candidate) : "The CEO";
+    return candidate.kind === "shipped" ? candidate.shipped.project : release(candidate) ? "Code Goblins" : taskOf(candidate) ? goblin ? goblinName(goblin) : taskOf(candidate) : "The CEO";
   };
-  const textOf = (candidate: Item) => candidate.kind === "browser-signin" ? signInHeading(candidate.signin) : candidate.kind === "question" ? plainMessage(candidate.question.text) : candidate.kind === "review" ? reviewLine(candidate.review) : candidate.kind === "credential" ? credentialAsk(candidate.request) : candidate.run.update ? "Update to " + candidate.run.update.to + " from " + candidate.run.update.from : candidate.run.title;
+  const textOf = (candidate: Item) => candidate.kind === "shipped" ? candidate.shipped.title : candidate.kind === "browser-signin" ? signInHeading(candidate.signin) : candidate.kind === "question" ? plainMessage(candidate.question.text) : candidate.kind === "review" ? reviewLine(candidate.review) : candidate.kind === "credential" ? credentialAsk(candidate.request) : candidate.run.update ? "Update to " + candidate.run.update.to + " from " + candidate.run.update.from : candidate.run.title;
   // A waiting question's row reads its title whole, and History its whole text.
   const titleOf = (candidate: Item) => candidate.kind === "question" ? questionTitle(candidate.question.text) : "";
   const rowTextOf = (candidate: Item) => titleOf(candidate) || textOf(candidate);
-  const created = (candidate: Item) => candidate.kind === "browser-signin" ? candidate.signin.created_at : candidate.kind === "question" ? candidate.question.created_at : candidate.kind === "review" ? candidate.review.created_at : candidate.kind === "credential" ? candidate.request.created_at : candidate.run.created_at;
-  const iconOf = (candidate: Item) => candidate.kind === "browser-signin" ? "lock" : candidate.kind === "question" ? candidate.question.image_count ? "images" : "question" : candidate.kind === "review" ? candidate.review.document ? "file" : candidate.review.image_count ? "images" : "comment" : candidate.kind === "credential" ? "key" : candidate.run.update ? "download" : candidate.run.ceo_unwoken ? "refresh" : "play";
+  const created = (candidate: Item) => candidate.kind === "shipped" ? candidate.shipped.created_at : candidate.kind === "browser-signin" ? candidate.signin.created_at : candidate.kind === "question" ? candidate.question.created_at : candidate.kind === "review" ? candidate.review.created_at : candidate.kind === "credential" ? candidate.request.created_at : candidate.run.created_at;
+  const iconOf = (candidate: Item) => candidate.kind === "shipped" ? "check" : candidate.kind === "browser-signin" ? "lock" : candidate.kind === "question" ? candidate.question.image_count ? "images" : "question" : candidate.kind === "review" ? candidate.review.document ? "file" : candidate.review.image_count ? "images" : "comment" : candidate.kind === "credential" ? "key" : candidate.run.update ? "download" : candidate.run.ceo_unwoken ? "refresh" : "play";
   const pageFor = (candidate: Question) => questionPage(presentations, candidate);
-  const images = !item || item.kind === "run" || item.kind === "credential" || item.kind === "browser-signin" ? [] : item.kind === "question"
+  const images = !item || item.kind === "run" || item.kind === "credential" || item.kind === "browser-signin" || item.kind === "shipped" ? [] : item.kind === "question"
     ? questionChoices(item.question).filter((choice) => choice.image).map((choice) => ({ src: choice.image, value: choice.value, text: choice.text }))
     : reviewImages(item.review).map((src, n) => ({ src, value: "Image " + (n + 1), text: "Image " + (n + 1) }));
   const presenter = (event: BoardActivity) => {
@@ -459,11 +461,11 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
           {/* The whole row opens its item in the Command Center, as its
               button does for the keyboard: a click on the button reaches the
               row. A page opens only from the item's card. */}
-          {needing ? <ul className="inbox-list waiting">{waiting.map((candidate) => <li key={candidate.key} className={"opens-item" + (release(candidate) ? " release-row" : "")} onClick={() => { setInbox(false); setOpen(true); show(candidate.key); }}>
-            <Avatar persona={release(candidate) ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
+          {needing + waiting.filter((candidate) => !asksHim(candidate)).length ? <ul className="inbox-list waiting">{waiting.map((candidate) => <li key={candidate.key} className={"opens-item" + (release(candidate) ? " release-row" : "")} onClick={() => { setInbox(false); setOpen(true); show(candidate.key); }}>
+            <Avatar persona={release(candidate) || candidate.kind === "shipped" ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
             <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className={"inbox-summary" + (titleOf(candidate) ? " whole" : "")}>{rowTextOf(candidate)}</span></span>
             <time>{rowAge(created(candidate), now)}</time>
-            <button type="button" className="icon-button raised" aria-label={"Answer " + askerOf(candidate) + ": " + rowTextOf(candidate)}><Icon name={iconOf(candidate)} /></button>
+            <button type="button" className="icon-button raised" aria-label={(asksHim(candidate) ? "Answer " : "Open ") + askerOf(candidate) + ": " + rowTextOf(candidate)}><Icon name={iconOf(candidate)} /></button>
           </li>)}{watching.map((event) => <li key={"watch:" + event.id}>
             <Avatar persona={event.ceo_identity ? "ceo" : personaFor(snapshot.tasks.find((task) => task.id === event.task_id))} small />
             <span className="inbox-text"><strong>{presenter(event)}</strong><span className="inbox-summary">{event.watch}</span></span>
@@ -487,7 +489,8 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
                 : Date.parse(candidate.request.expires_at) <= Date.now() || candidate.request.state === "expired" ? "It expired"
                 : ""
               : candidate.kind === "run" ? "A command that ran stays as it ran"
-              : candidate.kind === "browser-signin" ? "This sign-in has finished" : "A page or a wait stays as it closed";
+              : candidate.kind === "browser-signin" ? "This sign-in has finished"
+              : candidate.kind === "shipped" ? "A card of what shipped stays as it closed" : "A page or a wait stays as it closed";
             const reopenError = candidate.kind === "credential" && reopenAttempt?.request.id === candidate.request.id ? reopenFeedback : "";
             const isUnfolded = unfolded.has(candidate.key);
             const detail = "history-detail-" + candidate.key;
@@ -506,6 +509,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               <span className="inbox-text">
                 <span className="history-head"><strong>{asker}</strong><span className="inbox-summary">{linkedText(textOf(candidate))}</span></span>
                 <span className="history-detail" id={detail} hidden={!isUnfolded}><small>{linkedText(settledLabel(candidate, snapshot.actions))}</small>{reason && <small className="answer-reason">{linkedText(reason)}</small>}{changeBlock && <small id={why} className="answer-reason">{changeBlock}</small>}
+                  {candidate.kind === "shipped" && <ShippedCard shipped={candidate.shipped} now={now} />}
                   {candidate.kind === "credential" && candidate.request.state === "saved" && <HistoryStoredCard request={candidate.request} asker={candidate.request.task ? askerOf(candidate) : "the CEO"} to={goblin ? goblin.id : ""} connected={connected} instance={snapshot.instance} />}</span>
                 <ClickFeedback text={reopenError} />
               </span>
@@ -590,6 +594,8 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               ? <UpdateCard key={shownKey} run={item.run} offer={item.run.update} connected={connected} now={now} sending={!!drafts[item.key]?.sending} error={drafts[item.key]?.error || ""} onRun={() => run(item.run)} onRetry={retryItem(item.run) ? () => { const again = retryItem(item.run); if (again) { show("run:" + again.id); run(again); } } : undefined} pager={pager} />
               : item.kind === "run"
               ? <RunCard key={shownKey} run={item.run} goblin={item.run.task ? snapshot.tasks.find((task) => task.id === item.run.task) : undefined} connected={connected} now={now} instance={snapshot.instance} sending={!!drafts[item.key]?.sending} error={drafts[item.key]?.error || ""} onRun={() => run(item.run)} onSkip={() => skipRun(item.run)} onAnswer={(text) => answerRun(item.run, text)} pager={pager} />
+              : item.kind === "shipped"
+              ? <ShippedCard key={shownKey} shipped={item.shipped} now={now} connected={connected} isClearing={!!drafts[item.key]?.sending} onClear={isOpen(item) ? () => clearShipped(item.shipped) : undefined} pager={pager} />
               : <ReviewCard key={shownKey} review={item.review} snapshot={snapshot} connected={connected} now={now} draft={drafts[item.key] || EMPTY_DRAFT}
                 onDraft={(changes) => update(item.key, changes)} onSend={() => send(item)} onClear={() => clear(item.review)}
                 onAnswer={(text) => void post(item.key, { kind: "review_answer", review_id: item.review.id, generation: item.review.identity, text })} onOpen={show} onImage={setGallery} pager={pager} />}

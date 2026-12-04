@@ -17,7 +17,7 @@ This contract continues in [Watched processes and worker wakes](supervision-watc
   The job runs the command hidden and detached, under the supervisor's custody, for up to two hours for a gate command, six for a train and thirty minutes for memory, and is ended at its limit with everything it started.
   How it ended reaches you as one `job` wake, with its exit, its last words and the log that holds its whole output.
   The same command again while its job runs finds that job and starts nothing more, so a retry never doubles one.
-  The board shows each job with its age and how to end it: `goblins job stop <id>` ends it with everything it started and wakes you once.
+  The board shows each job where its work is, a job on a goblin's task as that goblin's status, CEO verification, a train's on the train's card, any other on a card of its own, in plain words with its age, and keeps its command and how to end it in its Details: `goblins job stop <id>` ends it with everything it started and wakes you once.
   Read a gate run with `goblins pipeline status <task> [--run <run>]`, which reads what the gate recorded with no lock and never waits on the daemon.
   Give any other long or heavy work to a goblin.
   A Claude Code CEO's pre-tool hooks refuse a shell you run in the background and name these forms; Codex and pi give a CEO's hooks no hold on a tool call, so there the rule is yours to keep.

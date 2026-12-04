@@ -16,7 +16,7 @@ export interface Sent { kind: string; id: string; text: string; answer_kind: str
 // again once it has dropped the record that used it, so an ID alone does not:
 // the same ID with another created_at is a new item. An item's identity is no
 // part of it, since it moves when the CEO registers again.
-export const publishedAt = (item: Item): string => (item.kind === "question" ? item.question : item.kind === "review" ? item.review : item.kind === "run" ? item.run : item.kind === "browser-signin" ? item.signin : item.request).created_at;
+export const publishedAt = (item: Item): string => (item.kind === "question" ? item.question : item.kind === "review" ? item.review : item.kind === "run" ? item.run : item.kind === "browser-signin" ? item.signin : item.kind === "shipped" ? item.shipped : item.request).created_at;
 
 // A reopened step card keeps its filing date but starts a fresh generation.
 export const publicationKey = (item: Item): string => publishedAt(item) + (item.kind === "credential" ? ":" + item.request.generation : "");
@@ -49,6 +49,7 @@ function afterSending(item: Item, sent: Sent): Item | undefined {
   if (item.kind === "question" && sent.kind === "question_clear") return { ...item, question: { ...item.question, status: "cleared", message: "You dismissed it: answered elsewhere or no longer needed." } };
   if (item.kind === "review" && sent.kind === "review_answer") return { ...item, review: { ...item.review, state: "answered", answer: sent.text, answer_id: sent.id } };
   if (item.kind === "review" && sent.kind === "review_clear") return { ...item, review: { ...item.review, state: "cleared", reason: sent.text } };
+  if (item.kind === "shipped" && sent.kind === "shipped_clear") return { ...item, shipped: { ...item.shipped, state: "seen" } };
   return undefined;
 }
 
@@ -75,5 +76,6 @@ export function holdClosed(snapshot: Snapshot, closed: ReadonlyMap<string, Item>
   const runs = snapshot.runs?.map((run) => { const item = kept({ kind: "run", key: "run:" + run.id, run }); return item.kind === "run" ? item.run : run; });
   const credentials = snapshot.credentials?.map((request) => { const item = kept({ kind: "credential", key: "credential:" + request.id, request }); return item.kind === "credential" ? item.request : request; });
   const browser_signins = snapshot.browser_signins?.map((signin) => { const item = kept({ kind: "browser-signin", key: "browser-signin:" + signin.id, signin }); return item.kind === "browser-signin" ? item.signin : signin; });
-  return held ? { ...snapshot, questions, reviews, runs, credentials, browser_signins } : snapshot;
+  const shipped = snapshot.shipped?.map((card) => { const item = kept({ kind: "shipped", key: "shipped:" + card.id, shipped: card }); return item.kind === "shipped" ? item.shipped : card; });
+  return held ? { ...snapshot, questions, reviews, runs, credentials, browser_signins, shipped } : snapshot;
 }

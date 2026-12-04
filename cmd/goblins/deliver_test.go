@@ -18,6 +18,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/githubtest"
 	"github.com/fpresta0607/code-goblins/internal/goblinname"
+	"github.com/fpresta0607/code-goblins/internal/shipped"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
 
@@ -650,5 +651,73 @@ func TestBriefScaffoldSaysWhatItsGoblinStartsIsItsOwnToEnd(t *testing.T) {
 	authentication, commits := strings.Index(brief, "## Authentication"), strings.Index(brief, "## Commits")
 	if at := strings.Index(brief, fleet.BriefStepCards()); at < authentication || at > commits {
 		t.Errorf("the scaffold's Authentication does not say %q:\n%s", fleet.BriefStepCards(), brief)
+	}
+}
+
+// The Command Center's shipped card starts from a pull request merged on its
+// own: goblins pr merge files the landing for the supervisor, which reads the
+// pull request and its deploy.
+func TestPRMergeFilesTheLandingOfADirectMergeForTheShippedCard(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	view := strings.Replace(prMergeHeadJSON, `"number":13,`, `"number":13,"title":"fix(ui): center the copied pill",`, 1)
+	runner := &prMergeRunner{viewStdout: view, localOid: prMergeHeadOID}
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", stateDir, "")
+	filed, readErr := shipped.ReadInbox(stateDir)
+
+	// Assert
+	want := shipped.Landing{Repository: "o/r", Number: 13, URL: "https://github.com/o/r/pull/13", Title: "fix(ui): center the copied pill"}
+	if exit != 0 || readErr != nil || len(filed) != 1 || filed[0].Landing != want {
+		t.Errorf("exit=%d inbox=%+v (%v) stderr=%s, want one landing %+v", exit, filed, readErr, stderr.String(), want)
+	}
+}
+
+func TestPRMergeFilesNoLandingForAPullRequestAddedToTheMergeQueueOrRefused(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		runner *prMergeRunner
+		want   int
+	}{
+		{"added to the merge queue", &prMergeRunner{queue: true, localOid: prMergeHeadOID}, 0},
+		{"a merge gh refused", &prMergeRunner{mergeExit: 1, localOid: prMergeHeadOID}, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			stateDir := t.TempDir()
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, test.runner, githubtest.Client(test.runner), nil, "", stateDir, "")
+			filed, readErr := shipped.ReadInbox(stateDir)
+
+			// Assert
+			if exit != test.want || readErr != nil || len(filed) != 0 {
+				t.Errorf("exit=%d inbox=%+v (%v), want exit %d and no landing", exit, filed, readErr, test.want)
+			}
+		})
+	}
+}
+
+func TestPRMergeSaysAFailureToFileTheLandingAndStillSucceeds(t *testing.T) {
+	// Arrange: the landing's folder is a file, so nothing can be written there.
+	stateDir := t.TempDir()
+	if err := os.WriteFile(shipped.Inbox(stateDir), []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &prMergeRunner{localOid: prMergeHeadOID}
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	exit := runPRMerge([]string{"https://github.com/o/r/pull/13"}, &stdout, &stderr, runner, githubtest.Client(runner), nil, "", stateDir, "")
+
+	// Assert
+	if exit != 0 || !runner.ran("gh", "pr", "merge") {
+		t.Errorf("exit=%d stderr=%s, want the merge to stand", exit, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "shipped card") {
+		t.Errorf("stderr = %q, want it to say the landing for the shipped card was not filed", stderr.String())
 	}
 }

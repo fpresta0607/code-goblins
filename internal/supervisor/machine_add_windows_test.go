@@ -50,8 +50,8 @@ func TestAddingAMachineRunsGoblinsLinkAddInATerminalOfItsOwn(t *testing.T) {
 		isNewHostKey bool
 		wantAdd      string
 	}{
-		{name: "by its name on his tailnet", address: "you@laptop", wantAdd: "& " + quote(program) + " link add 'you@laptop.example.ts.net'"},
-		{name: "by its full name, with its new host key", address: " you@Laptop.example.ts.net ", isNewHostKey: true, wantAdd: "& " + quote(program) + " link add 'you@laptop.example.ts.net' --new-host-key"},
+		{name: "by its name on his tailnet", address: "you@laptop", wantAdd: "& " + quote(program) + " 'link' 'add' 'you@laptop.example.ts.net'"},
+		{name: "by its full name, with its new host key", address: " you@Laptop.example.ts.net ", isNewHostKey: true, wantAdd: "& " + quote(program) + " 'link' 'add' 'you@laptop.example.ts.net' '--new-host-key'"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
@@ -73,7 +73,7 @@ func TestAddingAMachineRunsGoblinsLinkAddInATerminalOfItsOwn(t *testing.T) {
 				t.Fatalf("the press = %d %s, then %v; want its add started", response.Code, response.Body, err)
 			}
 			runs := s.Store.Snapshot().Runs
-			if len(runs) != 1 || runs[0].ID != answer.RunID || runs[0].MachineAdd != "you@laptop.example.ts.net" || runs[0].Shell != "powershell" || runs[0].State != "running" || runs[0].Title != "Add laptop to this board" {
+			if len(runs) != 1 || runs[0].ID != answer.RunID || runs[0].ForMachine != "you@laptop.example.ts.net" || runs[0].Shell != "powershell" || runs[0].State != "running" || runs[0].Title != "Add laptop to this board" {
 				t.Fatalf("runs = %+v, answer named %q; want the one it names adding laptop in PowerShell", runs, answer.RunID)
 			}
 			home := s.Store.Home
@@ -113,7 +113,7 @@ func TestAddingAMachineIsRefusedWhereItCannotRun(t *testing.T) {
 		{name: "a machine not his on his tailnet", body: addBody("you@stranger", false), want: http.StatusBadRequest, says: "is not one of your own machines online"},
 		{name: "a user that reads as an ssh option", body: addBody("-oProxyCommand=calc@laptop", false), want: http.StatusBadRequest, says: "is not a user name"},
 		{name: "a board that opens no terminal", body: addBody("you@laptop", false), cannot: true, want: http.StatusServiceUnavailable, says: "cannot open a terminal"},
-		{name: "while another add runs", body: addBody("you@laptop", false), earlier: true, want: http.StatusConflict, says: "being added already"},
+		{name: "while another machine run runs", body: addBody("you@laptop", false), earlier: true, want: http.StatusConflict, says: "under way"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange

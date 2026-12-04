@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,10 +120,11 @@ type Run struct {
 	// scrawl, whose mending command the Overlord ran from it: the setting
 	// draws its terminal, and it is never a Command Center item.
 	RemoteFix string `json:"remote_fix,omitempty"`
-	// MachineAdd is the address of the machine the Devices tab's Add adds,
-	// with goblins link add: the tab draws its terminal, and it is never a
-	// Command Center item.
-	MachineAdd string `json:"machine_add,omitempty"`
+	// ForMachine is the machine a Devices tab run acts on with goblins
+	// link: the address its Add adds, or the name of the machine its Restart
+	// restarts or its Leave makes leave. The tab draws its terminal, and it
+	// is never a Command Center item.
+	ForMachine string `json:"for_machine,omitempty"`
 	// CEOUnwoken is the oldest wake the supervisor could not type into the
 	// CEO, for the item that offers the Overlord its restart.
 	CEOUnwoken int `json:"ceo_unwoken,omitempty"`
@@ -133,6 +135,25 @@ type Run struct {
 	// Mail is a message the item gives him to send himself, such as an
 	// email, which his card copies with one click.
 	Mail *Mail `json:"mail,omitempty"`
+}
+
+// UnmarshalJSON reads a run as the board keeps it. Until #3314's Leave, the
+// board kept the machine of a Devices tab run, Add's alone then, as
+// machine_add: such a run read again is still the Devices tab's.
+func (r *Run) UnmarshalJSON(data []byte) error {
+	type kept Run
+	var run struct {
+		kept
+		MachineAdd string `json:"machine_add"`
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		return err
+	}
+	*r = Run(run.kept)
+	if r.ForMachine == "" {
+		r.ForMachine = run.MachineAdd
+	}
+	return nil
 }
 
 // RunRequest is what goblins run-request asks for; CommandFile and MessageFile
@@ -430,6 +451,9 @@ func (s *Store) withdrawRun(id, reason string) error {
 	case r.RemoteFix != "":
 		s.mu.Unlock()
 		return fmt.Errorf("run item %s is the command the Overlord ran from Remote access; it is not the CEO's to withdraw", r.ID)
+	case r.ForMachine != "":
+		s.mu.Unlock()
+		return fmt.Errorf("run item %s is the run the Overlord started from Devices for %s; it is not the CEO's to withdraw", r.ID, r.ForMachine)
 	case r.Billing != nil:
 		s.mu.Unlock()
 		return fmt.Errorf("run item %s is the GitHub billing consent the Overlord asked for; it is not the CEO's to withdraw", r.ID)

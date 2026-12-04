@@ -13,6 +13,9 @@ import { CardPullRequest } from "./card-pull-request";
 import { BrandGlyph } from "./brand-glyph";
 import { safeGitHubLink } from "./people";
 import { BrowserActive } from "./browser-active";
+import { ceoJobLook, ceoJobOnTask } from "./ceo-job";
+import { CeoJobDetails } from "./ceo-job-details";
+import { Icon } from "./Icon";
 import { presentedPage } from "./activity";
 
 // A task's card on the board is one row, like a conversation in a list (the
@@ -43,7 +46,7 @@ import { presentedPage } from "./activity";
 // its own beside the card's, which opens what is active: onOpenScreen selects
 // the card on its panel's Screen view (#2930), and a presented page opens in
 // a new tab. A list of queued tasks, which run no browser, gives none.
-export const TaskCard = memo(function TaskCard({ task, status, phase, repository, page, selected, now, rank, nextText, nextTone, onSelect, onOpenScreen, buttonProps }: CardFacts & {
+export const TaskCard = memo(function TaskCard({ task, status, phase, isVerification, jobTitle, jobCommand, jobStop, jobOutcome, repository, page, selected, now, rank, nextText, nextTone, onSelect, onOpenScreen, buttonProps }: CardFacts & {
   task: Task; selected: boolean; now: number; rank?: string;
   nextText?: string; nextTone?: NextUp["tone"];
   onSelect: (task: Task, source: HTMLElement) => void;
@@ -68,7 +71,7 @@ export const TaskCard = memo(function TaskCard({ task, status, phase, repository
     <Avatar persona={personaFor(task)} />
     <span className="card-copy"><span className="card-head">{nextText && <span className={"next-chip" + (nextTone ? " " + nextTone : "")}>{nextText}</span>}<strong className={"card-title" + (isNamed ? "" : " card-task-title")}>{name}</strong></span>
       {rank && <span className="sr-only">, {rank}</span>}
-      <span className={"plain-status phase-" + phase + (task.archived && task.phase !== "stopped" ? " pr-" + icon : "")}><span className="status-dot" /><span className="card-status-text">{status}</span></span>
+      <span className={"plain-status phase-" + phase + (task.archived && task.phase !== "stopped" ? " pr-" + icon : "")}>{isVerification ? <span className="ceo-job-mark"><Icon name="shield" /></span> : <span className="status-dot" />}<span className="card-status-text">{status}</span></span>
       {line && <span className="card-activity">{line}</span>}
     </span>
   </>;
@@ -84,16 +87,23 @@ export const TaskCard = memo(function TaskCard({ task, status, phase, repository
       <SameAreaAvatars overlaps={task.overlaps} />
       {task.harness && <span className="card-harness" onClick={() => onSelect(task, card.current!)}><HarnessMark harness={task.harness} label={harnessTip(task.harness, task.model, task.effort)} /></span>}
     </div>
+    {jobCommand && <CeoJobDetails name={jobTitle} command={jobCommand} stop={jobStop} outcome={jobOutcome} />}
   </div>;
 });
 
 // CardFacts are what a card shows that it reads beyond its own task, page
-// the address of the page its goblin presents.
-export interface CardFacts { status: string; phase: string; repository: string; page: string }
+// the address of the page its goblin presents. isVerification draws its
+// status, the CEO's verification, under a shield in place of its dot, and
+// while the CEO runs a job on its task, or a short while after, jobTitle,
+// jobCommand, jobStop and jobOutcome are what that job does, its command, the
+// command that ends it and how it ended, for its
+// Details, whatever its status says (#3383).
+export interface CardFacts { status: string; phase: string; isVerification: boolean; jobTitle: string; jobCommand: string; jobStop: string; jobOutcome: string; repository: string; page: string }
 
 // cardFacts reads them from the snapshot for task, once a render of the list
 // that holds its card.
 export function cardFacts(task: Task, snapshot: Snapshot, presentations: BoardActivity[]): CardFacts {
-  const { text: status, phase } = taskStatus(task, snapshot);
-  return { status, phase, repository: snapshot.projects.find((project) => project.name === task.project)?.repository || "", page: presentedPage(presentations, (event) => event.task_id === task.id) };
+  const { text: status, phase, isVerification = false } = taskStatus(task, snapshot);
+  const now = Date.parse(snapshot.at), job = ceoJobOnTask(task, snapshot.ceo_jobs ?? [], now), look = job && ceoJobLook(job, now);
+  return { status, phase, isVerification, jobTitle: look?.title ?? "", jobCommand: look?.command ?? "", jobStop: look?.stop ?? "", jobOutcome: job?.outcome ?? "", repository: snapshot.projects.find((project) => project.name === task.project)?.repository || "", page: presentedPage(presentations, (event) => event.task_id === task.id) };
 }

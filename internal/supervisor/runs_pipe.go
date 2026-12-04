@@ -183,6 +183,13 @@ func (s *Service) lookNow(ctx context.Context) error {
 	}
 }
 
+// Refusal is a request the supervisor answered by refusing it, in its own
+// words, as against one it gave no answer to: goblins restart ends by its
+// pid a supervisor that gives no answer, and never one that refuses.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
 // sendPipeRequest hands one request to the supervisor and returns the reason
 // it was refused, if it was.
 func sendPipeRequest(stateDir string, req runPipeRequest) error {
@@ -217,7 +224,7 @@ func exchangeRunRequest(conn interface {
 		return pipeReply{}, errors.New("the supervisor gave no answer to the run request")
 	}
 	if reply.Error != "" {
-		return reply, errors.New(reply.Error)
+		return reply, Refusal(reply.Error)
 	}
 	return reply, nil
 }
