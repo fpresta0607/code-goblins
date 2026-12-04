@@ -55,6 +55,7 @@ import { TrainPanel } from "./train-panel";
 import { SMALL_SCREEN, TOUCH_SCREEN } from "./small-screen";
 import { useVisualViewport } from "./use-visual-viewport";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
+import { taskStatus } from "./task-status";
 import { Composer } from "./composer";
 import { useTerminalLink } from "./terminal-link";
 import { ceoEngine, isAtWork, liveCeoSession } from "./workflow";
@@ -821,7 +822,7 @@ export function App() {
         <div className="panel-main">
         <div className="panel-stage" hidden={!terminalShown && !messagesShown}>
           {snapshot && messagesSource && messagesSource === messagesOpened && <RowOpener value={rowOpener}><MessagesView key={snapshot.instance + messagesSource} query={messagesSource} instance={snapshot.instance} pages={messagePages}
-            name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
+            name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} run={ceoShown || !task ? undefined : taskStatus(task, snapshot).run} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
             subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome && ceoShown ? compact ? "phone" : "desktop" : undefined}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
