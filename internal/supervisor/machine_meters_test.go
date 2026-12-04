@@ -3,8 +3,10 @@ package supervisor
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/disk"
 )
@@ -118,5 +120,66 @@ func TestSnapshotShowsEachDriveAndAnUnreadableOneAsItsError(t *testing.T) {
 				t.Errorf("disk reaches the board as %s (%v), want %s", got, err, test.want)
 			}
 		})
+	}
+}
+
+// The Overlord asked on 2026-12-03 why the memory meter is not smooth
+// (#3393). A snapshot is built on every change, as often as several a second
+// while the fleet works, and memory and disk were read at every build, so
+// their readings reached the board at the builds' uneven pace. They now keep
+// one reading for the window the processor and GPU meters already keep
+// theirs, so every meter in the box reads on one steady beat.
+func TestSnapshotsBuiltWithinOneBeatShowOneMemoryAndDiskReading(t *testing.T) {
+	// Arrange
+	handler, _ := startBoard(t, 9*gigabyte, &spawnRecorder{})
+	dispatch := handler.Service.Options.Dispatch
+	reads := 0
+	dispatch.Memory = func() (Memory, error) {
+		reads++
+		return Memory{Available: uint64(9+reads) * gigabyte, Total: 32 * gigabyte, CommitAvailable: 40 * gigabyte, CommitLimit: 48 * gigabyte}, nil
+	}
+	dispatch.Disk = func() (Disk, error) {
+		return Disk{Floor: 15 * gigabyte, Wake: 10 * gigabyte, Drives: []disk.Drive{{Reading: disk.Reading{Drive: "C:", Free: uint64(300+reads) * gigabyte, Total: 900 * gigabyte}}}}, nil
+	}
+
+	// Act
+	first, firstErr := handler.Service.Snapshot()
+	second, secondErr := handler.Service.Snapshot()
+
+	// Assert
+	if firstErr != nil || secondErr != nil {
+		t.Fatal(firstErr, secondErr)
+	}
+	if first.Memory.Available != second.Memory.Available || first.Disk.Drives[0].Free != second.Disk.Drives[0].Free {
+		t.Fatalf("two builds a moment apart read memory %d then %d and disk %d then %d, want one reading of each", first.Memory.Available, second.Memory.Available, first.Disk.Drives[0].Free, second.Disk.Drives[0].Free)
+	}
+}
+
+// A reading is taken again once its beat has passed, and a reading that
+// failed waits out its beat as one that worked does.
+func TestASteadyReadingIsTakenAgainOnlyOnceItsBeatPassed(t *testing.T) {
+	// Arrange
+	var reading steadyReading[int]
+	began := time.Date(2026, 12, 3, 22, 0, 0, 0, time.UTC)
+	reads := 0
+	read := func() (int, error) {
+		reads++
+		if reads == 2 {
+			return 0, errors.New("no reading")
+		}
+		return reads, nil
+	}
+
+	// Act
+	got := []string{}
+	for _, at := range []time.Duration{0, processorWindow - time.Millisecond, processorWindow, processorWindow + time.Second, 2 * processorWindow} {
+		value, err := reading.read(began.Add(at), read)
+		got = append(got, fmt.Sprint(value, err))
+	}
+
+	// Assert
+	want := []string{"1 <nil>", "1 <nil>", "0 no reading", "0 no reading", "3 <nil>"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("readings = %v, want %v", got, want)
 	}
 }

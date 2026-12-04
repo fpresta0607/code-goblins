@@ -1329,6 +1329,16 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .memory-fill.under { background: var(--red); }
 .memory-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: #e4eeeb; }
 .memory-mark.floor { background: var(--red); }
+/* A label that keeps room for the other word it can show, so its line never
+   changes size (#3393). */
+.steady-label { display: inline-grid; }
+.steady-label::after { content: attr(data-room); grid-area: 1 / 1; visibility: hidden; }
+/* A meter's bar and marks move from one reading to the next over the time
+   useEased moves its number (#3393). */
+@media (prefers-reduced-motion: no-preference) {
+  .memory-fill { transition: width 600ms cubic-bezier(0.33, 1, 0.68, 1); }
+  .memory-mark { transition: left 600ms cubic-bezier(0.33, 1, 0.68, 1); }
+}
 .disk-meter { display: grid; gap: 6px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--glass-border); }
 .memory > .disk-meter:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .disk-drive { display: grid; gap: 6px; }

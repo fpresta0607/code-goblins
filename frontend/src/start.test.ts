@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { coreCount, diskBlock, diskMarks, diskScale, diskState, freeCores, freeGigabytes, gpuFill, gpuFreeMemory, gpuMarks, gpuShown, holdersLine, isPastPoolLine, memoryBlock, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
+import { coreCount, diskBlock, diskMarks, diskScale, diskState, freeCores, freeGigabytes, gpuFill, gpuFreeMemory, gpuMarks, gpuShown, holdersLine, isPastPoolLine, commitLine, fillWidth, memoryBlock, memoryLabel, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
 import { nodeStatus } from "./workflow.ts";
 import { parseSnapshot, type Disk, type Gpu, type Memory, type Processors, type Snapshot, type Task } from "./types.ts";
 
@@ -184,6 +184,23 @@ test("the meter names the apps holding the most commit only while commit is the 
   assert.equal(holdersLine({ ...memory(3.4, 2.5), holders }), "Most commit: ChatGPT 11.2 GB, claude 5.7 GB, ceo 4.3 GB");
   assert.equal(holdersLine({ ...memory(3.4, 20), holders }), "", "memory is the tighter");
   assert.equal(holdersLine(memory(3.4, 2.5)), "", "no holders read, no line");
+});
+
+// The Overlord, 2026-12-03: "Memory diagnostic not smooth? ... Also memory
+// "commit free" print shows cause jitter" (#3393). The label names memory or
+// commit in words of one length, keeping room for the other, so the line
+// never changes size as the tighter changes; the tip says what commit is.
+test("the memory label keeps room for the other word, and the tip says what commit is", () => {
+  assert.deepEqual(memoryLabel(memory(3.4, 20)), { shown: "Memory free", other: "Commit free" });
+  assert.deepEqual(memoryLabel(memory(3.4, 2.5)), { shown: "Commit free", other: "Memory free" });
+  assert.equal(commitLine(memory(3.4, 2.5)), "Commit is memory plus page file, the tighter of the two now.");
+  assert.equal(commitLine(memory(3.4, 20)), "", "memory is the tighter");
+});
+
+test("a bar fills by whole percents rounded down, so a change too small to see redraws nothing", () => {
+  for (const [percent, width] of [[0, "0%"], [29.375, "29%"], [29.99, "29%"], [100, "100%"], [100 * (0.3 / 0.1) / 3, "100%"]] as const) {
+    assert.equal(fillWidth(percent), width, `${percent}%`);
+  }
 });
 
 // The Overlord, 2026-10-18, after the pools held 11 GB four days into a

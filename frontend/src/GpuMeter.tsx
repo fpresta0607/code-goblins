@@ -1,5 +1,6 @@
 import type { Gpu } from "./types";
-import { gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
+import { fillWidth, gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
+import { useEased } from "./use-eased";
 
 // How much of its own memory the graphics adapter with the most of it has
 // free (see gpuShown), the last meter in the memory meter's box, on a bar with
@@ -9,12 +10,13 @@ import { gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
 // under its bar, and is left out when no adapter has memory of its own.
 export function GpuMeter({ gpu }: { gpu: Gpu }) {
   const shown = gpuShown(gpu);
+  const used = useEased(shown ? shown.memory_used : 0);
   if (!shown) return null;
   const tip = gpuMarks(gpu);
   return <div className="disk-meter" role="group" aria-label="GPU">
-    <div className="memory-line"><span>GPU memory free</span><strong>{gpuFreeMemory(shown)}</strong></div>
+    <div className="memory-line"><span>GPU memory free</span><strong>{gpuFreeMemory({ ...shown, memory_used: used })}</strong></div>
     <div className="memory-bar" data-tip={tip} data-tip-align="start">
-      <span className="memory-fill ready" style={{ width: `${gpuFill(shown)}%` }} />
+      <span className="memory-fill ready" style={{ width: fillWidth(gpuFill(shown)) }} />
     </div>
     <p className="sr-only">{tip}</p>
   </div>;

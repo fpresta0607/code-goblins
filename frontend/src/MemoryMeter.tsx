@@ -3,15 +3,18 @@ import { DiskMeter } from "./DiskMeter";
 import { GpuMeter } from "./GpuMeter";
 import { PoolMeter } from "./pool-meter";
 import { ProcessorMeter } from "./ProcessorMeter";
-import { freeGigabytes, holdersLine, memoryMarks, meterScale, meterState, tighter } from "./start";
+import { commitLine, fillWidth, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
+import { useEased } from "./use-eased";
 
 // Free memory at the head of Tasks: its name and value, and a bar marked with
 // the floor under which nothing starts and the mark at which the next task
 // starts (see meterScale), whose tip says what each mark means; the fill's
 // colour says which side of them memory is on, and the same in words is for a
 // screen reader. While commit (memory plus page file) is the tighter of the
-// two, the meter shows commit instead, and its bar's tip names the apps
-// holding the most of it. The kernel's pools are the second meter in the same
+// two, the meter shows commit instead, and its bar's tip says what commit is
+// and names the apps holding the most of it. Its label keeps one size either
+// way, and its number and bar move from one reading to the next, as every
+// meter's in the box does (#3393). The kernel's pools are the second meter in the same
 // box, beside memory, when the snapshot names their line (the Overlord,
 // 2026-10-18: "the header shows the restart button in terminal cfo for safe
 // pc restart"). Free disk, when the snapshot has it, comes next, then how free
@@ -23,13 +26,14 @@ import { freeGigabytes, holdersLine, memoryMarks, meterScale, meterState, tighte
 // under") and again on 2026-10-09 ("dont display nothing starts text too much
 // text"): why nothing starts reaches the CEO as a wake.
 export function MemoryMeter({ memory, disk = null, processors = null, gpu = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null }) {
-  const state = meterState(memory), scale = meterScale(memory), shown = tighter(memory);
-  const tip = [memoryMarks(memory), holdersLine(memory)].filter(Boolean).join(" ");
+  const state = meterState(memory), scale = meterScale(memory), label = memoryLabel(memory);
+  const free = useEased(tighter(memory).free);
+  const tip = [memoryMarks(memory), commitLine(memory), holdersLine(memory)].filter(Boolean).join(" ");
   return <div className="memory" role="group" aria-label="Memory">
-    <div className="memory-line"><span>{shown.isCommit ? "Commit free (memory plus page file)" : "Memory free"}</span><strong>{freeGigabytes(shown.free)} GB</strong></div>
+    <div className="memory-line"><span className="steady-label" data-room={label.other}>{label.shown}</span><strong>{freeGigabytes(free)} GB</strong></div>
     <div className="memory-bar" data-tip={tip}>
       {scale && <>
-        <span className={"memory-fill " + state.tone} style={{ width: `${scale.fill}%` }} />
+        <span className={"memory-fill " + state.tone} style={{ width: fillWidth(scale.fill) }} />
         <span className="memory-mark floor" style={{ left: `${scale.floor}%` }} />
         <span className="memory-mark" style={{ left: `${scale.next}%` }} />
       </>}

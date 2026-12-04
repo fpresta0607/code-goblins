@@ -540,6 +540,10 @@ type Service struct {
 	// readers, and buildSnapshot stands in for Snapshot in a test of that.
 	snapshots     sharedSnapshots
 	buildSnapshot func() (Snapshot, error)
+	// steadyMemory and steadyDisk are the snapshot's readings of memory and
+	// disk, taken on the processor meter's beat rather than at every build.
+	steadyMemory steadyReading[Memory]
+	steadyDisk   steadyReading[Disk]
 	// reads is what the snapshot remembers of the fleet's files, and
 	// historyReads what the Completed column's rebuild remembers of each
 	// finished task's, kept apart so neither crowds the other past keptLimit.
@@ -2515,7 +2519,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 	}
 	if dispatch := s.Options.Dispatch; dispatch != nil {
-		memory, err := dispatch.Memory()
+		memory, err := s.steadyMemory.read(out.At, dispatch.Memory)
 		room, roomErr := s.room(out.At)
 		if err == nil && roomErr == nil {
 			memory.PoolLine, memory.PoolGrowth = poolLine, poolGrowth
@@ -2542,7 +2546,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if dispatch.Disk != nil {
 			// A drive that cannot be read still shows, as its error line.
-			if disk, err := dispatch.Disk(); err == nil || len(disk.Drives) > 0 {
+			if disk, err := s.steadyDisk.read(out.At, dispatch.Disk); err == nil || len(disk.Drives) > 0 {
 				out.Disk = &disk
 			}
 		}

@@ -20,6 +20,23 @@ export function tighter(memory: Memory): { isCommit: boolean; free: number; tota
     : { isCommit: false, free: memory.available, total: memory.total };
 }
 
+// The memory meter's label: what it counts, memory or commit, in words of one
+// length, and the other, which the label keeps room for, so the line keeps its
+// size as the tighter changes (#3393).
+export function memoryLabel(memory: Memory): { shown: string; other: string } {
+  return tighter(memory).isCommit ? { shown: "Commit free", other: "Memory free" } : { shown: "Memory free", other: "Commit free" };
+}
+
+// What commit is, for the memory bar's tip while the meter shows it.
+export function commitLine(memory: Memory): string {
+  return tighter(memory).isCommit ? "Commit is memory plus page file, the tighter of the two now." : "";
+}
+
+// A bar's fill as a whole percent, rounded down as the readings are, so a
+// change too small to see moves and redraws nothing (#3393); taking twelve
+// figures first drops only a product's rounding error.
+export const fillWidth = (percent: number) => `${Math.floor(Number(percent.toPrecision(12)))}%`;
+
 // The memory meter at the head of Tasks: the supervisor starts the next
 // queued task, or resumes a paused goblin whose pause cleared, once memory
 // reaches the mark and a new goblin's session leaves the machine's heavy line

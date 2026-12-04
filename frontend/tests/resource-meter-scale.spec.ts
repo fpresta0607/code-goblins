@@ -78,7 +78,9 @@ for (const width of [1440, 390]) {
         await meters.screenshot({ path: testInfo.outputPath(`pills-${name}-${width}.png`) });
 
         // Assert
-        expect(shown.map((pill) => pill.fill === null ? null : Math.round(pill.fill))).toEqual(machineReading.fills.map((fill) => fill === null ? null : Math.round(fill)));
+        // A fill steps by whole percents rounded down, so a change too small
+        // to see redraws nothing (#3393).
+        expect(shown.map((pill) => pill.fill === null ? null : Math.round(pill.fill))).toEqual(machineReading.fills.map((fill) => fill === null ? null : Math.floor(fill)));
         for (const [index, pill] of shown.entries()) {
           if (machineReading.fills[index] === null) expect(pill.tip).toMatch(/was not read, so the bar shows no fill\./);
         }
