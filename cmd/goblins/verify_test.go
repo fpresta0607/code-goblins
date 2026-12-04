@@ -311,6 +311,10 @@ func TestVerifyWaitsItsTurnBehindAnotherHeavyRun(t *testing.T) {
 	if len(whileWaiting) != 1 || whileWaiting[0].Status != "running" {
 		t.Fatalf("saved while waiting = %+v, want the tier running in place of the earlier pass", whileWaiting)
 	}
+	// The board shows the tier running only while this process lives (#3368).
+	if whileWaiting[0].PID != os.Getpid() {
+		t.Fatalf("saved running record's pid = %d, want this process %d", whileWaiting[0].PID, os.Getpid())
+	}
 	if exit != 0 {
 		t.Fatalf("exit = %d after the turn was free, stderr = %q", exit, stderr.String())
 	}

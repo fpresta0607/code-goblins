@@ -133,6 +133,7 @@ type Action struct {
 	QuestionID string `json:"question_id,omitempty"`
 	ReviewID   string `json:"review_id,omitempty"`
 	RunID      string `json:"run_id,omitempty"`
+	ShippedID  string `json:"shipped_id,omitempty"`
 	AnswerKind string `json:"answer_kind,omitempty"`
 	// Target is, on a delete of a queued message, that message's own action id,
 	// so two messages with the same words are told apart.
@@ -207,6 +208,8 @@ type Database struct {
 	// Credentials are requests for credential values, by name only.
 	Credentials    []CredentialRequest `json:"credentials,omitempty"`
 	BrowserSignIns []BrowserSignIn     `json:"browser_signins,omitempty"`
+	// Shipped are the cards that tell the Overlord a landing is live.
+	Shipped []Shipped `json:"shipped,omitempty"`
 	// Announced is every Command Center key the board has announced, so no
 	// item is announced twice.
 	Announced []Announcement `json:"announced,omitempty"`
@@ -434,6 +437,10 @@ func cloneDatabase(d Database) Database {
 	}
 	for i := range d.Credentials {
 		d.Credentials[i] = d.Credentials[i].clone()
+	}
+	d.Shipped = slices.Clone(d.Shipped)
+	for i := range d.Shipped {
+		d.Shipped[i] = d.Shipped[i].clone()
 	}
 	d.Announced = slices.Clone(d.Announced)
 	for i := range d.Questions {
@@ -882,7 +889,7 @@ func (s *Store) lookup(a Action) (Action, bool, error) {
 		if generation == "" && (existing.Kind == "evaluate" || existing.Kind == "feedback" || existing.Kind == "message") {
 			generation = existing.Generation
 		}
-		if existing.Kind != a.Kind || existing.TaskID != a.TaskID || existing.Generation != generation || existing.Session != a.Session || existing.EventID != a.EventID || existing.Text != a.Text || existing.File != a.File || existing.Head != a.Head || existing.Line != a.Line || existing.EndLine != a.EndLine || existing.Side != a.Side || existing.Revision != a.Revision || existing.DiffID != a.DiffID || existing.QuestionID != a.QuestionID || existing.ReviewID != a.ReviewID || existing.RunID != a.RunID || existing.AnswerKind != a.AnswerKind {
+		if existing.Kind != a.Kind || existing.TaskID != a.TaskID || existing.Generation != generation || existing.Session != a.Session || existing.EventID != a.EventID || existing.Text != a.Text || existing.File != a.File || existing.Head != a.Head || existing.Line != a.Line || existing.EndLine != a.EndLine || existing.Side != a.Side || existing.Revision != a.Revision || existing.DiffID != a.DiffID || existing.QuestionID != a.QuestionID || existing.ReviewID != a.ReviewID || existing.RunID != a.RunID || existing.ShippedID != a.ShippedID || existing.AnswerKind != a.AnswerKind {
 			return Action{}, false, errors.New("request ID was already used for another action")
 		}
 		return existing, true, nil
@@ -906,10 +913,13 @@ func (s *Store) queue(a Action) (Action, error) {
 	}
 	answer := a.Kind == "ceo_answer" || a.Kind == "goblin_answer"
 	change := a.Kind == "answer_change"
-	item := a.Kind == "review_answer" || a.Kind == "review_clear" || a.Kind == "question_clear" || a.Kind == "run" || a.Kind == "run_stop" || a.Kind == "run_skip" || a.Kind == "run_answer"
+	item := a.Kind == "review_answer" || a.Kind == "review_clear" || a.Kind == "question_clear" || a.Kind == "run" || a.Kind == "run_stop" || a.Kind == "run_skip" || a.Kind == "run_answer" || a.Kind == "shipped_clear"
 	message := a.Kind == "message"
 	if !item && a.RunID != "" {
 		return Action{}, errors.New("only a run action names a run item")
+	}
+	if !item && a.ShippedID != "" || a.Kind != "shipped_clear" && a.ShippedID != "" {
+		return Action{}, errors.New("only a shipped card's clear names a shipped card")
 	}
 	if a.Kind == "message_withdraw" {
 		return s.withdrawMessage(a)
@@ -1068,7 +1078,7 @@ func (s *Store) queue(a Action) (Action, error) {
 }
 
 // queueItemAction admits the Overlord answering or clearing one Command
-// Center item: an open review, or a question that closed without an answer
+// Center item: an open shipped card, which Got it closes, an open review, or a question that closed without an answer
 // or still waits on him, which the clear dismisses. A pending question whose
 // answer is on its way cannot be cleared, and a clear carries no text. An
 // answer and a clear close their item here, under the
@@ -1077,7 +1087,7 @@ func (s *Store) queue(a Action) (Action, error) {
 func (s *Store) queueItemAction(a Action) (Action, error) {
 	answer := a.Kind == "review_answer" || a.Kind == "run_answer"
 	runAction := a.Kind == "run" || a.Kind == "run_stop" || a.Kind == "run_skip" || a.Kind == "run_answer"
-	if a.Generation == "" || answer && strings.TrimSpace(a.Text) == "" || !answer && a.Text != "" || a.TaskID != "" || a.File != "" || a.Head != "" || a.Revision != "" || a.DiffID != "" || a.Line != 0 || a.EndLine != 0 || a.Side != "" || a.Session != "" || a.EventID != "" || (a.Kind == "question_clear") != (a.QuestionID != "") || (a.Kind == "review_answer" || a.Kind == "review_clear") != (a.ReviewID != "") || runAction != (a.RunID != "") {
+	if a.Generation == "" || answer && strings.TrimSpace(a.Text) == "" || !answer && a.Text != "" || a.TaskID != "" || a.File != "" || a.Head != "" || a.Revision != "" || a.DiffID != "" || a.Line != 0 || a.EndLine != 0 || a.Side != "" || a.Session != "" || a.EventID != "" || (a.Kind == "question_clear") != (a.QuestionID != "") || (a.Kind == "review_answer" || a.Kind == "review_clear") != (a.ReviewID != "") || runAction != (a.RunID != "") || (a.Kind == "shipped_clear") != (a.ShippedID != "") {
 		return Action{}, errors.New("an item action names only its item, that item's identity and, for an answer, its text")
 	}
 	review := -1
@@ -1085,6 +1095,13 @@ func (s *Store) queueItemAction(a Action) (Action, error) {
 		review = slices.IndexFunc(s.db.Reviews, func(r Review) bool { return r.ID == a.ReviewID && r.Identity == a.Generation && r.State == "open" })
 		if review < 0 {
 			return Action{}, errors.New("that review is not open; refresh the board")
+		}
+	}
+	card := -1
+	if a.Kind == "shipped_clear" {
+		card = slices.IndexFunc(s.db.Shipped, func(c Shipped) bool { return c.ID == a.ShippedID && c.Identity == a.Generation && c.State == "open" })
+		if card < 0 {
+			return Action{}, errors.New("that shipped card is not open; refresh the board")
 		}
 	}
 	question := -1
@@ -1152,6 +1169,9 @@ func (s *Store) queueItemAction(a Action) (Action, error) {
 		a.Dismissed = s.clearQuestion(question)
 	case a.Kind == "review_clear":
 		s.clearReview(review, clearedFromTheCommandCenter, a.CreatedAt)
+	case card >= 0:
+		seen := a.CreatedAt
+		s.db.Shipped[card].State, s.db.Shipped[card].SeenAt, s.db.Shipped[card].UpdatedAt = "seen", &seen, seen
 	}
 	s.db.Actions = append(s.db.Actions, a)
 	if a.Kind == "review_answer" {

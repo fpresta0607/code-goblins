@@ -24,6 +24,9 @@ type prProof struct {
 	Author          string
 	BaseRefName     string
 	CrossRepository bool
+	// Title is the pull request's title, which the shipped card's line falls
+	// back on.
+	Title string
 }
 
 type prProofCheck struct {
@@ -126,7 +129,7 @@ func verifyPRReady(ctx context.Context, url string, commands execx.Runner, githu
 		return prProof{}, errors.New("production gate: no check ran on the PR's head, every one was skipped or neutral; refusing an unverified merge")
 	}
 
-	return prProof{HeadRefOID: view.HeadRefOid, Checks: len(checks) - len(rateLimited), RateLimited: rateLimited, Author: view.Author.Login, BaseRefName: view.BaseRefName, CrossRepository: view.IsCrossRepository}, nil
+	return prProof{HeadRefOID: view.HeadRefOid, Checks: len(checks) - len(rateLimited), RateLimited: rateLimited, Author: view.Author.Login, BaseRefName: view.BaseRefName, CrossRepository: view.IsCrossRepository, Title: view.Title}, nil
 }
 
 // maxRollupPages bounds how many pages of a head's check rollup the gate

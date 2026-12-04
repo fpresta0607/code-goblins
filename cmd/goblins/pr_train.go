@@ -11,6 +11,7 @@ import (
 
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
+	"github.com/fpresta0607/code-goblins/internal/shipped"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 	"github.com/fpresta0607/code-goblins/internal/tickets"
 	"github.com/fpresta0607/code-goblins/internal/train"
@@ -89,7 +90,10 @@ func runPRTrain(args []string, stdout, stderr io.Writer, commands execx.Runner, 
 		// a train started detached does not run under the registered CEO,
 		// which the log of a decision needs. The switch is read at each
 		// merge, since a train can outlast it.
+		// Each car it lands is filed for the supervisor's shipped card, as
+		// the supervisor's own train records it.
 		Landed: func(_ context.Context, t train.Train, car train.Car) {
+			fileTrainLanding(h.State, t, car, stderr)
 			away, err := afkAuthorityOf(runtime)
 			if err != nil {
 				fmt.Fprintf(stderr, "goblins pr train: %s merged, and %v: log it with goblins afk log --kind merge if AFK mode is on\n", car.URL, err)
@@ -214,4 +218,19 @@ func trainProgress(t train.Train) string {
 		line += "; " + t.Note
 	}
 	return line
+}
+
+// fileTrainLanding files car, which t landed, in stateDir's inbox with its
+// train, which the supervisor adds to the train's shipped card. The car is
+// merged by now, so a landing that cannot be filed is said and changes
+// nothing.
+func fileTrainLanding(stateDir string, t train.Train, car train.Car, stderr io.Writer) {
+	landing, err := shipped.NewLanding(car.URL, car.Title)
+	if err == nil {
+		landing.Train, landing.TrainPR = t.ID, t.PR
+		err = shipped.WriteLanding(stateDir, landing)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "goblins pr train: the shipped card for %s was not filed (%v), so the Command Center will not show it\n", car.URL, err)
+	}
 }

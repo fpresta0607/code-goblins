@@ -3,7 +3,7 @@ import { AfkOffer } from "./afk-offer";
 import { AfkReport } from "./afk-report";
 import { AFK_OFF, OPEN_AFK_REPORT, offerFor, type Occasion } from "./afk";
 import { useAfkSwitch } from "./useAfkSwitch";
-import { waitingItems } from "./commandQueue";
+import { asksHim, waitingItems } from "./commandQueue";
 import type { Snapshot } from "./types";
 
 // AFK mode over the whole board, whatever view it shows: the offer to turn it
@@ -55,7 +55,7 @@ export function AfkBoard({ snapshot, now, children, onOpenCommand }: { snapshot:
   const turnOff = async () => { if (await turn(false)) setOffering(""); };
   return <>
     {children}
-    {isReportOpen && afk.state === "off" && <AfkReport page={afk.page} hasPendingItems={!!snapshot && waitingItems(snapshot).length > 0} onClose={() => setIsReportOpen(false)} onOpenCommand={onOpenCommand} />}
+    {isReportOpen && afk.state === "off" && <AfkReport page={afk.page} hasPendingItems={!!snapshot && waitingItems(snapshot).some(asksHim)} onClose={() => setIsReportOpen(false)} onOpenCommand={onOpenCommand} />}
     {offering && away && <AfkOffer afk={afk} occasion={offering} now={now} pending={pending} problem={problem} onTurnOff={() => void turnOff()} onStay={() => { setOffering(""); clear(); }} />}
   </>;
 }
