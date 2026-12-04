@@ -72,7 +72,7 @@ func pairingRefused(command string, stderr io.Writer) bool {
 }
 
 // linkUsage is how goblins link is used.
-const linkUsage = "usage: goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link restart <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|<machine>] | goblins link cancel <task>"
+const linkUsage = "usage: goblins link | goblins link add <address> [--new-host-key] | goblins link leave <machine> | goblins link restart <machine> | goblins link remove <machine> | goblins link runs-on <project> [this-pc|automatic|cloud|claude-cloud|codex-cloud|github-runner|<machine>] | goblins link cancel <task>"
 
 func runLink(args []string, stdout, stderr io.Writer, runtime commandRuntime) int {
 	isValid := len(args) == 0
@@ -252,6 +252,9 @@ func runLinkChange(board *fleetlink.Board, args []string, stdout, stderr io.Writ
 			where = "this PC"
 		case fleetlink.Automatic:
 			where = "the machine with the most free memory, this PC or one in reach"
+		case fleetlink.Cloud, fleetlink.ClaudeCloud, fleetlink.CodexCloud, fleetlink.GitHubRunner:
+			fmt.Fprintf(stdout, "New tasks of %s go to %s, which goblins route previews; they start on this PC until a cloud place can start them (#3400).\n", project, where)
+			return 0
 		}
 		fmt.Fprintf(stdout, "New tasks of %s run on %s.\n", project, where)
 	}

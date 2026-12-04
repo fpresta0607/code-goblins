@@ -151,6 +151,14 @@ func runRoute(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	} else {
 		out["quota"] = choice.Notes
 	}
+	place, e := placeOf(h, checkout, brief, runtime, report, skipped, settings)
+	if e != nil {
+		fmt.Fprintf(stderr, "goblins route: %v\n", e)
+		return 1
+	}
+	if place != nil {
+		out["place"] = place
+	}
 	b, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Fprintln(stdout, string(b))
 	return 0
