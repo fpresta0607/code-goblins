@@ -308,7 +308,10 @@ func TestNativeAttestationRecoveryRejectsChangedSavedChecks(t *testing.T) {
 			gh.readiness = "UNSTABLE"
 			switch change {
 			case "source":
-				gh.workflowOf(started.Head).extra = append(gh.workflowOf(started.Head).extra, Check{Kind: "CheckRun", Name: "extra", Status: "COMPLETED", Conclusion: "SUCCESS"})
+				// A source check of the proof ran again: a proof the head still
+				// holds whole, beside new checks, was only taken early
+				// (green_proof_test.go).
+				gh.workflowOf(started.Head).id++
 			case "PR-only":
 				gh.workflowOf(started.Head).extra[0].CompletedAt = "2026-10-07T17:00:00Z"
 			case "rider":

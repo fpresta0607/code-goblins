@@ -83,7 +83,7 @@ for (const width of [1440, 390]) {
     test("commit the tighter shows commit, names the apps holding it, and leaves Start one click", async ({ page }) => {
       const column = await tasksColumn(page, states.commit);
       const meter = column.getByRole("group", { name: "Memory" });
-      await expect(meter.locator(":scope > .memory-line")).toHaveText("Commit free (memory plus page file)2.5 GB");
+      await expect(meter.locator(":scope > .memory-line")).toHaveText("Commit free2.5 GB");
       await expect(meter.locator(":scope > .memory-bar")).toHaveAttribute("data-tip", /Most commit: ChatGPT 11\.2 GB, claude 5\.7 GB, ceo 4\.3 GB$/);
       await expect(column.locator(".next-chip")).toHaveText("Next at 5 GB");
       // Start is in the task's panel, never on its card.
