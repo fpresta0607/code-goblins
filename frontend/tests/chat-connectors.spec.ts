@@ -30,16 +30,25 @@ const goblinItems = (given: Set<string>) => [
     : item("goblin", "mcp:" + server, "not_given", server, "not_given", { grant: "grant" })),
 ];
 
-// serveConnectors plays the supervisor's connector snapshot and the grants it
-// takes, as goblins auth grant and revoke do, and returns what each grant
-// asked. It routes after open's own routes, so it answers first.
-async function serveConnectors(page: Page): Promise<object[]> {
+// The CEO's servers a plugin brings, as the board reads them (#3344): one by
+// the name Claude Code's config gives it, which its switch presses, and one
+// of a plugin whose config name cannot be read, known only by its tools'.
+const PLUGIN_ITEMS = [
+  item("ceo", "loaded:plugin:globex:search", "loaded", "plugin:globex:search", "verified", { tools: tools(4), grant: "disable" }),
+  item("ceo", "loaded:plugin_initech_reports", "loaded", "plugin_initech_reports", "verified", { tools: tools(2) }),
+];
+
+// serveConnectors plays the supervisor's connector snapshot, with the CEO's
+// servers ceoItems, and the grants it takes, as goblins auth grant and revoke
+// do, and returns what each grant asked. It routes after open's own routes,
+// so it answers first.
+async function serveConnectors(page: Page, ceoItems: object[] = CEO_ITEMS): Promise<object[]> {
   const given = new Set(["neon"]);
   const grants: object[] = [];
   await page.route("**/api/connectors", (route) => route.fulfill({ json: {
     instance: "fixture", machine: { items: [], checked_at: CHECKED, checking: false }, projects: [], catalog: [],
     goblins: [{ task: GOBLIN.id, generation: GOBLIN.generation, project: GOBLIN.project, harness: "claude", is_confirmed: true, note: "", items: goblinItems(given), checked_at: CHECKED, checking: false }],
-    ceo: { harness: "claude", is_confirmed: true, note: "", items: CEO_ITEMS, checked_at: CHECKED, checking: false },
+    ceo: { harness: "claude", is_confirmed: true, note: "", items: ceoItems, checked_at: CHECKED, checking: false },
   } }));
   await page.route("**/api/connectors/refresh", (route) => route.fulfill({ json: {} }));
   await page.route("**/api/connections/grant", (route) => {
@@ -133,6 +142,43 @@ for (const [label, viewport, isTouch] of [["desktop", { width: 1440, height: 900
       const sent = row.getByRole("button", { name: "Reconnect sent for Sentry", exact: true });
       await expect(sent).toHaveText("Sent");
       await expect(sent).toBeDisabled();
+    });
+  });
+}
+
+for (const width of [375, 768, 1440]) {
+  test.describe(`at ${width} wide`, () => {
+    test.use({ viewport: { width, height: 900 }, hasTouch: width < 768, isMobile: width < 768 });
+
+    test("a plugin's server switches by its config name, and one whose name cannot be read says why on its row (#3344)", async ({ page }, testInfo) => {
+      // Arrange
+      const relay = await open(page);
+      await serveConnectors(page, PLUGIN_ITEMS);
+      await openSession(page, relay, "CEO");
+      relay.say(IDLE);
+      await plug(page, "CEO").click();
+      const list = pane(page, "CEO");
+      const search = list.getByRole("switch", { name: "Globex Search", exact: true });
+      const reports = list.getByRole("switch", { name: "Initech Reports", exact: true });
+      const row = list.locator(".connector-row").filter({ has: reports });
+      await expect(reports).toBeVisible();
+      const shot = testInfo.outputPath(`chat-connectors-plugins-${width}.png`);
+      await page.screenshot({ path: shot });
+      await testInfo.attach(`chat-connectors-plugins-${width}`, { path: shot, contentType: "image/png" });
+
+      // Assert: the dimmed one says why on its own row, whole inside the
+      // pane, and the pane's foot no longer sends him to /mcp for it.
+      await expect(reports).toBeDisabled();
+      await expect(row.locator(".connector-reason")).toHaveText("Its name in Claude Code's config could not be read, so only /mcp in the CEO's terminal turns it off.");
+      expect(await outside(row), "every part of the row whole inside the pane").toEqual([]);
+      await expect(list.locator(".connectors-pane-foot")).toHaveText("A change applies in the CEO's session at once, for its home alone.");
+      const before = typed(relay);
+
+      // Act
+      await search.click();
+
+      // Assert
+      await expect.poll(() => typed(relay).slice(before.length)).toBe(pasted("/mcp disable plugin:globex:search") + "\r");
     });
   });
 }
