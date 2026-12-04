@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Snapshot, Task } from "./types";
 import { AfkToggle } from "./afk-toggle";
 import { CeoStatePicture, type CeoState } from "./ceo-state";
+import { Chevron } from "./Chevron";
 import { ceoStatus, taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
 import type { AfkToggleState } from "./useAfkToggle";
@@ -44,6 +45,7 @@ function isAfkSwitchShown(snapshot: Snapshot, afkToggle: AfkToggleState): boolea
 // its panel on the Board.
 export function CeoMenu({ snapshot, afkToggle, onHome, onOpen }: { snapshot: Snapshot; afkToggle: AfkToggleState; onHome: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
   const [isOpen, setIsOpen] = useState(false);
+  const crewId = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -77,11 +79,11 @@ export function CeoMenu({ snapshot, afkToggle, onHome, onOpen }: { snapshot: Sna
     setIsOpen(false);
     button.current?.focus();
   }}>
-    <button ref={button} className={"ceo-menu-button phase-" + phase} aria-expanded={isOpen} aria-label={"CEO, " + text + ". The goblins"} onClick={() => setIsOpen(!isOpen)}>
+    <button ref={button} className={"ceo-menu-button phase-" + phase} aria-expanded={isOpen} aria-controls={isOpen ? crewId : undefined} aria-label={"CEO, " + text + ". The goblins"} onClick={() => setIsOpen(!isOpen)}>
       <span className={"ceo-menu-picture home-goblin-picture phase-" + phase}>{ceoPicture}<span className="status-dot" /></span>
-      <span className="ceo-menu-name">CEO</span>
+      <span className="ceo-menu-name">CEO<Chevron collapsed={false} /></span>
     </button>
-    {isOpen && <div className="ceo-menu-crew" role="group" aria-label="The goblins">
+    {isOpen && <div id={crewId} className="ceo-menu-crew" role="group" aria-label="The goblins">
       <div className="ceo-menu-ceo">
         <button className={"ceo-menu-goblin phase-" + phase} onClick={() => { setIsOpen(false); onHome(); }}>
           <span className={"ceo-menu-picture home-goblin-picture phase-" + phase}>{ceoPicture}<span className="status-dot" /></span>

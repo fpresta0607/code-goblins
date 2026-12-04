@@ -736,6 +736,9 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   /* The views' navigation gives way to the keyboard of a box it would sit
      over, as the box sits alone over the keyboard in his Dots reference. */
   .app-shell:has(.composer textarea:focus) .phone-nav { display: none; }
+  /* A control the keyboard reaches stops above the views' navigation, which
+     stays over the foot of a scrolled view. */
+  html { scroll-padding-bottom: 76px; }
 }
 /* Then it is one 56 px row, the same on Home, the Board and Orchestration
    (#3391): the menu at its start, the CEO in the middle of the screen (see
