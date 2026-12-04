@@ -11,38 +11,39 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/shipped"
+	"github.com/fpresta0607/code-goblins/internal/train"
 )
 
 // shippedPendingFor is how long a card whose reads of GitHub keep failing
 // waits to be filled before it opens as a merge the fleet cannot see go live.
 const shippedPendingFor = time.Hour
 
-// watchShipped takes the shipped cards a step, once for each fleet poll. A
-// failure is told only once it has held for failingPasses polls, as the other
+// watchShipped takes in the landings goblins filed, then takes the shipped
+// cards a step, once for each fleet poll. A landing that cannot be read is
+// told at once, since its file is gone after this poll. A failure to read
+// GitHub is told only once it has held for failingPasses polls, as the other
 // reads of GitHub are, since the next poll reads again.
 func (s *Service) watchShipped(ctx context.Context, w *fleetWakes, now time.Time) error {
 	installed := ""
 	if s.Options.Releases != nil {
 		installed = s.Options.Releases.Version
 	}
-	return w.failing("shipped", s.watchShippedWith(ctx, s.Options.GitHub, installed, now))
+	return errors.Join(s.takeShippedInbox(now), w.failing("shipped", s.watchShippedWith(ctx, s.Options.GitHub, installed, now)))
 }
 
-// watchShippedWith takes in the landings goblins pr merge filed, forgets the
-// cards he closed long ago, fills each pending card from github, and reads
-// each card that waits on its change going live. installed is the version of
-// the running build of Code Goblins, which an install card waits on.
+// watchShippedWith forgets the cards he closed long ago, fills each pending
+// card from github, and reads each card that waits on its change going live.
+// installed is the version of the running build of Code Goblins, which an
+// install card waits on.
 func (s *Service) watchShippedWith(ctx context.Context, github shipped.Getter, installed string, now time.Time) error {
-	isChanged, errs := s.takeShippedInbox(now)
-	isDropped, err := s.Store.dropOldShipped(now)
-	errs = errors.Join(errs, err)
-	isChanged = isChanged || isDropped
+	isChanged, errs := s.Store.dropOldShipped(now)
 	cards := s.Store.Snapshot().Shipped
 	for _, card := range cards {
 		if ctx.Err() != nil {
 			break
 		}
 		var isShown bool
+		var err error
 		switch {
 		case card.State == "pending":
 			isShown, err = s.fillShipped(ctx, github, card, now)
@@ -61,24 +62,30 @@ func (s *Service) watchShippedWith(ctx context.Context, github shipped.Getter, i
 }
 
 // takeShippedInbox makes a pending card of each landing goblins pr merge
-// filed, and takes the file out. A file that cannot be read is told once.
-func (s *Service) takeShippedInbox(now time.Time) (bool, error) {
+// filed, adds each car goblins pr train filed to its train's card, and takes
+// the file out. A file that cannot be read is told once.
+func (s *Service) takeShippedInbox(now time.Time) error {
 	filed, errs := shipped.ReadInbox(s.Store.Home.State)
-	isChanged := false
 	for _, file := range filed {
-		if file.Err != nil {
+		var err error
+		switch {
+		case file.Err != nil:
 			errs = errors.Join(errs, file.Err)
-		} else if isNew, err := s.Store.recordLanding(file.Landing, now); err != nil {
+		case file.Train != "":
+			landed := train.Train{ID: file.Train, Repository: file.Repository, PR: file.TrainPR}
+			_, err = s.Store.recordTrainLanding(landed, train.Car{Number: file.Number, URL: file.URL, Title: file.Title}, now)
+		default:
+			_, err = s.Store.recordLanding(file.Landing, now)
+		}
+		if err != nil {
 			errs = errors.Join(errs, err)
 			continue
-		} else {
-			isChanged = isChanged || isNew
 		}
 		if err := os.Remove(file.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = errors.Join(errs, err)
 		}
 	}
-	return isChanged, errs
+	return errs
 }
 
 // isWatchedShipped says whether card is read now: it waits on its change going

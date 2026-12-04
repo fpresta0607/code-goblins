@@ -22,7 +22,7 @@ import { linkedText, plainMessage, questionTitle } from "./messageText";
 import { personaFor, WAITING_ON_YOU } from "./workflow";
 import { EMPTY_DRAFT, QuestionCard, type Draft } from "./QuestionCard";
 import { ReviewCard, reviewImages } from "./ReviewCard";
-import { ShippedCard } from "./ShippedCard";
+import { ShippedCard } from "./shipped-card";
 import { ImageGallery } from "./ImageGallery";
 import { Disclosure } from "./Disclosure";
 import { CommandCenterButton } from "./command-center-button";
@@ -463,7 +463,7 @@ export function CommandCenter({ snapshot, connected, presentations, now, focus, 
               button does for the keyboard: a click on the button reaches the
               row. A page opens only from the item's card. */}
           {needing + waiting.filter((candidate) => !asksHim(candidate)).length ? <ul className="inbox-list waiting">{waiting.map((candidate) => <li key={candidate.key} className={"opens-item" + (release(candidate) ? " release-row" : "")} onClick={() => { setInbox(false); setOpen(true); show(candidate.key); }}>
-            <Avatar persona={release(candidate) ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
+            <Avatar persona={release(candidate) || candidate.kind === "shipped" ? "releases" : taskOf(candidate) ? personaFor(snapshot.tasks.find((task) => task.id === taskOf(candidate))) : "ceo"} small />
             <span className="inbox-text"><strong>{askerOf(candidate)}</strong><span className={"inbox-summary" + (titleOf(candidate) ? " whole" : "")}>{rowTextOf(candidate)}</span></span>
             <time>{rowAge(created(candidate), now)}</time>
             <button type="button" className="icon-button raised" aria-label={(asksHim(candidate) ? "Answer " : "Open ") + askerOf(candidate) + ": " + rowTextOf(candidate)}><Icon name={iconOf(candidate)} /></button>

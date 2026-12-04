@@ -110,29 +110,42 @@ func newShipped(id, repository string, now time.Time) Shipped {
 func shippedIdentity(now time.Time) string { return strconv.FormatInt(now.UnixNano(), 10) }
 
 // recordTrainLanding adds car, which a merge train landed, to its train's
-// card, made pending when it is new or when this car is one it did not hold,
-// and says whether it changed anything. A train that lands its cars in several
-// runs adds each, and the card's merge commit is that of the last run's pull
-// request, which holds the runs before it.
+// pending card, made when the train has none, and says whether it changed
+// anything. A car its train's cards already hold changes nothing. A train
+// that lands its cars in several runs makes a card for each run whose card
+// opened before the next run landed, so a card he saw never changes. A
+// pending card's merge commit is that of the last run's pull request, which
+// holds the runs before it.
 func (s *Store) recordTrainLanding(landed train.Train, car train.Car, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := "train:" + landed.ID
 	change := ShippedChange{Line: car.Title, Number: car.Number, URL: car.URL}
 	mergePR := cmp.Or(landed.PR, car.URL)
-	i := slices.IndexFunc(s.db.Shipped, func(card Shipped) bool { return card.ID == id })
-	switch {
-	case i < 0:
-		card := newShipped(id, landed.Repository, now)
-		card.Train, card.Changes, card.MergePR = landed.ID, []ShippedChange{change}, mergePR
-		s.db.Shipped = append(s.db.Shipped, card)
-	case slices.ContainsFunc(s.db.Shipped[i].Changes, func(held ShippedChange) bool { return held.Number == car.Number }):
-		return false, nil
-	default:
-		card := &s.db.Shipped[i]
-		card.Changes, card.MergePR = append(card.Changes, change), mergePR
-		card.State, card.SeenAt, card.UpdatedAt = "pending", nil, now
+	var runs []int
+	for i, card := range s.db.Shipped {
+		if card.Train == landed.ID && card.Follows == "" {
+			runs = append(runs, i)
+		}
 	}
+	if slices.ContainsFunc(runs, func(i int) bool {
+		return slices.ContainsFunc(s.db.Shipped[i].Changes, func(held ShippedChange) bool { return held.Number == car.Number })
+	}) {
+		return false, nil
+	}
+	if i := slices.IndexFunc(runs, func(i int) bool { return s.db.Shipped[i].State == "pending" }); i >= 0 {
+		card := &s.db.Shipped[runs[i]]
+		card.Changes, card.MergePR, card.UpdatedAt = append(card.Changes, change), mergePR, now
+		return true, s.save()
+	}
+	// A seen card that was dropped leaves its name free, so the name counts
+	// on until it is.
+	id := "train:" + landed.ID
+	for run := len(runs) + 1; slices.ContainsFunc(s.db.Shipped, func(held Shipped) bool { return held.ID == id }); run++ {
+		id = fmt.Sprintf("train:%s/%d", landed.ID, run)
+	}
+	card := newShipped(id, landed.Repository, now)
+	card.Train, card.Changes, card.MergePR = landed.ID, []ShippedChange{change}, mergePR
+	s.db.Shipped = append(s.db.Shipped, card)
 	return true, s.save()
 }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { asksHim, openKeys, settledItems, settledLabel, waitingItems } from "./commandQueue.ts";
+import { asItems, asksHim, closedElsewhere, openKeys, settledItems, settledLabel, waitingItems } from "./commandQueue.ts";
 import { boardAlerts } from "./alertRules.ts";
 import { holdClosed } from "./item-state.ts";
 import { parseClosedItems, parseSnapshot } from "./types.ts";
@@ -65,4 +65,11 @@ test("a seen shipped card shows in History as its pill, and History reads the on
   const items = settledItems(board({ shipped: read.shipped }));
 
   assert.equal(settledLabel(items[0], []), "Live at precisiondocs.ai");
+});
+
+test("a shipped card he closed on another board finishes on this one as closed", () => {
+  const [open, seen] = asItems(board({ shipped: [shipped("train:a", "2026-12-03T08:00:00Z"), shipped("train:b", "2026-12-03T09:00:00Z", "seen")] }));
+
+  assert.equal(closedElsewhere(open, []), "");
+  assert.equal(closedElsewhere(seen, []), "Closed");
 });

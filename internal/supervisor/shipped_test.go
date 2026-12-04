@@ -265,6 +265,9 @@ func TestAPullRequestMergedOnItsOwnMakesACardFromTheInbox(t *testing.T) {
 	github.Set("repos/o/site/pulls/12", map[string]any{"title": "fix(ui): center the copied pill (#3343)", "body": "", "merge_commit_sha": shippedCommit})
 
 	// Act
+	if err := s.takeShippedInbox(time.Now()); err != nil {
+		t.Fatalf("taking the inbox = %v, want none", err)
+	}
 	watchedAt(t, s, github, "", time.Now())
 	cards := shippedAfter(s)
 	left, readErr := shipped.ReadInbox(s.Store.Home.State)
@@ -289,13 +292,74 @@ func TestAnUnreadableLandingIsReportedOnceAndTakenOutOfTheInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Act
-	first := s.watchShippedWith(context.Background(), siteGitHub(), "", time.Now())
-	second := s.watchShippedWith(context.Background(), siteGitHub(), "", time.Now())
+	// Act: the fleet poll holds back a read of GitHub until it failed
+	// failingPasses times, but the file is gone after the first poll, so it is
+	// told at once.
+	w := &fleetWakes{}
+	first := s.watchShipped(context.Background(), w, time.Now())
+	second := s.watchShipped(context.Background(), w, time.Now())
 
 	// Assert
 	if first == nil || !strings.Contains(first.Error(), "broken.json") || second != nil {
 		t.Errorf("first = %v, second = %v, want the file named once and then nothing", first, second)
+	}
+}
+
+func TestATrainThatGoblinsPRTrainLandedMakesItsCardFromTheInbox(t *testing.T) {
+	// Arrange: goblins pr train landed two cars in its own process.
+	s := shippedService(t)
+	for _, number := range []int{11, 12} {
+		landing := shipped.Landing{Repository: "o/site", Number: number, URL: pullOf(number), Title: "a title", Train: "site-1", TrainPR: pullOf(50)}
+		if err := shipped.WriteLanding(s.Store.Home.State, landing); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	if err := s.takeShippedInbox(time.Now()); err != nil {
+		t.Fatalf("taking the inbox = %v, want none", err)
+	}
+	watchedAt(t, s, siteGitHub(), "", time.Now())
+	cards := shippedAfter(s)
+
+	// Assert
+	if len(cards) != 1 || cards[0].ID != "train:site-1" || cards[0].Train != "site-1" || len(cards[0].Changes) != 2 || cards[0].Commit != shippedCommit || cards[0].State != "open" {
+		t.Fatalf("cards = %+v, want the train's one open card holding both cars at its pull request's merge commit", cards)
+	}
+}
+
+func TestACarATrainLandsAfterItsCardOpenedMakesACardOfItsOwn(t *testing.T) {
+	// Arrange: the train's first run landed #11 and he saw its card. A later
+	// run, by pull request 51, lands #12.
+	s := shippedService(t)
+	github := siteGitHub()
+	github.Set("repos/o/site/pulls/51", map[string]any{"title": "Merge train", "body": "", "merge_commit_sha": shippedCommit})
+	firstRun := train.Train{ID: "site-1", Repository: "o/site", PR: pullOf(50), Base: "main"}
+	landCars(s, firstRun, shippedCar(11, "feat(board): add a key row"))
+	start := time.Now()
+	watchedAt(t, s, github, "", start)
+	seen := shippedAfter(s)[0]
+	if _, err := s.Store.Queue(Action{ID: "clear", Kind: "shipped_clear", ShippedID: seen.ID, Generation: seen.Identity}); err != nil {
+		t.Fatal(err)
+	}
+	laterRun := firstRun
+	laterRun.PR = pullOf(51)
+
+	// Act
+	landCars(s, laterRun, shippedCar(12, "fix(ui): center the copied pill (#3343)"))
+	watchedAt(t, s, github, "", start.Add(time.Minute))
+	cards := shippedAfter(s)
+
+	// Assert
+	if len(cards) != 2 {
+		t.Fatalf("cards = %+v, want the seen card and one for the later run", cards)
+	}
+	if cards[0].ID != seen.ID || cards[0].Identity != seen.Identity || cards[0].State != "seen" || len(cards[0].Changes) != 1 {
+		t.Errorf("first card = %+v, want it left as he saw it", cards[0])
+	}
+	later := cards[1]
+	if later.ID == seen.ID || later.Identity == seen.Identity || later.Train != "site-1" || later.State != "open" || len(later.Changes) != 1 || later.Changes[0].Number != 12 || later.Title != "Center the copied pill" {
+		t.Errorf("later card = %+v, want an open card of its own holding #12", later)
 	}
 }
 

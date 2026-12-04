@@ -73,9 +73,11 @@ export const answeredElsewhere = (item: Item) => item.kind === "review" ? item.r
 // board, Closed when its asker or the CEO took it back. Empty while the item
 // is open, and for one whose answer did not arrive, whose card says what to
 // do. A run's card shows its result and a credential request's card what it
-// saved, so neither finishes this way.
+// saved, so neither finishes this way. A shipped card closed on another board
+// finishes Closed.
 export function closedElsewhere(item: Item, actions: Action[]): "" | "Answered" | "Closed" {
-  if (item.kind === "run" || item.kind === "credential" || item.kind === "browser-signin" || item.kind === "shipped" || isOpen(item) || settledIcon(item, actions).icon === "warning") return "";
+  if (item.kind === "run" || item.kind === "credential" || item.kind === "browser-signin" || isOpen(item) || settledIcon(item, actions).icon === "warning") return "";
+  if (item.kind === "shipped") return "Closed";
   return (item.kind === "question" ? questionOutcome(item.question) === "answered" : item.review.state === "answered") ? "Answered" : "Closed";
 }
 

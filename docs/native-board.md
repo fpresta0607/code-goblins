@@ -3032,7 +3032,8 @@ The API contract for the board is `data/board-ui/api-contract.md`.
 
 ## Shipped cards
 
-A shipped card tells the Overlord in plain words that a landing is live: one card for each merge train that landed and each pull request merged on its own with `goblins pr merge`.
+A shipped card tells the Overlord in plain words that a landing is live: one card for each merge train that landed, whether the supervisor or `goblins pr train` landed it, and each pull request merged on its own with `goblins pr merge`.
+A train that lands more of its cars after he was shown its card gets a card of its own for them.
 It needs no answer, so **Got it** closes it to History, it sits after every other item, and it raises no Windows alert or announcement, since those are only for what waits on him.
 Its heading is the one change that people who use the project feel, or how many changes merged into which project, and its pill says Live at the project's address, Going live, Did not go live, Not live yet, Not on your PC yet for Code Goblins itself, or Merged for a project whose deploys the fleet cannot see.
 It says Live only when GitHub records a successful deploy of that change's merge commit, or of a later commit that holds it.
