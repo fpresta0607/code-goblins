@@ -8,13 +8,18 @@
 # did not answer by the deadline is ended by that pid.
 #
 #   . .\tests\hidden_server.ps1
-#   $server = Start-HiddenServer -Name <name> -ArgumentList <python's arguments> -Url <url> -Log <path> [-Seconds 30]
+#   $server = Start-HiddenServer -Name <name> -ArgumentList <python's arguments> -Url <url> -Log <path> [-Seconds 60]
+#
+# Across 114 starts in eight green install runs a server answered in 0.5 to
+# 14.6 seconds, and on a busy runner one was still alive and importing
+# http.server's modules when a 30 second wait ended it (issue 2291), so the
+# wait gives a live server 60.
 function Start-HiddenServer(
     [Parameter(Mandatory = $true)][string]$Name,
     [Parameter(Mandatory = $true)][string[]]$ArgumentList,
     [Parameter(Mandatory = $true)][string]$Url,
     [Parameter(Mandatory = $true)][string]$Log,
-    [int]$Seconds = 30
+    [int]$Seconds = 60
 ) {
     $stackSeconds = 5
     # An earlier run's files at this log are not this server's.

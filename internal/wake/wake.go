@@ -47,24 +47,27 @@ const wakeLockName = ".wake-queue.lock"
 // shared service that is down and once it is usable again, the `job` kind a
 // CEO job appends when it ends (package ceojob), the `machine` kind it appends
 // when a measure of its watch of the machine crosses its line and when it
-// clears, and no others.
+// clears, the `cloud-place` kind it appends when a task at a cloud place opens
+// or moves its pull request, fails, stalls or runs past its limit, and no
+// others.
 var kinds = map[string]bool{
-	"signal":    true,
-	"stale":     true,
-	"check":     true,
-	"heartbeat": true,
-	"notify":    true,
-	"orphan":    true,
-	"review":    true,
-	"memory":    true,
-	"ci":        true,
-	"pr":        true,
-	"disk":      true,
-	"idle":      true,
-	"allowance": true,
-	"shared":    true,
-	"job":       true,
-	"machine":   true,
+	"signal":      true,
+	"stale":       true,
+	"check":       true,
+	"heartbeat":   true,
+	"notify":      true,
+	"orphan":      true,
+	"review":      true,
+	"memory":      true,
+	"ci":          true,
+	"pr":          true,
+	"disk":        true,
+	"idle":        true,
+	"allowance":   true,
+	"shared":      true,
+	"job":         true,
+	"machine":     true,
+	"cloud-place": true,
 }
 
 // Record is one durable wake. Seq starts at 1 and is never reused; the ack
@@ -190,7 +193,7 @@ func stageQueue(dir string, records []Record) (*fsx.Staged, error) {
 // single-writer, and gains AtomicWriteFile's bounded retry on Windows sharing locks.
 func Append(dir, kind, key, detail string) (Record, error) {
 	if !kinds[kind] {
-		return Record{}, fmt.Errorf("wake: unknown kind %q, want one of signal, stale, check, heartbeat, notify, orphan, review, memory, ci, pr, disk, idle, allowance, shared, job, machine", kind)
+		return Record{}, fmt.Errorf("wake: unknown kind %q, want one of signal, stale, check, heartbeat, notify, orphan, review, memory, ci, pr, disk, idle, allowance, shared, job, machine, cloud-place", kind)
 	}
 	var rec Record
 	err := withLock(dir, func() error {

@@ -109,6 +109,16 @@ type Settings struct {
 	// ResourceLines are the lines the supervisor's watch of the machine holds
 	// each measure to (#3214). A key it leaves out keeps its default.
 	ResourceLines ResourceLines `json:"resource_lines"`
+	// CloudPlaces are the settings of the supervisor's watch of tasks at
+	// cloud places (#3400). A key it leaves out keeps its default.
+	CloudPlaces CloudPlaces `json:"cloud_places"`
+}
+
+// CloudPlaces are the settings of the watch of tasks at cloud places.
+type CloudPlaces struct {
+	// StallMinutes is how long a cloud task may stay queued, or its pull
+	// request's failed checks stand unmoved, before the CEO is woken.
+	StallMinutes int `json:"stall_minutes"`
 }
 
 // ResourceLines are the lines of the supervisor's watch of the machine: a
@@ -231,6 +241,7 @@ func Defaults() Settings {
 		// goblin's own turn first after 20 minutes; and memory_free_gb sits 2 GB
 		// over the memory floor, room for a start and its settling.
 		ResourceLines: ResourceLines{ProcessorBusyPercent: 90, MemoryFreeGB: 6, FileAccessMS: 1000, GateWaitMinutes: 30, GateReplyMS: 1000},
+		CloudPlaces:   CloudPlaces{StallMinutes: 45},
 	}
 }
 
@@ -344,6 +355,9 @@ func parse(data []byte) (Settings, error) {
 	}
 	if lines := settings.ResourceLines; !(lines.ProcessorBusyPercent > 0 && lines.ProcessorBusyPercent <= 100) || !(lines.MemoryFreeGB > 0) || !(lines.FileAccessMS > 0) || !(lines.GateWaitMinutes > 0) || !(lines.GateReplyMS > 0) {
 		return Settings{}, errors.New("resource_lines: processor_busy_percent must be more than 0 and at most 100, and memory_free_gb, file_access_ms, gate_wait_minutes and gate_reply_ms more than 0")
+	}
+	if settings.CloudPlaces.StallMinutes < 1 {
+		return Settings{}, errors.New("cloud_places: stall_minutes must be at least 1")
 	}
 	for _, pattern := range settings.TempPatterns {
 		if _, err := filepath.Match(pattern, ""); err != nil || pattern == "" || pattern == "*" || filepath.Base(pattern) != pattern {
