@@ -41,6 +41,22 @@ func decideStub(t *testing.T, value string, certainty float64) (*httptest.Server
 	return server, &asked
 }
 
+// decideStubKeyed is decideStub that answers only a request carrying the
+// test key, and refuses any other as OpenRouter refuses a wrong key.
+func decideStubKeyed(t *testing.T, value string, certainty float64) (*httptest.Server, *[]string) {
+	t.Helper()
+	inner, asked := decideStub(t, value, certainty)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+decideTestKey {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		inner.Config.Handler.ServeHTTP(writer, request)
+	}))
+	t.Cleanup(server.Close)
+	return server, asked
+}
+
 func runDecideCommand(t *testing.T, runtime commandRuntime, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer

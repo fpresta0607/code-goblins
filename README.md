@@ -131,7 +131,7 @@ A decision card explains the question, offers named choices and accepts your own
 Press a choice, or its number key 1 to 4, to send it at once; a written answer under **Other** is sent with **Send decision**.
 
 <p align="center">
-  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with its title, a recommended answer and two other choices numbered 1 to 3, each sent with one press, and Other" width="560" />
+  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with its title, a recommended answer and two other choices as radios, Other, Skip and Send decision" width="560" />
   <br />
   <sub>Example workspace: answer a concrete decision and let the CEO continue.</sub>
 </p>

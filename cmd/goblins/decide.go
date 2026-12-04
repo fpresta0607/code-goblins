@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/routing"
@@ -116,7 +116,7 @@ func runDecide(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		}
 		state, item = fetched.State(), args[1]
 	}
-	answer := decide.Client{Settings: policy.Decide, Getenv: os.Getenv}.Ask(context.Background(), question, state)
+	answer := decide.Client{Settings: policy.Decide, Key: auth.KeyReader(policy.Decide.KeyProject)}.Ask(context.Background(), question, state)
 	record := filepath.Join(h.State, "decide", "calls.jsonl")
 	if err := decide.Append(record, decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Item: item, Asked: policy.Decide.Model, Answer: answer}); err != nil {
 		fmt.Fprintf(stderr, "goblins decide: the answer could not be recorded in %s: %v\n", record, err)
@@ -203,7 +203,7 @@ func runDecideScore(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "goblins decide score: %v\n", err)
 		return 1
 	}
-	report, err := decide.Scoring{Client: decide.Client{Settings: settings, Getenv: os.Getenv}, Question: question, State: use.state, Record: *record, BudgetUSD: *budget, WorstUSD: *worst}.Run(context.Background(), items)
+	report, err := decide.Scoring{Client: decide.Client{Settings: settings, Key: auth.KeyReader(settings.KeyProject)}, Question: question, State: use.state, Record: *record, BudgetUSD: *budget, WorstUSD: *worst}.Run(context.Background(), items)
 	if err != nil {
 		fmt.Fprintf(stderr, "goblins decide score: %v\n", err)
 		return 1
