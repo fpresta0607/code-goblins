@@ -17,6 +17,14 @@ Otherwise a rider that closed, became a draft, gained `hold`, moved heads, chang
 A rider's checks must still pass unless the train retains that rider's recorded own-run proof, whose changed checks follow the hold rules below.
 Unknown mergeability holds the step; a waiting rider is rechecked when selected for compute, so its change never invalidates a distinct green half.
 
+A train keeps a green proof only once every check on its head passed and the head has all its checks.
+Each GitHub Actions workflow behind a rider's own source checks when the train took it, so not the native attestation's below, must have a check on the head, and every workflow run behind the head's checks must have completed.
+So an outside app's check alone, such as GitGuardian's in the seconds after a push, or a plan job before its run creates the matrix jobs it decides, reads as pending.
+A train run's proof whose every check the head still holds unchanged, beside new ones, with its excluded PR-only check unchanged too, was taken too early.
+The train drops it and judges the head's checks afresh, so it lands once they all pass and treats a red one as a failed run, tried again and split as delivery-train-landing.md says.
+A hold on such a proof stays with its notice, and a hand merge meanwhile still counts as the landing, but the readiness it was held at no longer stands unless a merge was tried, so a ready readiness may then merge the new proof once.
+Any other difference holds, and the hold names by count the checks of the proof, those of the head, those of the proof that changed or went and those that are new.
+
 A train's synthetic pull request can exclude exactly one `COMPLETED FAILURE` check named `PR must be raised via no-mistakes` from workflow `Require no-mistakes`, which attests the live pull request rather than the combined source tree.
 The exception binds that check and every rider's captured successful attestation by immutable check, app, suite, run, attempt and workflow identities to `.github/workflows/no-mistakes-required.yml`, the `Require no-mistakes` workflow, the `pull_request` event, this repository and each respective admitted head.
 The workflow object's name identifies the workflow; a run's dynamic name and display title never substitute for that identity, and an event action inferred from a title grants no authority.
@@ -47,7 +55,7 @@ Unknown readiness holds; `CLEAN` and `HAS_HOOKS` permit landing, and `UNSTABLE` 
 After a merge hold, a distinct transition to one of these eligible readiness states permits one normal merge attempt pinned to the head, only after fresh exact head, base, rider and check validation.
 A saved hold whose reason is `GitHub reports merge readiness UNSTABLE` and that has spent zero merge attempts may take its first attempt at that same proven `UNSTABLE` readiness without a transition.
 Unchanged readiness never replenishes attempts after a policy refusal or an exhausted budget, and every attempt remains subject to GitHub's ordinary non-administrator merge enforcement.
-Changed successful source or excluded PR-only check identities, resumed or red source checks after green proof, or a changed own-run merge identity hold that proof rather than retrying its CI; closure of the train pull request still ends the run, actual rider withdrawal still removes the rider, and a genuinely changed base requires validation of the eligible remainder there.
+Changed successful source or excluded PR-only check identities, resumed or red source checks of the green proof, or a changed own-run merge identity hold that proof rather than retrying its CI; closure of the train pull request still ends the run, actual rider withdrawal still removes the rider, and a genuinely changed base requires validation of the eligible remainder there.
 These rules apply equally to a train run and a rider's own run, whose successful checks are saved with its initial proof; deploy clearance also preserves that proof.
 Both the supervisor and `goblins pr train` publish one durable `merge_train:` hold notice through the existing `pr` wake keyed `train:<owner>/<repo>`, bound to the train and run identity.
 Failed delivery is retried without another merge attempt, and a lost publication acknowledgement cannot duplicate the notice.
