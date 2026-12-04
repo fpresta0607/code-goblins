@@ -267,8 +267,9 @@ func TestAnElevatedRunStartsItsHostHiddenThroughWindows(t *testing.T) {
 }
 
 // A run's terminal is shown only while its command runs, and a credential
-// request's terminal, where values are typed, and a Remote access fix's,
-// which only this PC runs, only to the board's own page on this PC.
+// request's terminal, where values are typed, and a Remote access fix's and
+// a machine's add, which only this PC runs, only to the board's own page on
+// this PC.
 func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 	store, h := testStore(t)
 	s := &Service{Store: store, Instance: "instance", done: make(chan struct{}), Options: Options{Runs: &fakeRunLauncher{started: liveStart(t)}}}
@@ -276,14 +277,18 @@ func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 	ready := commandRun(t, store, strings.Repeat("c", 64), "ready-item-1", "powershell", "Write-Output ready\n", false)
 	credential := commandRun(t, store, strings.Repeat("d", 64), "credential-0123456789", "powershell", "Write-Output values\n", false)
 	fix := commandRun(t, store, strings.Repeat("e", 64), "remote-fix-0123456789", "powershell", "Write-Output mended\n", false)
+	add := commandRun(t, store, strings.Repeat("f", 64), "machine-add-0123456789", "powershell", "Write-Output added\n", false)
 	store.mu.Lock()
 	store.db.Runs[1].CredentialRequest = "request-1"
 	store.db.Runs[2].RemoteFix = "tailscale"
+	store.db.Runs[3].MachineAdd = "you@desk.example.ts.net"
 	store.mu.Unlock()
 	pressRun(t, s, credential, "press-credential")
 	hostTerminal(t, runDir(h.State, credential), runTerminal)
 	pressRun(t, s, fix, "press-fix")
 	hostTerminal(t, runDir(h.State, fix), runTerminal)
+	pressRun(t, s, add, "press-add")
+	hostTerminal(t, runDir(h.State, add), runTerminal)
 	if err := s.finishRuns(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -297,6 +302,7 @@ func TestARunTerminalViewOpensOnlyWhileItsCommandRuns(t *testing.T) {
 		"a command not running":  {query: "run=" + ready.ID + "&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"an unknown command":     {query: "run=missing-item-1&token=instance", reason: "This command is not running.", code: websocket.StatusNormalClosure},
 		"values through a proxy": {query: "run=" + credential.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Values are typed only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
+		"an add through a proxy": {query: "run=" + add.ID + "&token=instance", header: "Tailscale-User-Login", reason: "A machine is added only from the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 		"a fix through a proxy":  {query: "run=" + fix.ID + "&token=instance", header: "Tailscale-User-Login", reason: "Remote access is mended only on the board's own page on this PC.", code: websocket.StatusPolicyViolation},
 	} {
 		t.Run(name, func(t *testing.T) {

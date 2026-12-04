@@ -41,11 +41,12 @@ type WaitingWork struct {
 // defect, then the paused goblin highest in the Overlord's In progress order
 // whose pause cleared, then the top of the queue, with a picked-up root issue
 // after every other queued task, unless a goblin paused for memory comes back
-// first. All it would start or resume waits while hold says a new goblin
-// would leave the machine's heavy line short of its next floor, and while
-// room says the machine has no room for the start of the one it would pick.
-// It says what it did, and what could run and did not, with why; a board that
-// cannot start goblins schedules nothing and says nothing.
+// first. All it would start or resume waits while file access on the home's
+// drive stalls (fileAccessStall), while hold says a new goblin would leave the
+// machine's heavy line short of its next floor, and while room says the
+// machine has no room for the start of the one it would pick. It says what it
+// did, and what could run and did not, with why; a board that cannot start
+// goblins schedules nothing and says nothing.
 func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWakes, memory Memory, room Room, hold string) (*Scheduling, error) {
 	if s.Options.Dispatch.Spawn == nil {
 		return nil, nil
@@ -242,8 +243,12 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	// included, waits while its session would leave the machine's heavy line
 	// short of its next floor, so both test slots stay usable (#1926).
 	isHeldByLine := hold != "" && (len(queued) > 0 || memoryPending != "" || len(ready) > 0)
+	// Nor does any while file access on the home's drive stalls, since its
+	// start would stall with it (#3214).
+	fileStall := s.fileAccessStall()
+	isHeldByStall := fileStall != "" && (len(queued) > 0 || memoryPending != "" || len(ready) > 0)
 	cleared := slices.Clone(ready)
-	if hold != "" {
+	if hold != "" || fileStall != "" {
 		defect, queued, memoryPending, ready = "", nil, "", nil
 	}
 	// What would start by itself waits while the performance cores are busy.
@@ -290,6 +295,8 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 	case placing != "":
 		record.Text = "sending " + placing + " to the machine its project runs on"
 		startErr = s.startQueued(placing, false, placingOn)
+	case isHeldByStall:
+		record.Text = "nothing starts while file access stalls: " + fileStall
 	case isHeldByLine:
 		record.Text = "nothing starts, keeping the test slots open: " + hold
 	case roomShort != "":

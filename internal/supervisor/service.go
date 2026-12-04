@@ -138,6 +138,10 @@ type Options struct {
 	// Dispatch is what a queued task's Start reads and runs; without it the
 	// board starts no goblin, and no CEO turn raises the idle wake.
 	Dispatch *Dispatch
+	// Watch is what the supervisor's watch of the machine reads beside the
+	// dispatch's memory and processors (resource_watch.go); nil keeps no
+	// watch.
+	Watch *MachineWatch
 	// CompactCEO writes the compact checkpoint of a registered Codex or pi CEO
 	// as its compaction begins and, as it ends, queues the one wake that names
 	// it, as goblins hook pre-compact and the SessionStart digest do for a Claude
@@ -363,6 +367,9 @@ type Service struct {
 	progressReadErr error
 	// guard is what the memory guard remembers between its readings.
 	guard memoryGuard
+	// resources is what the watch of the machine keeps between its samples
+	// (resource_watch.go).
+	resources resourceWatch
 
 	// ceoUpdateRead and harnessUpdates are the harness updates the last look
 	// found waiting for the CEO and for each goblin; ceoUpdating says the
@@ -785,6 +792,14 @@ func (s *Service) run(ctx context.Context) {
 		s.keepMemoryGuard(ctx, memoryGuardEvery)
 	}()
 	defer func() { s.cancel(); <-guardDone }()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		if s.Options.Watch != nil {
+			s.keepResourceWatch(ctx, resourceWatchEvery)
+		}
+	}()
+	defer func() { s.cancel(); <-watchDone }()
 	pushDone := make(chan struct{})
 	go func() {
 		defer close(pushDone)
@@ -1030,6 +1045,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 	reconcileErr = errors.Join(reconcileErr, s.Store.supersedeQuestions())
 	reconcileErr = errors.Join(reconcileErr, s.takeBackLeftTyped(ctx))
 	reconcileErr = errors.Join(reconcileErr, s.Store.settleQueuedSends(time.Now().UTC(), s.lookAtQueuedSend))
+	reconcileErr = errors.Join(reconcileErr, s.tellLostSends())
 	reconcileErr = errors.Join(reconcileErr, s.applyEngineChoices(ctx, time.Now().UTC()))
 	reconcileErr = errors.Join(reconcileErr, s.holdForOverlord(time.Now().UTC()))
 	reconcileErr = errors.Join(reconcileErr, s.settleHisCards(time.Now().UTC()))
@@ -1376,10 +1392,10 @@ func (s *Service) execute(ctx context.Context, a Action) (Evaluation, error) {
 	if a.Kind == "feedback" || a.Kind == "ceo_message" {
 		return Evaluation{}, fmt.Errorf("%w: obsolete action kind %q is not accepted", ErrRejected, a.Kind)
 	}
-	if a.Kind != "evaluate" && a.Kind != "review" && a.Kind != "ceo_answer" && a.Kind != "goblin_answer" && a.Kind != "answer_change" && a.Kind != "review_answer" && a.Kind != "review_clear" && a.Kind != "shipped_clear" && a.Kind != "question_clear" && a.Kind != "run" && a.Kind != "run_stop" && a.Kind != "run_skip" && a.Kind != "run_answer" && a.Kind != "message" {
+	if a.Kind != "evaluate" && a.Kind != "review" && a.Kind != "ceo_answer" && a.Kind != "goblin_answer" && a.Kind != "answer_change" && a.Kind != "review_answer" && a.Kind != "review_clear" && a.Kind != "shipped_clear" && a.Kind != "question_clear" && a.Kind != "run" && a.Kind != "run_stop" && a.Kind != "run_skip" && a.Kind != "run_answer" && a.Kind != "message" && a.Kind != "send" {
 		return Evaluation{}, fmt.Errorf("%w: unsupported action kind %q", ErrRejected, a.Kind)
 	}
-	if a.Kind == "message" {
+	if a.Kind == "message" || a.Kind == "send" {
 		return s.deliverMessage(ctx, a)
 	}
 	if a.Kind == "run" {
@@ -1998,6 +2014,10 @@ type Snapshot struct {
 	// GPU is the machine's graphics adapters and how busy each is for the
 	// meter beside the processors, absent on a board that cannot read them.
 	GPU *GPU `json:"gpu,omitempty"`
+	// Resources is the watch of the machine at its latest sample, whose
+	// measures past their lines the board shows at once; absent on a board
+	// that keeps no watch or before its first sample.
+	Resources *ResourceWatch `json:"resources,omitempty"`
 	// CIUsual is how long each repository's CI runs and deploys usually
 	// take, which a card paused on one names.
 	CIUsual       []CIUsual           `json:"ci_usual,omitempty"`
@@ -2045,6 +2065,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	progress, sameAreas, hostedChecks, localReports, deploys, trees := maps.Clone(s.workProgress), maps.Clone(s.sameArea), maps.Clone(s.hostedChecks), maps.Clone(s.localReports), maps.Clone(s.deploys), maps.Clone(s.trees)
 	out.Release = s.release
 	out.Scheduling = s.scheduling
+	out.Resources = s.resources.latest()
 	poolGrowth := s.poolGrowth
 	connectors := s.connectionSnapshots
 	if s.localReadErr != nil {

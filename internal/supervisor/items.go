@@ -199,10 +199,11 @@ func closedSince[T boardItem](items []T, since time.Time, isOpenKept bool) []T {
 	})
 }
 
-// listedRuns are the runs History lists: a terminal a credential card or the
-// Remote access setting opened shows there, not as a run of its own.
+// listedRuns are the runs History lists: a terminal a credential card, the
+// Remote access setting or the Devices tab's Add opened shows there, not as
+// a run of its own.
 func listedRuns(runs []Run) []Run {
-	return slices.DeleteFunc(slices.Clone(runs), func(run Run) bool { return run.CredentialRequest != "" || run.RemoteFix != "" })
+	return slices.DeleteFunc(slices.Clone(runs), func(run Run) bool { return run.CredentialRequest != "" || run.RemoteFix != "" || run.MachineAdd != "" })
 }
 
 // Items reads the Command Center's items as they are now, and the revision a

@@ -288,24 +288,28 @@ test.describe("his messages in the chat's one scroll", () => {
   });
 });
 
-test("a queued message says it waits under its bubble, with what it waits on as its description, and its actions as icons", async ({ page }) => {
+test("a queued message shows a clock and Queued at its bubble's corner, with what it waits on as its description, and its actions as icons", async ({ page }) => {
   // Arrange
   await openWith(page, queued());
 
   // Assert
   await expect(entry(page)).toBeVisible();
   await expect(entry(page)).toContainText("hold the merge until the gate lets go");
-  // The entry says it waits in a few words under its bubble, with no
-  // outline, no clock and no tip (the Overlord, 2026-10-28: "remove the
-  // dotted lines"); the reason is its description.
+  // The entry shows that it waits as a chat app shows a message on its way,
+  // a clock and its word at its bubble's corner (the Overlord, 2026-12-03:
+  // "look at how queud chat message funciton and look in mobbin for better
+  // ui", #3339), with no outline and no tip (2026-10-28: "remove the dotted
+  // lines"); the reason is its description.
   const label = entry(page).locator(".queued-state");
   const bubble = entry(page).locator(".queued-bubble");
   await expect(label).toHaveText(WAITING);
+  await expect(label.locator("svg.icon")).toBeVisible();
   const [above, under] = await Promise.all([bubble.boundingBox(), label.boundingBox()]);
-  expect(above && under && above.y + above.height <= under.y + 1, "the words under its bubble").toBe(true);
+  expect(above && under && above.y + above.height <= under.y + 1, "its state under its bubble").toBe(true);
+  expect(above && under && Math.abs(above.x + above.width - (under.x + under.width)) <= 1, "its state at its bubble's corner").toBe(true);
   await expect(bubble).toHaveAccessibleDescription(/Its gate holds the branch/);
   for (const part of [label, bubble]) expect(await part.evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("none");
-  await expect(entry(page).locator("svg.icon:not(.queued-actions svg)")).toHaveCount(0);
+  await expect(entry(page).locator("svg.icon:not(.queued-actions svg)")).toHaveCount(1);
   await expect(entry(page).locator("[data-tip]")).toHaveCount(0);
   const send = entry(page).getByRole("button", { name: "Send now" });
   await expect(send).toBeVisible();

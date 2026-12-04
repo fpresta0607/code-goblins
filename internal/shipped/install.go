@@ -10,9 +10,9 @@ import (
 )
 
 var (
-	// releaseVersion is a version a release names, 0.5.23, which is its tag
-	// without the v.
-	releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+([-+].+)?$`)
+	// releaseVersion is a version a release names, v0.5.23 as the release
+	// build stamps it or 0.5.23 without the v, whose tag is v0.5.23.
+	releaseVersion = regexp.MustCompile(`^v?(\d+\.\d+\.\d+(?:[-+].+)?)$`)
 	// buildCommit is the commit a build made from a clone names, as in
 	// main-2d22bd69 and main-2d22bd69-dirty.
 	buildCommit = regexp.MustCompile(`-([0-9a-f]{7,40})(-dirty)?$`)
@@ -24,8 +24,8 @@ var (
 // GitHub does not know.
 func InstalledHolds(ctx context.Context, github Getter, commit, version string) (bool, error) {
 	var ref string
-	if releaseVersion.MatchString(version) {
-		ref = "v" + version
+	if released := releaseVersion.FindStringSubmatch(version); released != nil {
+		ref = "v" + released[1]
 	} else if built := buildCommit.FindStringSubmatch(version); built != nil {
 		ref = built[1]
 	} else {

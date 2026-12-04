@@ -503,10 +503,13 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 	}
 	lineRoom, lineErr := s.heavyLineRoom(w, memory)
 	hold := lineRoom.Hold
+	// While file access on the home's drive stalls, every start and resume
+	// would stall with it, so none begins by itself (#3214).
+	fileStall := s.fileAccessStall()
 	// What a restart ended comes back before anything else starts by itself, and no
 	// memory wake offers its room to other work while it does.
 	if planningErr == nil {
-		if isComing, err := s.comeBack(memory, w, hold); isComing || err != nil {
+		if isComing, err := s.comeBack(memory, w, cmp.Or(fileStall, hold)); isComing || err != nil {
 			return errors.Join(lineErr, stallErr, err)
 		}
 	}

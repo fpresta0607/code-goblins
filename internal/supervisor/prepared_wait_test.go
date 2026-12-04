@@ -1221,3 +1221,40 @@ func TestPreparedPauseSupersededByAnotherLifecycleOperationIsNotFailed(t *testin
 	}
 	assertNoPreparedFailureWake(t, fixture.home.State)
 }
+
+// A line goblins send typed that the board types again (#3337) is input for
+// the worker as his message is, so a prepared worker with either waiting on
+// the board is not paused.
+func TestPreparedWaitHoldsWhileInputWaitsOnTheBoard(t *testing.T) {
+	for _, kind := range []string{"message", "send"} {
+		t.Run(kind, func(t *testing.T) {
+			// Arrange
+			fixture := preparedPackage(t)
+			fixture.service.Options.Dispatch.Idle = func(context.Context, state.TaskMeta) (bool, error) { return true, nil }
+			observation, err := monitor.ReadObservation(fixture.home.State, fixture.meta.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observation.Health, observation.Reason = monitor.HealthParked, monitor.AwaitingDecision
+			if err := monitor.WriteObservation(fixture.home.State, observation); err != nil {
+				t.Fatal(err)
+			}
+			store, now := fixture.service.Store, time.Now().UTC()
+			store.mu.Lock()
+			store.db.Actions = append(store.db.Actions, Action{ID: "line-1", Kind: kind, TaskID: fixture.meta.ID, Text: "CEO: merge main first", Status: "queued", CreatedAt: now, UpdatedAt: now})
+			saved := store.save()
+			store.mu.Unlock()
+			if saved != nil {
+				t.Fatal(saved)
+			}
+
+			// Act
+			record := fixture.reconcile(t)
+
+			// Assert
+			if record.Phase == "paused" || !strings.Contains(record.Problem, "pending input") {
+				t.Errorf("record = %+v; want the worker not paused while its input waits on the board", record)
+			}
+		})
+	}
+}

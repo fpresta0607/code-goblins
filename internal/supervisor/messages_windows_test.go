@@ -2896,3 +2896,85 @@ func TestCancelTakesBackAMessageHeldForTheCEO(t *testing.T) {
 		})
 	}
 }
+
+// A line goblins send typed that the board took back with a message he took
+// back, and then could not type into its goblin again, shows on no board. So
+// the CEO, who sent it, is told of it once, with its words and why, and the
+// board lets it go (#3337).
+func TestALineGoblinsSendTypedThatTheBoardCouldNotTypeAgainIsToldToTheCEOOnce(t *testing.T) {
+	// Arrange
+	store, service, _, task, _ := heldQueue(t, true, "claude-busy")
+	meta, err := state.ReadTaskMeta(store.Home.State, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := "CEO: merge main first"
+	now := time.Now().UTC()
+	store.mu.Lock()
+	store.db.Actions = append(store.db.Actions, Action{ID: "send-1", Kind: "send", TaskID: task, Text: send, Status: "queued", Message: takenBackAgain, CreatedAt: now, UpdatedAt: now})
+	saved := store.save()
+	store.mu.Unlock()
+	if saved != nil {
+		t.Fatal(saved)
+	}
+	gitWorktree(t, meta.Worktree)
+	service.Options.Gate = fakeProgress{err: pipeline.ErrNoProgress}
+	previous := typeIntoGoblin
+	t.Cleanup(func() { typeIntoGoblin = previous })
+	typeIntoGoblin = func(context.Context, string, state.TaskMeta, string, bool, bool, bool) error {
+		return errors.New("its screen could not be read after the words were typed")
+	}
+	if err := store.ProcessOne(context.Background(), service.execute); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	told := errors.Join(service.tellLostSends(), service.tellLostSends())
+
+	// Assert
+	pending, err := wake.Pending(store.Home.State)
+	if told != nil || err != nil {
+		t.Fatal(errors.Join(told, err))
+	}
+	var details []string
+	for _, record := range pending {
+		if record.Key == task {
+			details = append(details, record.Detail)
+		}
+	}
+	if len(details) != 1 || !strings.Contains(details[0], send) || !strings.Contains(details[0], "its screen could not be read") {
+		t.Errorf("wakes for %s = %q; want one telling the CEO its goblins send line and why it may not have arrived", task, details)
+	}
+	if actions := store.Snapshot().Actions; slices.ContainsFunc(actions, func(a Action) bool { return a.ID == "send-1" }) {
+		t.Errorf("actions = %+v; want the line let go once the CEO has it", actions)
+	}
+}
+
+// A line goblins send typed that the board types again waits, as one of his
+// messages does, while its goblin cannot take it, and his message behind it
+// then says what it waits on, as it does behind one of his (#3337).
+func TestHisMessageBehindALineGoblinsSendTypedSaysWhatThatLineWaitsOn(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	meta := makeNative(t, h.State, "task-1")
+	now := time.Now().UTC()
+	store.mu.Lock()
+	store.db.Actions = append(store.db.Actions, Action{ID: "send-1", Kind: "send", TaskID: meta.ID, Text: "CEO: merge main first", Status: "queued", Message: takenBackAgain, CreatedAt: now, UpdatedAt: now})
+	saved := store.save()
+	store.mu.Unlock()
+	if saved != nil {
+		t.Fatal(saved)
+	}
+	messageTo(t, store, meta, "m1", "first words")
+	waits := "task-1 is starting, and takes it once it is up."
+
+	// Act
+	err := store.ProcessOne(context.Background(), func(context.Context, Action) (Evaluation, error) {
+		return Evaluation{Reason: waits}, ErrDeferred
+	})
+
+	// Assert
+	if m1 := actionOf(store, "m1"); !errors.Is(err, ErrDeferred) || m1.Status != "queued" || m1.Message != waits {
+		t.Errorf("after the goblins send line waited = %v, m1 = %+v; want m1 queued behind it, saying %q", err, m1, waits)
+	}
+}

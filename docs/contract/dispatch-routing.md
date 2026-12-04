@@ -33,6 +33,8 @@ It takes work only while [goblins openrouter-cap](../commands/openrouter-cap.md)
 A goblin counts as on that lane by the lane name its record carries, whatever model the table now gives that lane, or by the lane's harness and model under any lane name, so one a resume rerouted there is held to the cap too.
 The shipped table names none, and a home adds one, such as `"last_resort": {"lane": "<its Pi lane>", "for": ["scout", "mechanical"]}`, listing a lane that holds build work only once the Overlord chose to send build work there.
 Its lane is a Pi lead that implements its own work, so it never names an implement role.
+`careful_lane` names the Pi lane, with a model, that [goblins careful](../commands/careful.md) runs read-only on work the Overlord marks careful, on another provider than the goblin's, and with none that review is off and careful work delivered direct-PR does not start.
+Over OpenRouter it keeps to the cap the last resort lane keeps, and the shipped table names none, so a home adds one, such as `"careful_lane": "<its Pi lane>"`.
 
 `start_floor_percent` is the remaining allowance reserved from new starts, 10 in the shipped policy and disabled at 0.
 A fresh session, weekly or model window at that floor makes a candidate unavailable before it is exhausted.

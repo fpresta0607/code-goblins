@@ -1148,7 +1148,7 @@ func (s *Store) queueItemAction(a Action) (Action, error) {
 		switch {
 		case declined < 0:
 			return Action{}, errors.New("that run item is not on the board; refresh the board")
-		case s.db.Runs[declined].Update != nil || s.db.Runs[declined].CEOUnwoken != 0 || s.db.Runs[declined].CEOStopped || s.db.Runs[declined].CredentialRequest != "" || s.db.Runs[declined].ConnectionProject != "" || s.db.Runs[declined].RemoteFix != "" || s.db.Runs[declined].Billing != nil:
+		case s.db.Runs[declined].Update != nil || s.db.Runs[declined].CEOUnwoken != 0 || s.db.Runs[declined].CEOStopped || s.db.Runs[declined].CredentialRequest != "" || s.db.Runs[declined].ConnectionProject != "" || s.db.Runs[declined].RemoteFix != "" || s.db.Runs[declined].MachineAdd != "" || s.db.Runs[declined].Billing != nil:
 			return Action{}, errors.New("that item is the board's own, not a command someone asked you to run")
 		case s.db.Runs[declined].State != "ready" || !time.Now().Before(s.db.Runs[declined].ExpiresAt):
 			return Action{}, errors.New("that run item is no longer waiting on you; refresh the board")
@@ -1268,7 +1268,9 @@ func (s *Store) ProcessOne(ctx context.Context, execute func(context.Context, Ac
 				completed.Message = bounded(result.Reason, 1200)
 			}
 			completed.CanSendNow, completed.SendNowWhy = result.CanSendNow, result.SendNowWhy
-			if a.Kind == "message" {
+			// His messages behind a line goblins send typed that the board
+			// types again wait on it as they wait on one of his (#3337).
+			if a.Kind == "message" || a.Kind == "send" {
 				s.waitBehind(i, result.CommandSendsNow)
 				// A Send now of a command is one try, spent by the try it
 				// reaches: one that could not run it says so, and no later turn
