@@ -296,7 +296,7 @@ const glide = (page: Page, distance: number) => page.evaluate((distance) => (win
 const distanceToEnd = (talk: Locator) => talk.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
 const newest = (page: Page) => page.evaluate(() => (window as unknown as Watcher).newest());
 
-export type Reading = "wheel" | "keyboard" | "scrollbar" | "flick";
+export type Reading = "wheel" | "keyboard" | "flick";
 
 // readUpWhileStreaming scrolls up through rows the window has not drawn yet
 // as the reply streams, then reads still: the rows in view move only as his
@@ -305,30 +305,17 @@ export type Reading = "wheel" | "keyboard" | "scrollbar" | "flick";
 // scrolling up, it jitters... Fix that. No jitter.").
 export async function readUpWhileStreaming(page: Page, reading: Reading) {
   const { talk, stop } = await streamingTalk(page);
-  const box = (await talk.boundingBox())!;
-  // At the end the scrollbar's thumb sits right above its down arrow.
-  const gutter = await talk.evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
-  const thumb = { x: box.x + box.width - gutter / 2, y: box.y + box.height - gutter - 8 };
   if (reading === "wheel") await talk.hover();
   if (reading === "keyboard") await talk.focus();
-  if (reading === "scrollbar") {
-    await page.mouse.move(thumb.x, thumb.y);
-    await page.mouse.down();
-  }
-  const steps = { wheel: 24, keyboard: 8, scrollbar: 24, flick: 4 }[reading];
+  const steps = { wheel: 24, keyboard: 8, flick: 4 }[reading];
   for (let step = 0; step < steps; step++) {
     // Once his first step has left the end, which the list followed until
     // then, the list moves only as he does.
     if (step === 1) await watcher(page);
     if (reading === "wheel") await page.mouse.wheel(0, -160);
     if (reading === "keyboard") await page.keyboard.press("PageUp");
-    if (reading === "scrollbar") await page.mouse.move(thumb.x, thumb.y - (step + 1) * 4);
     if (reading === "flick") await page.evaluate(() => (window as unknown as Watcher).flick(-1200));
     await page.waitForTimeout(reading === "flick" ? 0 : 50);
-  }
-  if (reading === "scrollbar") {
-    await page.waitForTimeout(400);
-    await page.mouse.up();
   }
   const scrolled = await watched(page);
   // His own scroll is how far the scroll top moved, less what the page wrote

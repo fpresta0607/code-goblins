@@ -40,6 +40,7 @@ import { Alerts } from "./Alerts";
 import { AfkBoard } from "./afk-board";
 import { showsFirstRun, type FirstRunChoice } from "./firstRunStart";
 import { panelViews } from "./cards";
+import { isTimedPause } from "./task-placement";
 import { startOutcome, type AcceptedStart } from "./start";
 import { useStart } from "./useStart";
 import { watchTips } from "./tips";
@@ -49,6 +50,7 @@ import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { TrainPanel } from "./train-panel";
 import { SMALL_SCREEN, TOUCH_SCREEN } from "./small-screen";
 import { useVisualViewport } from "./use-visual-viewport";
+import { GoblinHighlightsShelf } from "./goblin-highlights-shelf";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { taskStatus } from "./task-status";
 import { Composer } from "./composer";
@@ -140,6 +142,8 @@ export function App() {
   // The view the panel chose: its conversation or its task panel, from the
   // selector at its top, held while he moves between goblins.
   const [panelView, setPanelView] = useState<PanelView>("terminal");
+  // The scheduled goblin whose last conversation he opened from its schedule.
+  const [chatAsked, setChatAsked] = useState("");
   // The column a maximized panel draws its task list into, beside the stage.
   const [side, setSide] = useState<HTMLElement | null>(null);
   const [selectionEpoch, setSelectionEpoch] = useState(0);
@@ -263,6 +267,7 @@ export function App() {
   const select = (next: Selection, source: HTMLElement, panel?: PanelView) => {
     returnFocus.current = source;
     if (panel) setPanelView(panel);
+    setChatAsked("");
     // An empty selection is the supervisor root drawn for the CEO.
     const session = snapshot?.sessions.find((session) => session.id === next.session);
     const ceo = !next.session && !next.task && !next.train || session?.role === "ceo";
@@ -420,7 +425,10 @@ export function App() {
   const messagesSource = !snapshot || !showsPanel || train || child ? ""
     : ceoShown ? messagesQuery(snapshot)
       : selected && task && (!selectedSession || ownsTaskSession(selectedSession, task)) ? messagesQuery(snapshot, task) : "";
-  const views = panelViews(selected ? task : undefined, selected ? selectedSession : undefined);
+  // A goblin paused until a time opens to its schedule, with no chat and no
+  // terminal, until he opens its last conversation from there (#3427).
+  const isSchedulePanel = !!selected && !!task && !child && ownsTaskSession(selectedSession, task) && isTimedPause(task, now) && chatAsked !== task.id;
+  const views: PanelView[] = isSchedulePanel ? ["task"] : panelViews(selected ? task : undefined, selected ? selectedSession : undefined);
   // A queued task has no terminal yet, so its panel is its task list alone,
   // and a baby goblin's panel is its terminal alone. A Screen view whose
   // browser closed gives way to the conversation, which stays when a browser
@@ -527,7 +535,7 @@ export function App() {
   // Only a panel that shows something is maximized: with nothing chosen it
   // shows the review placeholder, which takes no view's choice, so a
   // terminal maximized before a reload never hides the board behind it.
-  const panelWide = showsPanel && maximized && !compact && !isHome;
+  const panelWide = showsPanel && maximized && !compact && !isHome && !isSchedulePanel;
   // On a small screen a panel opened on anything, a task, a train or the CEO,
   // is the whole view, and its corner's Back returns to the board or the graph
   // it was opened from (the Overlord, 2026-10-20: "It should become the full
@@ -739,7 +747,7 @@ export function App() {
           : <GoblinPanel key={selectionEpoch + ":" + (selectedSession?.id || task?.id || "ceo") + ":" + (task?.generation || "") + ":" + (child?.id || "")}
             task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} snapshot={snapshot} connected={connected} reviews={reviews}
             view={shownView} views={views} onView={setPanelView} shouldFocusScreen={!!screenAsked} maximized={panelWide} side={side} isBoardShown={view === "Board" && !panelWide && !fillsPhone} now={now} presentations={presentations} cardStart={cardStart} row={row} onAnswer={(key) => setCommandFocus({ key, at: Date.now() })}
-            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
+            onOpenTask={openTask} onConnectors={() => setSettingsTab("Connectors")} onOpenChat={() => { setChatAsked(task?.id ?? ""); setPanelView("terminal"); }} styleChoice={styleChoice} terminals={terminals} chatState={chatState} failedUpdate={failedUpdate} />)}
         {/* The stage, the Messages view and the terminal deck in one box,
             beside the column the panel's task list is drawn into. */}
         <div className="panel-body" hidden={!terminalShown && !messagesShown}>
@@ -749,6 +757,7 @@ export function App() {
             name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} run={ceoShown || !task ? undefined : taskStatus(task, snapshot).run} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
             subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome ? compact ? "phone" : "desktop" : undefined}
+            shelf={ceoShown ? <GoblinHighlightsShelf snapshot={snapshot} isShown={messagesShown && connected} /> : undefined}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown} onConnectors={openConnectors}

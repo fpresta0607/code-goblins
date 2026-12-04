@@ -28,7 +28,7 @@ With `overlap` on, a pair that merges clean but changed the same files is also a
 With decide off, `overlap` off or the project left out, or when the model answers `none`, abstains or fails, a pair that merges clean is not told.
 It only tells; it never starts, pauses or stops a goblin.
 A `projects` list names the projects whose text may be sent, such as `"projects": ["code-goblins"]`: a brief of any other project is routed by the keyword rules without asking, and with no list every project's may be sent.
-The commands below ask when run by hand whatever the switches say.
+`kind` and `triage` ask when run by hand whatever the switches and the `projects` list say, and `score` reads its key only from the variable `--key-env` names.
 A `decide` block no question could be asked with, such as one that names a model but no `key_env`, fails every question as `settings`, and `goblins decide` says what is wrong without asking, while the rest of the routing table still loads.
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
