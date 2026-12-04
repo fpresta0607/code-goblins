@@ -43,13 +43,14 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   // Assert: the CEO named with its state, which a light in the corner of its
   // picture shows in place of words, and the AFK switch under it, between
   // the goblins at work, Zeke and Ivy on its left and Dex on its right, each
-  // by its name alone, and no paused goblin. AFK is off, so no embers.
+  // by its name alone, and no paused goblin. The CEO at work is its working
+  // loop (#3354).
   const ceo = crew(page).locator(".home-ceo");
   await expect(crew(page).getByRole("group", { name: "CEO, Working", exact: true })).toBeVisible();
   await expect(ceo.locator("p")).toHaveText("CEO");
-  await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-working\b/);
-  const picture = (await ceo.locator(".ceo-state").boundingBox())!;
-  expect(picture.width, "the 3D goblin at 96 px").toBe(96);
+  await expect(ceo.locator(".ceo-state")).toHaveCount(0);
+  const picture = (await ceo.locator(".goblin-loop.ceo-working").boundingBox())!;
+  expect(picture.width, "the 3D goblin's loop at 96 px").toBe(96);
   const light = (await ceo.locator(".status-dot").boundingBox())!;
   expect(light.x + light.width, "the light in the picture's right corner").toBeLessThanOrEqual(picture.x + picture.width);
   expect(light.x).toBeGreaterThan(picture.x + picture.width / 2);
@@ -57,13 +58,12 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   const afk = (await ceo.getByRole("switch", { name: "AFK mode", exact: true }).boundingBox())!;
   expect(afk.y, "the AFK switch under the CEO").toBeGreaterThanOrEqual(picture.y + picture.height);
   expect(Math.abs(afk.x + afk.width / 2 - 720), "and centred under it").toBeLessThan(2);
-  await expect(crew(page).locator(".home-embers")).toHaveCount(0);
   await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
   const [zeke, dex, centre] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), ceo].map(async (part) => (await part.boundingBox())!));
   expect(zeke.x + zeke.width).toBeLessThanOrEqual(centre.x);
   expect(dex.x).toBeGreaterThanOrEqual(centre.x + centre.width);
   expect(Math.abs(centre.x + centre.width / 2 - 720), "the CEO at the top centre").toBeLessThan(2);
-  expect((await crew(page).locator(".goblin-avatar").first().boundingBox())!.width).toBe(40);
+  expect((await crew(page).locator(".home-goblin .goblin-loop").first().boundingBox())!.width).toBe(40);
 
   // Assert: one 720 px column, the box as wide as the conversation.
   const [column, field] = await Promise.all([home(page).locator(".conversation-items"), box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
@@ -412,7 +412,7 @@ test("each goblin at work on Home shows its state as a light in its picture's co
   await expect(ivy.locator(".status-dot")).toHaveCSS("background-color", AMBER);
   await expect(zeke.locator(".status-dot")).not.toHaveCSS("background-color", AMBER);
   for (const goblin of [zeke, ivy, dex]) {
-    const [picture, light] = await Promise.all([goblin.locator(".goblin-avatar"), goblin.locator(".status-dot")].map(async (part) => (await part.boundingBox())!));
+    const [picture, light] = await Promise.all([goblin.locator(".goblin-loop"), goblin.locator(".status-dot")].map(async (part) => (await part.boundingBox())!));
     expect(light.x + light.width / 2, "the light in the picture's right corner").toBeGreaterThan(picture.x + picture.width * 0.75);
     expect(light.y + light.height / 2, "and its top").toBeLessThan(picture.y + picture.height * 0.25);
   }
@@ -432,33 +432,104 @@ test("each goblin at work on Home shows its state as a light in its picture's co
 });
 
 // Demon time (#3335): while AFK mode is on, the CEO answers the goblins in
-// his place, and Home's crew says so in red: its AFK switch, a glow off the
-// edges of the CEO and each goblin, never a wash behind them, and embers
-// rising over the crew.
+// his place, and Home's crew says so in red: its AFK switch, and the CEO and
+// each goblin as their demon time loops (#3354), whose sheets carry their red
+// glow and embers, held at rest while they do not work, never a wash behind
+// them.
 const RED = "rgb(239, 142, 131)";
 const AFK_ON = { state: "on", since: at, from: "board", decided: 0, held: [] };
 
-test("with AFK on, Home's crew is in demon time: its AFK switch is on and red, the CEO and each goblin glow red off their own edges, and embers rise over the crew", async ({ page }, testInfo) => {
+test("with AFK on, Home's crew is in demon time: its AFK switch is on and red, and the CEO and each goblin are their demon time loops, at rest while they wait, with nothing behind them and nothing clipping, rounding or filtering them", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Act
-  await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, OTHER, DEX], afk: AFK_ON }));
+  await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, DEX], reviews: [IVY_WAITS], afk: AFK_ON }));
 
   // Assert
   const afk = crew(page).getByRole("switch", { name: "AFK mode", exact: true });
   await expect(afk).toHaveAttribute("aria-checked", "true");
   await expect(afk).toHaveCSS("border-color", RED);
   await expect(afk.locator(".afk-toggle-track")).toHaveCSS("background-color", RED);
-  for (const picture of [crew(page).locator(".ceo-state"), ...await crew(page).locator(".goblin-avatar").all()]) await expect(picture).toHaveCSS("filter", /drop-shadow/);
+  await expect(crew(page).locator(".home-ceo .goblin-loop")).toHaveClass("goblin-loop ceo-demon");
+  await expect(crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).locator(".goblin-loop")).toHaveClass(/^goblin-loop (builder|reviewer|tester)-demon$/);
+  await expect(crew(page).getByRole("button", { name: "Open " + IVY + ", waiting on you", exact: true }).locator(".goblin-loop")).toHaveClass(/^goblin-loop (builder|reviewer|tester)-demon at-rest$/);
+  await expect(crew(page).locator(".ceo-state")).toHaveCount(0);
+  for (const loop of await crew(page).locator(".goblin-loop").all()) {
+    await expect(loop).toHaveCSS("filter", "none");
+    await expect(loop).toHaveCSS("border-radius", "0px");
+    for (const box of [loop, loop.locator("xpath=.."), loop.locator("xpath=../..")]) await expect(box).toHaveCSS("overflow", "visible");
+  }
   await expect(crew(page)).toHaveCSS("background-image", "none");
   await expect(crew(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(crew(page).locator(".home-embers span")).toHaveCount(6);
-  await expect(crew(page).locator(".home-embers span").first()).toHaveCSS("animation-name", "home-ember");
+  await expect(crew(page).locator(".home-embers")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("home-afk-1440.png") });
 });
 
-test("each light on Home's crew is a small glass bead that breathes slowly while its goblin works and stands steady while it waits, and on a screen set to reduce motion neither the lights nor demon time's embers move", async ({ page }) => {
+test("with AFK on, a CEO waiting for his next message holds its demon time loop at rest", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Act
+  await open(page, snapshot({ ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "idle", reason: "", at } }], tasks: [GOBLIN], afk: AFK_ON }));
+
+  // Assert
+  const ceo = crew(page).getByRole("group", { name: "CEO, Waiting for input", exact: true });
+  await expect(ceo.locator(".goblin-loop")).toHaveClass("goblin-loop ceo-demon at-rest");
+  await expect(ceo.locator(".goblin-loop")).toHaveCSS("animation-name", "none");
+  await expect(ceo.locator(".ceo-state")).toHaveCount(0);
+});
+
+// A CEO that waits or is not running says so in its amber or red picture,
+// which demon time keeps, since that is when the goblins rely on it.
+for (const [when, fields, picture] of [
+  ["blocked", { ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "blocked", reason: "", at } }] }, "waiting"],
+  ["closed", { ceo_closed: true, ceo_runs: false, ceo_terminal: "" }, "failed"],
+] as const) {
+  test(`with AFK on, a CEO that is ${when} keeps its ${picture} picture rather than its demon time loop`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Act
+    await open(page, snapshot({ ...fields, tasks: [GOBLIN], afk: AFK_ON }));
+
+    // Assert
+    const ceo = crew(page).locator(".home-ceo");
+    await expect(ceo.locator(".ceo-state")).toHaveClass(new RegExp("\\bstate-" + picture + "\\b"));
+    await expect(ceo.locator(".goblin-loop")).toHaveCount(0);
+    await expect(ceo.getByRole("switch", { name: "AFK mode", exact: true })).toHaveAttribute("aria-checked", "true");
+  });
+}
+
+// The goblins' short loops (#3354): a goblin at work plays its kind's working
+// loop while it works, as its light breathes, and shows its still otherwise.
+// The builder, reviewer and tester have loops of their own and every other
+// kind shows the builder's.
+const kind = (id: string, title: string, name: string, phase = "working") => ({ ...GOBLIN, id, title: title + "; Claude Code", goblin_name: name, goblin_title: "Kind", generation: id + "-1", phase });
+const KINDS = [kind("cg-bo", "Build the loops", "Bo"), kind("cg-rae", "Review the diff", "Rae"), kind("cg-tess", "Test the keyboard", "Tess", "waiting"), kind("cg-dug", "Hunt the crash", "Dug")];
+
+for (const [when, afk, looks] of [
+  ["", { state: "off" }, ["builder-working", "reviewer-working", "tester-still", "builder-working", "ceo-working"]],
+  ["with AFK on ", AFK_ON, ["builder-demon", "reviewer-demon", "tester-demon at-rest", "builder-demon", "ceo-demon"]],
+] as const) {
+  test(`${when}each goblin at work on Home is its kind's ${afk.state === "on" ? "demon time" : "short"} loop, a builder, reviewer or tester its own and any other kind the builder's, ${afk.state === "on" ? "at rest" : "still"} while it waits, and the CEO at work its own`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Act
+    await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: KINDS, afk }));
+
+    // Assert
+    const loop = (name: string) => crew(page).getByRole("button", { name: "Open " + name + " - Kind", exact: true }).locator(".goblin-loop");
+    await expect(crew(page).getByRole("button")).toHaveText(["Bo", "Rae", "Tess", "Dug"]);
+    for (const [index, name] of ["Bo", "Rae", "Tess", "Dug"].entries()) await expect(loop(name)).toHaveClass("goblin-loop " + looks[index]);
+    await expect(crew(page).locator(".home-ceo .goblin-loop")).toHaveClass("goblin-loop " + looks[4]);
+    await expect(loop("Bo")).toHaveCSS("animation-name", "goblin-loop-play");
+    await expect(loop("Tess")).toHaveCSS("animation-name", "none");
+  });
+}
+
+test("each light on Home's crew is a small glass bead that breathes slowly while its goblin works and stands steady while it waits, and on a screen set to reduce motion neither the lights nor the goblins' loops move", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }], reviews: [IVY_WAITS], afk: AFK_ON }));
@@ -471,6 +542,7 @@ test("each light on Home's crew is a small glass bead that breathes slowly while
   await expect(ceo).toHaveCSS("animation-name", "home-light");
   await expect(waiting).toHaveCSS("animation-name", "none");
   expect(await working.evaluate((node) => getComputedStyle(node, "::after").backgroundImage)).toContain("radial-gradient");
+  await expect(crew(page).locator(".home-ceo .goblin-loop")).toHaveCSS("animation-name", "goblin-loop-play");
 
   // Act
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -478,7 +550,7 @@ test("each light on Home's crew is a small glass bead that breathes slowly while
   // Assert
   await expect(working).toHaveCSS("animation-name", "none");
   await expect(ceo).toHaveCSS("animation-name", "none");
-  await expect(crew(page).locator(".home-embers span").first()).toHaveCSS("animation-name", "none");
+  for (const loop of await crew(page).locator(".goblin-loop").all()) await expect(loop).toHaveCSS("animation-name", "none");
 });
 
 test("the AFK switch under Home's CEO asks before AFK goes on, as the Board's does", async ({ page }) => {
@@ -635,8 +707,7 @@ test("on a 390 px phone Home is one 56 px row, the views' menu, the CEO with its
   const row = page.locator(".topbar");
   const ceo = row.getByRole("group", { name: "CEO, Working", exact: true });
   await expect(ceo.locator("p")).toHaveText("CEO");
-  await expect(ceo.locator(".ceo-state")).toHaveClass(/\bstate-working\b/);
-  const picture = (await ceo.locator(".ceo-state").boundingBox())!;
+  const picture = (await ceo.locator(".goblin-loop.ceo-working").boundingBox())!;
   expect(picture.width).toBe(36);
   const light = (await ceo.locator(".status-dot").boundingBox())!;
   expect(light.x + light.width / 2, "the light in the picture's right corner").toBeGreaterThan(picture.x + picture.width * 0.75);
