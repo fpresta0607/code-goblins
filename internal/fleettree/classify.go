@@ -22,8 +22,8 @@ var shells = []string{"bash", "sh", "cmd", "powershell", "pwsh", "conhost", "tim
 // test, npm/bin/npm-cli.js test, pnpm.cjs test (#1617), npm-cli.js run build,
 // vite/bin/vite.js build (#2042).
 var (
-	testCommands  = regexp.MustCompile(`(?i)(\bgo(\.exe)?"?\s+test\b|\bgo(\.exe)?"?\s+vet\b|\bvitest\b|\bjest\b|\bplaywright(\.cmd|([\\/]test)?[\\/]cli\.js)?"?\s+test\b|\bpytest\b|\b(npm|pnpm|yarn)(\.cmd|-cli\.js|\.c?js)?"?\s+(run\s+)?test\b|\bcargo\s+test\b|\bdotnet\s+test\b|\bgoblins(\.exe)?"?\s+gate\s+test\b)`)
-	buildCommands = regexp.MustCompile(`(?i)(\bgo(\.exe)?"?\s+build\b|\b(npm|pnpm|yarn)(\.cmd|-cli\.js|\.c?js)?"?\s+(run\s+)?build\b|\bvite(\.cmd|\.js)?"?\s+build\b|\btsc(\.cmd)?"?(\s|$)|\bcargo\s+build\b|\bdotnet\s+build\b|\bmsbuild\b|\bwebpack\b)`)
+	testCommands  = regexp.MustCompile(`(?i)(\bgo(\.exe)?["']?\s+test\b|\bgo(\.exe)?["']?\s+vet\b|\bvitest\b|\bjest\b|\bplaywright(\.cmd|([\\/]test)?[\\/]cli\.js)?["']?\s+test\b|\bpytest\b|\b(npm|pnpm|yarn)(\.cmd|-cli\.js|\.c?js)?["']?\s+(run\s+)?test\b|\bcargo\s+test\b|\bdotnet\s+test\b|\bgoblins(\.exe)?["']?\s+gate\s+test\b)`)
+	buildCommands = regexp.MustCompile(`(?i)(\bgo(\.exe)?["']?\s+build\b|\b(npm|pnpm|yarn)(\.cmd|-cli\.js|\.c?js)?["']?\s+(run\s+)?build\b|\bvite(\.cmd|\.js)?["']?\s+build\b|\btsc(\.cmd)?["']?(\s|$)|\bcargo\s+build\b|\bdotnet\s+build\b|\bmsbuild\b|\bwebpack\b)`)
 )
 
 // jobFacts is what a job's processes say about it: their command lines, by
@@ -81,7 +81,7 @@ func classify(j job, facts jobFacts) (Group, string, string) {
 // heavyLineRun is a run in the machine's heavy line, which waits there for
 // its turn, holds it while its command runs, and tells its goblin how it
 // ended.
-var heavyLineRun = regexp.MustCompile(`(?i)\bgoblins(\.exe)?"?\s+gate\s+turn\b`)
+var heavyLineRun = regexp.MustCompile(`(?i)\bgoblins(\.exe)?["']?\s+gate\s+turn\b`)
 
 // isHeavyRun says a job is or runs a run in the machine's heavy line, by its
 // processes' command lines.
@@ -182,8 +182,9 @@ func bashWord(script string) string {
 var cmdWrapper = regexp.MustCompile(`(?i)^(?:"(?:[^"]*\\)?cmd(?:\.exe)?"|(?:\S*\\)?cmd(?:\.exe)?)(?:\s+/[a-z])*\s+(.*)$`)
 
 // programPath is the folder and .exe of a command's program, which say
-// nothing of what it does.
-var programPath = regexp.MustCompile(`(?i)^(?:"(?:[^"]*\\)?([^"\\]+?)(?:\.exe)?"|(?:\S*\\)?([^\s\\]+?)(?:\.exe)?)(\s|$)`)
+// nothing of what it does: a path Windows quotes, one Linux quotes as a
+// shell does, or one neither quotes.
+var programPath = regexp.MustCompile(`(?i)^(?:"(?:[^"]*[\\/])?([^"\\/]+?)(?:\.exe)?"|'(?:[^']*/)?([^'/]+)'|(?:\S*[\\/])?([^\s\\/]+?)(?:\.exe)?)(\s|$)`)
 
 // commandTask is what a job's first process runs, as it was typed: the
 // command its shell evaluates or cmd.exe runs, its program named without
@@ -198,7 +199,7 @@ func commandTask(commandLine string) string {
 				command = command[1 : len(command)-1]
 			}
 		}
-		command = programPath.ReplaceAllString(command, "$1$2$3")
+		command = programPath.ReplaceAllString(command, "$1$2$3$4")
 	}
 	return task(command)
 }
