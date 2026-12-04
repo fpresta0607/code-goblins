@@ -143,6 +143,12 @@ func PullRequestNode(pull map[string]any) map[string]any {
 			delete(context, "suiteConclusion")
 			delete(context, "workflowRunUrl")
 			if _, hasSuite := check["checkSuite"]; !hasSuite {
+				// GitHub always names a suite's status, so one a fixture
+				// leaves out is a suite that finished.
+				status, hasStatus := check["suiteStatus"]
+				if !hasStatus {
+					status = "COMPLETED"
+				}
 				suite := map[string]any{
 					"id": check["checkSuiteNodeId"], "databaseId": check["checkSuiteId"],
 					"app":         map[string]any{"databaseId": check["appId"]},
@@ -150,7 +156,7 @@ func PullRequestNode(pull map[string]any) map[string]any {
 					"repository":  map[string]any{"nameWithOwner": check["repository"]},
 					"workflowRun": nil,
 					"branch":      nil,
-					"status":      check["suiteStatus"],
+					"status":      status,
 					"conclusion":  check["suiteConclusion"],
 				}
 				if branch, _ := check["branch"].(string); branch != "" {

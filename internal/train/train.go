@@ -150,6 +150,11 @@ type Car struct {
 	// this head, pinned by immutable check ID after every native sibling
 	// passed. Its disappearance or replacement withdraws the rider.
 	NativeAttestation *Check `json:"native_attestation,omitempty"`
+	// Workflows names the GitHub Actions workflows whose pull_request runs
+	// gave the pull request's own head its checks when it was taken: a
+	// train's head is green only once each has a check there too
+	// (green_proof.go).
+	Workflows []string `json:"workflows,omitempty"`
 	// Task is the goblin that reported the pull request done, and Goblin
 	// and GoblinTitle its fun name and title.
 	Task        string `json:"task"`

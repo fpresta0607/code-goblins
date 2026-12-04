@@ -343,7 +343,7 @@ test.describe("on a desktop", () => {
     await expect(page.locator(".workspace")).not.toHaveClass(/\bresizing\b/);
   });
 
-  test("a goblin picked in Home's crew opens its conversation in Home's column with the keyboard in its box, the Terminal panel follows it, and the CEO brings the CEO's conversation back", async ({ page }) => {
+  test("a goblin picked in Home's crew opens its conversation in Home's column with the keyboard in its box, the Terminal panel follows it, and the CEO in the header's drop-down brings the CEO's conversation back", async ({ page }) => {
     // Arrange
     const fetchedViews: string[] = [];
     page.on("request", (request) => { if (/\/assets\/(Orchestration|Lineage)-[^/]*\.js$/.test(request.url())) fetchedViews.push(request.url()); });
@@ -364,7 +364,8 @@ test.describe("on a desktop", () => {
     await expect(page.locator(".task-board")).toHaveCount(0);
 
     // Act
-    await crew(page).getByRole("button", { name: "Open the CEO's conversation", exact: true }).click();
+    await page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ }).click();
+    await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button", { name: /^CEO\b/ }).click();
 
     // Assert
     await expect(box(page, "CEO")).toBeVisible();
@@ -482,7 +483,7 @@ test.describe("on a 390 px phone", () => {
     await expect(box(page, "CEO")).toBeVisible();
   });
 
-  test("a goblin picked in Diagnostics opens its conversation on Home with no keyboard, and the CEO in the row brings the CEO's back", async ({ page }) => {
+  test("a goblin picked in Diagnostics opens its conversation on Home with no keyboard, and the CEO in the header's drop-down brings the CEO's back", async ({ page }) => {
     // Arrange
     await open(page, board());
     await openOver(page, "Diagnostics");
@@ -496,7 +497,8 @@ test.describe("on a 390 px phone", () => {
     await expect(field(page, NAME)).not.toBeFocused();
 
     // Act
-    await page.locator(".topbar").getByRole("button", { name: "Open the CEO's conversation", exact: true }).click();
+    await page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ }).click();
+    await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button", { name: /^CEO\b/ }).click();
 
     // Assert
     await expect(box(page, "CEO")).toBeVisible();

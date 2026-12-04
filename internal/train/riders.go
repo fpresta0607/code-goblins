@@ -28,6 +28,9 @@ type PullRequest struct {
 	// UnfinishedRuns says, for each workflow run on the head that did not
 	// create every job (GraphPullRequest.UnfinishedRuns), what went wrong.
 	UnfinishedRuns []string `json:"-"`
+	// Workflows names the workflows whose pull_request runs gave its head
+	// its checks (GraphPullRequest.sourceWorkflows).
+	Workflows []string `json:"-"`
 	// LandsHeld says its repository's pull requests land held
 	// (Repository.LandsHeld), and HasCarriedHold that it carries HoldLabel
 	// or its label history says it once did.
@@ -370,6 +373,7 @@ func Riders(open []PullRequest, base, viewer string, goblins []Goblin, past []Tr
 		}
 		car := Car{Number: pr.Number, URL: pr.URL, Title: pr.Title, Branch: pr.HeadRefName, Head: pr.HeadRefOid, Task: owner.Task, Goblin: owner.Name, GoblinTitle: owner.Title, State: CarRiding}
 		car.NativeAttestation = attestation
+		car.Workflows = pr.Workflows
 		if limited != "" {
 			car.Note = "the host rate limited the deploy of " + limited + ", which never built this head"
 		}
