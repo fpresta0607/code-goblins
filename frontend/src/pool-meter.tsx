@@ -1,5 +1,5 @@
 import type { Memory } from "./types";
-import { fillScale, kernelPools, poolMarks, poolScale, poolState } from "./start";
+import { fillStyle, kernelPools, poolMarks, poolScale, poolState } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 // The kernel's paged and nonpaged pools together, the meter under memory in
@@ -16,7 +16,7 @@ export function PoolMeter({ memory }: { memory: Memory }) {
     <div className="memory-line"><span>Held by Windows</span><strong ref={held} /></div>
     <div className="memory-bar" data-tip={tip}>
       {scale && <>
-        <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
+        <span className={"memory-fill " + state.tone} style={fillStyle(scale.fill)} />
         <span className="memory-mark floor" style={{ left: `${scale.line}%` }} />
       </>}
     </div>

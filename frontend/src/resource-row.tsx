@@ -1,6 +1,6 @@
 import type { ResourceMeasure } from "./types";
 import { resourceScale, resourceTip, resourceValue } from "./resource-watch";
-import { fillScale } from "./start";
+import { fillStyle } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 // One measure of the watch past its line, as a meter row (ResourceMeter): its
@@ -13,7 +13,7 @@ export function ResourceRow({ measure }: { measure: ResourceMeasure }) {
   return <div className="disk-meter" role="group" aria-label={measure.name}>
     <div className="memory-line"><span>{measure.name}</span><strong ref={value} /></div>
     <div className="memory-bar" data-tip={tip} data-tip-align="start">
-      <span className="memory-fill under" style={{ transform: fillScale(scale.fill) }} />
+      <span className="memory-fill under" style={fillStyle(scale.fill)} />
       <span className="memory-mark" style={{ left: `${scale.line}%` }} />
     </div>
     <p className="sr-only">{measure.name} is past its line. {tip}</p>

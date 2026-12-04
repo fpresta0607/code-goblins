@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commitLine, coreCount, diskBlock, diskMarks, diskScale, diskState, fillScale, freeCores, freeGigabytes, gpuFill, gpuFreeMemory, gpuMarks, gpuShown, holdersLine, isPastPoolLine, memoryBlock, memoryLabel, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
+import { commitLine, coreCount, diskBlock, diskMarks, diskScale, diskState, fillStyle, freeCores, freeGigabytes, gpuFill, gpuFreeMemory, gpuMarks, gpuShown, holdersLine, isPastPoolLine, memoryBlock, memoryLabel, memoryMarks, meterScale, meterState, nextChip, nextInOrder, poolMarks, poolScale, poolState, processorMarks, processorScale, processorState, queueBlock, resumeOrder, startBlock, startOrder, startOutcome, tighter, turnStatus } from "./start.ts";
 import { nodeStatus } from "./workflow.ts";
 import { parseSnapshot, type Disk, type Gpu, type Memory, type Processors, type Snapshot, type Task } from "./types.ts";
 
@@ -199,7 +199,13 @@ test("the memory label keeps room for the other word, and the tip says what comm
 
 test("a bar fills by whole percents rounded down, at least one for any reading, so a change too small to see redraws nothing", () => {
   for (const [percent, scale] of [[0, "scaleX(0)"], [0.4, "scaleX(0.01)"], [29.375, "scaleX(0.29)"], [29.99, "scaleX(0.29)"], [100, "scaleX(1)"], [100 * (0.3 / 0.1) / 3, "scaleX(1)"]] as const) {
-    assert.equal(fillScale(percent), scale, `${percent}%`);
+    assert.equal(fillStyle(percent).transform, scale, `${percent}%`);
+  }
+});
+
+test("a scaled fill's ends stay as round as the bar's, 4 px across, at any share", () => {
+  for (const [percent, radius] of [[0, undefined], [0.4, "400px / 4px"], [7, "57.14px / 4px"], [29.375, "13.79px / 4px"], [100, "4px / 4px"]] as const) {
+    assert.equal(fillStyle(percent).borderRadius, radius, `${percent}%`);
   }
 });
 

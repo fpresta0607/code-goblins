@@ -1,5 +1,5 @@
 import type { Processors } from "./types";
-import { fillScale, freeCores, processorMarks, processorScale, processorState } from "./start";
+import { fillStyle, freeCores, processorMarks, processorScale, processorState } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 // How many of the performance cores are free, a meter in the memory meter's
@@ -14,7 +14,7 @@ export function ProcessorMeter({ processors }: { processors: Processors }) {
   return <div className="disk-meter" role="group" aria-label="CPU">
     <div className="memory-line"><span>CPU free</span><strong ref={free} /></div>
     <div className="memory-bar" data-tip={tip} data-tip-align="start">
-      <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
+      <span className={"memory-fill " + state.tone} style={fillStyle(scale.fill)} />
       <span className="memory-mark" style={{ left: `${scale.next}%` }} />
     </div>
     <p className="sr-only">{state.text} {tip}</p>

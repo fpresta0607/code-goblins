@@ -1326,7 +1326,8 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .memory-bar::after { content: ""; position: absolute; inset: -8px 0; }
 /* A meter's fill never eases its width: the meters are read for nearly every
    snapshot, and an eased width redrew the bar for 0.4 s each time (#1716). It
-   spans the bar and is scaled to its reading. */
+   spans the bar and is scaled to its reading, its corners widened to match
+   (fillStyle). */
 .memory-fill { position: absolute; inset: 0 auto 0 0; width: 100%; transform-origin: left; border-radius: 8px; background: linear-gradient(90deg, var(--accent-green), var(--accent-blue)); }
 .memory-fill.waiting { background: var(--amber); }
 .memory-fill.under { background: var(--red); }

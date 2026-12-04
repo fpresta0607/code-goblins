@@ -1,5 +1,5 @@
 import type { Gpu } from "./types";
-import { fillScale, gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
+import { fillStyle, gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 // How much of its own memory the graphics adapter with the most of it has
@@ -16,7 +16,7 @@ export function GpuMeter({ gpu }: { gpu: Gpu }) {
   return <div className="disk-meter" role="group" aria-label="GPU">
     <div className="memory-line"><span>GPU memory free</span><strong ref={free} /></div>
     <div className="memory-bar" key={shown.name} data-tip={tip} data-tip-align="start">
-      <span className="memory-fill ready" style={{ transform: fillScale(gpuFill(shown)) }} />
+      <span className="memory-fill ready" style={fillStyle(gpuFill(shown))} />
     </div>
     <p className="sr-only">{tip}</p>
   </div>;

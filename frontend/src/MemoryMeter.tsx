@@ -4,7 +4,7 @@ import { GpuMeter } from "./GpuMeter";
 import { PoolMeter } from "./pool-meter";
 import { ProcessorMeter } from "./ProcessorMeter";
 import { ResourceMeter } from "./resource-meter";
-import { commitLine, fillScale, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
+import { commitLine, fillStyle, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 // Free memory at the head of Tasks: its name and value, and a bar marked with
@@ -36,7 +36,7 @@ export function MemoryMeter({ memory, disk = null, processors = null, gpu = null
     <div className="memory-line"><span className="steady-label" data-room={label.other}>{label.shown}</span><strong ref={free} /></div>
     <div className="memory-bar" key={label.shown} data-tip={tip}>
       {scale && <>
-        <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
+        <span className={"memory-fill " + state.tone} style={fillStyle(scale.fill)} />
         <span className="memory-mark floor" style={{ left: `${scale.floor}%` }} />
         <span className="memory-mark" style={{ left: `${scale.next}%` }} />
       </>}

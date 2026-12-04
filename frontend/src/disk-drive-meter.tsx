@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { diskMarks, diskScale, diskState, fillScale, freeGigabytes } from "./start";
+import { diskMarks, diskScale, diskState, fillStyle, freeGigabytes } from "./start";
 import { useEasedText } from "./use-eased-text";
 
 interface DiskDriveMeterProps { drive: string; isDevDrive: boolean; free: number; total: number; floor: number; wake: number; error: string }
@@ -27,7 +27,7 @@ export const DiskDriveMeter = memo(function DiskDriveMeter({ drive, isDevDrive, 
     <div className="memory-line"><span>{label}</span><strong ref={freeText} /></div>
     <div className="memory-bar" data-tip={diskMarks(reading)}>
       {scale && <>
-        <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
+        <span className={"memory-fill " + state.tone} style={fillStyle(scale.fill)} />
         <span className="memory-mark floor" style={{ left: `${scale.wake}%` }} />
         <span className="memory-mark" style={{ left: `${scale.floor}%` }} />
       </>}
