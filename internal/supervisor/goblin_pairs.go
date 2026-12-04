@@ -128,6 +128,9 @@ func (s *Service) watchGoblinPairs(ctx context.Context, runner execx.Runner, w *
 }
 
 func (s *Service) watchRepositoryPairs(ctx context.Context, runner execx.Runner, w *fleetWakes, repo string, group []ciGoblin) error {
+	if len(group) < 2 {
+		return nil
+	}
 	// A project that is not a checkout of its own is reported by the CI poll
 	// itself, which reads it next; nothing is measured in it.
 	if root, refusal, err := checkoutRoot(ctx, runner, repo); err != nil || refusal != nil || !fsx.SamePath(root, repo) {
@@ -136,7 +139,10 @@ func (s *Service) watchRepositoryPairs(ctx context.Context, runner execx.Runner,
 	probe, cancel := context.WithTimeout(ctx, ghCallTimeout)
 	repository, err := tickets.GitHub{Commands: runner}.RepositoryOf(probe, repo)
 	cancel()
-	if err != nil && !errors.Is(err, tickets.ErrNotGitHub) {
+	if errors.Is(err, tickets.ErrNotGitHub) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	var unread error
@@ -443,7 +449,7 @@ func pairNote(pair Pair, task string) string {
 	if len(pair.Conflicted) > 0 {
 		files, how = pair.Conflicted, "git merge-tree finds conflicts"
 	}
-	return bounded(fmt.Sprintf("%s: %s (%s at %s) changes them too; %s. Tell the CEO if this changes your plan.", namedFiles(files), other, branch, shortHead(head), how), maxNoteLength)
+	return bounded(fmt.Sprintf("%s: %s (%s at %s) changes them too; %s. Tell the CEO if this changes your plan.", namedFiles(files), other, branch, shortHead(head), how), maxNoteLength-len("..."))
 }
 
 // judgePairs asks the model, in parallel, about each measured pair of keys

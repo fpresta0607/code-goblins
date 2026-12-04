@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,14 +24,20 @@ const pairTestKeyEnv = "GOBLINS_PAIR_TEST_KEY"
 
 // pairRunner reads the repository the pair tests build, project and its
 // worktrees, with real git, and leaves every other command to the fake forge.
-// mergeExit, when set, is what git merge-tree answers in place of git.
+// mergeExit, when set, is what git merge-tree answers in place of git, and
+// hasNoOrigin has git itself answer for the origin of project.
 type pairRunner struct {
 	*overlapForge
-	project   string
-	mergeExit int
+	project     string
+	mergeExit   int
+	hasNoOrigin bool
 }
 
 func (r *pairRunner) Run(ctx context.Context, request execx.Request) (execx.Result, error) {
+	readsOrigin := slices.Contains(request.Args, "remote.origin.url") && strings.HasPrefix(request.Dir, r.project) || len(request.Args) > 1 && request.Args[0] == "-C" && strings.HasPrefix(request.Args[1], r.project)
+	if r.hasNoOrigin && request.Name == "git" && readsOrigin {
+		return execx.OSRunner{}.Run(ctx, request)
+	}
 	if request.Name == "git" && len(request.Args) > 0 && request.Args[len(request.Args)-1] != "--show-toplevel" && strings.HasPrefix(request.Dir, r.project) {
 		switch request.Args[0] {
 		case "rev-parse", "merge-base", "diff", "branch", "symbolic-ref":
@@ -275,12 +282,58 @@ func TestGoblinPairWhoseBranchesConflictWakesOnceTellsBothTasksAndBothGoblinsAnd
 				t.Errorf("note %q lacks %q", notes[0], wantText)
 			}
 		}
-		if len(notes[0]) > maxNoteLength+100 || strings.Contains(notes[0], "stop") || strings.Contains(notes[0], "wait") {
+		if len(notes[0]) > maxNoteLength || strings.Contains(notes[0], "stop") || strings.Contains(notes[0], "wait") {
 			t.Errorf("note %q is long or gives an order", notes[0])
 		}
 	}
 	if f.model.calls() != 0 {
 		t.Errorf("model asked %d times, want none for a conflict", f.model.calls())
+	}
+}
+
+func TestGoblinPairNoteNamingManyLongFilesIsCutToSixHundredCharacters(t *testing.T) {
+	// Arrange: both goblins add the same twelve long-named files, differently
+	f := newPairFixture(t, "")
+	for _, meta := range []state.TaskMeta{f.first, f.second} {
+		for i := range 12 {
+			writePairFile(t, meta.Worktree, fmt.Sprintf("internal/supervisor/a-rather-long-directory-name/file-%02d.go", i), meta.ID+"\n")
+		}
+		boardGit(t, meta.Worktree, "add", "internal")
+		boardGit(t, meta.Worktree, "commit", "-qm", "add the files")
+	}
+
+	// Act
+	f.check(t)
+
+	// Assert: the limit is the one each note is promised, 600 characters,
+	// past the "CEO: " every line typed into a goblin starts with
+	for _, id := range []string{"cg-overlap", "cg-second"} {
+		notes := f.notes[id]
+		if len(notes) != 1 {
+			t.Fatalf("notes to %s = %q, want one", id, notes)
+		}
+		if note, isStamped := strings.CutPrefix(notes[0], "CEO: "); !isStamped || len(note) > 600 || !strings.HasSuffix(note, "...") {
+			t.Errorf("notes to %s = %q, want one cut to at most 600 characters", id, notes)
+		}
+	}
+}
+
+func TestGoblinPairsOfARepositoryWithNoOriginAreNotComparedAndRaiseNoError(t *testing.T) {
+	// Arrange: a checkout kept on this machine has no origin and none of its refs
+	f := newPairFixture(t, "")
+	f.runner.hasNoOrigin = true
+	boardGit(t, f.first.Project, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+	boardGit(t, f.first.Project, "update-ref", "-d", "refs/remotes/origin/main")
+	f.conflict(t)
+
+	// Act: more passes than a failing read is quiet for; check fails the test on an error
+	for range failingPasses + 1 {
+		f.check(t)
+	}
+
+	// Assert
+	if w := f.kept(t); len(w.GoblinPairs) != 0 || len(w.Footprints) != 0 || len(f.wakes(t)) != 0 || len(f.notes) != 0 {
+		t.Errorf("pairs %v, footprints %v, wakes %q, notes %q; want nothing measured or said", w.GoblinPairs, w.Footprints, f.wakes(t), f.notes)
 	}
 }
 
@@ -361,7 +414,7 @@ func TestGoblinPairMergingCleanSaysNothingWhenTheModelAnswersNoneAbstainsOrFails
 		fails     bool
 	}{
 		{name: "none", value: "none", certainty: 0.95},
-		{name: "below the floor", value: "duplicate", certainty: 0.5},
+		{name: "just under the floor", value: "duplicate", certainty: 0.79},
 		{name: "a failed call", fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

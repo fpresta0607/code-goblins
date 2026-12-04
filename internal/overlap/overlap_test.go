@@ -114,7 +114,7 @@ func TestQuestionOffersTheFiveAnswersAtItsFloor(t *testing.T) {
 	for _, option := range question.Options {
 		values = append(values, option.Value)
 	}
-	if question.Use != "overlap" || question.Floor != Floor || strings.Join(values, ",") != "none,same_files,same_feature,same_issue,duplicate" {
-		t.Errorf("Question = %+v, want use overlap at Floor with the five answers", question)
+	if question.Use != "overlap" || question.Floor != 0.8 || strings.Join(values, ",") != "none,same_files,same_feature,same_issue,duplicate" {
+		t.Errorf("Question = %+v, want use overlap at 0.8 with the five answers", question)
 	}
 }
