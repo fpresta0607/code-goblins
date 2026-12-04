@@ -475,8 +475,8 @@ func commandAhead(id, task string, queued []fleettree.WaitingPrompt) error {
 // session takes it. That queue is read only while the board holds the
 // message, queued or reading Not sent, so a press on one the board let go
 // says where it went, and a second Send now of one already sent now is the
-// same ask again.
-func (s *Service) sendQueuedNow(id, task string, queued func(Awaiting) []fleettree.WaitingPrompt) error {
+// same ask again. with names the board's messages that go with it as one.
+func (s *Service) sendQueuedNow(id, task string, with []string, queued func(Awaiting) []fleettree.WaitingPrompt) error {
 	s.Store.mu.Lock()
 	isBoardHeld := slices.ContainsFunc(s.Store.db.Actions, func(a Action) bool {
 		return a.ID == id && a.TaskID == task && a.Kind == "message" && (a.Status == "queued" || isNotSent(a))
@@ -501,7 +501,7 @@ func (s *Service) sendQueuedNow(id, task string, queued func(Awaiting) []fleettr
 			return errors.Join(err, saveErr)
 		}
 	}
-	_, err := s.Store.SendQueuedMessageNow(id, task)
+	_, err := s.Store.SendQueuedMessageNow(id, task, with...)
 	return err
 }
 

@@ -232,7 +232,9 @@ func (e Engine) step(ctx context.Context, t *Train) error {
 	if t.Landing && len(t.carsIn(CarRiding)) == 0 {
 		return e.recordLanding(ctx, t)
 	}
-	if t.Landing || run != nil && len(run.Passed) > 0 {
+	// A held run whose early proof is being judged afresh (green_proof.go)
+	// still reads a hand merge as its landing.
+	if t.Landing || run != nil && (len(run.Passed) > 0 || run.MergeHold != "") {
 		commit := t.Head
 		if run != nil && run.OwnRun != "" {
 			commit = t.Cars[t.carsIn(CarRiding)[0]].Head
@@ -270,6 +272,22 @@ func (e Engine) step(ctx context.Context, t *Train) error {
 	if ciErr != nil && outcome != "unproven" {
 		return ciErr
 	}
+	if run.OwnRun == "" && len(run.Passed) > 0 && isPrematureProof(run.Passed, checks) && sameChecks(run.PRChecks, prChecks) {
+		// A proof taken before the head had all its checks is none: the
+		// checks are judged afresh, as a step that read them. A changed
+		// PR-only check still holds the proof, as below. The hold and its
+		// notice stay, but the readiness it was held at, unless a merge was
+		// tried on it, no longer stands, so a ready one may merge the new
+		// proof once.
+		t.Note = fmt.Sprintf("its green proof of %d checks was taken before the head had all its checks, so the %d it has now are judged afresh", len(run.Passed), len(checks))
+		run.Passed, run.PRChecks, t.Errors = nil, nil, 0
+		if run.MergeAttempts == 0 {
+			run.MergeReadiness = ""
+		}
+		if err := e.save(t); err != nil {
+			return err
+		}
+	}
 	if ciErr == nil && run != nil && len(run.Passed) == 0 {
 		run.PRChecks = prChecks
 	}
@@ -305,7 +323,7 @@ func (e Engine) step(ctx context.Context, t *Train) error {
 		if ciErr != nil {
 			return ciErr
 		}
-		return e.holdMerge(ctx, t, "the checks no longer match the green proof", readiness)
+		return e.holdMerge(ctx, t, proofDifference(slices.Concat(run.Passed, run.PRChecks), slices.Concat(checks, prChecks)), readiness)
 	}
 	if outcome == "failed" {
 		_, failed := checksOutcome(checks)
@@ -333,7 +351,11 @@ func (e Engine) step(ctx context.Context, t *Train) error {
 	case outcome == "none" && waited >= noCIWithin:
 		return e.finish(ctx, t, StateFailed, fmt.Sprintf("no CI ran on its pull request %s within %s of the push, or every check was skipped: check the repository's workflows run on pull requests", t.PR, noCIWithin))
 	case outcome == "pending" && waited >= RunDeadline:
-		return e.finish(ctx, t, StateFailed, fmt.Sprintf("CI on its pull request %s did not finish within %s of the push", t.PR, RunDeadline))
+		note := fmt.Sprintf("CI on its pull request %s did not finish within %s of the push", t.PR, RunDeadline)
+		if awaited := t.awaitedWorkflows(checks); len(awaited) > 0 {
+			note += ", and no check of " + strings.Join(awaited, ", ") + ", which its riders' own runs carried, ever appeared on it"
+		}
+		return e.finish(ctx, t, StateFailed, note)
 	case outcome == "passed":
 		if run != nil {
 			if len(run.Passed) == 0 {
@@ -343,7 +365,7 @@ func (e Engine) step(ctx context.Context, t *Train) error {
 					return err
 				}
 			} else if !sameChecks(run.Passed, checks) {
-				return e.holdMerge(ctx, t, "the checks no longer match the green proof", readiness)
+				return e.holdMerge(ctx, t, proofDifference(run.Passed, checks), readiness)
 			}
 		}
 		if err := e.noteFailedOnce(ctx, t); err != nil {
@@ -427,6 +449,10 @@ func (e Engine) ci(ctx context.Context, t Train) (string, []Check, []Check, stri
 		}
 	}
 	outcome, _ := checksOutcome(checks)
+	// A head is green only once it has all its checks (green_proof.go).
+	if view.hasRunningWorkflow() || outcome == "passed" && len(t.awaitedWorkflows(checks)) > 0 {
+		outcome = "pending"
+	}
 	return outcome, checks, prChecks, view.MergeStateStatus, nil
 }
 

@@ -7,8 +7,7 @@ import { useItemState } from "./use-item-state";
 import { useTaskClicks } from "./use-task-clicks";
 import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
-import { HomeCeo } from "./home-ceo";
-import { HomeCrew } from "./home-crew";
+import { CeoMenu } from "./ceo-menu";
 import { browserTile, HOME_PANEL_ICONS, HOME_PANELS, HomePanelRow, isHomePanel, machineTile, tileIcon, tileMachine, tileTask, type AddableTile, type HomePanelName, type HomeTile } from "./home-panel-row";
 import { HomeMachineTile, parseMachineNames } from "./home-machine-tile";
 import { fitBetween, gridMinimum, HomePanels, trackBetween, type HomePanel } from "./home-panels";
@@ -16,6 +15,7 @@ import { HomeBrowserTile } from "./home-browser-tile";
 import { HAS_SHARE_PICKER, HomeShareTile, useSharedWindows } from "./home-share-tile";
 import { TasksPanel } from "./TasksPanel";
 import { PanelMore } from "./panel-more";
+import { HomeCrew } from "./home-crew";
 import { CommandCenterMenu } from "./command-center-menu";
 import type { CommandFocus } from "./CommandCenter";
 import { ComebackBanner } from "./ComebackBanner";
@@ -62,7 +62,7 @@ import { useTerminalLink } from "./terminal-link";
 import { ceoEngine, isAtWork, liveCeoSession } from "./workflow";
 import { messagesQuery, type MessagePage } from "./session-messages";
 import { isPendingMessage, messagesTo, takesMessages } from "./messages";
-import { CHAT_STYLE_CHANGED, useChatStyle, type ChatStyle } from "./chat-style";
+import { CHAT_STYLE_CHANGED, ceoDoor, useChatStyle, type ChatStyle } from "./chat-style";
 import { goblinName } from "./task-words";
 import { RowOpener } from "./row-opener";
 import { AfkOnDialog } from "./afk-on-dialog";
@@ -129,8 +129,10 @@ const BOARD_LAYOUT_KEY = "ceo-board-layout";
 // the 960 px container rule on .task-board in styles.css, which
 // tests/kanban-board.spec.ts holds to this number.
 const KANBAN_NEEDS_OVER = 960;
-// The icon of each view in Home's menu on a phone.
-const VIEW_ICONS = { Board: "kanban", Orchestration: "arrange" } as const;
+// The views, in the order the top bar's switch and a phone's navigation show
+// them, each with its icon in that navigation.
+const VIEWS = ["Home", "Board", "Orchestration"] as const;
+const VIEW_ICONS = { Home: "home", Board: "kanban", Orchestration: "arrange" } as const;
 
 export function App() {
   const [windowFeedback, showWindowFeedback] = useClickFeedback();
@@ -392,8 +394,15 @@ export function App() {
     if (takesKeyboard) keyboardTo(key, isHome && key === CEO_KEY);
   };
   // The CEO's terminal, opened from its bar on the board or its card on the
-  // canvas, hands focus back to that button when it closes.
-  const openCeo = (source: HTMLElement) => { returnFocus.current = source; switchTo(CEO_KEY); };
+  // canvas, hands focus back to that button when it closes. On a phone the
+  // CEO's chat is Home's, so a door to the chat opens Home there (the
+  // Overlord, 2026-12-03: "board has its own full screen modern chat, whereas
+  // it should just go to home"), and a door to its terminal still opens it.
+  const openCeo = (source: HTMLElement) => {
+    if (compact && snapshot && ceoDoor(chatStyle, !!messagesQuery(snapshot)).icon === "comment") { choose("Home"); return; }
+    returnFocus.current = source;
+    switchTo(CEO_KEY);
+  };
   if (firstRunChoice === "started" && snapshot?.ceo_runs) setFirstRunChoice("");
   // A CEO starting in its terminal has not registered yet and may be asking
   // something there, such as Claude Code's sign-in, so the board opens that
@@ -591,8 +600,8 @@ export function App() {
       if (document.activeElement !== returnFocus.current) pane.current?.focus({ preventScroll: true });
     });
   };
-  // choose shows the view he picked from the top bar, or from Home's menu on
-  // a phone. Home is the CEO's panel with the keyboard in its box, but a
+  // choose shows the view he picked from the top bar, or from a phone's
+  // navigation. Home is the CEO's panel with the keyboard in its box, but a
   // phone's keyboard would cover it, so there Home takes none, and a phone's
   // Board, which has no room for the CEO's panel beside it, shows alone.
   const choose = (name: typeof view) => {
@@ -677,6 +686,13 @@ export function App() {
     {!compact && <button type="button" className="tile-tool" aria-label={"Close " + name} data-tip="Close" onClick={() => togglePanel(name)}><Icon name="close" /></button>}
   </div>;
   const homeTerminal = homeShown.includes("Terminal");
+  // Once the board has its snapshot the CEO stands in the middle of the top
+  // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
+  // is then one row, its menu with Settings at its start and the Command
+  // Center at its end, with the views in a navigation at the foot of the
+  // screen; a wider screen keeps the brand, the views and the cog.
+  const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
+  const isCeoInPhoneBar = compact && isCeoInBar;
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = isHomeDivided ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${trackBetween(homeWidth, gridMinimum(homeShown.length), MIN_HOME_CHAT)}` }
     : panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
@@ -738,33 +754,39 @@ export function App() {
       : <button className="icon-button" aria-label="Close panel" onClick={close}><Icon name="close" /></button>,
     notice: windowFeedback && <span className="window-feedback"><ClickFeedback text={windowFeedback} /></span>,
   };
+  // The cog opens Settings, which holds the tour and Connectors (#3041). It
+  // shows in first run too, where Settings opens over the first-run screen
+  // and leaves it as it was, without the tour, which lights a board first run
+  // does not show.
+  const openSettings = () => setSettingsTab("General");
+  // A phone's menu at the bar's start: the views not showing, then Settings
+  // (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left
+  // on mobile").
+  const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
+    ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+    { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
+  ]} />;
+  const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
     if (event.key === "Escape" && fullTile && !event.defaultPrevented) { event.preventDefault(); setHomeFull(""); }
   }}>
-    <header className={"topbar" + (phoneHome ? " home-row" : "")} hidden={fillsPhone && !phoneHome}>
-      {phoneHome && snapshot ? <>
-        <PanelMore name="Views" icon="menu" controls={(["Board", "Orchestration"] as const).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) }))} />
-        <HomeCeo snapshot={snapshot} afkToggle={afkToggle} isFlat onBack={selected ? () => choose("Home") : undefined} />
-      </> : <>
-        {/* The brand opens Home in this page, and on a phone, whose bar
-            has no room for a third view beside the cog, it is the way to Home. */}
+    <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
+      {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
+        {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
           {snapshot?.example && <span className="example-label">Example workspace</span>}
         </a>
-        <div className="view-switch" role="group" aria-label="Workspace view">
-          {(compact ? ["Board", "Orchestration"] as const : ["Home", "Board", "Orchestration"] as const).map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
-        </div>
-      </>}
+        {!compact && <div className="view-switch" role="group" aria-label="Workspace view">
+          {VIEWS.map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
+        </div>}
+      </div>}
+      {isCeoInBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} isMoving={isHome} onHome={() => choose("Home")} onOpen={selectTask} />}
       <div className="topbar-controls">
-        {/* The cog opens Settings, which holds the tour and Connectors
-            (#3041). It shows in first run too, where Settings opens over
-            the first-run screen and leaves it as it was, without the tour,
-            which lights a board first run does not show. A small screen
-            has no room for the layout's button,
-            since a board that narrow is always stacked. */}
-        {snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={() => setSettingsTab("General")}><Icon name="settings" /></button>}
+        {/* A small screen has no room for the layout's button, since a
+            board that narrow is always stacked. */}
+        {!isCeoInPhoneBar && settingsButton}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -818,7 +840,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} afkToggle={afkToggle} picked={selected?.task ?? ""} onOpen={pick} onCeo={() => choose("Home")} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} onOpen={pick} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
@@ -870,6 +892,15 @@ export function App() {
         return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
           onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onBoard={(source) => openScreen(goblin, source)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }] : [];
       })} />}
+    </div>}
+    {/* A phone's views, each one tap from the others, at the foot of the
+        screen as the Overlord's Dots reference has them (#3391), as icons
+        alone, evenly spaced (the Overlord, 2026-12-03: "we don't have to
+        include the words, but I would rather have like icons for each one").
+        A panel that fills the phone puts it away with the top bar, and its
+        keyboard does too (styles.css). */}
+    {compact && <div className="phone-nav" role="group" aria-label="Workspace view" hidden={fillsPhone && !isHomeShown}>
+      {VIEWS.map((name) => <button key={name} aria-label={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}><Icon name={VIEW_ICONS[name]} /></button>)}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,

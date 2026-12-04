@@ -306,14 +306,19 @@ type fakeGitHub struct {
 }
 
 // workflow is one workflow run of the train's CI: the head it tests, how
-// often it was tried, and whether its first try fails by chance.
+// often it was tried, and whether its first try fails by chance. running
+// names the workflows among its extra checks' whose run GitHub says still
+// runs, and isRunRed ends its run red on every try, as a failed job of
+// extra does, while its own check stays green.
 type workflow struct {
 	id, tries               int
 	head                    string
 	isFlaky                 bool
 	isCheckRollupIncomplete bool
+	isRunRed                bool
 	conclusion              string
 	extra                   []Check
+	running                 []string
 }
 
 // pull is a pull request as the fake GitHub holds it.
@@ -698,8 +703,32 @@ func (f *fakeGitHub) view() (execx.Result, error) {
 	if f.noChecks {
 		checks = []Check{}
 	}
-	data, err := json.Marshal(map[string]any{"state": f.state[f.trainURL], "headRefOid": head, "statusCheckRollup": checks, "mergeStateStatus": cmp.Or(f.readiness, "CLEAN"), "isCheckRollupIncomplete": w.isCheckRollupIncomplete})
+	rollup, err := withRunningSuites(checks, w.running)
+	if err != nil {
+		return execx.Result{}, err
+	}
+	data, err := json.Marshal(map[string]any{"state": f.state[f.trainURL], "headRefOid": head, "statusCheckRollup": rollup, "mergeStateStatus": cmp.Or(f.readiness, "CLEAN"), "isCheckRollupIncomplete": w.isCheckRollupIncomplete})
 	return execx.Result{Stdout: data}, err
+}
+
+// withRunningSuites is checks as gh printed them, each check run of a
+// workflow running names with its suite, that workflow's run, still in
+// progress.
+func withRunningSuites(checks []Check, running []string) ([]map[string]any, error) {
+	data, err := json.Marshal(checks)
+	if err != nil {
+		return nil, err
+	}
+	var rollup []map[string]any
+	if err := json.Unmarshal(data, &rollup); err != nil {
+		return nil, err
+	}
+	for _, entry := range rollup {
+		if workflow, _ := entry["workflowName"].(string); slices.Contains(running, workflow) {
+			entry["suiteStatus"] = "IN_PROGRESS"
+		}
+	}
+	return rollup, nil
 }
 
 // workflowOf is the workflow run that tests head, started the first time CI
@@ -770,7 +799,7 @@ func (f *fakeGitHub) runView(id string) (execx.Result, error) {
 	switch {
 	case f.pending > 0:
 		view["status"], view["conclusion"] = "in_progress", ""
-	case f.isRed(w, w.tries):
+	case f.isRed(w, w.tries) || w.isRunRed:
 		view["conclusion"] = "failure"
 	}
 	if w.conclusion != "" {

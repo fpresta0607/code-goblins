@@ -4,10 +4,10 @@ import { box, GOBLIN, open, OTHER, snapshot } from "./session-board";
 // Home's tiles (#3208): + in Home's row is a menu of the tiles it can add, a
 // goblin's browser among them, whose tile shows its Screen view under a
 // browser's own toolbar with the goblin's steps under the page, and full
-// screen gives that page all of Home. On a phone + sits in the top row with
-// the CEO's 2D picture and opens one tile at a time over the chat. A window,
-// tab or screen of this PC tiles in through the browser's share picker. The
-// supervisor's screen relay and the share picker are played here.
+// screen gives that page all of Home. On a phone + sits in the header right
+// before the Command Center and opens one tile at a time over the chat. A
+// window, tab or screen of this PC tiles in through the browser's share
+// picker. The supervisor's screen relay and the share picker are played here.
 test.use({ opensOnBoard: false });
 
 const STEPS = [{ number: 1, words: "Opened shop.example.test" }, { number: 2, words: "Pressed Checkout" }, { number: 3, words: "Typed in Full name" }];
@@ -450,15 +450,15 @@ test.describe("a window shared from this PC", () => {
 test.describe("on a 390 px phone", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); });
 
-  test("the top row holds the CEO's 2D picture and +, whose menu opens Tasks, Terminal, Diagnostics or a goblin's browser over the chat, with a back arrow to the chat", async ({ page }) => {
+  test("the header holds the CEO in its middle and +, whose menu opens Tasks, Terminal, Diagnostics or a goblin's browser over the chat, with a back arrow to the chat", async ({ page }) => {
     // Arrange
     await relayScreens(page);
     await open(page, BROWSING);
     const top = page.locator(".topbar");
 
     // Assert
-    await expect(top.locator(".home-ceo .goblin-avatar.persona-ceo")).toBeVisible();
-    await expect(top.locator(".ceo-state")).toHaveCount(0);
+    await expect(top.getByRole("button", { name: /^CEO, .*\. The goblins$/ })).toBeVisible();
+    await expect(top.locator(".home-ceo")).toHaveCount(0);
     await expect(row(page)).toHaveCount(0);
 
     // Act

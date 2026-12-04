@@ -586,6 +586,9 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 		ShippedID  string `json:"shipped_id"`
 		AnswerKind string `json:"answer_kind"`
 		Target     string `json:"target"`
+		// With names, on the one Send now of his queued messages together,
+		// the board's messages beside Target that go with it as one (#3339).
+		With []string `json:"with"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 24<<10))
 	decoder.DisallowUnknownFields()
@@ -617,6 +620,10 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "Unsafe file path")
 		return
 	}
+	if len(input.With) > 0 && input.Kind != "message_now" {
+		apiError(w, 400, "Only a Send now names messages to send with it.")
+		return
+	}
 	a := Action{ID: input.ID, Kind: input.Kind, TaskID: input.TaskID, Generation: input.Generation, Text: input.Text, File: input.File, Line: input.Line, EndLine: input.EndLine, Side: input.Side, Head: input.Head, Revision: input.Revision, DiffID: input.DiffID, QuestionID: input.QuestionID, ReviewID: input.ReviewID, RunID: input.RunID, ShippedID: input.ShippedID, AnswerKind: input.AnswerKind, Target: input.Target}
 	// An update is the Overlord's alone: Update runs only for a board of
 	// his own, proven as AFK mode's switch proves one.
@@ -641,6 +648,20 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 	// queued as a delivery of its own.
 	if a.Kind == "message_now" {
 		queued := h.queueRecord(r.Context())
+		// His messages sent now as one go from the board alone, which joins
+		// them only while it holds the first of them, so a first one its
+		// harness or a try has taken since is refused for where it went, and
+		// no key goes for it (#3339).
+		if len(input.With) > 0 {
+			if err := h.Service.sendQueuedNow(a.Target, a.TaskID, input.With, queued); err != nil {
+				apiError(w, 409, err.Error())
+				return
+			}
+			h.Service.wakeActions()
+			h.Service.publish(nil)
+			respond(w, 202, map[string]string{"status": "sending"})
+			return
+		}
 		// One its harness holds in its own queue goes by that harness's
 		// send-now key (#2332).
 		if isHeld, err := h.Service.sendHeldNow(a.Target, a.TaskID, queued); isHeld {
@@ -664,7 +685,7 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 		// One the board holds is typed into its session's queue and sent now,
 		// unless a command ahead of it there would run alone (#2341).
 		if !isSent {
-			if err := h.Service.sendQueuedNow(a.Target, a.TaskID, queued); err != nil {
+			if err := h.Service.sendQueuedNow(a.Target, a.TaskID, nil, queued); err != nil {
 				apiError(w, 409, err.Error())
 				return
 			}
