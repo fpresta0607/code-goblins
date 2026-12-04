@@ -270,7 +270,9 @@ func Processes() ([]Entry, error) {
 
 // eachProcess hands each running process's line of /proc to use, with when
 // the machine started, as Processes lists them. A use that finds the process
-// gone, fs.ErrNotExist, counts it as one that ended before it was read.
+// gone, fs.ErrNotExist, counts it as one that ended before it was read, and
+// a process whose files are refused, fs.ErrPermission, as /proc refuses
+// another user's under hidepid=1, is left out.
 func eachProcess(use func(pid int, read status, boot time.Time) error) error {
 	boot, err := bootTime()
 	if err != nil {
@@ -297,7 +299,7 @@ func eachProcess(use func(pid int, read status, boot time.Time) error) error {
 				hasProcessEnded = true
 				continue
 			}
-			if err != nil {
+			if err != nil && !errors.Is(err, fs.ErrPermission) {
 				return err
 			}
 		}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,8 +20,8 @@ import (
 // what it uses.
 type Sample struct {
 	Entry
-	// Name is its program's file name whole, where ExeBase is the kernel's
-	// name for it, which the kernel cuts to 15 bytes.
+	// Name is the name its program was started by, whole, where ExeBase is
+	// the kernel's name for it, which the kernel cuts to 15 bytes.
 	Name string
 	// StartTicks is when it started, in the kernel's ticks after the machine
 	// started. No step of the clock moves it, as one can move Start, and
@@ -32,9 +31,11 @@ type Sample struct {
 	// collected, whose time each of them used already.
 	CPU time.Duration
 	// PrivateBytes is its anonymous memory in RAM (RssAnon), and
-	// CommittedBytes the memory the kernel's commit counts for it, its
-	// private writable memory and its stack (VmData and VmStk), whether
-	// touched yet or not. A kernel thread has neither.
+	// CommittedBytes its private writable memory and its stack (VmData and
+	// VmStk), whether touched yet or not: what the kernel charges to commit
+	// for it under strict accounting, the one mode in which commit runs out
+	// before memory. In the other modes the kernel leaves out what a program
+	// mapped without reserving it. A kernel thread has neither.
 	PrivateBytes, CommittedBytes uint64
 }
 
@@ -63,19 +64,20 @@ func Samples() ([]Sample, error) {
 // kernelNameLength is how many bytes of a program's name the kernel keeps.
 const kernelNameLength = 15
 
-// wholeName is the name of pid's program in full: the kernel's name for it
-// when that is shorter than the kernel keeps, and else the file name of the
-// program it runs, which only its own user may read. A program whose file
-// cannot be read keeps the kernel's name, which is then only its start.
+// wholeName is the name pid's program was started by, in full: the kernel's
+// name for it when that is shorter than the kernel keeps, and else the file
+// name its first argument gives, which every user may read, so a program
+// reads alike whoever runs it. A first argument that does not start with the
+// kernel's name, or cannot be read, leaves the kernel's name.
 func wholeName(pid int, kernelName string) string {
 	if len(kernelName) < kernelNameLength {
 		return kernelName
 	}
-	program, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	if err != nil {
+	arguments, err := readList(pid, "cmdline")
+	if err != nil || len(arguments) == 0 {
 		return kernelName
 	}
-	name := filepath.Base(strings.TrimSuffix(program, " (deleted)"))
+	name := filepath.Base(arguments[0])
 	if !strings.HasPrefix(name, kernelName) {
 		return kernelName
 	}

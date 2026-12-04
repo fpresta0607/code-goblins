@@ -1,10 +1,13 @@
 package proc
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -126,6 +129,40 @@ func TestASampleNamesAProgramWhoseNameTheKernelCutWhole(t *testing.T) {
 	}
 }
 
+// A program started by a name longer than the kernel keeps is named by it
+// whole, as the kernel names a shorter one by the name it was started by,
+// even where that name is a link to a file of another name.
+func TestASampleNamesAProgramByTheWholeNameItWasStartedBy(t *testing.T) {
+	// Arrange
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "a-program-started-by-a-link")
+	if err := os.Symlink(sleep, link); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(link, "600")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+
+	// Act
+	samples, err := Samples()
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample := sampleOf(t, samples, child.Process.Pid); sample.Name != "a-program-started-by-a-link" {
+		t.Errorf("the program started by a link is named %q, as the kernel names it %q: want a-program-started-by-a-link", sample.Name, sample.ExeBase)
+	}
+}
+
 // askedBytes is the memory the asking helper asks for and never touches.
 const askedBytes = 512 << 20
 
@@ -157,5 +194,27 @@ func TestASampleCountsTheMemoryAProcessAskedForThoughItNeverTouchedIt(t *testing
 	sample := sampleOf(t, samples, helper.Process.Pid)
 	if sample.CommittedBytes < askedBytes || sample.PrivateBytes > sample.CommittedBytes-askedBytes/2 {
 		t.Errorf("the helper that asked for %d MiB it never touched commits %d MiB and holds %d MiB in RAM: want its commit to count what it asked for and RAM not", askedBytes>>20, sample.CommittedBytes>>20, sample.PrivateBytes>>20)
+	}
+}
+
+// A process whose files /proc refuses, as it refuses another user's under
+// hidepid=1, is left out of the listing, which goes on with the rest.
+func TestAProcessWhoseFilesAreRefusedIsLeftOutOfTheListing(t *testing.T) {
+	// Arrange
+	refused := os.Getpid()
+	var listed []int
+
+	// Act
+	err := eachProcess(func(pid int, _ status, _ time.Time) error {
+		if pid == refused {
+			return fmt.Errorf("proc: read process %d's memory: %w", pid, fs.ErrPermission)
+		}
+		listed = append(listed, pid)
+		return nil
+	})
+
+	// Assert
+	if err != nil || slices.Contains(listed, refused) || !slices.Contains(listed, os.Getppid()) {
+		t.Errorf("eachProcess = %v, listing %d processes; want this process left out and its parent listed", err, len(listed))
 	}
 }
