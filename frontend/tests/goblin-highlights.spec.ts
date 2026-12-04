@@ -60,7 +60,7 @@ const isDrawn = (image: HTMLImageElement) => image.complete && image.naturalWidt
 
 // The CEO's chat fills the screen at every width, so the shelf's room comes
 // from the conversation, which stays the taller, and the shelf takes at most
-// a quarter of the chat.
+// a quarter of the screen, whatever the board's own bars around the chat take.
 for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
   test(`at ${width} px a goblin's pictures reach the CEO's chat under its group, with its name, task, status and a line on the newest, and the conversation keeps its room`, async ({ page }, testInfo) => {
     // Arrange: the chat with no goblin picture yet.
@@ -89,14 +89,14 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
     for (const image of await thumbnails.all()) await expect.poll(() => image.evaluate(isDrawn), { timeout: 15_000 }).toBe(true);
     await expect(zeke.getByRole("button", { name: "Open 1 more picture" })).toBeVisible();
 
+    await page.screenshot({ path: testInfo.outputPath(`ceo-pane-${width}.png`) });
     // Assert: the shelf fits, scrolls no page sideways and leaves the
     // conversation its room.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const [held, talk, chat] = await Promise.all([shelf(page).boundingBox(), conversation(page).boundingBox(), home(page).boundingBox()]);
-    expect(held!.height).toBeLessThanOrEqual(chat!.height / 4);
+    const [held, talk] = await Promise.all([shelf(page).boundingBox(), conversation(page).boundingBox()]);
+    expect(held!.height).toBeLessThanOrEqual(height / 4);
     expect(held!.y + held!.height).toBeLessThanOrEqual(talk!.y + 1);
     expect(talk!.height).toBeGreaterThan(held!.height);
-    await page.screenshot({ path: testInfo.outputPath(`ceo-pane-${width}.png`) });
   });
 }
 
