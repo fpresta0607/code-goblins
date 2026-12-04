@@ -35,3 +35,11 @@
 .machine-add form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .machine-add input[type="text"] { flex: 1 1 12rem; min-width: 0; }
 .machine-add-host-key { display: flex; align-items: center; gap: 6px; font-size: .8125rem; }
+/* On this PC, Restart and Leave wrap together on the machine's row, and the
+   one that asks does so on a line of its own under both, where its
+   terminal shows while it runs. */
+.worker-machine-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.worker-machine-actions:has(> .machine-run) { flex-basis: 100%; }
+.machine-run { display: grid; flex-basis: 100%; order: 1; gap: 8px; min-width: 0; }
+.machine-run-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.machine-run-ask p { flex-basis: 100%; margin: 0; font-size: .8125rem; overflow-wrap: anywhere; }

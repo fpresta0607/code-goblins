@@ -13,9 +13,9 @@ const APPROVAL = ["pipeline", "respond", "root-pocketpiggies-222", "--run", "01M
 
 test("a running job on a goblin's task is one CEO verification, of the step its task waits at, and for how long", () => {
   const approval = job({ args: APPROVAL, subject: "root-pocketpiggies-222" });
-  assert.deepEqual(ceoVerification(approval, { gate_step: "review" }, NOW), { text: "CEO verifying code review, 10 min", tone: "pending" });
-  assert.deepEqual(ceoVerification(approval, { gate_step: "test" }, NOW), { text: "CEO verifying tests, 10 min", tone: "pending" });
-  assert.deepEqual(ceoVerification(approval, { gate_step: "" }, NOW), { text: "CEO verifying the work, 10 min", tone: "pending" });
+  assert.deepEqual(ceoVerification(approval, { gate_step: "review" }, NOW), { text: "CEO verifying code review, 10 min", tone: "pending", run: { head: "CEO verifying code review", progress: "10 min so far" } });
+  assert.deepEqual(ceoVerification(approval, { gate_step: "test" }, NOW), { text: "CEO verifying tests, 10 min", tone: "pending", run: { head: "CEO verifying tests", progress: "10 min so far" } });
+  assert.deepEqual(ceoVerification(approval, { gate_step: "" }, NOW), { text: "CEO verifying the work, 10 min", tone: "pending", run: { head: "CEO verifying the work", progress: "10 min so far" } });
   assert.equal(ceoVerification(approval, { gate_step: "" }, Date.parse("2026-12-02T23:20:30Z")).text, "CEO verifying the work, under 1 min");
   assert.equal(ceoVerification(approval, { gate_step: "" }, Date.parse("2026-12-03T00:35:00Z")).text, "CEO verifying the work, 1 h 15 min");
   const look = ceoJobLook(approval, NOW);

@@ -447,4 +447,8 @@ test("a goblin's card keeps step with the merge train that carries its pull requ
     // Assert
     assert.deepEqual([status.text, status.phase], [text, phase], name);
   }
+  const verifying = parseSnapshot({ healthy: true, revision: 7, at: AT, memory: memoryWith(9), ceo_jobs: [job({})],
+    tasks: [{ id: "zane", title: "Train history", project: "code-goblins", generation: "s1", verified: false, pr: PR, phase: "working" }] });
+  const { isRun, isVerification, run } = taskStatus(zane(verifying), verifying);
+  assert.deepEqual({ isRun, isVerification, run }, { isRun: true, isVerification: true, run: { head: "CEO verifying the work", progress: "3 min so far" } }, "a running verification is the run its session's line shows");
 });

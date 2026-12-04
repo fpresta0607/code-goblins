@@ -4,6 +4,7 @@ import type { Tone } from "./merge-train.ts";
 import { ago } from "./browser-logins.ts";
 import { elapsed } from "./claude-transcript.ts";
 import { GATE_STEPS } from "./workflow.ts";
+import { runClock, type RunLine } from "./run-status.ts";
 
 // CeoJobLook is how a CEO job shows: what the job does, as a verb, with its
 // icon, the project it is for, where it stands in its tone, the same as one
@@ -49,16 +50,6 @@ const UNSAID_ENDS: Record<number, { text: string; tone: Tone }> = {
 
 const inSentence = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-// How long a job has run, as a work card's line says it: under 1 min, 12 min,
-// 1 h 15 min.
-function jobClock(from: number, to: number): string {
-  const minutes = Math.max(0, Math.floor((to - from) / 60_000));
-  if (minutes < 1) return "under 1 min";
-  if (minutes < 60) return minutes + " min";
-  const hours = Math.floor(minutes / 60), rest = minutes % 60;
-  return hours + " h" + (rest ? " " + rest + " min" : "");
-}
-
 // The project a merge train's job lands, the last part of the project or path
 // it names, empty for any other job.
 function trainProject(job: CeoJob): string {
@@ -83,17 +74,21 @@ export function ceoJobLook(job: CeoJob, now: number): CeoJobLook {
     : KINDS.find((known) => known.words.every((word, index) => job.args[index] === word)) ?? { title: "Running a command", done: "Ran a command", icon: "terminal" as const };
   const { status, tone } = jobEnd(job, now), doing = "CEO " + inSentence(kind.title);
   const look = { title: kind.title, icon: kind.icon, project: trainProject(job), status, tone, command };
-  if (job.state === "running") return { ...look, line: doing + ", " + jobClock(Date.parse(job.started), now), stop: "goblins job stop " + job.id };
+  if (job.state === "running") return { ...look, line: doing + ", " + runClock(Date.parse(job.started), now), stop: "goblins job stop " + job.id };
   if (job.exit === 0) return { ...look, line: ["CEO " + inSentence(kind.done), ago(job.ended, now)].filter(Boolean).join(" "), stop: "" };
   return { ...look, line: kind.title + " " + inSentence(status), stop: "" };
 }
 
 // ceoVerification is a goblin's one status while the CEO's job on its task
 // runs and a short while after: CEO verification, saying what it verifies,
-// the gate step its task waits at, and for how long, or how it ended (#3383).
-export function ceoVerification(job: CeoJob, task: Pick<Task, "gate_step">, now: number): { text: string; tone: Tone } {
+// the gate step its task waits at, and for how long, or how it ended, and
+// while it runs the run line its session ends with (#3383).
+export function ceoVerification(job: CeoJob, task: Pick<Task, "gate_step">, now: number): { text: string; tone: Tone; run?: RunLine } {
   const step = GATE_STEPS[task.gate_step];
-  if (job.state === "running") return { text: "CEO verifying " + (step || "the work") + ", " + jobClock(Date.parse(job.started), now), tone: "pending" };
+  if (job.state === "running") {
+    const head = "CEO verifying " + (step || "the work"), clock = runClock(Date.parse(job.started), now);
+    return { text: head + ", " + clock, tone: "pending", run: { head, progress: clock + " so far" } };
+  }
   const { status, tone } = jobEnd(job, now);
   return { text: "CEO verification " + inSentence(status), tone };
 }

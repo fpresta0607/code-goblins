@@ -194,7 +194,7 @@ const WAITS: Record<string, string> = { overlord: "the CEO", ci: "CI", deploy: "
 export const WAITING_ON_YOU = "Waiting on you";
 
 // A gate run's id, which a goblin waiting on its gate names.
-const GATE_RUN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+export const GATE_RUN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 // isInLine says a live goblin waits its turn in the machine's heavy line:
 // it reported that it waits on memory, as a goblin whose run waits there
