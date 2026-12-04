@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, holdStream, type Locator, openChat, openSettings, openTaskList, type Page, test } from "./site";
+import { expect, holdStream, type Locator, openCeoPanel, openChat, openSettings, openTaskList, type Page, test } from "./site";
 
 // The Overlord, 2026-10-08 about 21:55Z, of Restart the CEO in the body of
 // the CEO's panel: "what does restart the cfo do.. i want it in header of
@@ -24,8 +24,7 @@ async function open(page: Page, first: object) {
     return route.fulfill({ status: 404, json: { error: "No fixture for this resource" } });
   });
   await page.goto("/");
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await expect(page.locator("#panel-title")).toHaveText("CEO");
+  await openCeoPanel(page);
   await openTaskList(page);
   await page.evaluate(() => document.fonts.ready);
 }
