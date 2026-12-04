@@ -503,10 +503,13 @@ func (s *Service) checkMemory(ctx context.Context, w *fleetWakes, now time.Time)
 	}
 	lineRoom, lineErr := s.heavyLineRoom(w, memory)
 	hold := lineRoom.Hold
+	// While file access on the home's drive stalls, every start and resume
+	// would stall with it, so none begins by itself (#3214).
+	fileStall := s.fileAccessStall()
 	// What a restart ended comes back before anything else starts by itself, and no
 	// memory wake offers its room to other work while it does.
 	if planningErr == nil {
-		if isComing, err := s.comeBack(memory, w, hold); isComing || err != nil {
+		if isComing, err := s.comeBack(memory, w, cmp.Or(fileStall, hold)); isComing || err != nil {
 			return errors.Join(lineErr, stallErr, err)
 		}
 	}
@@ -988,7 +991,7 @@ func (s *Service) pollCI(ctx context.Context, w *fleetWakes, now time.Time, curr
 		}
 		errs = errors.Join(errs, pullsErr, mainErr, overlapErr, trainErr, reportUnreadable(s.Store.Home.State, w, repo, redactedError(errors.Join(pullsUnreadable, mainUnreadable)), "sign gh in with gh auth login, or point origin at GitHub, or set origin's default branch with git remote set-head origin -a", now))
 	}
-	errs = errors.Join(errs, s.advanceUnwatchedTrains(ctx, runner, w, repos, currentTime), s.keepTrains(now))
+	errs = errors.Join(errs, s.advanceUnwatchedTrains(ctx, runner, w, repos, currentTime), s.keepTrains(now), s.watchShipped(ctx, w, now))
 	maps.DeleteFunc(w.SameArea, func(id string, _ sameArea) bool {
 		return !slices.ContainsFunc(goblins, func(goblin ciGoblin) bool { return goblin.id == id })
 	})

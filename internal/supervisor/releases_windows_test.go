@@ -251,7 +251,7 @@ func TestOnlyABoardOfTheOverlordsOwnPressesUpdate(t *testing.T) {
 			item := updateItems(s)[0]
 			asOverlordsBoard(s)
 			if c.ancestry != nil {
-				s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) { return c.ancestry(pid), nil, nil }
+				s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) { return c.ancestry(pid), nil, nil }
 			}
 
 			// Act

@@ -286,6 +286,13 @@ func (r *Reader) Read(ctx context.Context, goblin Goblin) (Tree, error) {
 	} else if reading := r.gates[meta.ID]; reading.err != nil {
 		tree.Unread = append(tree.Unread, "gate: "+reading.err.Error())
 	}
+	if meta.TaskTmp != "" {
+		run, err := readVerify(meta.TaskTmp, processes)
+		if err != nil {
+			tree.Unread = append(tree.Unread, "verify: "+err.Error())
+		}
+		tree.Verify = run
+	}
 
 	tree.SourceUpdatedAt = tree.ConversationAt
 	for i := range tree.Children {

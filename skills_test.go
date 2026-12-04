@@ -146,6 +146,33 @@ func TestTheBinaryCarriesTheStepCardSkillForBrowserWork(t *testing.T) {
 	}
 }
 
+// A worker on any harness audits its own diff before it pushes, the review a
+// change gets in place of a gate run, so the skill is offered by its header
+// and reads the same for every harness.
+func TestTheBinaryCarriesTheSelfReviewSkillForEveryHarness(t *testing.T) {
+	// Act
+	skill := shipped(t, "self-review")
+
+	// Assert
+	header, _, isClosed := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	if !strings.HasPrefix(skill, "---\n") || !isClosed || !strings.Contains(header, "name: self-review\n") {
+		t.Fatalf("the self-review skill has no header naming it:\n%s", header)
+	}
+	if !regexp.MustCompile(`(?m)^description: Use before you push .{80,}$`).MatchString(header) {
+		t.Errorf("the header has no description saying when to use the skill:\n%s", header)
+	}
+	for _, want := range []string{"against your brief's words", "own code-review skill", "Correctness", "Security", "Regressions", "concrete failure", "fails without the fix", "3 times in a row with no retry", "never hold the push", "starts no gate run"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the skill does not say %q", want)
+		}
+	}
+	for number, line := range strings.Split(skill, "\n") {
+		if found := oneHarnessOnly.FindString(line); found != "" {
+			t.Errorf("line %d names %q, which belongs to one harness: %s", number+1, found, line)
+		}
+	}
+}
+
 // Issue #2017: a goblin asked to rebuild or document an existing site is
 // offered the reverse-engineer-site skill, which a harness lists by the name
 // and description it reads from the skill's YAML header.
@@ -232,6 +259,75 @@ func TestTheBinaryCarriesTheDesignMethodSkillForWebAndIOSDesign(t *testing.T) {
 	for number, line := range strings.Split(skill, "\n") {
 		if found := oneHarnessOnly.FindString(line); found != "" {
 			t.Errorf("line %d names %q, which belongs to one harness: %s", number+1, found, line)
+		}
+	}
+}
+
+// Issue #3396: on the web, the system step weighs the component systems that
+// fit the project, shadcn/ui one option among several, uses shadcn's own skill
+// and MCP server where the pick is shadcn, gets that third-party skill only
+// after reading it at a pinned commit, and falls back to the project's own
+// shadcn CLI when either is missing.
+func TestTheDesignMethodWeighsTheComponentSystemsThatFitAWebProject(t *testing.T) {
+	// Arrange
+	skill := shipped(t, "design-method")
+	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	steps := regexp.MustCompile(`(?m)^## \d\. `).Split(body, -1)[1:]
+	if len(steps) != 6 {
+		t.Fatalf("the skill has %d numbered steps, want the method's 6", len(steps))
+	}
+
+	// Act
+	system, missing, hasMissing := strings.Cut(steps[2], "\nMissing: ")
+
+	// Assert
+	for _, want := range []string{
+		"shadcn/ui", "Radix", "Tailwind", "React",
+		"which you chose and why",
+		"keeps it unless",
+		"never a requirement",
+		"`components.json`",
+		"shadcn registries",
+		"shadcn MCP server",
+		"shadcn/create",
+		"`shadcn init`",
+		"`.mcp.json`",
+		"pinned commit of shadcn-ui/ui",
+		"executable instructions",
+		"never a moving branch",
+		"4057453399be",
+		"read again before use",
+		"never a range or `@latest`",
+	} {
+		if !strings.Contains(system, want) {
+			t.Errorf("step 3 does not say %q:\n%s", want, system)
+		}
+	}
+	if !hasMissing {
+		t.Fatalf("step 3 has no Missing line:\n%s", steps[2])
+	}
+	for _, want := range []string{"`docs`", "`search`", "`view`", "`add --dry-run`", "went blind"} {
+		if !strings.Contains(missing, want) {
+			t.Errorf("step 3's Missing line does not say %q without shadcn's skill or MCP server:\n%s", want, missing)
+		}
+	}
+}
+
+// The design method keeps one sentence per physical line, so a diff of it
+// shows each changed rule on its own line.
+func TestTheDesignMethodKeepsOneSentencePerLine(t *testing.T) {
+	// Arrange
+	skill := shipped(t, "design-method")
+	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	secondSentence := regexp.MustCompile("[^\\s.][.!?] +[A-Za-z`]")
+
+	// Act and Assert
+	for number, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			continue
+		}
+		if secondSentence.MatchString(line) {
+			t.Errorf("body line %d holds more than one sentence: %s", number+1, line)
 		}
 	}
 }

@@ -263,14 +263,15 @@ func (s *Store) followsEarlierAnswer(i int) bool {
 	})
 }
 
-// followsEarlierMessage reports whether action i is a message that waits for
-// an earlier message to the same session, one still queued or running and
-// not yet handed over, so its harness takes each alone and in the order he
-// sent them, unless he asked for this one now. The caller holds s.mu.
+// followsEarlierMessage reports whether action i is a message, or a line
+// goblins send typed that the board types again (#3337), that waits for an
+// earlier one to the same session, one still queued or running and not yet
+// handed over, so its harness takes each alone and in the order they were
+// sent, unless he asked for this one now. The caller holds s.mu.
 func (s *Store) followsEarlierMessage(i int) bool {
 	a := s.db.Actions[i]
-	return a.Kind == "message" && !a.IsSentNow && slices.ContainsFunc(s.db.Actions[:i], func(earlier Action) bool {
-		return earlier.Kind == "message" && earlier.TaskID == a.TaskID && (earlier.Status == "queued" || earlier.Status == "running" && earlier.Awaiting == nil)
+	return (a.Kind == "message" || a.Kind == "send") && !a.IsSentNow && slices.ContainsFunc(s.db.Actions[:i], func(earlier Action) bool {
+		return (earlier.Kind == "message" || earlier.Kind == "send") && earlier.TaskID == a.TaskID && (earlier.Status == "queued" || earlier.Status == "running" && earlier.Awaiting == nil)
 	})
 }
 

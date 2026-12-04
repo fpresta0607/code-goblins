@@ -161,7 +161,7 @@ func TestOnlyAWindowLeftOnARenamedOldProgramIsMoved(t *testing.T) {
 	t.Run("a board in a browser", func(t *testing.T) {
 		// Arrange
 		s, machine, _ := windowHome(t, func(bin string) string { return filepath.Join(bin, "goblins-window.exe.old") })
-		s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+		s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 			started := time.Now().Add(-time.Hour)
 			return []proc.Entry{
 				{PID: pid, ParentPID: 4242, ExeBase: "msedge.exe", Start: started},
@@ -188,7 +188,7 @@ func TestOnlyAWindowLeftOnARenamedOldProgramIsMoved(t *testing.T) {
 func TestAMoveAskedFromAProgramThatIsNotHisIsRefused(t *testing.T) {
 	// Arrange
 	s, machine, _ := windowHome(t, func(bin string) string { return filepath.Join(bin, "goblins-window.exe.old") })
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{
 			{PID: pid, ParentPID: 4242, ExeBase: "msedgewebview2.exe", Start: started},

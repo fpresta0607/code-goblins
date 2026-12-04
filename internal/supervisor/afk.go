@@ -71,6 +71,11 @@ func IsAgentSessionVariable(name string) bool {
 // whose parents reach neither had them cut off on the way.
 var desktopPrograms = []string{"explorer", "windowsterminal"}
 
+// sshPrograms are the programs OpenSSH's server runs a session under, by
+// executable name: sshd-session for each session since OpenSSH 9.8, and sshd
+// itself before.
+var sshPrograms = []string{"sshd-session", "sshd"}
+
 // onlyHis ends every refusal of the switch with who makes it.
 const onlyHis = ": he turns it on or off from a terminal or a board of his own, and the registered CEO only at his ask, with his words"
 
@@ -143,6 +148,11 @@ type asker struct {
 	// sentence in his desktop window, which cannot send him to itself. A
 	// command has neither.
 	say, sayInWindow string
+	// isSSHHis takes an SSH session as his terminal too, for a quit alone: the
+	// board's Leave quits a machine of his over SSH (#3314), and a session
+	// signed in as his account already reaches every process there, so the
+	// quit adds no reach. Only his account reaches the pipe.
+	isSSHHis bool
 }
 
 // refuse is the supervisor's own words for a refusal: whose act it is, what
@@ -203,7 +213,10 @@ func (s *Service) overlordsTerminal(pid int, connected time.Time, who asker) (st
 	// leaves a command, has nothing left that marks an agent. Parents that
 	// stop short of the desktop prove nothing, and Git Bash cuts the
 	// Overlord's own the same way, so the refusal says what to do.
-	if fromDesktop(ancestry) < 0 {
+	isOverSSH := who.isSSHHis && slices.ContainsFunc(ancestry, func(entry proc.Entry) bool {
+		return slices.Contains(sshPrograms, strings.TrimSuffix(strings.ToLower(entry.ExeBase), ".exe"))
+	})
+	if fromDesktop(ancestry) < 0 && !isOverSSH {
 		return "", errors.New(who.unproven)
 	}
 	// The command itself is the first entry; the shell it was typed in is
@@ -310,8 +323,8 @@ func fromDesktop(ancestry []proc.Entry) int {
 // inspect reads the process pid: its parents, itself first, and its
 // environment.
 func (s *Service) inspect(pid int) ([]proc.Entry, []string, error) {
-	if s.inspectCaller != nil {
-		return s.inspectCaller(pid)
+	if s.Options.InspectCaller != nil {
+		return s.Options.InspectCaller(pid)
 	}
 	ancestry, err := proc.Ancestry(pid, 32)
 	if err != nil {
@@ -754,10 +767,10 @@ func waitingOnOverlord(d Database) []heldItem {
 	}
 	for _, r := range d.Runs {
 		// A run the board made itself, for a credential card's terminal, a
-		// connection's repair, a Remote access fix or billing consent, is
-		// ready only for the moment after his own click, and was never
-		// something that waited on him.
-		if r.State == "ready" && r.CredentialRequest == "" && r.ConnectionProject == "" && r.RemoteFix == "" && r.Billing == nil {
+		// connection's repair, a Remote access fix, a machine's add or
+		// leave, or billing consent, is ready only for the moment after his own click,
+		// and was never something that waited on him.
+		if r.State == "ready" && r.CredentialRequest == "" && r.ConnectionProject == "" && r.RemoteFix == "" && r.ForMachine == "" && r.Billing == nil {
 			items = append(items, heldItem{"run", r.ID, r.Task, r.Title, ""})
 		}
 	}

@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/fpresta0607/code-goblins/internal/cutover/oldrole"
 )
 
 // The supervisor's role was called the CFO until 2026-11-09 and is the CEO
@@ -11,7 +13,7 @@ import (
 // package is the one place outside recorded history that still spells the old
 // name, since each thing it moves is found by it.
 const (
-	oldName = "cfo"
+	oldName = oldrole.Name
 	// newName is the role's: the role's own files, skills, terminal and
 	// records take it.
 	newName = "ceo"

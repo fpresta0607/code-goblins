@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lock"
 	projectcfg "github.com/fpresta0607/code-goblins/internal/project"
+	"github.com/fpresta0607/code-goblins/internal/shipped"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 	"github.com/fpresta0607/code-goblins/internal/train"
@@ -476,10 +477,28 @@ func runPRMerge(args []string, stdout, stderr io.Writer, commands execx.Runner, 
 	}
 	outcome(afk.OutcomeMerged)
 	fmt.Fprintln(stdout, strings.TrimSpace(string(res.Stdout)))
+	fileLanding(stateDir, url, proof.Title, stderr)
 	if *deleteBranch {
 		deleteMergedBranch(ctx, url, stdout, stderr, commands)
 	}
 	return 0
+}
+
+// fileLanding files the pull request just merged on its own in stateDir's
+// inbox, which the supervisor makes the Command Center's shipped card of. The
+// merge is done by now, so a landing that cannot be filed is said and changes
+// nothing.
+func fileLanding(stateDir, url, title string, stderr io.Writer) {
+	if stateDir == "" {
+		return
+	}
+	landing, err := shipped.NewLanding(url, title)
+	if err == nil {
+		err = shipped.WriteLanding(stateDir, landing)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "goblins pr merge: the shipped card for %s was not filed (%v), so the Command Center will not show it\n", url, err)
+	}
 }
 
 // pullRequestsLandHeld reads whether the project whose pull request url

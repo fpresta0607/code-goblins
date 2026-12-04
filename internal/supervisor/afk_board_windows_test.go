@@ -31,7 +31,7 @@ import (
 func asOverlordsBoard(s *Service) {
 	s.windows = (&standInWindows{image: `C:\Program Files\Code Goblins\goblins-window.exe`}).system()
 	s.peerOf = func(netip.AddrPort, netip.AddrPort) (int, error) { return 7001, nil }
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{
 			{PID: pid, ParentPID: 6200, ExeBase: "msedgewebview2.exe", Start: started},
@@ -127,7 +127,7 @@ func TestOnlyABoardOfTheOverlordsOwnSwitchesAFKMode(t *testing.T) {
 					}
 					return 7001, c.unfound
 				},
-				inspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}
+				Options: Options{InspectCaller: func(int) ([]proc.Entry, []string, error) { return c.ancestry, c.env, c.unread }}}
 			request := httptest.NewRequest("POST", "http://"+credentialBoardHost+"/api/afk", nil)
 			request.RemoteAddr = "127.0.0.1:50000"
 			if c.elsewhere != nil {
@@ -331,8 +331,8 @@ func TestABoardThatIsNotHisIsRefusedAndChangesNothing(t *testing.T) {
 	store, h := testStore(t)
 	s := boardService(store)
 	asOverlordsBoard(s)
-	his := s.inspectCaller
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	his := s.Options.InspectCaller
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		ancestry, env, err := his(pid)
 		ancestry[2].ExeBase = "node.exe"
 		return ancestry, env, err
@@ -597,8 +597,9 @@ func TestTheSnapshotSaysWhatWasRecommendedForEachHeldItem(t *testing.T) {
 }
 
 // A command the board made itself, for a credential card's terminal, a
-// connection's repair or a Remote access fix, is ready only for the moment
-// after the Overlord's own click. It never waited on him, so it is not held.
+// connection's repair, a Remote access fix or a machine's add, is ready only
+// for the moment after the Overlord's own click. It never waited on him, so
+// it is not held.
 func TestACommandTheBoardMadeItselfIsNotHeld(t *testing.T) {
 	// Arrange
 	store, h := testStore(t)
@@ -608,6 +609,7 @@ func TestACommandTheBoardMadeItselfIsNotHeld(t *testing.T) {
 	readyRun(t, store, strings.Repeat("c", 64), "credential-terminal", "powershell", false, now)
 	readyRun(t, store, strings.Repeat("c", 64), "connection-repair", "powershell", false, now)
 	readyRun(t, store, strings.Repeat("c", 64), "remote-fix-tailscale", "powershell", false, now)
+	readyRun(t, store, strings.Repeat("c", 64), "machine-add-desk", "powershell", false, now)
 	store.mu.Lock()
 	for i := range store.db.Runs {
 		switch store.db.Runs[i].ID {
@@ -617,6 +619,8 @@ func TestACommandTheBoardMadeItselfIsNotHeld(t *testing.T) {
 			store.db.Runs[i].ConnectionProject = "acme"
 		case "remote-fix-tailscale":
 			store.db.Runs[i].RemoteFix = "tailscale"
+		case "machine-add-desk":
+			store.db.Runs[i].ForMachine = "you@desk.example.ts.net"
 		}
 	}
 	err := store.save()

@@ -180,8 +180,10 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
    Scheduled, each under a thin labelled divider, like a page break, while
    another group shows. */
 .task-group { display: grid; gap: 16px; margin-top: 22px; }
-.task-queue-heading { margin-bottom: 16px; }
 .column-divider { display: flex; align-items: center; gap: 10px; margin: 0; color: #edf4f3; font: 700 1rem/1.3 var(--font-body); }
+/* Up next sits in no grid, so its heading takes the groups' gap as its own
+   margin, over the divider's margin: 0 (#3392). */
+.column-divider.task-queue-heading { margin-bottom: 16px; }
 .column-divider::before, .column-divider::after { content: ""; flex: 1; height: 1px; background: var(--glass-border-hover); }
 /* The first-run page: one card over the workshop, what is already set up,
    the agents as one row of icon tabs, the optional projects folder, and
@@ -576,6 +578,9 @@ summary { cursor: pointer; }
    centered in the room it has (#3219). */
 .loading-line { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 0; color: var(--muted); }
 .loading-line.centered { flex: 1 1 auto; justify-content: center; padding: 24px 12px; text-align: center; }
+/* The connection's pill, alone before the first snapshot, in the middle of
+   the screen (see App, #3360). */
+.connection-wait { position: fixed; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%); }
 .loading-spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #1d3a32; border-top-color: var(--mint); animation: loading-spin .8s linear infinite; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 /* Reduced motion stops every other animation (below); the spinner keeps
@@ -1513,6 +1518,15 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .panel-style-button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; }
 .panel-style-button:focus-visible { outline-offset: -3px; }
 .panel-style-menu { right: auto; left: 8px; top: calc(100% - 2px); }
+/* On a touch screen the name opens the list of every terminal (see
+   TerminalPicker), a 44 px target that keeps the name's look with a chevron
+   after it, and its list hangs from the header, scrolling past a screen's
+   worth of goblins (#3353). */
+.terminal-picker { display: flex; flex: 0 1 auto; min-width: 0; }
+.terminal-picker-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; }
+.terminal-picker-button > .icon { flex: none; width: 14px; height: 14px; transform: rotate(90deg); color: var(--muted); }
+.terminal-picker-button[aria-expanded="true"] > .icon { transform: rotate(-90deg); }
+.terminal-picker-menu { right: auto; left: 8px; top: calc(100% - 2px); min-width: min(260px, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: min(60vh, 420px); overflow-y: auto; }
 .panel-more-menu .labelled-button[aria-checked="true"] { color: var(--mint); border-color: var(--accent-green); background: var(--glass-bg); }
 .one-row > .panel-identity { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 32px; overflow: hidden; }
 .one-row > .panel-identity:has(> .panel-style) { min-width: 44px; }
@@ -1544,6 +1558,12 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .panel-chat-state::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: calc(.725em - 4px); border-radius: 50%; background: var(--amber); }
 .panel-chat-state.is-note::before { background: var(--accent-green); }
 .fills-phone .panel-chat-state { margin-inline: 6px; }
+/* While a goblin's verify, gate run or CI runs, and once it ended until the
+   goblin reports again, its status takes a line under the row, as its card
+   says it (#3368). */
+.panel-run { margin: 0 8px; padding-block: 6px; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.panel-run > .status-dot { margin-right: 8px; }
+.fills-phone .panel-run { margin-inline: 6px; }
 .panel-identity.is-reconnecting .goblin-avatar { position: relative; }
 .panel-identity.is-reconnecting .goblin-avatar::after { content: ""; position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border: 2px solid var(--body-bg); border-radius: 50%; background: var(--amber); }
 /* The goblin's whole name and task id, which the row may cut short, open its
@@ -1555,7 +1575,7 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
    as every control of a panel keeps from the next. */
 .panel-view-switch { display: flex; flex: none; align-self: center; gap: 8px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--field-bg); }
 .goblin-panel > .panel-top { order: 0; }
-.goblin-panel > :is(.panel-header, .ceo-header-line, .panel-header-line, .panel-chat-state) { order: 1; }
+.goblin-panel > :is(.panel-header, .ceo-header-line, .panel-header-line, .panel-run, .panel-chat-state) { order: 1; }
 .goblin-panel > .panel-task { order: 3; }
 .panel-view-switch > button { display: inline-grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-color: transparent; border-radius: 999px; background: transparent; color: var(--muted); }
 .panel-view-switch .icon { width: 17px; height: 17px; }

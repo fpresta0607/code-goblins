@@ -46,15 +46,27 @@ func WorktreeRef(runID string) string {
 }
 
 func (reader Reader) Interruption(ctx context.Context, project, branch string) (InterruptedRun, error) {
+	return reader.interruption(ctx, project, `runs.branch=`+sqlString(branch), InterruptedRun{Branch: branch})
+}
+
+// SavedInterruption is the project's gate run with this id, as a pause saved
+// it, for a task whose worktree no longer names the branch to find it by.
+func (reader Reader) SavedInterruption(ctx context.Context, project, runID string) (InterruptedRun, error) {
+	return reader.interruption(ctx, project, `runs.id=`+sqlString(runID), InterruptedRun{ID: runID})
+}
+
+// interruption is the project's newest gate run that where matches, verified
+// to carry the id or branch want names.
+func (reader Reader) interruption(ctx context.Context, project, where string, want InterruptedRun) (InterruptedRun, error) {
 	var runs []InterruptedRun
-	query := `SELECT runs.id, runs.repo_id, runs.branch, runs.status, runs.head_sha AS head, COALESCE(runs.last_pushed_sha,'') AS pushed_head, COALESCE(runs.intent,'') AS intent, COALESCE(runs.worktree_dir,'') AS worktree FROM runs JOIN repos ON repos.id=runs.repo_id WHERE lower(replace(repos.working_path,char(92),'/'))=lower(` + sqlString(filepath.ToSlash(project)) + `) AND runs.branch=` + sqlString(branch) + ` ORDER BY runs.created_at DESC,runs.id DESC LIMIT 1`
+	query := `SELECT runs.id, runs.repo_id, runs.branch, runs.status, runs.head_sha AS head, COALESCE(runs.last_pushed_sha,'') AS pushed_head, COALESCE(runs.intent,'') AS intent, COALESCE(runs.worktree_dir,'') AS worktree FROM runs JOIN repos ON repos.id=runs.repo_id WHERE lower(replace(repos.working_path,char(92),'/'))=lower(` + sqlString(filepath.ToSlash(project)) + `) AND ` + where + ` ORDER BY runs.created_at DESC,runs.id DESC LIMIT 1`
 	if err := reader.query(ctx, query, &runs); err != nil {
 		return InterruptedRun{}, err
 	}
 	if len(runs) == 0 {
 		return InterruptedRun{}, ErrNoProgress
 	}
-	if len(runs) != 1 || !gateIdentity.MatchString(runs[0].ID) || !gateIdentity.MatchString(runs[0].RepoID) || !gateCommit.MatchString(runs[0].Head) || runs[0].Branch != branch {
+	if len(runs) != 1 || !gateIdentity.MatchString(runs[0].ID) || !gateIdentity.MatchString(runs[0].RepoID) || !gateCommit.MatchString(runs[0].Head) || want.Branch != "" && runs[0].Branch != want.Branch || want.ID != "" && runs[0].ID != want.ID {
 		return InterruptedRun{}, errors.New("gate identity could not be verified")
 	}
 	return runs[0], nil
@@ -62,8 +74,22 @@ func (reader Reader) Interruption(ctx context.Context, project, branch string) (
 
 // Interrupt is called after the task's writers have stopped. Every preserved
 // gate head gets an immutable ref in both repositories before the scoped abort.
+// A branch of "" is a task whose worktree names no branch, as one gone or no
+// longer a Git worktree: its run is read by runID, and each head is pinned in
+// the gate repository and fetched into the project checkout, with nothing
+// merged anywhere (#2246).
 func (reader Reader) Interrupt(ctx context.Context, project, worktree, branch, runID string) (InterruptedRun, error) {
-	run, err := reader.Interruption(ctx, project, branch)
+	read := func() (InterruptedRun, error) {
+		if branch == "" {
+			return reader.SavedInterruption(ctx, project, runID)
+		}
+		return reader.Interruption(ctx, project, branch)
+	}
+	checkout := worktree
+	if branch == "" {
+		checkout = project
+	}
+	run, err := read()
 	if err != nil {
 		return run, err
 	}
@@ -71,14 +97,14 @@ func (reader Reader) Interrupt(ctx context.Context, project, worktree, branch, r
 		return run, errors.New("the gate run changed; no run was aborted")
 	}
 	for attempts := 0; attempts < 3; attempts++ {
-		if err := reader.importInterruptedHead(ctx, worktree, run); err != nil {
+		if err := reader.importInterruptedHead(ctx, checkout, branch, run); err != nil {
 			return run, err
 		}
-		worktreeHead, edits, err := reader.preserveInterruptedWorktree(ctx, worktree, run)
+		worktreeHead, edits, err := reader.preserveInterruptedWorktree(ctx, checkout, branch, run)
 		if err != nil {
 			return run, err
 		}
-		current, err := reader.Interruption(ctx, project, branch)
+		current, err := read()
 		if err != nil {
 			return run, err
 		}
@@ -91,12 +117,12 @@ func (reader Reader) Interrupt(ctx context.Context, project, worktree, branch, r
 		}
 		run = current
 		if !terminalRunStatus[run.Status] {
-			result, err := reader.Commands.Run(ctx, execx.Request{Dir: worktree, Env: NativeEnv(reader.Root), Name: "no-mistakes", Args: []string{"axi", "abort", "--run", run.ID}})
+			result, err := reader.Commands.Run(ctx, execx.Request{Dir: checkout, Env: NativeEnv(reader.Root), Name: "no-mistakes", Args: []string{"axi", "abort", "--run", run.ID}})
 			if err != nil || result.ExitCode != 0 {
 				return run, fmt.Errorf("abort gate %s failed: %w", run.ID, errors.Join(err, errors.New(strings.TrimSpace(string(result.Stderr)))))
 			}
 		}
-		current, err = reader.Interruption(ctx, project, branch)
+		current, err = read()
 		if err != nil {
 			return run, err
 		}
@@ -104,7 +130,7 @@ func (reader Reader) Interrupt(ctx context.Context, project, worktree, branch, r
 			return run, errors.New("the requested validation run could not be confirmed stopped")
 		}
 		if current.Head != run.Head {
-			if err := reader.importInterruptedHead(ctx, worktree, current); err != nil {
+			if err := reader.importInterruptedHead(ctx, checkout, branch, current); err != nil {
 				return current, err
 			}
 		} else if worktreeHead != "" {
@@ -119,7 +145,7 @@ func (reader Reader) Interrupt(ctx context.Context, project, worktree, branch, r
 // preserveInterruptedWorktree pins every commit and every unfinished change the
 // gate run's worktree holds before the run is aborted, and returns its head and
 // the commit its changes were preserved at.
-func (reader Reader) preserveInterruptedWorktree(ctx context.Context, worktree string, run InterruptedRun) (string, string, error) {
+func (reader Reader) preserveInterruptedWorktree(ctx context.Context, checkout, branch string, run InterruptedRun) (string, string, error) {
 	gateWorktree, err := reader.gateRunWorktree(ctx, run.ID, run.RepoID)
 	if err != nil {
 		return "", "", fmt.Errorf("%w; no run was aborted", err)
@@ -135,7 +161,7 @@ func (reader Reader) preserveInterruptedWorktree(ctx context.Context, worktree s
 	if head != run.Head {
 		actual := run
 		actual.Head = head
-		if err := reader.importInterruptedHead(ctx, worktree, actual); err != nil {
+		if err := reader.importInterruptedHead(ctx, checkout, branch, actual); err != nil {
 			return "", "", err
 		}
 	}
@@ -206,7 +232,10 @@ func (reader Reader) preserveRunWorktreeEdits(ctx context.Context, run recoveryR
 	}
 	result, err := reader.runGit(ctx, worktree, false, "rev-parse", "HEAD")
 	head := strings.TrimSpace(string(result.Stdout))
-	if err != nil || result.ExitCode != 0 || !gateCommit.MatchString(head) {
+	if err == nil && (result.ExitCode != 0 || !gateCommit.MatchString(head)) {
+		err = fmt.Errorf("git rev-parse HEAD exited %d with %q", result.ExitCode, head)
+	}
+	if err != nil {
 		return "", fmt.Errorf("pipeline: gate worktree of run %s could not be read, so its unfinished changes are not safe: %w", run.RunID, err)
 	}
 	return reader.preserveWorktreeEdits(ctx, run.RunID, run.RepoID, worktree, head)
@@ -282,7 +311,11 @@ func (reader Reader) preserveWorktreeEdits(ctx context.Context, runID, repoID, w
 	return kept, nil
 }
 
-func (reader Reader) importInterruptedHead(ctx context.Context, worktree string, run InterruptedRun) error {
+// importInterruptedHead pins run's head in the gate repository and fetches the
+// pin into checkout, then merges it into the task branch checkout holds. With
+// a branch of "", checkout is the project checkout of a task whose worktree
+// names no branch, and nothing is merged.
+func (reader Reader) importInterruptedHead(ctx context.Context, checkout, branch string, run InterruptedRun) error {
 	bare := filepath.Join(reader.Root, "repos", run.RepoID+".git")
 	if err := reader.requireCommit(ctx, bare, run.Head, true); err != nil {
 		return fmt.Errorf("gate head is not available: %w", err)
@@ -294,10 +327,12 @@ func (reader Reader) importInterruptedHead(ctx context.Context, worktree string,
 	commands := [][]string{
 		{"fetch", "--no-tags", bare, ref + ":" + ref},
 		{"cat-file", "-e", run.Head + "^{commit}"},
-		{"symbolic-ref", "--short", "HEAD"},
+	}
+	if branch != "" {
+		commands = append(commands, []string{"symbolic-ref", "--short", "HEAD"})
 	}
 	for _, args := range commands {
-		result, err := reader.runGit(ctx, worktree, false, args...)
+		result, err := reader.runGit(ctx, checkout, false, args...)
 		if err != nil || result.ExitCode != 0 {
 			return fmt.Errorf("preserve gate head: %s failed", args[0])
 		}
@@ -305,11 +340,14 @@ func (reader Reader) importInterruptedHead(ctx context.Context, worktree string,
 			return errors.New("task branch changed; gate commits remain pinned")
 		}
 	}
-	result, err := reader.runGit(ctx, worktree, false, "merge", "--no-edit", ref)
+	if branch == "" {
+		return nil
+	}
+	result, err := reader.runGit(ctx, checkout, false, "merge", "--no-edit", ref)
 	if err != nil || result.ExitCode != 0 {
 		return errors.New("gate commits are pinned locally but could not merge into the task branch; worktree and run are kept for conflict resolution")
 	}
-	result, err = reader.runGit(ctx, worktree, false, "merge-base", "--is-ancestor", run.Head, "HEAD")
+	result, err = reader.runGit(ctx, checkout, false, "merge-base", "--is-ancestor", run.Head, "HEAD")
 	if err != nil || result.ExitCode != 0 {
 		return errors.New("task branch does not contain the preserved gate commits; no run was aborted")
 	}
@@ -319,7 +357,8 @@ func (reader Reader) importInterruptedHead(ctx context.Context, worktree string,
 // ResumeInterrupted verifies the saved run without taking custody or starting
 // validation. The contributor resumes with that run's existing history, or
 // with the ended run a validation admission continued it with while the task
-// was paused, which is the same validation (#2462).
+// was paused, which is the same validation (#2462). A failed or cancelled
+// run's unfinished worktree edits are pinned and named in its WorktreeEdits.
 func (reader Reader) ResumeInterrupted(ctx context.Context, project string, prior InterruptedRun) (InterruptedRun, error) {
 	current, err := reader.Interruption(ctx, project, prior.Branch)
 	if err != nil {
@@ -338,6 +377,23 @@ func (reader Reader) ResumeInterrupted(ctx context.Context, project string, prio
 	}
 	if prior.Intent != "" && current.Intent != prior.Intent {
 		return InterruptedRun{}, errors.New("the saved validation intent changed; inspect it before resuming")
+	}
+	// A pause leaves its run running, so a run the gate ended while the task
+	// was paused, as a daemon or PC restart does, passed through no abort and
+	// no recovery that kept its fixer's unfinished edits. They are pinned at
+	// this first read of the ended run, while the gate still keeps its
+	// worktree, and a pin made before it was removed is named (#2264).
+	if current.Status != "failed" && current.Status != "cancelled" {
+		return current, nil
+	}
+	// A gate repository that is gone holds no run worktree and no pin.
+	if _, err := os.Stat(filepath.Join(reader.Root, "repos", current.RepoID+".git")); errors.Is(err, os.ErrNotExist) {
+		return current, nil
+	} else if err != nil {
+		return InterruptedRun{}, err
+	}
+	if current.WorktreeEdits, err = reader.preserveRunWorktreeEdits(ctx, recoveryRecord{RunID: current.ID, RepoID: current.RepoID}); err != nil {
+		return InterruptedRun{}, err
 	}
 	return current, nil
 }

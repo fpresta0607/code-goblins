@@ -3,6 +3,7 @@ import { message, request } from "./api";
 import { type Session, type Snapshot, type Task } from "./types";
 import { Avatar } from "./Avatar";
 import { PanelStyleMenu, type StyleChoice } from "./panel-style-menu";
+import { TerminalPicker, type TerminalEntry } from "./terminal-picker";
 import { BRAND_MARKS } from "./brandMarks";
 import { Icon } from "./Icon";
 import { Notice } from "./notice";
@@ -20,7 +21,7 @@ import { RestartPcButton } from "./restart-pc-button";
 import { UpdateCheckButton } from "./update-check-button";
 import { finishedEvidence, goblinName, taskSummary } from "./task-words";
 import { RawDetails } from "./raw-details";
-import { ceoStatus, taskStatus } from "./task-status";
+import { ceoStatus, taskStatus, type TaskStatus } from "./task-status";
 import { PeopleRow } from "./people-row";
 import { TicketLink } from "./ticket-link";
 import { PullRequestTestLink } from "./pull-request-test-link";
@@ -48,6 +49,9 @@ import vscodeLogo from "/assets/vscode.svg";
 // session up again (chatState, #3188), and a dropped connection is a quiet dot on the
 // picture, which takes no room, so nothing moves while it reconnects
 // (2026-10-28): neither is ever a notice over the conversation (#2438).
+// While a goblin's verify, gate run or CI runs, and once it ended until the
+// goblin reports again, its status, the one its card reads, takes a line
+// there too (#3368).
 // While the Chat view shows a conversation both styles can draw, the picture,
 // the CEO's and every goblin's, opens the choice of chat style, styleChoice,
 // with the style shown chosen (PanelStyleMenu); Close or Back goes back to
@@ -60,7 +64,11 @@ import vscodeLogo from "/assets/vscode.svg";
 // and the words that sentence leaves out behind Details, where a failure links
 // to the task's log, the task's buttons, and on the CEO's panel the last AFK
 // report and what a press of Update waits for.
-export function PanelHeader({ task, node, snapshot, isDetails = false, switcher, row, styleChoice, chatState, failedUpdate, onAnswer, onOpenTask, onOpenLog }: { task?: Task; node?: Session; snapshot: Snapshot; isDetails?: boolean; switcher?: ReactNode; row?: { controls: PanelControl[]; corner: ReactNode; notice?: ReactNode }; styleChoice?: StyleChoice; chatState?: ChatState; failedUpdate?: { harness: string; notice: string }; onAnswer: (key: string) => void; onOpenTask: (task: Task) => void; onOpenLog: () => void }) {
+// The terminals a panel's name lists on a touch screen (see TerminalPicker):
+// every one in the switch order, the one shown and what a pick does.
+export interface Terminals { entries: TerminalEntry[]; current: string; onPick: (key: string) => void }
+
+export function PanelHeader({ task, node, snapshot, isDetails = false, switcher, row, styleChoice, terminals, chatState, failedUpdate, onAnswer, onOpenTask, onOpenLog }: { task?: Task; node?: Session; snapshot: Snapshot; isDetails?: boolean; switcher?: ReactNode; row?: { controls: PanelControl[]; corner: ReactNode; notice?: ReactNode }; styleChoice?: StyleChoice; terminals?: Terminals; chatState?: ChatState; failedUpdate?: { harness: string; notice: string }; onAnswer: (key: string) => void; onOpenTask: (task: Task) => void; onOpenLog: () => void }) {
   const [opening, setOpening] = useState(false);
   const [feedback, showFeedback] = useClickFeedback();
   const ceo = !task && !node;
@@ -71,7 +79,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
   const trains = snapshot.merge_trains ?? [];
   // A goblin's own panel reads its task's one status, as its card does; the
   // CEO and a child session read their sessions'.
-  const { text: status, phase } = owner ? taskStatus(task, snapshot)
+  const { text: status, phase, isRun }: TaskStatus = owner ? taskStatus(task, snapshot)
     : ceo ? ceoStatus(snapshot)
       : { text: nodeStatus({ id: title, title, task, session: node, relation: "" }, false, snapshot.tasks, trains), phase: node?.runtime?.state || node?.phase || "" };
   const harness = task?.harness || node?.harness || "";
@@ -92,7 +100,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
   // What this goblin waits on the Overlord for: a question, a review item or
   // a credential request.
   // Runs are the CEO's own and never wait on a goblin's panel.
-  const waiting = owner ? waitingItems(snapshot).find((item): item is Exclude<Item, { kind: "run" }> => item.kind !== "run" && (item.kind === "question" ? item.question.for_task || item.question.task : item.kind === "credential" ? item.request.task : item.kind === "browser-signin" ? item.signin.task : item.review.task) === task.id) : undefined;
+  const waiting = owner ? waitingItems(snapshot).find((item): item is Exclude<Item, { kind: "run" | "shipped" }> => item.kind !== "run" && item.kind !== "shipped" && (item.kind === "question" ? item.question.for_task || item.question.task : item.kind === "credential" ? item.request.task : item.kind === "browser-signin" ? item.signin.task : item.review.task) === task.id) : undefined;
   const open = async (target: "vscode" | "folder") => {
     if (!task || opening) return;
     setOpening(true);
@@ -143,7 +151,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
     <header className={"panel-header one-row" + (ceo ? " is-ceo" : "")}>
       <div className={"panel-identity" + (chatState?.isReconnecting ? " is-reconnecting" : "")}>
         {styleChoice ? <PanelStyleMenu picture={picture} {...styleChoice} /> : picture}
-        <h2 id="panel-title">{title}</h2>
+        {terminals ? <TerminalPicker title={title} {...terminals} /> : <h2 id="panel-title">{title}</h2>}
         {chatState?.isReconnecting && <span className="panel-reconnecting sr-only" role="status">Reconnecting</span>}
       </div>
       {switcher}
@@ -155,6 +163,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
       <QuitButton snapshot={snapshot} />
       {updateCheck}
     </div> : updateCheck && <div className="panel-header-line">{updateCheck}</div>}
+    {isRun && <p className={"panel-run plain-status phase-" + phase} role="status" aria-label="Run"><span className="status-dot" />{status}</p>}
     {(chatState?.trouble || chatState?.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
   </>;
 }

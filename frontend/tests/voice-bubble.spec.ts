@@ -519,6 +519,23 @@ test("the first visit explains the shortcut once, in the voice row beside the bu
   await expect(page.getByRole("note")).toHaveCount(0);
 });
 
+// The Overlord, 2026-12-03, of the hint cut to "Speak into ..." beside a
+// phone's touch tools: "speak into shoudl jsut be wavelength not shure what
+// it does".
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the first visit shows the microphone with no hint beside it", async ({ page }) => {
+    // Arrange and Act
+    const { pane } = await openPane(page, { hint: true });
+
+    // Assert
+    await expect(pane.getByRole("button", { name: "Dictate", exact: true })).toBeVisible();
+    await expect(page.getByRole("note")).toHaveCount(0);
+    await expect(page.getByText("Speak into this terminal")).toHaveCount(0);
+  });
+});
+
 test("holding the shortcut records one capture and its bars follow the voice", async ({ page }) => {
   const { bubble, posts } = await openPane(page);
   // Short fake-device beeps can be weak or missed between meter samples. Give

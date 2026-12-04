@@ -69,8 +69,9 @@ type heard struct {
 
 // Machine is a home paired to work for this board.
 type Machine struct {
-	Name string `json:"name"`
-	Key  []byte `json:"key"`
+	Name    string `json:"name"`
+	Key     []byte `json:"key"`
+	Address string `json:"address,omitempty"`
 }
 
 // Reading is how a home that works for this board stands, which it sends
@@ -84,10 +85,12 @@ type Reading struct {
 }
 
 // MachineState is how a paired machine stands now: connected, while it beat
-// within reachFor, with its last reading, or out_of_reach.
+// within reachFor, with its last reading, or out_of_reach, and the address
+// it was added by, "" for one paired by a link.
 type MachineState struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Address string `json:"address,omitempty"`
 	Reading
 }
 
@@ -142,6 +145,10 @@ func (b *Board) join(w http.ResponseWriter, r *http.Request, body []byte) {
 	var call joinCall
 	if json.Unmarshal(body, &call) != nil || !validName(shortName(call.Host)) || !signedBy(call.Key, call.Proof, "goblins-join", call.Token, call.Host) {
 		http.Error(w, "The joining machine did not prove the key it names", http.StatusBadRequest)
+		return
+	}
+	if isReserved(shortName(call.Host)) {
+		http.Error(w, fmt.Sprintf("This machine's name, %s, names a place Runs on keeps: rename it on the tailnet first", shortName(call.Host)), http.StatusBadRequest)
 		return
 	}
 	self, err := b.Self(r.Context())
@@ -300,7 +307,14 @@ func (b *Board) Machines() ([]MachineState, error) {
 		if !isRecord || !validName(name) {
 			continue
 		}
-		state := MachineState{Name: name, State: "out_of_reach"}
+		// A record removed since the folder was read is a machine that left.
+		// One that cannot be read is listed by its name alone, with no
+		// address to reach it by: acting on it says how to pair it again.
+		record, err := b.machine(name)
+		if errors.Is(err, errNotPaired) {
+			continue
+		}
+		state := MachineState{Name: name, State: "out_of_reach", Address: record.Address}
 		data, err := fsx.ReadFile(filepath.Join(b.Dir, heardDir, name+".json"))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

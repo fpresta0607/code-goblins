@@ -110,6 +110,7 @@ type launcherSnapshot struct {
 		State             string `json:"state"`
 		CredentialRequest string `json:"credential_request"`
 		RemoteFix         string `json:"remote_fix"`
+		ForMachine        string `json:"for_machine"`
 	} `json:"runs"`
 }
 
@@ -424,7 +425,7 @@ func statusLine(snapshot launcherSnapshot) string {
 		}
 	}
 	for _, run := range snapshot.Runs {
-		if (run.State == "ready" || run.State == "running") && run.CredentialRequest == "" && run.RemoteFix == "" {
+		if (run.State == "ready" || run.State == "running") && run.CredentialRequest == "" && run.RemoteFix == "" && run.ForMachine == "" {
 			waiting++
 		}
 	}

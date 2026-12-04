@@ -94,6 +94,30 @@ for (const style of ["modern", "classic"]) {
   }
 }
 
+// The Overlord, 2026-12-03, of the phone Board: "Up next needs better padding
+// between card and itself" (#3392). Each group's heading leaves the same
+// space above the first row under it, Up next as Waiting and Scheduled do.
+for (const [style, width] of ["modern", "classic"].flatMap((style) => [375, 768, 1440].map((width) => [style, width] as const))) {
+  test(`in ${style} at ${width}px each group's heading in Tasks leaves the same space above its first row`, async ({ page }, testInfo) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 2400 });
+    await open(page, style);
+    const gap = (region: string, first: string) => column(page, "Tasks").getByRole("region", { name: region, exact: true }).evaluate((group, selector) => {
+      const heading = group.querySelector(".column-divider")!.getBoundingClientRect();
+      return group.querySelector(selector)!.getBoundingClientRect().top - heading.bottom;
+    }, first);
+
+    // Act
+    const gaps = { upNext: await gap("Up next", ".task-card-shell"), waiting: await gap("Waiting", ".task-card-shell"), scheduled: await gap("Scheduled", ".schedule-row") };
+    await column(page, "Tasks").screenshot({ path: testInfo.outputPath(`up-next-${style}-${width}.png`) });
+
+    // Assert
+    expect(gaps.waiting).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(gaps.upNext - gaps.waiting), JSON.stringify(gaps)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gaps.scheduled - gaps.waiting), JSON.stringify(gaps)).toBeLessThanOrEqual(1);
+  });
+}
+
 test("a held task's row opens its panel, and an ask's row opens the scheduled asks", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 1600 });
@@ -106,6 +130,65 @@ test("a held task's row opens its panel, and an ask's row opens the scheduled as
   await schedule.getByRole("button", { name: /^weekly-audit/ }).click();
   await expect(page.getByRole("dialog", { name: "Scheduled asks" })).toBeVisible();
 });
+
+// The Overlord, 2026-12-03, of the Scheduled list: "you can include goblin
+// photo as well and space name otu better" (#3341). His picture showed each
+// name and title wrapped beside the start time in a narrow column, one title
+// broken mid-word ("Succeede" / "d Sleuth"). So each task's row shows its
+// goblin's picture, its name on a line of its own beside when it starts, and
+// its title under it, no word of either broken across two lines.
+const NAMED = [
+  { ...paused("genesis-build", "dependency", "date:" + FRIDAY_NIGHT), goblin_name: "Bramblewick", goblin_title: "Succeeded Sleuth" },
+  task("queued-later", "queued", { generation: "", brief: true, goblin_name: "Mossgrin", goblin_title: "Overnight Build Quartermaster", waits: [{ kind: "time", target: "", until: "2026-12-07T14:00:00Z", bytes: 0, problem: "" }] }),
+];
+for (const style of ["modern", "classic"]) {
+  for (const width of [375, 768, 1440]) {
+    test(`in ${style} at ${width}px each scheduled task shows its goblin's picture with its name and title whole`, async ({ page }, testInfo) => {
+      // Arrange
+      await page.setViewportSize({ width, height: 1600 });
+
+      // Act
+      await open(page, style, NAMED);
+
+      // Assert
+      const schedule = column(page, "Tasks").getByRole("region", { name: "Scheduled", exact: true });
+      const tasks = schedule.getByRole("button").filter({ hasText: "Starts" });
+      await expect(tasks).toHaveCount(2);
+      for (const [name, title] of [["Bramblewick", "Succeeded Sleuth"], ["Mossgrin", "Overnight Build Quartermaster"]]) {
+        const row = tasks.filter({ hasText: name });
+        await expect(row.locator(".goblin-avatar"), name).toBeVisible();
+        await expect(row.locator(".schedule-name"), name).toHaveText(name);
+        await expect(row.locator(".schedule-title"), name).toHaveText(title);
+        const layout = await row.evaluate((button) => {
+          // The lines a range of text is drawn on, by their tops: a word
+          // broken across two lines draws on two.
+          const lines = (range: Range) => new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+          const textOf = (selector: string) => {
+            const text = button.querySelector(selector)?.firstChild;
+            if (!(text instanceof Text)) throw new Error(`${selector} holds no text`);
+            return text;
+          };
+          const brokenWords = [".schedule-name", ".schedule-title"].flatMap((selector) => {
+            const text = textOf(selector);
+            return [...text.data.matchAll(/\S+/g)].filter((word) => {
+              const range = document.createRange();
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              return lines(range) > 1;
+            }).map((word) => word[0]);
+          });
+          const name = document.createRange();
+          name.selectNodeContents(textOf(".schedule-name"));
+          return { nameLines: lines(name), brokenWords };
+        });
+        expect(layout, name).toEqual({ nameLines: 1, brokenWords: [] });
+      }
+      await expect(schedule.getByRole("button").filter({ hasText: "morning-summary" }).locator(".goblin-avatar")).toHaveCount(0);
+      expect(await column(page, "Tasks").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await schedule.screenshot({ path: testInfo.outputPath(`scheduled-${style}-${width}.png`) });
+    });
+  }
+}
 
 // Drags a card by its title until its middle is above the middle of another.
 async function drag(page: Page, card: Locator, over: Locator) {

@@ -37,7 +37,7 @@ func TestTaskResourcesContinuesAfterConfirmedLegacyPaneAbsence(t *testing.T) {
 			directory := t.TempDir()
 			stateDir := filepath.Join(directory, "state")
 			meta := state.TaskMeta{ID: "fixture", Backend: "herdr", HerdrSession: "missing-lifecycle-fixture", HerdrPaneID: "w1:p2", Project: directory, Worktree: filepath.Join(directory, ".worktrees", "gb-fixture"), TaskTmp: filepath.Join(stateDir, "tasktmp", "fixture")}
-			resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, pipeline.Reader{Root: filepath.Join(directory, "gate"), Commands: missingPaneRunner{code: code}})
+			resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, "", pipeline.Reader{Root: filepath.Join(directory, "gate"), Commands: missingPaneRunner{code: code}})
 			if (err == nil) != (code == "pane_not_found") {
 				t.Fatalf("pane evidence=%s resources=%+v error=%v", code, resources, err)
 			}
@@ -75,7 +75,7 @@ func TestTaskResourcesRetainsIdentityAndSweepsOnlyAnOpenGateRun(t *testing.T) {
 			}
 			meta := state.TaskMeta{ID: "fixture", Backend: "native", Project: directory, Worktree: filepath.Join(directory, ".worktrees", "gb-fixture"), TaskTmp: filepath.Join(stateDir, "tasktmp", "fixture")}
 			gateWorktree := filepath.Join(gateRoot, "worktrees", "repo-1", "run-1")
-			resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, pipeline.Reader{Root: gateRoot, Commands: gateRunRunner{status: status, worktree: gateWorktree}})
+			resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, "", pipeline.Reader{Root: gateRoot, Commands: gateRunRunner{status: status, worktree: gateWorktree}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +199,7 @@ func TestStoppingATaskKeepsAnotherTasksGateTestUnderItsGoTemp(t *testing.T) {
 		}
 		observed = append(observed, processObservation{process: Process{PID: child.Process.Pid, Name: filepath.Base(child.Path), Started: time.Unix(0, creation.Nanoseconds())}, handle: handle, isOwned: child != otherGateTest})
 	}
-	resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
+	resources, err := TaskResources(t.Context(), home.Home{Root: filepath.Dir(stateDir), State: stateDir}, meta, "", pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestTaskResourcesCoverAHomeTasksWorktreesAndScratch(t *testing.T) {
 	}
 	gate := pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}}
 
-	resources, err := TaskResources(t.Context(), h, meta, gate)
+	resources, err := TaskResources(t.Context(), h, meta, "", gate)
 
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestTaskResourcesCoverAHomeTasksWorktreesAndScratch(t *testing.T) {
 	} {
 		changed := meta
 		change(&changed)
-		if _, err := TaskResources(t.Context(), h, changed, gate); err == nil {
+		if _, err := TaskResources(t.Context(), h, changed, "", gate); err == nil {
 			t.Errorf("%s: TaskResources = nil, want a refusal", name)
 		}
 	}
@@ -360,7 +360,7 @@ func TestTaskResourcesCoverATasksFoldersInEitherPlaceOfAMovedHome(t *testing.T) 
 			TaskTmp:  filepath.Join(h.State, "tasktmp", "g2"),
 		},
 	} {
-		resources, err := TaskResources(t.Context(), h, meta, gate)
+		resources, err := TaskResources(t.Context(), h, meta, "", gate)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -371,7 +371,7 @@ func TestTaskResourcesCoverATasksFoldersInEitherPlaceOfAMovedHome(t *testing.T) 
 		}
 	}
 	outside := state.TaskMeta{ID: "g3", Backend: "native", Project: project, Worktree: filepath.Join(devDrive, "elsewhere", "g3"), TaskTmp: filepath.Join(h.State, "tasktmp", "g3")}
-	if _, err := TaskResources(t.Context(), h, outside, gate); err == nil {
+	if _, err := TaskResources(t.Context(), h, outside, "", gate); err == nil {
 		t.Error("a worktree on the drive outside its worktrees folder was taken for the task's")
 	}
 }
@@ -419,7 +419,7 @@ func TestStoppingAParentStopsWhatRunsInItsHelpersWorktree(t *testing.T) {
 	gate := pipeline.Reader{Root: filepath.Join(root, "gate"), Commands: execx.OSRunner{}}
 
 	// Act
-	resources, err := TaskResources(t.Context(), h, parent, gate)
+	resources, err := TaskResources(t.Context(), h, parent, "", gate)
 	if err != nil {
 		t.Fatal(err)
 	}

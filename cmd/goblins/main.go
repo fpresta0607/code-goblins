@@ -150,6 +150,7 @@ commands:
   goblins accounts [add <name> | sign-in <name>]   say each Claude account the home's config/fleet.json names and whether its folder holds a sign-in; add readies its own Claude Code folder, ~/.claude-<name>, sharing your conversations, skills and settings but never your sign-in, records it once the folder is ready, and raises the run card on which the Overlord signs it in; sign-in raises that card again. A Claude goblin then starts on the account with the most week left above its floor
   goblins openrouter-cap [<monthly-usd> <task-usd> | off]   say the dollars goblins may spend over OpenRouter, or set them in the home's config/fleet.json: the month's cap past which the routing table's last resort lane takes no work, and one task's, past which its Pi goblin is told to stop at a safe point and ask; off takes them out, and with none set that lane takes no work
   goblins decide kind --brief <file> | triage <owner>/<repository>#<issue> | score kind|triage --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]   ask the small model the home's routing.json names under decide one closed-set question, whose answer below its floor, or any failure, is none: kind, which kind of task a brief asks for; triage, whether an open issue is already fixed by a merged pull request that mentions it or a duplicate of an open one, proposed at 0.8 or more with what to read before acting, and never acted on; off until decide names a model and the environment variable of the user's own key. score asks one of them of a labelled set with any model, inside a budget its record keeps across runs, and prints how often the model was right and what its certainty means
+  goblins careful <task> [--reread]   run the one read-only review a task the Overlord marks careful gets before its pull request, in place of a gate run: Pi on the routing table's careful_lane, a model of another maker than the goblin's, reads the branch's committed change; --reread reads only what changed since, once the fixes are in. Each runs once on a branch, within the OpenRouter cap, and is off until careful_lane names a Pi lane
   goblins start-hook accept <task-id> <file> [--fleet]   accept a start hook a goblin's seal stopped once you judged it safe: the file, by its name, its exact content and the distribution whose RECORD installs it, for the goblins of the task's project, or of every project with --fleet; their seals let it through at every install from then on and still stop it once any of the three differs
   goblins merge-local <id>
   goblins cleanup <id> [--force-archive] [--keep-issue-open <issue>... --reason "<why>"]   return a finished task's worktree, every extra worktree it recorded and its scratch folder, refusing while any of them holds uncommitted work and keeping work that is not on the default branch as a local archive tag, and refusing while an issue the task names is open or gone on GitHub unless --keep-issue-open <issue> --reason "<why>" keeps it open, which the task records
@@ -277,8 +278,12 @@ type commandRuntime struct {
 	setupAgent func(ctx context.Context, stateDir, chosen string, rerun bool, list *onboarding.Checklist, stdout, stderr io.Writer) (string, error)
 	choose     func(output io.Writer, step onboarding.Step) (int, error)
 	// killTree ends a process and everything it started, for goblins stop
-	// --force.
+	// --force and goblins restart.
 	killTree func(int) error
+	// startAgain starts Code Goblins again in his signed-in session for
+	// goblins restart, and says whether it started there, false when it
+	// starts at the next sign-in instead.
+	startAgain func(h home.Home) (bool, error)
 	// projectsRoot reads the machine's projects root. A runtime without one
 	// (a test's) has no root, so a bare project name stays what it was before
 	// names resolved: refused where a checkout is needed, a literal scope
@@ -655,6 +660,7 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		startAgain:         startInSession,
 		launchJob:          launchCEOJob,
 		jobSelf:            []string{executable},
 		startSupervisor:    supervisor.Start,
@@ -800,6 +806,10 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runLink(args[1:], stdout, stderr, runtime)
 	case "join":
 		return runJoin(args[1:], stdout, stderr, runtime)
+	case "leave":
+		return runLeave(args[1:], stdout, stderr, runtime)
+	case "restart":
+		return runRestart(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":
@@ -834,6 +844,8 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runOpenRouterCap(args[1:], stdout, stderr, runtime)
 	case "decide":
 		return runDecide(args[1:], stdout, stderr, runtime)
+	case "careful":
+		return runCareful(args[1:], stdout, stderr, runtime)
 	case "start-hook":
 		return runStartHook(args[1:], stdout, stderr, runtime)
 	case "home":

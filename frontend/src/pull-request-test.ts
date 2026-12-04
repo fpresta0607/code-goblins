@@ -1,6 +1,6 @@
 import { hostedChecksLook } from "./hosted-checks.ts";
 import { carLook, isTrainOver, trainLook, type Tone } from "./merge-train.ts";
-import type { MergeTrain, Task } from "./types.ts";
+import type { MergeTrain, Task, TrainCar } from "./types.ts";
 
 // PullRequestTest is where a goblin's pull request stands under test, read
 // the same in its panel and its train's card, and in the tone of its card
@@ -16,15 +16,45 @@ export interface PullRequestTest { text: string; tone: Tone; url: string; tip: s
 // their run's link.
 export function pullRequestTest(task: Task, trains: MergeTrain[]): PullRequestTest | undefined {
   if (!task.pr || task.archived) return undefined;
+  const carried = carriedBy(task, trains);
+  if (carried) {
+    const look = carLook(carried.car), whole = trainLook(carried.train);
+    return { text: look.text, tone: look.tone, url: whole.url, tip: look.tip || whole.text, isOnTrain: true };
+  }
+  return task.hosted_checks && { ...hostedChecksLook(task.hosted_checks, task.pr), isOnTrain: false };
+}
+
+// carriedBy is the merge train that carries a goblin's pull request, with its
+// car: the running train that carries it, else the newest finished one while
+// the pull request's head is still the one that rode.
+function carriedBy(task: Task, trains: MergeTrain[]): { train: MergeTrain; car: TrainCar } | undefined {
   const carried = trains.flatMap((train) => [train, ...[...train.earlier].reverse()]).filter((train) => train.cars.some((car) => car.url === task.pr));
   const train = carried.find((candidate) => !isTrainOver(candidate)) ?? carried[0];
   const car = train?.cars.find((candidate) => candidate.url === task.pr);
   const head = task.hosted_checks?.head;
-  if (train && car && (!isTrainOver(train) || !head || !car.head || car.head === head)) {
-    const look = carLook(car), whole = trainLook(train);
-    return { text: look.text, tone: look.tone, url: whole.url, tip: look.tip || whole.text, isOnTrain: true };
-  }
-  return task.hosted_checks && { ...hostedChecksLook(task.hosted_checks, task.pr), isOnTrain: false };
+  return train && car && (!isTrainOver(train) || !head || !car.head || car.head === head) ? { train, car } : undefined;
+}
+
+// What a goblin's card says of its pull request on a merge train, by where it
+// stands on the train, which lands on base (#3383).
+const onTrain = (state: string, base: string): string => ({
+  riding: "On the merge train, CI testing",
+  waiting: "On the merge train, waiting its turn",
+  conflict: "On the merge train, merging " + base + " to fix a conflict",
+  landed: "Landed on the merge train",
+  culprit: "Dropped from the merge train, it breaks CI",
+  returned: "Rides the next merge train",
+})[state] ?? "On the merge train";
+
+// trainStatus is a goblin's status while a merge train carries its pull
+// request, read from the same train record its train's card reads, as
+// pullRequestTest finds it: while the train runs, and once it landed or
+// dropped it, from then until the goblin reports again.
+export function trainStatus(task: Task, trains: MergeTrain[]): { text: string; tone: Tone } | undefined {
+  if (!task.pr || task.archived) return undefined;
+  const carried = carriedBy(task, trains);
+  if (!carried || isTrainOver(carried.train) && !(Date.parse(carried.train.finished) > (Date.parse(task.reported_at ?? "") || 0))) return undefined;
+  return { text: onTrain(carried.car.state, carried.train.base), tone: carLook(carried.car).tone };
 }
 
 // landingStatus is what a goblin whose done report is in reads while its pull

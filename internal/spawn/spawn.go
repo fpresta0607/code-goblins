@@ -243,6 +243,18 @@ func (s Service) Spawn(ctx context.Context, req Request) (result Result, err err
 	if err != nil {
 		return Result{}, fmt.Errorf("spawn: %w", err)
 	}
+	// Careful work delivered direct-PR has no gate run, so it starts only
+	// where the routing table names the lane of the review that replaces it
+	// (#3269).
+	if req.Delivery != nil && req.Delivery.Careful && req.Delivery.Mode == "direct-PR" {
+		policy, err := routing.Load(s.DataDir)
+		if err != nil {
+			return Result{}, fmt.Errorf("spawn: %w", err)
+		}
+		if policy.CarefulLane == "" {
+			return Result{}, fmt.Errorf("spawn: %s is careful work, whose review on another provider replaces the gate run, but %s names no careful_lane to run it: name one, or write careful: no", req.ID, policy.Path)
+		}
+	}
 	if req.BriefHash != ([sha256.Size]byte{}) && req.BriefHash != sha256.Sum256(admittedBrief) {
 		return Result{}, fmt.Errorf("%w: the brief changed after routing; retry with its final choices", fleet.ErrBriefNotReady)
 	}
@@ -1118,11 +1130,17 @@ func spawnInstruction(briefPath string, brief []byte, meta state.TaskMeta, insta
 // that judgment to the worker (#3259). A scout, which goblins spawn records
 // as a local-only ship task, is known by its brief's kind line: its report is
 // its deliverable and it changes no code, so it is given no checks to run.
+// Work the Overlord marks careful, delivered direct-PR with no gate run,
+// runs its one review and one reread on another provider with goblins
+// careful (#3269).
 func deliveryInstruction(meta state.TaskMeta, brief []byte) string {
 	if meta.DeliveryHash == "" {
 		return ""
 	}
 	checks := fleet.BriefVerification(meta.ID, meta.Mode) + " Fit your checks to your change. A fix starts from a test that reproduces its bug, seen failing before the fix and passing after it. A change to a view a person sees runs only the browser tests that show that view, never the whole browser suite, since this machine's memory is short, and keeps a picture of each such view from before your first edit and after your last, taken by those tests, for your pull request or, when you open none, your report. A change of documentation alone needs no new test: the checks above are all it runs."
+	if fleet.IsCareful(brief) && meta.Mode == "direct-PR" {
+		checks += " Your brief marks this task careful. Before its pull request, commit your whole change, audit your diff with your harness's code-review skill and fix what it finds, then run goblins careful " + meta.ID + " once: a worker on another provider reviews your branch's whole change read-only and prints what it finds. Fix what it finds, then run goblins careful " + meta.ID + " --reread once, which rereads only what changed since. A branch gets one of each, so start the review when your change is whole, and when either fails report it with goblins notify --blocked rather than run it again."
+	}
 	if fleet.BriefDelivery(brief)["kind"] == "scout" {
 		checks = "A scout's report is its deliverable: it changes no code, so it runs no tests."
 	}
@@ -1308,6 +1326,9 @@ func notifyInstruction(meta state.TaskMeta) string {
 		// it billed its minutes: on one private repository in one week of
 		// October 2026, 18 runs ended so, a push 1 to 14 minutes after the
 		// last.
+		// The Command Center's shipped card tells him in one line per pull
+		// request what changed for the people who use the project.
+		ticket += " Each pull request's body has a \"## For you\" heading with one plain-English line under it saying what changes for the people who use the project, which the Command Center's shipped card shows, and a change only to tests, docs or tooling says so."
 		switch meta.Mode {
 		case "direct-PR":
 			ticket += " Open each pull request ready, with gh pr create and no --draft, once its head is the one you mean to merge and its local checks pass: that starts its CI, and you report it done once that run is green. Open it as a draft, with gh pr create --draft, only while fix rounds are still coming, and mark it ready with gh pr ready <url> once, on the head you mean to merge, only after the draft state check on its head has finished, or the whole workflow runs twice on that head. After that push only to finish its change or fix a failing check, every fix for that run in one push and only once that CI has ended, since a push while it runs cancels it after it billed its minutes. Rerun a check that failed by chance with gh run rerun <run-id> --failed, that job alone, and name the flake's issue in the pull request."

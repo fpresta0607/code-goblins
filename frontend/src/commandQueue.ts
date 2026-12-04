@@ -1,5 +1,5 @@
 import type { IconName } from "./Icon.tsx";
-import { object, string, type Action, type BoardActivity, type BrowserSignIn, type ClosedItems, type CredentialRequest, type Question, type Review, type Run, type Snapshot } from "./types.ts";
+import { object, string, type Action, type BoardActivity, type BrowserSignIn, type ClosedItems, type CredentialRequest, type Question, type Review, type Run, type Shipped, type Snapshot } from "./types.ts";
 import { deliveryMark, runMark, type Submission } from "./feedback.ts";
 import { credentialSettled } from "./credentials.ts";
 import { signInOutcome } from "./browser-signins.ts";
@@ -8,10 +8,12 @@ import { updateOutcome } from "./update-progress.ts";
 
 // Everything the board holds as an item lives in one queue: a goblin's or the
 // CEO's question, a review item (images, a Lavish page, or a wait on him), a
-// command the CEO needs him to run, or a request for credential values.
+// command the CEO needs him to run, a request for credential values, or a card
+// for a landing, which needs no answer.
 export type Item = { kind: "question"; key: string; question: Question } | { kind: "review"; key: string; review: Review } | { kind: "run"; key: string; run: Run }
   | { kind: "credential"; key: string; request: CredentialRequest }
-  | { kind: "browser-signin"; key: string; signin: BrowserSignIn };
+  | { kind: "browser-signin"; key: string; signin: BrowserSignIn }
+  | { kind: "shipped"; key: string; shipped: Shipped };
 
 // CEO_QUIET_AFTER_MS is how long the CEO has a goblin's question to itself:
 // past it the CEO's bar says the question waits, and it is his too.
@@ -30,23 +32,30 @@ export const leftByTheCEO = (question: Question, at: number) => !!question.task 
 // asking me every question").
 export const forOverlord = (item: Item, at: number) => item.kind !== "question" || !item.question.task || leftByTheCEO(item.question, at);
 
-// A terminal a credential card or the Remote access setting opened shows
-// there, not as a run of its own.
+// asksHim says an item asks him something. A shipped card tells him what
+// landed and needs no answer, so it is never counted as waiting, announced or
+// alerted: it only sits in the Command Center, after everything that asks.
+export type AskedItem = Exclude<Item, { kind: "shipped" }>;
+export const asksHim = (item: Item): item is AskedItem => item.kind !== "shipped";
+
+// A terminal a credential card, the Remote access setting or the Devices
+// tab's Add opened shows there, not as a run of its own.
 export const asItems = (snapshot: Snapshot): Item[] => [
   ...(snapshot.questions || []).map((question): Item => ({ kind: "question", key: "question:" + question.id, question })),
   ...(snapshot.reviews || []).map((review): Item => ({ kind: "review", key: "review:" + review.id, review })),
-  ...(snapshot.runs || []).filter((run) => !run.credential_request && !run.remote_fix).map((run): Item => ({ kind: "run", key: "run:" + run.id, run })),
+  ...(snapshot.runs || []).filter((run) => !run.credential_request && !run.remote_fix && !run.for_machine).map((run): Item => ({ kind: "run", key: "run:" + run.id, run })),
   ...(snapshot.credentials || []).map((request): Item => ({ kind: "credential", key: "credential:" + request.id, request })),
   ...(snapshot.browser_signins || []).map((signin): Item => ({ kind: "browser-signin", key: "browser-signin:" + signin.id, signin })),
+  ...(snapshot.shipped || []).map((shipped): Item => ({ kind: "shipped", key: "shipped:" + shipped.id, shipped })),
 ];
-const task = (item: Item) => item.kind === "browser-signin" ? item.signin.task : item.kind === "credential" ? item.request.task : item.kind === "question" ? item.question.task : item.kind === "review" ? item.review.task : item.run.task;
-const created = (item: Item) => Date.parse(item.kind === "browser-signin" ? item.signin.created_at : item.kind === "credential" ? item.request.created_at : item.kind === "question" ? item.question.created_at : item.kind === "review" ? item.review.created_at : item.run.created_at) || Number.MAX_SAFE_INTEGER;
+const task = (item: Item) => item.kind === "shipped" ? "" : item.kind === "browser-signin" ? item.signin.task : item.kind === "credential" ? item.request.task : item.kind === "question" ? item.question.task : item.kind === "review" ? item.review.task : item.run.task;
+const created = (item: Item) => Date.parse(item.kind === "shipped" ? item.shipped.created_at : item.kind === "browser-signin" ? item.signin.created_at : item.kind === "credential" ? item.request.created_at : item.kind === "question" ? item.question.created_at : item.kind === "review" ? item.review.created_at : item.run.created_at) || Number.MAX_SAFE_INTEGER;
 // When an item closed, as its History row says.
-export const closedAt = (item: Item) => item.kind === "browser-signin" ? item.signin.closed_at || item.signin.created_at : item.kind === "credential" ? item.request.closed_at || item.request.created_at : item.kind === "question" ? item.question.answered_at || item.question.created_at
+export const closedAt = (item: Item) => item.kind === "shipped" ? item.shipped.seen_at || item.shipped.updated_at : item.kind === "browser-signin" ? item.signin.closed_at || item.signin.created_at : item.kind === "credential" ? item.request.closed_at || item.request.created_at : item.kind === "question" ? item.question.answered_at || item.question.created_at
   : item.kind === "review" ? item.review.updated_at : item.run.finished_at || item.run.ran_at || item.run.created_at;
 const closed = (item: Item) => Date.parse(closedAt(item)) || 0;
 // A run stays in the stack while it runs, so its card shows the result.
-export const isOpen = (item: Item) => item.kind === "browser-signin" ? ["ready", "opening", "open"].includes(item.signin.state) : item.kind === "credential" ? item.request.state === "open" : item.kind === "question" ? item.question.status === "pending"
+export const isOpen = (item: Item) => item.kind === "shipped" ? item.shipped.state === "open" : item.kind === "browser-signin" ? ["ready", "opening", "open"].includes(item.signin.state) : item.kind === "credential" ? item.request.state === "open" : item.kind === "question" ? item.question.status === "pending"
   : item.kind === "review" ? item.review.state === "open" : item.run.state === "ready" || item.run.state === "running";
 
 // An open item waits on him, except a page he sent a revision on: that waits
@@ -64,9 +73,11 @@ export const answeredElsewhere = (item: Item) => item.kind === "review" ? item.r
 // board, Closed when its asker or the CEO took it back. Empty while the item
 // is open, and for one whose answer did not arrive, whose card says what to
 // do. A run's card shows its result and a credential request's card what it
-// saved, so neither finishes this way.
+// saved, so neither finishes this way. A shipped card closed on another board
+// finishes Closed.
 export function closedElsewhere(item: Item, actions: Action[]): "" | "Answered" | "Closed" {
   if (item.kind === "run" || item.kind === "credential" || item.kind === "browser-signin" || isOpen(item) || settledIcon(item, actions).icon === "warning") return "";
+  if (item.kind === "shipped") return "Closed";
   return (item.kind === "question" ? questionOutcome(item.question) === "answered" : item.review.state === "answered") ? "Answered" : "Closed";
 }
 
@@ -113,14 +124,15 @@ export function itemFor(snapshot: Snapshot, key: string): Item | undefined {
 
 // The stack he works through: the CEO's own items first, then goblins in the
 // In progress order he set, then goblins he has not placed, each by longest
-// wait. An item answered in this sitting keeps its place, so it can show its
+// wait, and last the cards of what shipped, oldest first, which never push a
+// question down. An item answered in this sitting keeps its place, so it can show its
 // outcome instead of vanishing under the pointer. A goblin's follow-up of a
 // decision never waits on him: the decision does.
 export function waitingItems(snapshot: Snapshot, kept: ReadonlySet<string> = new Set()): Item[] {
   const place = (item: Item) => { const at = snapshot.attention.indexOf(task(item)); return at < 0 ? snapshot.attention.length : at; };
   return asItems(snapshot)
     .filter((item) => forOverlord(item, Date.parse(snapshot.at)) && waitsOnHim(item) && !(item.kind === "review" && followsDecision(item.review, snapshot)) || kept.has(item.key))
-    .sort((a, b) => Number(!!task(a)) - Number(!!task(b)) || place(a) - place(b) || created(a) - created(b));
+    .sort((a, b) => Number(!asksHim(a)) - Number(!asksHim(b)) || Number(!!task(a)) - Number(!!task(b)) || place(a) - place(b) || created(a) - created(b));
 }
 
 // hasItemWaitingOnHim says goblin id has an item in that list: its own, or a
@@ -130,7 +142,7 @@ export const hasItemWaitingOnHim = (snapshot: Snapshot, id: string) =>
 
 // Every item of his still open: what the board has already announced.
 export function openKeys(snapshot: Snapshot): Set<string> {
-  return new Set(asItems(snapshot).filter((item) => forOverlord(item, Date.parse(snapshot.at)) && isOpen(item)).map((item) => item.key));
+  return new Set(asItems(snapshot).filter((item) => asksHim(item) && forOverlord(item, Date.parse(snapshot.at)) && isOpen(item)).map((item) => item.key));
 }
 
 // The newest item a goblin has waiting on the Overlord, if any.
@@ -165,7 +177,7 @@ export function sendState(draft: SentDraft, actions: Action[]): SendState | unde
   const outcome = actions.find((action) => action.id === submission.id) || draft.receipt;
   if (!outcome && !draft.sending && !draft.error) return undefined;
   const sent = object(JSON.parse(submission.payload));
-  const cleared = sent.kind === "review_clear" || sent.kind === "question_clear";
+  const cleared = sent.kind === "review_clear" || sent.kind === "question_clear" || sent.kind === "shipped_clear";
   return {
     failed: outcome ? deliveryMark(outcome).trouble : !!draft.error,
     heading: cleared ? sent.kind === "question_clear" ? "Dismissed" : "Cleared"
@@ -221,7 +233,7 @@ export function withClosed(snapshot: Snapshot, read: ClosedItems | undefined): S
   if (!read) return snapshot;
   const add = <T extends { id: string }>(own: T[] = [], older: T[]) => [...own, ...older.filter((item) => !own.some((each) => each.id === item.id))];
   return { ...snapshot, questions: add(snapshot.questions, read.questions), reviews: add(snapshot.reviews, read.reviews), runs: add(snapshot.runs, read.runs),
-    credentials: add(snapshot.credentials, read.credentials), browser_signins: add(snapshot.browser_signins, read.browser_signins) };
+    credentials: add(snapshot.credentials, read.credentials), browser_signins: add(snapshot.browser_signins, read.browser_signins), shipped: add(snapshot.shipped, read.shipped) };
 }
 
 export type QuestionOutcome = "pending" | "answered" | "superseded" | "cleared" | "failed" | "uncertain";
@@ -366,6 +378,7 @@ function answerOutcome(review: Review, actions: Action[]): "delivered" | "handed
 // A delivery that never arrived reads as what to do about it, in the
 // supervisor's words, while its action is still recorded.
 export function settledLabel(item: Item, actions: Action[]): string {
+  if (item.kind === "shipped") return item.shipped.status;
   if (item.kind === "browser-signin") return signInOutcome(item.signin);
   if (item.kind === "credential") return credentialSettled(item.request);
   const advice = (answer: string) => actions.find((action) => action.id === answer)?.advice || "";
@@ -416,6 +429,7 @@ export function doneLine(item: Item, actions: Action[]): string {
 }
 
 export function settledIcon(item: Item, actions: Action[]): { icon: IconName; tone: string } {
+  if (item.kind === "shipped") return { icon: "check-double", tone: "succeeded" };
   if (item.kind === "browser-signin") return item.signin.state === "signed_in" ? { icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.signin.state };
   if (item.kind === "credential") return item.request.state === "granted" || item.request.state === "saved" || item.request.state === "done" || item.request.state === "answered" ?{ icon: "check-double", tone: "succeeded" } : { icon: "close", tone: item.request.state };
   if (item.kind === "question") {

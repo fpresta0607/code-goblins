@@ -14,6 +14,34 @@
    neither lifts nor points. */
 .train-card.ceo-job-card { cursor: auto; }
 .train-card.ceo-job-card:hover { transform: none; border-color: var(--glass-border); background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
+/* A CEO job on the card of the work it acts on is one quiet line under its
+   kind's icon, red only when the job failed, so the card's own status stays
+   its one coloured line. Wherever a job shows, its command and the command that ends it wait
+   in its Details, set under the fold's word, each on its own line under a
+   quiet label in quiet regular type, its copy button at the right of its
+   value's first line. */
+.ceo-job-line { display: grid; gap: 2px; min-width: 0; }
+.ceo-job-line-text { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: .9375rem; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.ceo-job-line-mark { flex: none; display: inline-grid; margin-top: 1px; }
+.ceo-job-line-mark .icon { width: 18px; height: 18px; }
+.ceo-job-details > summary { min-height: 32px; color: var(--muted); font-size: .9375rem; cursor: pointer; }
+.ceo-job-details > summary:hover { color: inherit; }
+.ceo-job-details > .disclosure-content { display: grid; gap: 10px; padding: 6px 0 4px 26px; }
+.ceo-job-command { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .875rem; font-weight: 400; line-height: 1.4; }
+.ceo-job-command .copy-value { display: flex; justify-content: space-between; align-items: flex-start; }
+.ceo-job-command code { font-weight: 400; }
+.ceo-job-command .copy-value .icon-button { margin-block: calc((1.4em - 44px) / 2); }
+/* On a goblin's card the job is its status line, under a shield in its tone
+   in place of the dot, drawn as heavy as the dot, and its Details take the
+   card's whole width in a row of their own, from its edge as on a train's
+   card, whether the card lays its parts in a grid or, narrow, wraps them,
+   over the card's own click. */
+.ceo-job-mark { flex: none; display: inline-grid; margin-top: 3px; }
+.ceo-job-mark .icon { width: 16px; height: 16px; stroke-width: 2.6; }
+.phase-pr-pending .ceo-job-mark { color: var(--blue); }
+.phase-pr-passed .ceo-job-mark { color: var(--mint); }
+.phase-pr-failed .ceo-job-mark { color: var(--red); }
+.task-card-shell > .ceo-job-details { grid-column: 1 / -1; flex: none; width: 100%; position: relative; z-index: 1; }
 .train-cards { display: grid; align-content: start; gap: 10px; margin-bottom: 10px; }
 .train-history { grid-column: 1 / -1; min-width: 0; }
 .train-note { margin: 0; color: var(--muted); font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }

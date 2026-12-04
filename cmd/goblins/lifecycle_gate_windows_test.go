@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/pipeline"
+	"github.com/fpresta0607/code-goblins/internal/pipeline/pipelinetest"
 	"github.com/fpresta0607/code-goblins/internal/spawn"
 	"github.com/fpresta0607/code-goblins/internal/state"
 )
@@ -109,6 +112,114 @@ func TestDirectPRResumePreservesAGateThatOwnsItsBranch(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A pause leaves its gate run running, so a run the gate ends while its goblin
+// is paused, as a daemon or PC restart does, passes through no abort and no
+// recovery that pins what its fixer had not yet committed. The resume, the
+// first read of the ended run, pins it under the run's recovery ref and names
+// the commit, so it outlives the run's worktree (#2264).
+func TestResumePinsTheFixersEditsOfARunTheGateEndedWhileItsGoblinWasPaused(t *testing.T) {
+	for _, tool := range []string{"git", "sqlite3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " CLI not available")
+		}
+	}
+	// Arrange
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		output, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %s: %s: %v", strings.Join(args, " "), output, err)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, seed := t.TempDir(), t.TempDir()
+	bare := filepath.Join(root, "repos", "repo-1.git")
+	gateWorktree := filepath.Join(root, "worktrees", "repo-1", "run-1")
+	git(root, "init", "--quiet", "--bare", bare)
+	git(seed, "init", "--quiet", "-b", "ceo/task")
+	write(filepath.Join(seed, "app.go"), "package app\n")
+	write(filepath.Join(seed, "page.tsx"), "export const page = 1;\n")
+	git(seed, "add", "--all")
+	git(seed, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "submitted work")
+	head := git(seed, "rev-parse", "HEAD")
+	git(seed, "push", "--quiet", bare, "ceo/task")
+	git(root, "--git-dir="+bare, "worktree", "add", "--quiet", "--detach", gateWorktree, head)
+	taskWorktree := t.TempDir()
+	git(taskWorktree, "init", "--quiet", "-b", "ceo/task")
+	database := filepath.Join(root, "state.sqlite")
+	sqlite := func(sql string) {
+		t.Helper()
+		if output, err := exec.Command("sqlite3", database, sql).CombinedOutput(); err != nil {
+			t.Fatalf("sqlite3: %s: %v", output, err)
+		}
+	}
+	sqlite(`CREATE TABLE repos(id TEXT,working_path TEXT);
+CREATE TABLE runs(id TEXT,repo_id TEXT,branch TEXT,status TEXT,head_sha TEXT,last_pushed_sha TEXT,intent TEXT,worktree_dir TEXT,created_at INTEGER);
+INSERT INTO repos VALUES('repo-1','C:/project');
+INSERT INTO runs VALUES('run-1','repo-1','ceo/task','running','` + head + `','','ship it','` + filepath.ToSlash(gateWorktree) + `',1);`)
+	// The paused goblin's fixer, mid-repair: an edit, a deletion and an
+	// untracked test, none of them committed.
+	write(filepath.Join(gateWorktree, "page.tsx"), "export const page = 2; // repaired\n")
+	if err := os.Remove(filepath.Join(gateWorktree, "app.go")); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(gateWorktree, "repair_test.go"), "package app // repair test\n")
+	// The gate's daemon restarts and ends the run failed, its head kept.
+	sqlite(`UPDATE runs SET status='failed' WHERE id='run-1';`)
+	h := primaryHomeFixture(t)
+	var received spawn.SwitchRequest
+	runtime := commandRuntime{switchTask: func(_ context.Context, _ home.Home, request spawn.SwitchRequest) (spawn.SwitchResult, error) {
+		received = request
+		return spawn.SwitchResult{}, nil
+	}}
+	meta := state.TaskMeta{ID: "task", SpawnGen: "generation-1", Backend: "native", Project: "C:/project", Worktree: taskWorktree}
+	prior := state.Lifecycle{ID: meta.ID, Phase: "paused", Started: time.Now().Add(-time.Hour), GateRun: "run-1", GateIntent: "ship it"}
+	commands := pipelinetest.FixtureCommands{Runner: execx.OSRunner{}}
+
+	// Act
+	err := resumeTask(t.Context(), h, runtime, commands, pipeline.Reader{Root: root, Commands: commands}, meta, &prior, nil)
+	first := received
+	// The gate removes the ended run's worktree with force, and the goblin is
+	// resumed again, as after a relaunch that failed.
+	git(root, "--git-dir="+bare, "worktree", "remove", "--force", gateWorktree)
+	againErr := resumeTask(t.Context(), h, runtime, commands, pipeline.Reader{Root: root, Commands: commands}, meta, &prior, nil)
+
+	// Assert
+	if err != nil || againErr != nil {
+		t.Fatalf("resumes = %v, %v, want the goblin relaunched both times", err, againErr)
+	}
+	pinned, probeErr := exec.Command("git", "--git-dir="+bare, "rev-parse", "--verify", "--quiet", pipeline.WorktreeRef("run-1")).Output()
+	if probeErr != nil {
+		t.Fatalf("%s was not pinned: %v", pipeline.WorktreeRef("run-1"), probeErr)
+	}
+	commit := strings.TrimSpace(string(pinned))
+	for i, note := range []string{first.ResumeNote, received.ResumeNote} {
+		if want := "restore them with git cherry-pick -n " + commit; !strings.Contains(note, commit+" under "+pipeline.WorktreeRef("run-1")) || !strings.Contains(note, want) {
+			t.Errorf("resume %d note = %q, want it to name the pinned commit %s and %q", i+1, note, commit, want)
+		}
+		if strings.ContainsAny(note, "\r\n") {
+			t.Errorf("resume %d note = %q, want the run and its edits named on one line", i+1, note)
+		}
+	}
+	if parent := git(root, "--git-dir="+bare, "rev-parse", commit+"^"); parent != head {
+		t.Errorf("pinned commit's parent = %s, want the run head %s", parent, head)
+	}
+	if changes := git(root, "--git-dir="+bare, "show", "--name-status", "--format=", commit); changes != "D\tapp.go\nM\tpage.tsx\nA\trepair_test.go" {
+		t.Errorf("pinned changes:\n%s\nwant the fixer's edit, deletion and untracked test", changes)
+	}
+	for file, want := range map[string]string{"page.tsx": "export const page = 2; // repaired", "repair_test.go": "package app // repair test"} {
+		if got := git(root, "--git-dir="+bare, "cat-file", "-p", commit+":"+file); got != want {
+			t.Errorf("pinned %s = %q, want %q", file, got, want)
+		}
 	}
 }
 

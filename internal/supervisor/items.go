@@ -19,7 +19,10 @@ type Items struct {
 	Runs           []Run               `json:"runs"`
 	Credentials    []CredentialRequest `json:"credentials"`
 	BrowserSignIns []BrowserSignIn     `json:"browser_signins"`
-	Actions        []Action            `json:"actions"`
+	// Shipped are the cards that tell him a landing is live; they need no
+	// answer.
+	Shipped []Shipped `json:"shipped"`
+	Actions []Action  `json:"actions"`
 	// HistoryCount is how many closed items the board's History lists; it
 	// reads them when it opens.
 	HistoryCount int `json:"history_count"`
@@ -84,6 +87,15 @@ func boardItems(d Database) Items {
 		items.BrowserSignIns[i].TaskGeneration = ""
 		items.BrowserSignIns[i].VerifiedAt = nil
 	}
+	// A card the supervisor still fills is not sent, and the board never sees
+	// what the watcher notes for itself.
+	items.Shipped = []Shipped{}
+	for _, card := range d.Shipped {
+		if card.State != "pending" {
+			card.Checked, card.Version, card.MergePR = time.Time{}, "", ""
+			items.Shipped = append(items.Shipped, card)
+		}
+	}
 	return items
 }
 
@@ -136,6 +148,7 @@ func recentItems(items Items, now time.Time) Items {
 	items.Runs = closedSince(items.Runs, since, true)
 	items.Credentials = closedSince(items.Credentials, since, true)
 	items.BrowserSignIns = closedSince(items.BrowserSignIns, since, true)
+	items.Shipped = closedSince(items.Shipped, since, true)
 	return items
 }
 
@@ -154,6 +167,7 @@ func history(items Items) Items {
 		Runs:           closedSince(listedRuns(items.Runs), oldest, false),
 		Credentials:    closedSince(items.Credentials, oldest, false),
 		BrowserSignIns: closedSince(items.BrowserSignIns, oldest, false),
+		Shipped:        closedSince(items.Shipped, oldest, false),
 	}
 }
 
@@ -164,7 +178,8 @@ func closedTimes(items Items) []time.Time {
 	closed = appendClosed(closed, items.Reviews)
 	closed = appendClosed(closed, listedRuns(items.Runs))
 	closed = appendClosed(closed, items.Credentials)
-	return appendClosed(closed, items.BrowserSignIns)
+	closed = appendClosed(closed, items.BrowserSignIns)
+	return appendClosed(closed, items.Shipped)
 }
 
 func appendClosed[T boardItem](closed []time.Time, items []T) []time.Time {
@@ -184,10 +199,11 @@ func closedSince[T boardItem](items []T, since time.Time, isOpenKept bool) []T {
 	})
 }
 
-// listedRuns are the runs History lists: a terminal a credential card or the
-// Remote access setting opened shows there, not as a run of its own.
+// listedRuns are the runs History lists: a terminal a credential card, the
+// Remote access setting or the Devices tab's Add or Leave opened shows
+// there, not as a run of its own.
 func listedRuns(runs []Run) []Run {
-	return slices.DeleteFunc(slices.Clone(runs), func(run Run) bool { return run.CredentialRequest != "" || run.RemoteFix != "" })
+	return slices.DeleteFunc(slices.Clone(runs), func(run Run) bool { return run.CredentialRequest != "" || run.RemoteFix != "" || run.ForMachine != "" })
 }
 
 // Items reads the Command Center's items as they are now, and the revision a

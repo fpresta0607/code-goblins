@@ -178,7 +178,7 @@ func TestAConnectorPressChangesNothingForAnotherCallerOrConnector(t *testing.T) 
 			s, stateDir, _ := grantBoard(t)
 			asOverlordsBoard(s)
 			if test.caller != nil {
-				s.inspectCaller = test.caller
+				s.Options.InspectCaller = test.caller
 			}
 
 			// Act
@@ -231,7 +231,7 @@ func TestARefusedConnectorPressRepeatedWakesTheCEOOnce(t *testing.T) {
 	// Arrange
 	s, stateDir, _ := grantBoard(t)
 	asOverlordsBoard(s)
-	s.inspectCaller = func(pid int) ([]proc.Entry, []string, error) {
+	s.Options.InspectCaller = func(pid int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{{PID: pid, ParentPID: 900, ExeBase: "chrome.exe", Start: started}, {PID: 900, ExeBase: "explorer.exe", Start: started}}, []string{harness.RoleVariable + "=" + harness.RoleGoblin}, nil
 	}
