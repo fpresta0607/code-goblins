@@ -746,8 +746,11 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
      over, as the box sits alone over the keyboard in his Dots reference. */
   .app-shell:has(.composer textarea:focus) .phone-nav { display: none; }
   /* A control the keyboard reaches stops above the views' navigation, which
-     stays over the foot of a scrolled view. */
-  html { scroll-padding-bottom: 76px; }
+     stays over the foot of a scrolled view. Only while it shows there and
+     no modal covers it: a page without it, or a modal over it, keeps its
+     whole height, or a control the modal scrolls to would scroll the page
+     under the modal too. */
+  html:has(.app-shell:not(.fills-phone) > .phone-nav:not([hidden])):not(:has(dialog[open])) { scroll-padding-bottom: 76px; }
 }
 /* Then it is one 56 px row, the same on Home, the Board and Orchestration
    (#3391): the menu at its start, the CEO in the middle of the screen (see
