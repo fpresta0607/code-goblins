@@ -33,7 +33,7 @@ for (const where of ["the desktop window", "a browser"] as const) {
   });
 }
 
-for (const width of [360, 393, 430, 1440]) {
+for (const width of [320, 360, 393, 430, 1440]) {
   test(`at ${width}px a connection problem's words sit right before the Command Center's button, on its row`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 844 });
