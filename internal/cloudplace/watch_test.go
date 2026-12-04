@@ -110,18 +110,18 @@ func TestWatchReadsWhatAPassSawOfATask(t *testing.T) {
 		"a merged pull request finishes the task silently": {
 			record: atHeadOne,
 			seen:   Seen{PullRequest: &PullRequest{URL: pullRequestURL, Head: headOne, IsMerged: true}},
-			want:   func(r Record) Record { r.State = StateFinished; return r },
+			want:   func(r Record) Record { r.State, r.Ended = StateFinished, passTime; return r },
 		},
 		"a pull request closed unmerged fails the task": {
 			record:   atHeadOne,
 			seen:     Seen{PullRequest: &PullRequest{URL: pullRequestURL, Head: headOne}},
-			want:     func(r Record) Record { r.State = StateFailed; return r },
+			want:     func(r Record) Record { r.State, r.Ended = StateFailed, passTime; return r },
 			wantKind: []string{EventFailed},
 		},
 		"the provider's failure fails the task": {
 			record:   startedAgo(10*time.Minute, StateWorking),
 			seen:     Seen{Status: Status{State: StatusFailed, Detail: "setup script exited 1"}},
-			want:     func(r Record) Record { r.State = StateFailed; return r },
+			want:     func(r Record) Record { r.State, r.Ended = StateFailed, passTime; return r },
 			wantKind: []string{EventFailed},
 		},
 		"a provider failure behind an open pull request does not fail the task": {
@@ -185,14 +185,14 @@ func TestWatchReadsWhatAPassSawOfATask(t *testing.T) {
 		"a starting task past its limit is stopped": {
 			record:   startedAgo(180*time.Minute, StateStarting),
 			seen:     Seen{Status: Status{State: StatusRunning}},
-			want:     func(r Record) Record { r.State = StateStopped; return r },
+			want:     func(r Record) Record { r.State, r.Ended = StateStopped, passTime; return r },
 			wantKind: []string{EventLimit},
 			isStop:   true,
 		},
 		"a working task past its limit is stopped": {
 			record:   startedAgo(181*time.Minute, StateWorking),
 			seen:     Seen{},
-			want:     func(r Record) Record { r.State = StateStopped; return r },
+			want:     func(r Record) Record { r.State, r.Ended = StateStopped, passTime; return r },
 			wantKind: []string{EventLimit},
 			isStop:   true,
 		},
@@ -375,5 +375,32 @@ func TestWatchKeepsWatchingATaskItCannotStopAtItsLimit(t *testing.T) {
 	}
 	if len(again) != 1 || again[0].Key != events[0].Key {
 		t.Errorf("second pass events = %+v, want the same limit wake, which the supervisor raises once by its key", again)
+	}
+}
+
+// Watch notes when a task ended, by failing, being stopped or finishing, so
+// the board can show an ended task for a while and then let it go, and a
+// task that only moved has not ended.
+func TestWatchNotesWhenATaskEnded(t *testing.T) {
+	merged := &PullRequest{URL: pullRequestURL, Head: "head-one", IsMerged: true}
+	for name, c := range map[string]struct {
+		record  Record
+		seen    Seen
+		isEnded bool
+	}{
+		"failed by its place":       {startedAgo(time.Hour, StateWorking), Seen{Status: Status{State: StatusFailed}}, true},
+		"stopped at its limit":      {startedAgo(4*time.Hour, StateWorking), Seen{}, true},
+		"finished by its merge":     {startedAgo(time.Hour, StatePullRequest), Seen{PullRequest: merged}, true},
+		"moved to its pull request": {startedAgo(time.Hour, StateWorking), Seen{PullRequest: openPullRequest("head-one", false)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Act
+			got, _, _ := Watch(c.record, c.seen, passTime, stallTime, true)
+
+			// Assert
+			if isEnded := got.Ended.Equal(passTime); isEnded != c.isEnded || !c.isEnded && !got.Ended.IsZero() {
+				t.Errorf("Ended = %v, want ended at the pass %v", got.Ended, c.isEnded)
+			}
+		})
 	}
 }

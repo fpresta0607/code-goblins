@@ -21,11 +21,13 @@ import (
 	"time"
 
 	"github.com/fpresta0607/code-goblins/internal/afk"
+	"github.com/fpresta0607/code-goblins/internal/cloudplace"
 	"github.com/fpresta0607/code-goblins/internal/crewstate"
 	"github.com/fpresta0607/code-goblins/internal/custody"
 	"github.com/fpresta0607/code-goblins/internal/disk"
 	"github.com/fpresta0607/code-goblins/internal/fleet"
 	"github.com/fpresta0607/code-goblins/internal/fleetconfig"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/handoff"
 	"github.com/fpresta0607/code-goblins/internal/herdr"
@@ -215,6 +217,7 @@ func composeLong(h home.Home, current fleetSample, ew *werr) error {
 			fmt.Fprintf(&fleetState, "(+%d more queued)\n", len(queued)-5)
 		}
 	}
+	writeCloudTasks(&fleetState, h.State)
 	fmt.Fprintln(&fleetState, "Canonical current state: goblins fleet-view; goblins drain reads the durable work queue. Status tails above are event history, not proof of present state. No omitted record was acknowledged.")
 	files, memoryErr := writeContext(h.Data, &werr{w: &context})
 
@@ -509,6 +512,35 @@ func writeCEOWaits(waits []supervisor.CEOWait, err error, now time.Time, room, e
 		sw.printf("%s", line)
 	}
 	ew.write(section.Bytes())
+}
+
+// writeCloudTasks counts the tasks the supervisor still watches at cloud
+// places, by place, so the CEO sees work it did not start on this PC. It says
+// nothing when there are none, and names a record that cannot be read rather
+// than leave its task unwatched in silence.
+func writeCloudTasks(w io.Writer, stateDir string) {
+	records, err := cloudplace.Records(stateDir)
+	if err != nil {
+		fmt.Fprintf(w, "Cloud tasks: UNREADABLE (%s)\n", cutError(errors.New(strings.ReplaceAll(err.Error(), "\n", "; ")), briefErrorWidth))
+	}
+	counts := map[string]int{}
+	watched := 0
+	for _, record := range records {
+		if record.IsWatched() {
+			counts[record.Place]++
+			watched++
+		}
+	}
+	if watched == 0 {
+		return
+	}
+	var places []string
+	for _, place := range []string{fleetlink.ClaudeCloud, fleetlink.CodexCloud, fleetlink.GitHubRunner} {
+		if counts[place] > 0 {
+			places = append(places, fmt.Sprintf("%s %d", place, counts[place]))
+		}
+	}
+	fmt.Fprintf(w, "Cloud tasks: %d (%s)\n", watched, strings.Join(places, ", "))
 }
 
 // cutError is err's text, cut to width bytes.
