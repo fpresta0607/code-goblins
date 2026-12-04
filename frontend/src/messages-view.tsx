@@ -91,12 +91,15 @@ export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "", note:
 // What a view says once it picked its session up again, and for how long.
 const PICKED_UP = "Picked up the session again.";
 const PICKED_UP_MS = 8000;
-export function MessagesView({ query, instance, pages, name, task, run, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+export function MessagesView({ query, instance, pages, name, task, run, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, shelf, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; run?: RunLine; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
   // home says the view is Home's on a desktop or a phone (#3203): its empty
   // chat says what it is for, with the quick starts under the box, or under
   // that line on a phone.
   home?: "desktop" | "phone";
+  // shelf is what stands above the conversation, out of its scroll: the
+  // goblins' pictures in the CEO's chat (#3409).
+  shelf?: ReactNode;
   pages: Map<string, MessagePage>;
   sent: Action[]; pending: Action[];
   subscriptions?: SubscriptionUsage[]; spend?: KeySpend[];
@@ -1014,6 +1017,7 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
     {/* Connecting is a plain line above the conversation, never a cover over
         the box he types into. */}
     {phase === "connecting" && <LoadingLine text="Connecting to the messages" className="terminal-connecting" />}
+    {shelf}
     <div className="conversation-frame">
       <div ref={list} className="conversation" role="log" aria-label={"Messages of " + name} tabIndex={0} style={{ fontSize: font }} onScroll={remember} onCopy={copyPictured}
         onPointerDown={(event) => { if (event.pointerType !== "touch" && event.button === 0) isPressed.current = true; }}
