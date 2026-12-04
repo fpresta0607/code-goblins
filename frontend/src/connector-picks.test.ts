@@ -108,15 +108,21 @@ test("the CEO's servers its session holds turn off and those its Claude Code tur
   ]);
 });
 
-test("a CEO's server whose config name the board cannot tell is listed with no press", () => {
+test("a CEO's server whose config name the board cannot tell is listed with no press, and its row says why (#3344)", () => {
   // Arrange
-  const view = snapshot([], ceo([item("ceo", "loaded:plugin_globex_db", "loaded", "plugin_globex_db", "verified", { tools: tools(2) })]));
+  const view = snapshot([], ceo([
+    item("ceo", "loaded:github", "loaded", "github", "verified", { tools: tools(26), grant: "disable" }),
+    item("ceo", "loaded:plugin_globex_db", "loaded", "plugin_globex_db", "verified", { tools: tools(2) }),
+  ]));
 
   // Act
-  const sections = drawn(ceoPicks(ceoRows(view)));
+  const picks = ceoPicks(ceoRows(view)).flatMap((section) => section.picks);
 
   // Assert
-  assert.deepEqual(sections.map(([title, picks]) => [title, (picks as unknown[][]).map((pick) => pick.slice(1, 4))]), [["Its session", [["On · 2 tools", true, ""]]]]);
+  assert.deepEqual(picks.map((pick) => [pick.connection, pick.said, pick.isOn, pick.press, pick.reason]), [
+    ["github", "On · 26 tools", true, "disable", undefined],
+    ["plugin_globex_db", "On · 2 tools", true, "", "Its name in Claude Code's config could not be read, so only /mcp in the CEO's terminal turns it off."],
+  ]);
 });
 
 test("a failure reads Failed, with its reason whole on a line of its own, and no other server has one", () => {

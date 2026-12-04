@@ -238,6 +238,12 @@ Tasks holds three groups one under another, each under a thin divider with its c
 - **Waiting** is each paused goblin, with what resumes it.
 - **Scheduled** is one list of the tasks held until a time, a goblin paused until a date and not resuming or a queued task whose every wait is a time, and the [scheduled asks](commands/schedule.md): a row each with its name, when it next runs in the owner's time zone, such as Starts Fri 11:00 PM or Next Thu 8:00 AM, or Paused, and whether it is a task or an ask with its project or last result, soonest first and the paused asks last (`scheduleRows` in `frontend/src/task-placement.ts`).
   A task's row opens its panel, and an ask's row opens the window that lists every scheduled ask in full.
+  A goblin paused until a time opens to its schedule, never its chat or terminal, at every width (#3427): its picture, when it runs in the browser's time zone with the zone named and how long until then, its title, project and goal, and why it waits in its own last words (`frontend/src/scheduled-task-panel.tsx`).
+  One choice under the time, Change when it runs, acts on the goblin itself, and one button applies what he picked (the Overlord on his review, 2026-12-04: "too many buttons simplify to one or two boxes time is a selection and run now is selection").
+  A quick time, or Another time typed in his words, such as "tomorrow 9am", "Friday at 8" or "Dec 6 2pm", says what it understood or that it could not read it, and Save pauses the goblin again until then through `goblins pause --until`, the command the CEO runs when he asks in the CEO chat (`frontend/src/schedule-words.ts`).
+  Run now resumes it, Wait with no time pauses it until his Resume, and Stop it asks before it stops it.
+  The new time shows on its row and its panel at once, and the goblin reads paused throughout, since a pause of a paused goblin only changes what resumes it.
+  Open its last conversation shows its chat, still, with its Task view's switch back.
 Waiting shows only while a goblin is paused, pausing or resuming and not held until a time, or one held until a time is resuming or waits its turn to resume, and Scheduled only while something is scheduled.
 Waiting runs top first as its goblins resume (`resumeOrder` in `frontend/src/start.ts`): a goblin resuming now or whose Resume the Overlord clicked, then each whose pause cleared or clears with memory, in the In progress order the supervisor resumes them in, so the Next up card is first, then each paused until an allowance reset, earliest first, then each waiting on another task, a pull request, CI, a deploy or a person, in the In progress order (the Overlord, 2026-10-17: "whatever goblins are going to resume first are at the top").
 A goblin whose time passes moves up among those resuming at the next tick of the board's clock.
@@ -1715,7 +1721,9 @@ Each row is the Connectors tab's own, the whole row one switch, under sections t
 It draws one focus ring, the board's, as the Connectors tab does: around the search's box and around a row, and on each of its other buttons, never the message box's mint ring as well (the Overlord, 2026-12-03: "dont show the focus green ring in connetors it looks messy", #3342).
 A goblin's switch gives it a server or takes it back, as `goblins auth grant` and `goblins auth revoke` do, which its harness takes up at its next terminal, and the list says so.
 The CEO's switch types Claude Code's own `/mcp disable` or `/mcp enable` into the CEO's terminal while it runs and is idle, so the change lands at once, in Claude Code's own settings for the CEO's home: never in a checked-in file, and no server is ever removed.
-The row then waits for the session's record to say the server moved, and a server whose config name the board cannot tell, as one a plugin brings, has no switch.
+The row then waits for the session's record to say the server moved.
+A server a plugin brings switches by the name Claude Code's config gives it, `plugin:<plugin>:<server>` (the Overlord, 2026-12-03: "i cant toggle them off anymore", #3344).
+A server whose config name the board cannot tell has no switch, and its row says why.
 A server reads On only while the session's own record says it loaded.
 A failed server reads Failed with its reason whole on the line under it, and its Reconnect types Claude Code's own `/mcp reconnect` for it while the terminal is idle; one that waits for a sign-in says its terminal's own `/mcp` starts it.
 Add connectors opens Settings at the Connectors tab's Discover, and Manage connectors at the tab's start.
@@ -1762,9 +1770,13 @@ A record shorter than the offset was replaced, and is read again from the start.
 A goblin whose session has not recorded its servers yet, or whose harness does not record them, says so in its note instead of listing servers.
 
 The CEO's own session is read as a goblin's is, for its chat's list, once a CEO is registered and running (`internal/connections/ceo.go`).
-For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json` and the home's `.mcp.json`, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
+For a CEO on Claude Code it is the servers its session record says loaded, failed, wait for a sign-in or are still starting, each named as its config names it, read for names only from `~/.claude.json`, the home's `.mcp.json` and the plugins under `~/.claude/plugins`, those `installed_plugins.json` records for every folder or for the home alone and those synced from a claude.ai account, whether each is on or not, then those its Claude Code turned off for the home, from the entry `~/.claude.json` keeps for the repository that holds the home, else for the home itself.
 A server turned on again stays listed, starting, while its config names it, until its record names it from its next turn.
-Settings or a record it cannot read leave what the list showed of them as it was, and settings it cannot read are said.
+A plugin is read as Claude Code loads it (`harness.ReadClaudePlugin`, which a goblin's connectors are read with too): the servers of its own `.mcp.json`, under `mcpServers` or at its top level, then each shape its manifest's `mcpServers` declares, in order, a server declared later replacing an earlier one of its name: servers it holds, a file inside the plugin it names, or a list of these; a bundle, an `.mcpb` or `.dxt` file, keeps its servers inside its archive, so such a server's row says its name could not be read.
+A plugin's own `.mcp.json` it cannot read is said and adds no servers, as Claude Code passes over it, and the servers the plugin's manifest declares still switch.
+A plugin is named by its manifest, as Claude Code names a plugin's components, and by its `installed_plugins.json` record only when its manifest gives no name.
+Settings or a record it cannot read leave what the list showed of them as it was, and settings or plugins it cannot read are said, a plugin that declares servers under no name among them; the servers of a plugin it cannot read that are known only by their tools are dimmed until it can be read again, and the other plugins still switch.
+A change to `installed_plugins.json` reads the CEO's list again, as a change to `~/.claude.json` or the home's `.mcp.json` does.
 A CEO on Codex or pi has a note in place of servers.
 
 The snapshots are kept in memory and in files under `state/connectors`: `machine.json`, `projects/<name>.json`, `goblins/<task>.json` and `ceo.json`, each written whole in one step and holding names, states and times and never a value.
