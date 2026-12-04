@@ -25,11 +25,12 @@ func sampleOf(t *testing.T, samples []Sample, pid int) Sample {
 	return Sample{}
 }
 
-// startHelper starts this test binary as the helper of the test named, with
-// variable set to value, and ends it when the test ends.
-func startHelper(t *testing.T, test, variable, value string) *exec.Cmd {
+// startHelper starts program, this test binary by some name, as the helper
+// of the test named, with variable set to value, and ends it when the test
+// ends.
+func startHelper(t *testing.T, program, test, variable, value string) *exec.Cmd {
 	t.Helper()
-	helper := exec.Command(os.Args[0], "-test.run=^"+test+"$")
+	helper := exec.Command(program, "-test.run=^"+test+"$")
 	helper.Env = append(os.Environ(), variable+"="+value)
 	if err := helper.Start(); err != nil {
 		t.Fatal(err)
@@ -92,30 +93,46 @@ func TestASamplesProcessorTimeLeavesOutTheChildrenItCollected(t *testing.T) {
 	}
 }
 
+// namedHelperReady names the file a helper started by a long name writes
+// once it runs. The helper is this test binary, which runs by whatever name
+// it was started by. A system program may not: the Rust coreutils Ubuntu
+// 26.04 ships is one program that picks its tool by that name, so sleep
+// started by another name exits at once.
+const namedHelperReady = "GOBLINS_PROC_TEST_NAMED"
+
+// runAsNamedHelper writes ready, so the test reads the helper only once its
+// exec is over and it runs by its name, and waits to be ended.
+func runAsNamedHelper(ready string) {
+	if err := os.WriteFile(ready, nil, 0o600); err != nil {
+		os.Exit(7)
+	}
+	time.Sleep(10 * time.Minute)
+	os.Exit(9)
+}
+
 // A program whose name is longer than the kernel keeps is named whole, so
 // two programs whose names start alike are told apart.
 func TestASampleNamesAProgramWhoseNameTheKernelCutWhole(t *testing.T) {
+	if ready := os.Getenv(namedHelperReady); ready != "" {
+		runAsNamedHelper(ready)
+	}
 	// Arrange
-	sleep, err := exec.LookPath("sleep")
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := os.ReadFile(sleep)
+	body, err := os.ReadFile(self)
 	if err != nil {
 		t.Fatal(err)
 	}
-	program := filepath.Join(t.TempDir(), "a-program-named-at-length")
+	dir := t.TempDir()
+	program := filepath.Join(dir, "a-program-named-at-length")
 	if err := os.WriteFile(program, body, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	child := exec.Command(program, "600")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	})
+	ready := filepath.Join(dir, "ready")
+	child := startHelper(t, program, "TestASampleNamesAProgramWhoseNameTheKernelCutWhole", namedHelperReady, ready)
+	awaitFile(t, ready)
 
 	// Act
 	samples, err := Samples()
@@ -133,23 +150,22 @@ func TestASampleNamesAProgramWhoseNameTheKernelCutWhole(t *testing.T) {
 // whole, as the kernel names a shorter one by the name it was started by,
 // even where that name is a link to a file of another name.
 func TestASampleNamesAProgramByTheWholeNameItWasStartedBy(t *testing.T) {
+	if ready := os.Getenv(namedHelperReady); ready != "" {
+		runAsNamedHelper(ready)
+	}
 	// Arrange
-	sleep, err := exec.LookPath("sleep")
+	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(t.TempDir(), "a-program-started-by-a-link")
-	if err := os.Symlink(sleep, link); err != nil {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "a-program-started-by-a-link")
+	if err := os.Symlink(self, link); err != nil {
 		t.Fatal(err)
 	}
-	child := exec.Command(link, "600")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	})
+	ready := filepath.Join(dir, "ready")
+	child := startHelper(t, link, "TestASampleNamesAProgramByTheWholeNameItWasStartedBy", namedHelperReady, ready)
+	awaitFile(t, ready)
 
 	// Act
 	samples, err := Samples()
@@ -181,7 +197,7 @@ func TestASampleCountsTheMemoryAProcessAskedForThoughItNeverTouchedIt(t *testing
 	}
 	// Arrange: a fresh process, whose memory the kernel gives it untouched.
 	ready := filepath.Join(t.TempDir(), "ready")
-	helper := startHelper(t, "TestASampleCountsTheMemoryAProcessAskedForThoughItNeverTouchedIt", "GOBLINS_PROC_TEST_ASKED", ready)
+	helper := startHelper(t, os.Args[0], "TestASampleCountsTheMemoryAProcessAskedForThoughItNeverTouchedIt", "GOBLINS_PROC_TEST_ASKED", ready)
 	awaitFile(t, ready)
 
 	// Act
