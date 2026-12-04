@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "./site";
+import { CEO_DOOR, expect, test, type Page } from "./site";
 import { at, GOBLIN, OTHER, open, snapshot } from "./session-board";
 
 // One top bar on a phone for Home, Board and Orchestration (#3391, the
@@ -58,13 +58,13 @@ test.describe("on a phone", () => {
       }
 
       // Assert
-      expect(parts.Home).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Settings" })]));
+      expect(parts.Home).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Menu" })]));
       expect(parts.Board, "the Board's bar is Home's").toEqual(parts.Home);
       expect(parts.Orchestration, "Orchestration's bar is Home's").toEqual(parts.Home);
     });
   }
 
-  test("on a phone the navigation holds Home, Board and Orchestration and marks Home while Home shows", async ({ page }) => {
+  test("on a phone the navigation holds Home, Board and Orchestration as evenly spaced icons with their names, and marks Home while Home shows", async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
 
@@ -74,14 +74,125 @@ test.describe("on a phone", () => {
 
     // Assert
     const buttons = navigation(page).getByRole("button");
-    await expect(buttons).toHaveText(["Home", "Board", "Orchestration"]);
+    await expect(buttons).toHaveCount(3);
+    for (const [index, view] of VIEWS.entries()) await expect(buttons.nth(index)).toHaveAccessibleName(view);
+    await expect(navigation(page), "icons, no words").toHaveText("");
     await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(navigation(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(navigation(page).getByRole("button", { name: "Orchestration", exact: true })).toHaveAttribute("aria-pressed", "false");
-    for (const button of await buttons.all()) {
-      const box = (await button.boundingBox())!;
+    const boxes = await Promise.all((await buttons.all()).map(async (button) => (await button.boundingBox())!));
+    for (const box of boxes) {
       expect(box.height, "a 44 px target").toBeGreaterThanOrEqual(44);
+      expect(Math.abs(box.width - boxes[0].width), "evenly spaced").toBeLessThanOrEqual(1);
     }
+  });
+
+  test("on a phone the CEO in the middle of the bar opens the goblins, the CEO first with the AFK switch beside it, and the bar holds no other AFK switch", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, board());
+    await shows(page, "Home");
+    const bar = page.locator(".topbar");
+    const ceo = bar.getByRole("button", { name: "CEO, Working. The goblins", exact: true });
+    await expect(ceo).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
+
+    // Act
+    await ceo.tap();
+
+    // Assert
+    await expect(ceo).toHaveAttribute("aria-expanded", "true");
+    const goblins = page.getByRole("group", { name: "The goblins", exact: true });
+    await expect(goblins.getByRole("button")).toHaveText(["CEOWorking", "Zeke - Touch WranglerWorking", "Ivy - Window PainterWaiting on you"]);
+    await expect(goblins.getByRole("switch", { name: "AFK mode", exact: true })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(1);
+    await expect(goblins.locator(".goblin-loop.builder-working")).toHaveCount(1);
+    const shown = (await goblins.boundingBox())!;
+    expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
+    expect(shown.x + shown.width, "inside the screen").toBeLessThanOrEqual(375);
+
+    // Act: Escape closes it, back on the CEO.
+    await page.keyboard.press("Escape");
+
+    // Assert
+    await expect(goblins).toHaveCount(0);
+    await expect(ceo).toBeFocused();
+  });
+
+  test("on a phone a goblin picked from the CEO's drop-down opens its panel, and the CEO picked there brings Home back", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, board());
+    await shows(page, "Home");
+    const ceo = page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true });
+    await ceo.tap();
+
+    // Act
+    await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button", { name: /^Zeke/ }).tap();
+
+    // Assert
+    await expect(page.locator("#panel-title")).toContainText("Zeke");
+
+    // Act
+    await page.getByRole("button", { name: "Back to Board", exact: true }).tap();
+    await ceo.tap();
+    await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button", { name: /^CEO/ }).tap();
+
+    // Assert
+    await shows(page, "Home");
+    await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, board());
+    await shows(page, "Home");
+    const bar = page.locator(".topbar");
+    await expect(bar.getByRole("button", { name: "Settings", exact: true })).toHaveCount(0);
+    const menu = bar.getByRole("button", { name: "Menu", exact: true });
+    const place = (await menu.boundingBox())!;
+    expect(place.x, "at the bar's start").toBeLessThan(375 / 4);
+
+    // Act
+    await menu.tap();
+
+    // Assert
+    const items = page.getByRole("menu", { name: "Menu", exact: true });
+    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Settings"]);
+    const shown = (await items.boundingBox())!;
+    expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
+    for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
+
+    // Act
+    await items.getByRole("menuitem", { name: "Settings", exact: true }).tap();
+
+    // Assert
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await expect(settings).toBeVisible();
+
+    // Act
+    await page.keyboard.press("Escape");
+
+    // Assert
+    await expect(settings).toHaveCount(0);
+    await expect(menu).toBeFocused();
+  });
+
+  test("on a phone the CEO's chat opened from the Board is Home's, not a full screen chat of the Board's own", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, board());
+    await navigation(page).getByRole("button", { name: "Board", exact: true }).tap();
+    await shows(page, "Board");
+
+    // Act: the chat button on the Board's CEO card.
+    await page.getByRole("button", { name: CEO_DOOR }).first().tap();
+
+    // Assert
+    await shows(page, "Home");
+    await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".topbar")).toBeVisible();
   });
 
   for (const from of VIEWS) {
@@ -105,7 +216,7 @@ test.describe("on a phone", () => {
   }
 });
 
-test("on a 768 px tablet each view keeps the bar it has today, its switch holding all three views", async ({ page }, testInfo) => {
+test("on a 768 px tablet each view keeps the brand, the switch of all three views and the cog, with the CEO in the middle of the bar", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page, board());
@@ -119,11 +230,35 @@ test("on a 768 px tablet each view keeps the bar it has today, its switch holdin
     // Assert
     await expect(page.locator(".topbar").getByRole("group", { name: "Workspace view", exact: true }).getByRole("button")).toHaveText(["Home", "Board", "Orchestration"]);
     await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toContainText("Code Goblins");
+    await expect(page.locator(".topbar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
+    const ceo = (await page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true }).boundingBox())!;
+    expect(Math.abs(ceo.x + ceo.width / 2 - 768 / 2), "the CEO in the middle").toBeLessThanOrEqual(1);
     await page.screenshot({ path: testInfo.outputPath(`${view.toLowerCase()}-768.png`) });
   }
 });
 
-test("on a 1440 px desktop the top bar is today's: the brand, the view switch of all three views in it, the cog and the Command Center, on one row", async ({ page }, testInfo) => {
+// Between a tablet and a wide desktop the brand and the views take more of
+// the bar's start than half the room beside the CEO, so the CEO stands aside
+// there rather than over the views.
+for (const width of [801, 900, 1000, 1100, 1280]) {
+  test(`at ${width} px the bar's start, the CEO and its end never overlap, and nothing scrolls sideways`, async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 900 });
+
+    // Act
+    await open(page, board());
+    await shows(page, "Home");
+
+    // Assert
+    const bar = page.locator(".topbar");
+    const [views, ceo, cog] = await Promise.all([bar.getByRole("group", { name: "Workspace view", exact: true }), bar.getByRole("button", { name: "CEO, Working. The goblins", exact: true }), bar.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
+    expect(views.x + views.width, "the views before the CEO").toBeLessThanOrEqual(ceo.x);
+    expect(ceo.x + ceo.width, "the CEO before the cog").toBeLessThanOrEqual(cog.x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  });
+}
+
+test("on a 1440 px desktop the top bar is one row: the brand and the switch of all three views at its start, the CEO in its middle, and the cog and the Command Center at its end", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -138,6 +273,10 @@ test("on a 1440 px desktop the top bar is today's: the brand, the view switch of
   await expect(bar.getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(bar.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   await expect(bar.locator(".command-center-menu summary")).toBeVisible();
+  const [views, ceo, cog] = await Promise.all([bar.getByRole("group", { name: "Workspace view", exact: true }), bar.getByRole("button", { name: "CEO, Working. The goblins", exact: true }), bar.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
+  expect(Math.abs(ceo.x + ceo.width / 2 - 720), "the CEO in the middle").toBeLessThanOrEqual(1);
+  expect(views.x + views.width, "the views at its start").toBeLessThan(ceo.x);
+  expect(cog.x, "the cog at its end").toBeGreaterThan(ceo.x + ceo.width);
   expect((await bar.boundingBox())!.height).toBe(76);
   await expect(page.locator(".phone-nav")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });

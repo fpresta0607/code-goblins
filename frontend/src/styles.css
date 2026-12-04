@@ -139,6 +139,13 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
 .view-switch button:hover { color: #edf4f3; }
 .view-switch button[aria-pressed="true"] { color: #f4fbff; border-color: transparent; background: var(--glass-bg-hover) padding-box, linear-gradient(var(--hero-surface), var(--hero-surface)) padding-box, var(--electric-ring) border-box; box-shadow: var(--electric-glow); }
 .topbar-controls { display: flex; justify-content: flex-end; align-items: center; gap: 18px; min-width: 0; }
+/* Once the board has its snapshot the CEO takes the bar's middle (#3391),
+   and the views join the brand at its start. Each side is at least as wide
+   as what it holds, so where the window has no room to centre the CEO it
+   stands aside rather than over the views. */
+.topbar.ceo-bar { grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); }
+.topbar-start { display: contents; }
+.ceo-bar > .topbar-start { display: flex; align-items: center; gap: 20px; }
 .topbar-controls > .notice { flex: none; white-space: nowrap; }
 /* The layout button while the board is too narrow for either layout to differ. */
 .topbar-controls [aria-disabled="true"] { cursor: not-allowed; }
@@ -691,6 +698,7 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   .brand h1 { font-size: 1.25rem; }
   .view-switch button { min-width: 0; padding-inline: 16px; }
   .topbar-controls { gap: 10px; }
+  .ceo-bar > .topbar-start { gap: 12px; }
 }
 /* A narrow board stops filling the canvas height and tightens its columns. */
 @container (max-width: 960px) {
@@ -703,6 +711,7 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   .topbar { grid-template-columns: minmax(0, 1fr) auto; }
   .view-switch { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
   .topbar-controls { flex-wrap: wrap; }
+  .ceo-bar > .topbar-start { display: contents; }
   .brand img { width: 40px; height: 40px; }
   .workspace, .workspace.with-pane, .workspace.with-pane:has(.changes-section[open]) { display: flex; flex-direction: column; }
   .canvas-region { min-height: 450px; }
@@ -729,33 +738,25 @@ button.line-number { min-height: 32px; display: flex; align-items: flex-start; j
   .app-shell:has(.composer textarea:focus) .phone-nav { display: none; }
 }
 /* Then it is one 56 px row, the same on Home, the Board and Orchestration
-   (#3391): the cog at its start, the CEO with its light and the AFK switch in
-   its middle, the connection's words and the Command Center's button with its
-   count at its end. */
-/* The CEO stands in the middle of the screen, and the cog is the same round
-   button as the Command Center's, as the two round buttons frame the
-   character in his Dots reference. */
+   (#3391): the menu at its start, the CEO in the middle of the screen (see
+   CeoMenu), the connection's words and the Command Center's button with its
+   count at its end. The menu is the same round button as the Command
+   Center's, as two round buttons frame the character in his Dots reference,
+   and opens down from its left edge, each item a 48 px target. */
 .topbar.phone-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; min-height: 56px; height: 56px; padding: 0 6px; }
-.phone-bar > .icon-button { justify-self: start; width: 48px; height: 48px; border: 1px solid var(--glass-border); border-radius: 50%; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
+.phone-bar > .panel-more { justify-self: start; }
+.phone-bar > .panel-more > .icon-button { width: 48px; height: 48px; border: 1px solid var(--glass-border); border-radius: 50%; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); }
+.phone-bar .panel-more-menu { left: 0; right: auto; z-index: 8; min-width: 200px; }
+.phone-bar .panel-more-menu .labelled-button { min-height: 48px; }
 .phone-bar > .topbar-controls { justify-self: end; gap: 8px; }
-.phone-bar .home-ceo { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
-.phone-bar .home-ceo .ceo-state { width: 40px; height: 40px; }
-.phone-bar .home-ceo-picture > .status-dot { top: 0; right: 0; width: 7px; height: 7px; }
-/* What the switch says there, the words of a switch that cannot be read or a
-   refusal, hangs under the row at its right, inside the screen, since the
-   row has no room for it. */
-.phone-bar .home-ceo .afk-header { position: static; margin-top: 0; }
-.phone-bar .afk-header > .notice { right: 10px; }
-.phone-bar .afk-header > .muted { position: absolute; top: calc(100% + 6px); right: 10px; padding: 4px 10px; border-radius: 999px; background: var(--hero-surface); }
-.phone-bar .home-ceo p { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.phone-bar .home-ceo strong { font-size: .9375rem; }
-/* A phone's views at the foot of the screen, each an icon over its name in
-   a third of the bar, the one showing lit as the desktop's switch lights it.
-   It stays in sight while the Board or Orchestration scrolls, and closes
-   Home's column 12 px under the box. */
+/* A phone's views at the foot of the screen, an icon each in a third of the
+   bar, the one showing lit as the desktop's switch lights it. It stays in
+   sight while the Board or Orchestration scrolls, and closes Home's column
+   12 px under the box. */
 .phone-nav { position: sticky; bottom: max(6px, env(safe-area-inset-bottom)); z-index: 6; display: flex; flex: none; gap: 4px; margin-top: 6px; padding: 4px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); backdrop-filter: blur(16px); }
-.phone-nav button { display: grid; flex: 1 1 0; justify-items: center; gap: 2px; min-width: 0; min-height: 52px; padding: 5px 2px 4px; border-color: transparent; border-radius: 999px; background: transparent; color: var(--muted); font-family: var(--font-display); font-size: .8125rem; line-height: 1.1; white-space: nowrap; }
+.phone-nav button { display: grid; flex: 1 1 0; place-items: center; min-width: 0; min-height: 48px; padding: 0; border-color: transparent; border-radius: 999px; background: transparent; color: var(--muted); }
 .phone-nav button:hover { color: #edf4f3; }
+.phone-nav .icon { width: 24px; height: 24px; }
 .phone-nav button[aria-pressed="true"] { color: #f4fbff; background: var(--glass-bg-hover) padding-box, linear-gradient(var(--hero-surface), var(--hero-surface)) padding-box, var(--electric-ring) border-box; box-shadow: var(--electric-glow); }
 /* On a small screen a panel opened on anything is the whole view below the
    top bar, and the shell is held to the visual viewport, which a phone's
