@@ -4,8 +4,8 @@ import { box, GOBLIN, open, OTHER, snapshot } from "./session-board";
 // Home's tiles (#3208): + in Home's row is a menu of the tiles it can add, a
 // goblin's browser among them, whose tile shows its Screen view under a
 // browser's own toolbar with the goblin's steps under the page, and full
-// screen gives that page all of Home. On a phone + sits in the header right
-// before the Command Center and opens one tile at a time over the chat. The
+// screen gives that page all of Home. On a phone the header's menu opens one
+// tile at a time over the chat. The
 // supervisor's screen relay is played here.
 test.use({ opensOnBoard: false });
 
@@ -33,6 +33,7 @@ async function relayScreens(page: Page): Promise<{ tell: (changes: Record<string
 const row = (page: Page) => page.getByRole("group", { name: "Panels", exact: true });
 const add = (page: Page) => page.getByRole("button", { name: "Add", exact: true });
 const menu = (page: Page) => page.getByRole("menu", { name: "Add", exact: true });
+const phoneMenu = (page: Page) => page.getByRole("menu", { name: "Menu", exact: true });
 const tile = (page: Page, name = "Zeke") => page.getByRole("region", { name: name + "'s browser", exact: true });
 const steps = (page: Page) => page.getByRole("list", { name: "Zeke's steps", exact: true }).getByRole("listitem");
 const panel = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
@@ -296,7 +297,7 @@ test.describe("on a desktop", () => {
 test.describe("on a 390 px phone", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); });
 
-  test("the header holds the CEO in its middle and +, whose menu opens Tasks, Terminal, Diagnostics or a goblin's browser over the chat, with a back arrow to the chat", async ({ page }) => {
+  test("the header's menu, after the views, opens Tasks, Terminal, Diagnostics or a goblin's browser over the chat, with a back arrow to the chat, and the header holds no +", async ({ page }) => {
     // Arrange
     await relayScreens(page);
     await open(page, BROWSING);
@@ -305,19 +306,20 @@ test.describe("on a 390 px phone", () => {
     // Assert
     await expect(top.getByRole("button", { name: /^CEO, .*\. The goblins$/ })).toBeVisible();
     await expect(top.locator(".home-ceo")).toHaveCount(0);
+    await expect(top.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
     await expect(row(page)).toHaveCount(0);
 
     // Act
-    await top.getByRole("button", { name: "Add", exact: true }).click();
+    await top.getByRole("button", { name: "Menu", exact: true }).click();
 
     // Assert
-    await expect(menu(page).getByRole("menuitem")).toHaveText(["Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser"]);
-    const shownMenu = await rect(menu(page));
+    await expect(phoneMenu(page).getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
+    const shownMenu = await rect(phoneMenu(page));
     expect(shownMenu.x).toBeGreaterThanOrEqual(0);
     expect(shownMenu.x + shownMenu.width).toBeLessThanOrEqual(390);
 
     // Act
-    await menu(page).getByRole("menuitem", { name: "Zeke's browser", exact: true }).click();
+    await phoneMenu(page).getByRole("menuitem", { name: "Zeke's browser", exact: true }).click();
 
     // Assert
     await expect(tile(page)).toBeVisible();

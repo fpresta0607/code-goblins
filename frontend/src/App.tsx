@@ -636,10 +636,11 @@ export function App() {
   // Home's tiles (#3125, #3208): on a desktop every open one, at most three,
   // in the grid beside the chat, and on a phone the last one opened, over
   // the chat. A press in the row opens a tile after the others or closes it,
-  // and on a phone the + menu opens one in place of the one shown. A goblin's
-  // browser shows while its goblin is on the board, and one in full screen
-  // covers the chat as a phone's tile does. Any change to the tiles leaves
-  // full screen, so a tile opened shows, and the tiles kept are those shown.
+  // and on a phone the header's menu opens one in place of the one shown. A
+  // goblin's browser shows while its goblin is on the board, and one in full
+  // screen covers the chat as a phone's tile does. Any change to the tiles
+  // leaves full screen, so a tile opened shows, and the tiles kept are those
+  // shown.
   const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => !tileTask(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
   const homeShown = compact ? homeKept.slice(-1) : homeKept;
   const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
@@ -742,11 +743,14 @@ export function App() {
   // and leaves it as it was, without the tour, which lights a board first run
   // does not show.
   const openSettings = () => setSettingsTab("General");
-  // A phone's menu at the bar's start: the views not showing, then Settings
-  // (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left
-  // on mobile").
+  // A phone's menu at the bar's start: the views not showing, then on Home
+  // the tiles it opens over the chat (#3208), then Settings (the Overlord,
+  // 2026-12-04: "settings cog can be in hamburger menu on left on mobile"), so
+  // the bar keeps the same parts on every view.
   const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
     ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+    ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))] : [])
+      .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
     { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
@@ -786,8 +790,6 @@ export function App() {
         {/* Before the first snapshot the words are the one pill centered
             on the screen (#3360). */}
         {!connected && snapshot && <Notice tone="warning">{connection}</Notice>}
-        {phoneHome && snapshot && <PanelMore name="Add" icon="plus" controls={[...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: "screen" as const }))]
-          .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) }))} />}
         {snapshot && <CommandCenterMenu snapshot={snapshot} connected={connected} presentations={presentations} now={freshNow} focus={commandFocus} onUnsent={setHasUnsentAnswers} onSent={sent} onInboxOpen={showInbox} />}
         {/* The CEO opens from its bar on the Board and its card on the
             canvas, its one way to open there, so the top bar opens only

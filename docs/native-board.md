@@ -226,10 +226,10 @@ Under the page its steps from the supervisor (see "A goblin's own browser" below
 A goblin's commands say only what it did, never what it will do, so the tile shows no step still to come and its bar reads Step 4, not Step 4 of 6.
 Full screen gives the page all of Home with its steps in a 280 px column at its side, until the same button or Escape brings the tile back, and Open on the Board opens the goblin's Screen view in its panel on the Board.
 A goblin whose browser is not open has a tile that says so under the same toolbar.
-On a phone the chat is Home's main view and the row is not shown: + sits in the header right before the Command Center's button, and its menu opens Tasks, Terminal, Diagnostics or a goblin's browser, one at a time over the chat, whose bar's back arrow returns to the chat.
+On a phone the chat is Home's main view and the row is not shown: the header's menu opens Tasks, Terminal, Diagnostics or a goblin's browser, one at a time over the chat, whose bar's back arrow returns to the chat.
 A goblin picked in Diagnostics there puts the panel away, and the CEO in the header's drop-down brings the CEO's conversation back.
 On a phone the header is one 56 px row on every view, the same parts in the same places: a menu at its start, the CEO in its middle and the Command Center's button with its count at its end, with no brand and no crew row.
-The menu holds the views not showing, then Settings with its cog, so on a phone the cog is never in the row itself (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left on mobile").
+The menu holds the views not showing, then on Home its tiles, then Settings with its cog, so on a phone the cog is never in the row itself (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left on mobile").
 The views are a navigation at the foot of the screen, Home, Board and Orchestration as evenly spaced icons, each with its name for a screen reader and none in words (the Overlord, 2026-12-03), the one showing lit, so each view is one tap from each other; it gives way while the keyboard is in a box.
 On the Board and Orchestration, whose page scrolls, it is fixed to the foot of the screen over room the page keeps clear for it, since a tap focuses its button and a browser scrolls a focused part that sits in the page's flow to its place there, which was the page's end.
 Home there is the conversation and the box with 12 px gutters between the header and the navigation, and Home leaves the CEO's panel closed, so a view chosen from the navigation shows alone.
