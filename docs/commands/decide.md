@@ -10,14 +10,18 @@ Ask a small model one closed-set question and get back one of the question's own
 `kind` asks which kind of task a brief asks for, from the classes the routing table's keyword rules choose from, about the same words of the brief those rules read.
 An answer below the floor, 0.6 unless the settings name another, is none, and so is any failure: no key, a rejected key, no credit, a rate limit, no answer within 10 seconds, an unreachable server, a reply too long, or a reply outside the question's answers.
 It prints the answer, the model that gave it and its certainty, or `none` and why, and exits 0 for an answer and 3 for none.
-While it is on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch-routing.md#model-routing) says.
+While it and its `kind` switch are on, a routed [spawn](spawn.md), [goblins route](route.md) and a resume's reroute ask the same question first and route by its answer, with the keyword rules as the fall-back, as the [dispatch procedure](../contract/dispatch-routing.md#model-routing) says.
 
 `triage` reads one open issue from GitHub, with the merged pull requests of its repository that mention it and the open issues GitHub's search finds by the words of its title, and asks whether it is `already_fixed`, a `duplicate` or still `open`.
 A closing keyword in a pull request's body is removed before the model reads it, since an open issue's merged pull requests never closed it.
 Its answer needs a certainty of 0.8, or the settings' floor when that is higher, and an `already_fixed` or `duplicate` answer is a proposal only: it names the pull requests or issues to read against the issue before closing it, and nothing is closed, labelled or commented on.
 
-It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY"}`.
-No key ships with the product and none is read from anywhere else.
+It is off until the home's `data/routing.json` names a model and the environment variable that holds the user's own key under `decide`, such as `"decide": {"model": "<model id>", "key_env": "OPENROUTER_API_KEY", "key_project": "<project>", "uses": {"kind": true}}`.
+The key is read from that environment variable, or, when the environment does not hold it and the block names a `key_project`, from that project's scope in the home's credential store (`goblins auth`), so every process that routes reads the user's own key without it being injected or written anywhere.
+No key ships with the product and none is read from anywhere else, not the shared scope nor another project's.
+A store that cannot be read fails the question as `key-store`.
+Each use the fleet asks on its own has its own switch under `uses`, off until it is `true`: `kind` asks a brief's kind before a routed spawn, `goblins route` and a resume's reroute choose its lane.
+The commands below ask when run by hand whatever the switches say.
 A `decide` block no question could be asked with, such as one that names a model but no `key_env`, fails every question as `settings`, and `goblins decide` says what is wrong without asking, while the rest of the routing table still loads.
 `api` is `chat`, the default, which asks a chat model through OpenRouter's chat completions with a strict JSON schema whose answer field is the question's answers, or `system-one`, which asks a decision model through TypeSafe's System One protocol at OpenRouter's `/systemone`.
 `floor` raises or lowers the certainty below which an answer is none, and `base_url` names another address serving the same protocol, over https or on this machine.
