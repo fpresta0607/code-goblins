@@ -261,10 +261,11 @@ In this order, each under the 2,000-line review, each test seen failing first:
    A project needing Windows, a device or the home has no flag of its own, since a project reaches a cloud place only once the CEO sets its Runs on to one.
 3. **Monitoring**, in two pull requests, all against a place whose provider is a test double:
    first the records, the supervisor's reads, its four wakes and the stop at the limit;
-   then the board's place, status, run time and pull request on the rows `placedTasks` builds, **Stop**, `goblins status` and the digest.
-4. **Claude cloud**: the start packet and its screen, the budgets, `cloudplace.Choose` before every caller of `Board.Where`, the start in a hidden pseudo console under the chosen account, the session's record, the stop message, the archive card, and the card that connects an account to GitHub.
-5. **GitHub runner**: the workflow, the pull request that installs it in a public repository, the secret card and setting the secret from the vault, the start, read and cancel, and the PC opening the pull request.
-6. **Codex cloud**: the sign-in card, the three confirmations, the start, read and apply, and the PC opening the pull request.
+   then the board's place, status, run time and pull request on the rows `placedTasks` builds, `goblins status` and the digest.
+   **Stop** on a card comes with each place's own pull request, since a place without its provider has nothing to stop it with.
+4. **Claude cloud**: the start packet and its screen, the budgets, `cloudplace.Choose` before every caller of `Board.Where`, the start in a hidden pseudo console under the chosen account, the session's record, **Stop** on its card with the stop message and the archive card, and the card that connects an account to GitHub.
+5. **GitHub runner**: the workflow, the pull request that installs it in a public repository, the secret card and setting the secret from the vault, the start, read and cancel, **Stop** on its card, and the PC opening the pull request.
+6. **Codex cloud**: the sign-in card, the three confirmations, the start, read and apply, **Stop** on its card with the task's link, and the PC opening the pull request.
    It says `Fixes #3400`.
 
 ## Open questions
