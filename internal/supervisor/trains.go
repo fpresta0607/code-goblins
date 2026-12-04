@@ -314,6 +314,7 @@ func (s *Service) trainEngine(runner execx.Runner, github *githubapi.Client, rep
 			return raiseFleetWake(stateDir, "pr", "train:"+repository, text)
 		},
 		Landed: func(_ context.Context, t train.Train, car train.Car) {
+			s.recordShippedLanding(t, car)
 			if !s.afkOn() {
 				return
 			}

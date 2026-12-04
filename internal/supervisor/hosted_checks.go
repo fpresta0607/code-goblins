@@ -16,10 +16,17 @@ import (
 // pull request, or while waiting the run that waits. Approved says a reviewer approved the
 // pull request. RateLimited names the deploys the host rate limited, which
 // never built the head and count as not run, so Checks leaves them out.
+// While they are pending, Done counts those that finished and Started is
+// when the first of them started, zero when none says. Once they failed,
+// were cancelled or passed, Ended is when the last of them finished, zero
+// when none says.
 type HostedChecks struct {
 	Head        string    `json:"head"`
 	State       string    `json:"state"`
 	Checks      int       `json:"checks"`
+	Done        int       `json:"done,omitempty"`
+	Started     time.Time `json:"started,omitzero"`
+	Ended       time.Time `json:"ended,omitzero"`
 	Failed      []string  `json:"failed,omitempty"`
 	RateLimited []string  `json:"rate_limited,omitempty"`
 	Link        string    `json:"link,omitempty"`
@@ -39,6 +46,22 @@ func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
 	hosted := HostedChecks{Head: pr.HeadRefOid, Checks: len(pr.Checks), Approved: pr.ReviewDecision == "APPROVED", At: now}
 	var running, failed, cancelled bool
 	var runningLink string
+	var done int
+	var started, ended time.Time
+	for _, check := range pr.Checks {
+		if check.rateLimited() {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, check.StartedAt); err == nil && (started.IsZero() || at.Before(started)) {
+			started = at.UTC()
+		}
+		if check.concluded() {
+			done++
+			if at, err := time.Parse(time.RFC3339, check.CompletedAt); err == nil && at.After(ended) {
+				ended = at.UTC()
+			}
+		}
+	}
 	for _, check := range pr.Checks {
 		switch {
 		case !check.concluded():
@@ -67,7 +90,7 @@ func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
 	case failed:
 		hosted.State = "failed"
 	case running:
-		hosted.State, hosted.Link = "pending", runningLink
+		hosted.State, hosted.Link, hosted.Done, hosted.Started = "pending", runningLink, done, started
 	case len(pr.Unfinished) > 0:
 		hosted.State, hosted.Link = "failed", pr.Unfinished[0].URL
 		hosted.Failed = append(hosted.Failed, "CI run "+pr.Unfinished[0].Workflow+" (did not create every job)")
@@ -75,6 +98,9 @@ func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
 		hosted.State = "cancelled"
 	default:
 		hosted.State = "passed"
+	}
+	if hosted.State != "pending" {
+		hosted.Ended = ended
 	}
 	if w.Hosted == nil {
 		w.Hosted = map[string]HostedChecks{}
@@ -89,6 +115,6 @@ func recordWaitingForRunners(w *fleetWakes, pr ghPullRequest, link string, now t
 	if w.Hosted == nil {
 		w.Hosted = map[string]HostedChecks{}
 	}
-	hosted.Head, hosted.State, hosted.Link, hosted.Approved, hosted.At = pr.HeadRefOid, "waiting", link, pr.ReviewDecision == "APPROVED", now
+	hosted.Head, hosted.State, hosted.Link, hosted.Approved, hosted.At, hosted.Ended = pr.HeadRefOid, "waiting", link, pr.ReviewDecision == "APPROVED", now, time.Time{}
 	w.Hosted[pr.URL] = hosted
 }

@@ -99,6 +99,7 @@ var (
 		runs:     "this command runs",
 		unread:   "Code Goblins did not quit, because this terminal could not be read, as one run as administrator cannot: run it in PowerShell or cmd without administrator rights, or press Quit in the Code Goblins window",
 		unproven: "Code Goblins did not quit, because nothing says this terminal is the Overlord's own: run it in PowerShell or cmd, or press Quit in the Code Goblins window",
+		isSSHHis: true,
 	}
 )
 
