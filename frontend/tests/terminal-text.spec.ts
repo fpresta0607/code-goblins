@@ -336,7 +336,7 @@ for (const { width, height, label } of SIZES) {
       expect(await foldedWords(lines)).toEqual([]);
       await expect(card.locator(".question-decision")).toContainText("Should the release be replaced? The publish command stopped at this prompt:");
       await expect(card.locator(".question-decision")).not.toContainText("```");
-      await expect(card.locator("button.question-choice")).toHaveCount(3);
+      await expect(card.getByRole("radio")).toHaveCount(3);
       expect(await fitsWidth(page)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`question-${label}.png`) });
     });
