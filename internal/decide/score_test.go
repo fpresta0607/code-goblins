@@ -37,7 +37,7 @@ func scoringStub(t *testing.T, replies map[string]string) (*httptest.Server, *in
 
 func scoring(server *httptest.Server, record string, budget float64) Scoring {
 	return Scoring{
-		Client:    Client{Settings: Settings{Model: "test/model", KeyEnv: "K", BaseURL: server.URL}, Getenv: func(string) string { return testKey }},
+		Client:    Client{Settings: Settings{Model: "test/model", KeyEnv: "K", BaseURL: server.URL}, Key: func(string) (string, error) { return testKey, nil }},
 		Question:  testQuestion,
 		State:     lowerState,
 		Record:    record,
@@ -187,7 +187,7 @@ func TestScoringCountsNothingForAnItemItHadNoKeyToAsk(t *testing.T) {
 	server := newStub(t, http.StatusOK, chatReply("debug", 0.9))
 	record := filepath.Join(t.TempDir(), "calls.jsonl")
 	run := scoring(server.server, record, 1)
-	run.Client.Getenv = func(string) string { return "" }
+	run.Client.Key = func(string) (string, error) { return "", nil }
 
 	// Act
 	report, err := run.Run(context.Background(), []Item{{ID: "a", Input: "one", Label: "debug"}})

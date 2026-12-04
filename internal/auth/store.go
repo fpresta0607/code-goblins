@@ -306,6 +306,24 @@ type Resolution struct {
 // Environ renders the resolved values as a child process environment.
 func (r Resolution) Environ() []string { return Environ(r.Values) }
 
+// KeyReader reads one credential by its variable name: from the process
+// environment, else, when project is not empty, from that project's scope
+// in the credential store and no other, so a caller such as goblins decide
+// reads the user's own key without it being injected or written anywhere.
+func KeyReader(project string) func(name string) (string, error) {
+	return func(name string) (string, error) {
+		if value := os.Getenv(name); value != "" || project == "" {
+			return value, nil
+		}
+		store, err := OpenStore()
+		if err != nil {
+			return "", err
+		}
+		value, _, err := store.Get(Scoped(project, name))
+		return value, err
+	}
+}
+
 // Resolver reads one project's credentials in a fixed, reportable order: the
 // process environment first, so an operator can override for one command;
 // then this project's scope; then, only for a service the manifest marks

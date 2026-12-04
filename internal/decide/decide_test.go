@@ -3,6 +3,7 @@ package decide
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,11 +44,11 @@ func newStub(t *testing.T, status int, response string) *stub {
 }
 
 func (s *stub) client(api string) Client {
-	return Client{Settings: Settings{Model: "test/model", API: api, KeyEnv: "TEST_DECIDE_KEY", BaseURL: s.server.URL}, Getenv: func(name string) string {
+	return Client{Settings: Settings{Model: "test/model", API: api, KeyEnv: "TEST_DECIDE_KEY", BaseURL: s.server.URL}, Key: func(name string) (string, error) {
 		if name == "TEST_DECIDE_KEY" {
-			return testKey
+			return testKey, nil
 		}
-		return ""
+		return "", nil
 	}}
 }
 
@@ -201,10 +202,11 @@ func TestAskFailsWithoutARequestWhenItHasNoKeyOrNoModel(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		settings   func(*Settings)
-		getenv     func(string) string
+		key        func(string) (string, error)
 		wantReason string
 	}{
-		{name: "the key variable is empty", settings: func(*Settings) {}, getenv: func(string) string { return "" }, wantReason: "no-key"},
+		{name: "the key variable is empty", settings: func(*Settings) {}, key: func(string) (string, error) { return "", nil }, wantReason: "no-key"},
+		{name: "the key store cannot be read", settings: func(*Settings) {}, key: func(string) (string, error) { return "", errors.New("vault locked") }, wantReason: "key-store"},
 		{name: "no model", settings: func(settings *Settings) { settings.Model = "" }, wantReason: "settings"},
 		{name: "a plain http address off this machine", settings: func(settings *Settings) { settings.BaseURL = "http://example.com" }, wantReason: "settings"},
 	} {
@@ -213,8 +215,8 @@ func TestAskFailsWithoutARequestWhenItHasNoKeyOrNoModel(t *testing.T) {
 			server := newStub(t, http.StatusOK, chatReply("debug", 0.9))
 			client := server.client(APIChat)
 			test.settings(&client.Settings)
-			if test.getenv != nil {
-				client.Getenv = test.getenv
+			if test.key != nil {
+				client.Key = test.key
 			}
 
 			// Act
