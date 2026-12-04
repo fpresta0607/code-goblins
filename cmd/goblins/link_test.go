@@ -440,3 +440,27 @@ func TestGoblinsLinkAddRefusesAnyOtherWords(t *testing.T) {
 		})
 	}
 }
+
+// A project set to the cloud places (#3400) is told where its new tasks
+// start today: on this PC until a cloud place can start them, with goblins
+// route naming the place the chooser would pick.
+func TestRunsOnACloudPlaceSaysWhereNewTasksStartToday(t *testing.T) {
+	for _, word := range []string{fleetlink.Cloud, fleetlink.ClaudeCloud, fleetlink.CodexCloud, fleetlink.GitHubRunner} {
+		t.Run(word, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			t.Setenv(harness.RoleVariable, "")
+			t.Setenv(gateAgentVariable, "")
+			deps := testCommandRuntimeForHome(testHome(t))
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime([]string{"link", "runs-on", "demo", word}, &stdout, &stderr, deps)
+
+			// Assert
+			if exit != 0 || !strings.Contains(stdout.String(), word) || !strings.Contains(stdout.String(), "start on this PC until") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want the place set and where new tasks start today", exit, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

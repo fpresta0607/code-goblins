@@ -112,6 +112,7 @@ It says Connected while the machine checked in within the last 35 seconds, with 
 
 Each project runs on this PC unless you say otherwise.
 `goblins link runs-on <project> <machine>` runs its new tasks on that machine, and `automatic` on the machine with the most free memory, this PC or one in reach.
+It also takes the cloud places, `cloud`, `claude-cloud`, `codex-cloud` and `github-runner` ([goblins link](commands/link.md)).
 `goblins spawn` then sends the task's brief to that machine and starts nothing here.
 The supervisor sends a queued task of such a project the same way, from its queue or the board's Start, choosing the machine once as it sends it, and at once: it waits for none of this PC's room, disk, processors or test slots, though nothing goes while this PC is under its memory floor.
 The machine takes one task at a time at its next check-in, once its own start check finds room for a goblin, and starts it with its own `goblins spawn`, in its own checkout of the project, with its own gate and its own sign-ins.

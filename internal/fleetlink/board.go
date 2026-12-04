@@ -144,6 +144,10 @@ func (b *Board) join(w http.ResponseWriter, r *http.Request, body []byte) {
 		http.Error(w, "The joining machine did not prove the key it names", http.StatusBadRequest)
 		return
 	}
+	if isReserved(shortName(call.Host)) {
+		http.Error(w, fmt.Sprintf("This machine's name, %s, names a place Runs on keeps: rename it on the tailnet first", shortName(call.Host)), http.StatusBadRequest)
+		return
+	}
 	self, err := b.Self(r.Context())
 	if err != nil {
 		http.Error(w, "The board cannot read its Tailscale: "+err.Error(), http.StatusServiceUnavailable)
