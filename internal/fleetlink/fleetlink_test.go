@@ -178,6 +178,13 @@ func TestPairingIsRefused(t *testing.T) {
 			},
 			want: "not one of your own machines",
 		},
+		"a machine named as a place Runs on names (#3400)": {
+			join: func(t *testing.T, f *fleet, link string) error {
+				_, err := Join(context.Background(), t.TempDir(), link, machine("cloud.tail.example.ts.net"), f.caller)
+				return err
+			},
+			want: "names a place Runs on keeps",
+		},
 		"a link the board did not make": {
 			join: func(t *testing.T, f *fleet, link string) error {
 				_, err := Join(context.Background(), t.TempDir(), strings.Replace(link, "#", "#x", 1), machine(deskHost), f.caller)

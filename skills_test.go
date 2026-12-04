@@ -263,6 +263,75 @@ func TestTheBinaryCarriesTheDesignMethodSkillForWebAndIOSDesign(t *testing.T) {
 	}
 }
 
+// Issue #3396: on the web, the system step weighs the component systems that
+// fit the project, shadcn/ui one option among several, uses shadcn's own skill
+// and MCP server where the pick is shadcn, gets that third-party skill only
+// after reading it at a pinned commit, and falls back to the project's own
+// shadcn CLI when either is missing.
+func TestTheDesignMethodWeighsTheComponentSystemsThatFitAWebProject(t *testing.T) {
+	// Arrange
+	skill := shipped(t, "design-method")
+	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	steps := regexp.MustCompile(`(?m)^## \d\. `).Split(body, -1)[1:]
+	if len(steps) != 6 {
+		t.Fatalf("the skill has %d numbered steps, want the method's 6", len(steps))
+	}
+
+	// Act
+	system, missing, hasMissing := strings.Cut(steps[2], "\nMissing: ")
+
+	// Assert
+	for _, want := range []string{
+		"shadcn/ui", "Radix", "Tailwind", "React",
+		"which you chose and why",
+		"keeps it unless",
+		"never a requirement",
+		"`components.json`",
+		"shadcn registries",
+		"shadcn MCP server",
+		"shadcn/create",
+		"`shadcn init`",
+		"`.mcp.json`",
+		"pinned commit of shadcn-ui/ui",
+		"executable instructions",
+		"never a moving branch",
+		"4057453399be",
+		"read again before use",
+		"never a range or `@latest`",
+	} {
+		if !strings.Contains(system, want) {
+			t.Errorf("step 3 does not say %q:\n%s", want, system)
+		}
+	}
+	if !hasMissing {
+		t.Fatalf("step 3 has no Missing line:\n%s", steps[2])
+	}
+	for _, want := range []string{"`docs`", "`search`", "`view`", "`add --dry-run`", "went blind"} {
+		if !strings.Contains(missing, want) {
+			t.Errorf("step 3's Missing line does not say %q without shadcn's skill or MCP server:\n%s", want, missing)
+		}
+	}
+}
+
+// The design method keeps one sentence per physical line, so a diff of it
+// shows each changed rule on its own line.
+func TestTheDesignMethodKeepsOneSentencePerLine(t *testing.T) {
+	// Arrange
+	skill := shipped(t, "design-method")
+	_, body, _ := strings.Cut(strings.TrimPrefix(skill, "---\n"), "\n---\n")
+	secondSentence := regexp.MustCompile("[^\\s.][.!?] +[A-Za-z`]")
+
+	// Act and Assert
+	for number, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			continue
+		}
+		if secondSentence.MatchString(line) {
+			t.Errorf("body line %d holds more than one sentence: %s", number+1, line)
+		}
+	}
+}
+
 // Issue #3231: the Overlord found Scrawl pages too long and architecture
 // reviews told in prose only. The skill every page is built by asks for the
 // decision first and one line per point, and for a figure drawn from the code

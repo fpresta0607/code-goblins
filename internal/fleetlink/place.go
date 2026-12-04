@@ -42,6 +42,31 @@ const (
 	Automatic = "automatic"
 )
 
+// The cloud places a project's tasks can run at (#3400): a Claude Code cloud
+// session, a Codex cloud task, a GitHub-hosted runner, or Cloud, which picks
+// among them task by task. No machine is one, so Where never names them.
+const (
+	ClaudeCloud  = "claude-cloud"
+	CodexCloud   = "codex-cloud"
+	GitHubRunner = "github-runner"
+	Cloud        = "cloud"
+)
+
+// IsCloud reports whether where, as Runs on keeps it, is a cloud place.
+func IsCloud(where string) bool {
+	switch where {
+	case ClaudeCloud, CodexCloud, GitHubRunner, Cloud:
+		return true
+	}
+	return false
+}
+
+// isReserved reports whether name is a word Runs on keeps for a place, which
+// no paired machine may go by, or setting it would be ambiguous.
+func isReserved(name string) bool {
+	return name == ThisPC || name == Automatic || IsCloud(name)
+}
+
 // How a placed task stands.
 const (
 	Waiting  = "waiting"
@@ -212,9 +237,13 @@ func (b *Board) SetRunsOn(project, where string) error {
 		}
 		return nil
 	case Automatic:
+	case ClaudeCloud, CodexCloud, GitHubRunner, Cloud:
+		if err := b.notAMachine(where); err != nil {
+			return err
+		}
 	default:
 		if _, err := b.machine(where); err != nil {
-			return fmt.Errorf("no machine named %q is paired with this board: say this-pc, automatic, or a name goblins link lists", where)
+			return fmt.Errorf("no machine named %q is paired with this board: say this-pc, automatic, cloud, claude-cloud, codex-cloud, github-runner, or a name goblins link lists", where)
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -226,11 +255,16 @@ func (b *Board) SetRunsOn(project, where string) error {
 // Where is the machine a new task of project starts on, or "" for this PC,
 // which has thisPC bytes of memory free. A project set to a machine starts
 // there, in reach or not. Automatic picks the one with the most free memory
-// among this PC and the machines in reach.
+// among this PC and the machines in reach. A project set to a cloud place
+// answers "" as for this PC: the cloud places' chooser decides each of its
+// tasks, and no machine is named for one.
 func (b *Board) Where(project string, thisPC uint64) (string, error) {
 	where, err := b.RunsOn(project)
 	if err != nil || where == ThisPC {
 		return "", err
+	}
+	if IsCloud(where) {
+		return "", b.notAMachine(where)
 	}
 	if where != Automatic {
 		return where, nil
@@ -246,6 +280,17 @@ func (b *Board) Where(project string, thisPC uint64) (string, error) {
 		}
 	}
 	return best, nil
+}
+
+// notAMachine refuses a cloud place's word that a machine paired before
+// #3400 reserved it still goes by, so neither is taken for the other.
+func (b *Board) notAMachine(where string) error {
+	if _, err := b.machine(where); err == nil {
+		return fmt.Errorf("a machine paired with this board is named %s, which now names a cloud place: pair it again under another name", where)
+	} else if !errors.Is(err, errNotPaired) {
+		return err
+	}
+	return nil
 }
 
 // Place sends a task to its machine, which takes it at its next beat in

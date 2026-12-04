@@ -102,17 +102,6 @@ func machinePerformance() (performanceInformation, error) {
 	return performance, nil
 }
 
-// CommitHolders reads every process's commit, its private memory, from one
-// system process list, which needs no handle to any process, and names the
-// apps that hold the most (see topCommitHolders).
-func CommitHolders() ([]CommitHolder, error) {
-	processes, err := machineProcessList()
-	if err != nil {
-		return nil, err
-	}
-	return topCommitHolders(processes, commitHolderCount), nil
-}
-
 // TopHandleHolder names the process holding the most handles open, from one
 // system process list, which opens no process. Only a holder past handleLine
 // has its command line read, from that one process, for the wake to show.
