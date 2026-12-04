@@ -246,7 +246,7 @@ func (p GraphPullRequest) Checks() Checks {
 // repository's pull requests land held is the repository's to say, so
 // LandsHeld is left for the reader that knows the repository to set.
 func (p GraphPullRequest) PullRequest() PullRequest {
-	pr := PullRequest{Number: p.Number, URL: p.URL, Title: p.Title, HeadRefName: p.HeadRefName, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, IsDraft: p.IsDraft, IsCrossRepository: p.IsCrossRepository, Mergeable: p.Mergeable, ReviewDecision: p.ReviewDecision, Labels: p.Labels.Nodes, Checks: p.Checks(), IsCheckRollupIncomplete: !p.completeChecks()}
+	pr := PullRequest{Number: p.Number, URL: p.URL, Title: p.Title, HeadRefName: p.HeadRefName, HeadRefOid: p.HeadRefOid, BaseRefName: p.BaseRefName, IsDraft: p.IsDraft, IsCrossRepository: p.IsCrossRepository, Mergeable: p.Mergeable, ReviewDecision: p.ReviewDecision, Labels: p.Labels.Nodes, Checks: p.Checks(), Workflows: p.sourceWorkflows(), IsCheckRollupIncomplete: !p.completeChecks()}
 	for _, run := range p.UnfinishedRuns() {
 		pr.UnfinishedRuns = append(pr.UnfinishedRuns, run.String())
 	}
