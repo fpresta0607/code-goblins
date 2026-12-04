@@ -3190,7 +3190,7 @@ The supervisor reads the latest release of `fpresta0607/code-goblins` from GitHu
 `"check_for_updates": false` in `config\fleet.json` turns the look off, and an item still waiting then leaves with that reason.
 `CODE_GOBLINS_RELEASE_API` points the look at a stub release server, whose host the release's page and files must then be on; an example board (`serve --example`) looks only when it is set.
 A release newer than the build the board runs, compared by its `vMAJOR.MINOR.PATCH` tag part by part, gets one item, a run item of its own kind, which the board makes itself and the CEO cannot withdraw.
-Its card wears the electric ring instead of the glass border, with the release goblin in place of an asker: Code Goblins, when the release was published, a New version chip, its state, Update Code Goblins as its title, the version the board runs and the new one in the display face, up to three lines of what is new, read from the release notes' What's Changed list without who made each change, a What's new link to the notes, and a line on what the update checks: an unsigned release says so and that the update installs it only when each file matches the release's SHA-256, naming the one its notes list for `goblins.exe`, and a signed one names its publisher.
+Its card wears the electric ring instead of the glass border, with the release goblin in place of an asker: Code Goblins, when the release was published, a New version chip, its state, Update Code Goblins as its title, the version the board runs and the new one in the display face, up to three lines of what is new, read from the release notes' What's Changed list without who made each change, a What's new link that opens [the What's New window](#whats-new) on the release, with its notes on GitHub one click further, and a line on what the update checks: an unsigned release says so and that the update installs it only when each file matches the release's SHA-256, naming the one its notes list for `goblins.exe`, and a signed one names its publisher.
 It shows no command, and its one button, **Update**, sends the item's ID and identity like Run, through the same action checks.
 The supervisor then also proves the request comes from a board of the Overlord's own, by the proof of [AFK mode](#afk-mode)'s switch on the board, and refuses anything else, the CEO's or an agent's browser included.
 A board it refuses shows one short sentence that says where to press Update, and the CEO is told what the supervisor found in a `review` wake keyed `update`, which opens with `Updating Code Goblins is the Supreme Overlord's alone`.
@@ -3215,6 +3215,20 @@ A window he has open stays put, however long it goes untouched, until he closes 
 The page asks `POST /api/window/move` once for each connection, the moment the window is in the tray: as the page hears it is hidden, or as it connects while hidden, with no timer looking again (#1598); and the supervisor, once it has proven the page is shown by his own window as the AFK switch proves it, moves only a window that runs a renamed copy beside the home's `goblins-window.exe`: it ends that window and opens the home's program through the desktop shell, so the new window starts with the desktop's environment and none of the supervisor's.
 The shell that opens it then exits, which leaves the new window with no parent at the desktop, and the board takes it as his by the program it runs.
 A window moved from the tray starts in the tray, which `state/window-move.json` tells it.
+
+### What's New
+
+After an update the board opens the What's New window once in each browser, on the first load that runs the new version (the Overlord, 2026-12-04: "on update complete have a whats new modal code goblins theme big icons and pcitures and rotesxt examples fore ach new major feature/release", #3456).
+The snapshot names the version the board runs, `version`, and the browser keeps the last one it showed as `ceo-whats-new` in its local storage.
+A browser that skipped versions sees every release it missed, newest first, and one that never recorded a version sees only the newest release the board runs.
+A board built from a clone, whose version is not a release's, opens nothing by itself, and neither does first run or a quick tour owed, which waits its turn.
+The window is the release goblin's dialogue box: the release on its lantern tab, its day, a chip for each release when there are several, and one card per major feature, with a picture of it, its big icon, its title, one sentence and an example of what you type or click and what happens.
+Next and Back, or the arrow keys, move from card to card, Done on the last one closes it, and X or Escape closes it at once and hands the keyboard back to what opened it.
+Each card slides in from the side it comes from, and appears in place when the browser asks for reduced motion.
+Its foot links the release's page on GitHub.
+It opens again at any time from What's new in Settings' General tab and in the phone's Menu.
+The Update card's What's new link opens it on the release the card offers, from its notes, before the releases the board runs, and a click with Ctrl, Shift or the middle button still opens the release's page on GitHub.
+The content is `frontend/src/whats-new-releases.ts`, one entry per release with its pictures in `frontend/src/whats-new/<version>/`, which the release steps in CONTRIBUTING.md write before each tag.
 
 ## Credential requests
 

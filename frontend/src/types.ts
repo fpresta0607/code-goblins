@@ -532,6 +532,10 @@ export interface Snapshot {
   key_spend?: KeySpend[];
   activity?: BoardActivity[];
   example: boolean;
+  // version is the release the board runs, such as v0.5.23, "dev" on a
+  // build from a clone, or "" from a supervisor that names none; the What's
+  // New window compares it with the last one this browser showed.
+  version: string;
   instance: string;
   revision: number;
   started: string;
@@ -1224,6 +1228,7 @@ export function parseSnapshot(value: unknown): Snapshot {
     reconciled: string(v.reconciled),
     healthy: boolean(v.healthy),
     example: v.example === undefined ? false : boolean(v.example),
+    version: v.version === undefined ? "" : string(v.version),
     error: string(v.error),
     registration: v.registration === undefined ? "" : string(v.registration),
     ceo_terminal: v.ceo_terminal === undefined ? "" : string(v.ceo_terminal),
