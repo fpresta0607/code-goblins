@@ -19,6 +19,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/githubtest"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/shipped"
 	"github.com/fpresta0607/code-goblins/internal/state"
 	"github.com/fpresta0607/code-goblins/internal/tickets"
 	"github.com/fpresta0607/code-goblins/internal/train"
@@ -525,6 +526,39 @@ func TestPRTrainAsksNothingOfTheSupervisorWhileAFKModeIsOff(t *testing.T) {
 	// Assert
 	if code != 0 || asked != 0 {
 		t.Errorf("goblins pr train = %d, asked %d times, want it to land and ask nothing with AFK mode off", code, asked)
+	}
+}
+
+// A train goblins pr train lands in its own process files each car it landed
+// for the supervisor's shipped card, as the supervisor's own train records it.
+func TestPRTrainFilesEachLandingForTheShippedCard(t *testing.T) {
+	// Arrange
+	forge := newTrainForge(t)
+	h := testHome(t)
+	first, second := forge.pull(71, "feat/a", "a.txt"), forge.pull(72, "feat/b", "b.txt")
+	doneGoblin(t, h, "g71", forge.project, first)
+	doneGoblin(t, h, "g72", forge.project, second)
+	runtime := testCommandRuntimeForHome(h)
+	runtime.githubAPI = githubtest.Client(forge)
+	runtime.trainEvery = time.Millisecond
+	var stdout, stderr bytes.Buffer
+
+	// Act
+	code := runPR("train", []string{forge.project}, &stdout, &stderr, forge, runtime)
+
+	// Assert
+	trains, err := train.List(h.State)
+	if code != 0 || err != nil || len(trains) != 1 {
+		t.Fatalf("goblins pr train = %d, stderr %s, trains %+v, %v", code, stderr.String(), trains, err)
+	}
+	filed, err := shipped.ReadInbox(h.State)
+	if err != nil || len(filed) != 2 {
+		t.Fatalf("inbox = %+v, %v, want one landing for each car", filed, err)
+	}
+	for _, file := range filed {
+		if file.Err != nil || file.Train != trains[0].ID || file.TrainPR != trains[0].PR || !slices.Contains([]string{first.URL, second.URL}, file.URL) {
+			t.Errorf("landing = %+v, want a car of train %s with its pull request %s", file, trains[0].ID, trains[0].PR)
+		}
 	}
 }
 

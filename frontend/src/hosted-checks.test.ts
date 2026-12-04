@@ -4,7 +4,7 @@ import { hostedChecksLook } from "./hosted-checks.ts";
 import type { HostedChecks } from "./types.ts";
 
 const pr = "https://github.com/o/r/pull/209";
-const checks = (overrides: Partial<HostedChecks>): HostedChecks => ({ head: "", state: "pending", checks: 9, failed: [], rate_limited: [], link: "", approved: false, ...overrides });
+const checks = (overrides: Partial<HostedChecks>): HostedChecks => ({ head: "", state: "pending", checks: 9, done: 0, started: "", ended: "", failed: [], rate_limited: [], link: "", approved: false, ...overrides });
 
 test("each state of a pull request's checks reads in plain words and opens its checks", () => {
   for (const [state, text, tip, tone] of [

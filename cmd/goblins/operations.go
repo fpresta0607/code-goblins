@@ -230,7 +230,7 @@ func runVerify(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 	isKeyed := false
 	if reuse := m.Verification.Reuse; reuse != nil && slices.Contains(reuse.Tiers, *tier) {
 		// A tier ended while its key is read leaves no earlier pass standing.
-		running := verifyrun.Result{Scope: *tier, Task: meta.ID, Start: time.Now(), ExitCode: -1, Status: "running"}
+		running := verifyrun.Result{Scope: *tier, Task: meta.ID, Start: time.Now(), ExitCode: -1, Status: "running", PID: os.Getpid()}
 		if err := verifyrun.Save(p, []verifyrun.Result{running}); err != nil {
 			fmt.Fprintf(stderr, "goblins verify: what the tier does could not be saved to %s: %v\n", p, err)
 			return 1
@@ -358,7 +358,7 @@ var errPassTaken = errors.New("goblins verify: the tier found a pass kept for th
 // error, so that its caller saves the pass it took. Anything else that went
 // wrong on the way fails the tier as it would otherwise.
 func runMeasuredTier(name string, cmds []projectcfg.Command, scope string, meta state.TaskMeta, limit time.Duration, path string, stderr io.Writer, runtime commandRuntime, ready func(context.Context) error) ([]verifyrun.Result, error) {
-	running := verifyrun.Result{Scope: scope, Task: meta.ID, Start: time.Now(), ExitCode: -1, Status: "running"}
+	running := verifyrun.Result{Scope: scope, Task: meta.ID, Start: time.Now(), ExitCode: -1, Status: "running", PID: os.Getpid()}
 	if err := verifyrun.Save(path, []verifyrun.Result{running}); err != nil {
 		return nil, fmt.Errorf("%s: what the tier does could not be saved to %s: %w", name, path, err)
 	}
