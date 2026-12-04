@@ -14,6 +14,8 @@ import { PastedTextWindow } from "./pasted-text-window";
 import { PictureOpener } from "./picture-opener";
 import { PictureViewer } from "./picture-viewer";
 import { ReplyWorking } from "./reply-working";
+import { RunProgress } from "./run-progress";
+import type { RunLine } from "./run-status";
 import { copiedHtml, copySelected, picturesIn } from "./selection-copy";
 import { changeMessages, conversationHead, conversationRows, messageFontFor, olderMessages, pageMessages, parseConversation, parseMessages, parsePage, parseSession, parseUsage, parseWaiting, storedMessageFont, storeMessageFont, turnEnds, viewStanding, writtenBlocks, type ConversationHead, type MessagePage, type SessionReport } from "./session-messages";
 import { attachZoomGesture } from "./terminal-zoom";
@@ -87,8 +89,8 @@ export const QUIET_CHAT: ChatState = { isReconnecting: false, trouble: "", note:
 // What a view says once it picked its session up again, and for how long.
 const PICKED_UP = "Picked up the session again.";
 const PICKED_UP_MS = 8000;
-export function MessagesView({ query, instance, pages, name, task, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, shelf, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
-  query: string; instance: string; name: string; task?: Task; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
+export function MessagesView({ query, instance, pages, name, task, run, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, shelf, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
+  query: string; instance: string; name: string; task?: Task; run?: RunLine; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
   // home says the view is Home's on a desktop or a phone (#3203): its empty
   // chat says what it is for, with the quick starts under the box, or under
   // that line on a phone.
@@ -988,12 +990,13 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
   }
   const queuedIDs = [...held.waiting, ...queued].map((each) => each.id).join("\0");
   const isEmpty = phase === "live" && !conversation.length && !queued.length && !held.waiting.length;
+  const hasRun = !!run;
   useLayoutEffect(() => {
     const observer = new ResizeObserver(settle);
-    for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > [data-queued], :scope > .conversation-ask") ?? []) observer.observe(row);
+    for (const row of items.current?.querySelectorAll<HTMLElement>(":scope > .reply-working, :scope > .run-progress, :scope > [data-queued], :scope > .conversation-ask") ?? []) observer.observe(row);
     settle();
     return () => observer.disconnect();
-  }, [queuedIDs, held.isWorking, reachesEnd, phase, shown, settle]);
+  }, [queuedIDs, held.isWorking, hasRun, reachesEnd, phase, shown, settle]);
   return <MessageDocumentScope query={query} instance={instance}><PastedTextOpener value={setPasteShown}><section className={"messages-view" + (box ? " has-box" : "")} hidden={!shown} aria-label="Messages" onKeyDown={keys}>
     {/* Connecting is a plain line above the conversation, never a cover over
         the box he types into. */}
@@ -1026,6 +1029,7 @@ export function MessagesView({ query, instance, pages, name, task, terminal, har
               2026-10-28: "connecting screens don't need to display the dither
               or usage unavailable"). */}
           {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
+          {shown && run && reachesEnd && phase === "live" && <RunProgress run={run} />}
           {/* His messages on their way, not yet in the session's record, at the
               conversation's end in its one scroll (the Overlord, 2026-10-29:
               "the double scrolls and having its own little scroll for queued

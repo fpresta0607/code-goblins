@@ -67,7 +67,7 @@ func boardAsked(t *testing.T, store *Store, ask boardAsk) (*Service, *http.Reque
 	t.Helper()
 	s := boardService(store)
 	s.peerOf = func(netip.AddrPort, netip.AddrPort) (int, error) { return 7001, nil }
-	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return ask.ancestry, ask.env, nil }
+	s.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) { return ask.ancestry, ask.env, nil }
 	s.windows = (&standInWindows{image: edgeProgram, programs: ask.programs, owners: ask.owners}).system()
 	request := httptest.NewRequest("POST", "http://"+credentialBoardHost+"/api/afk", nil)
 	request.RemoteAddr = "127.0.0.1:50000"
@@ -266,7 +266,7 @@ func TestABrowserHeStartedKeepsHisSwitchAfterItsOpenerExitsAndAfterItRestarts(t 
 	store, h := testStore(t)
 	s, _ := boardAsked(t, store, boardAsk{})
 	chain := under(cutBrowser, proc.Entry{PID: 5150, ParentPID: 900, ExeBase: "Code.exe", Start: boardOpened.Add(-time.Minute)}, desktopShell)
-	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return chain, []string{"USERNAME=overlord"}, nil }
+	s.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) { return chain, []string{"USERNAME=overlord"}, nil }
 	turn := func(secret string, on bool) (int, string) {
 		t.Helper()
 		body := `{"on":false}`
@@ -327,7 +327,7 @@ func TestOnlyALoadWhoseParentsReachTheDesktopIsGivenAGrant(t *testing.T) {
 	s, _ := boardAsked(t, store, boardAsk{})
 	loadAs := func(ask boardAsk) *http.Cookie {
 		t.Helper()
-		s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return ask.ancestry, ask.env, nil }
+		s.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) { return ask.ancestry, ask.env, nil }
 		s.windows = (&standInWindows{image: edgeProgram, programs: ask.programs, owners: ask.owners}).system()
 		return loadBoard(t, s, ask.secret)
 	}
@@ -388,7 +388,7 @@ func TestARecordOfGrantsThatCannotBeReadGrantsNothingAndIsReplaced(t *testing.T)
 
 	// Act
 	_, refused := s.overlordsBoard(request, credentialBoardHost, time.Now(), askingBoard)
-	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return under(cutBrowser, desktopShell), nil, nil }
+	s.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) { return under(cutBrowser, desktopShell), nil, nil }
 	given := loadBoard(t, s, secret)
 
 	// Assert
@@ -428,7 +428,7 @@ func TestABoardIsToldOneShortSentenceAndTheCEOWhatFailed(t *testing.T) {
 
 	// Act
 	refusedCode, refusedBody := askTheBoard(t, s, "POST", "/api/afk", `{"on":false}`, nil)
-	s.inspectCaller = func(int) ([]proc.Entry, []string, error) { return cutWindow, nil, nil }
+	s.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) { return cutWindow, nil, nil }
 	if err := os.WriteFile(filepath.Join(h.State, "afk.json"), []byte(`{"on": tr`), 0o600); err != nil {
 		t.Fatal(err)
 	}

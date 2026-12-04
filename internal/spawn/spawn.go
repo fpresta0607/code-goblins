@@ -1326,6 +1326,9 @@ func notifyInstruction(meta state.TaskMeta) string {
 		// it billed its minutes: on one private repository in one week of
 		// October 2026, 18 runs ended so, a push 1 to 14 minutes after the
 		// last.
+		// The Command Center's shipped card tells him in one line per pull
+		// request what changed for the people who use the project.
+		ticket += " Each pull request's body has a \"## For you\" heading with one plain-English line under it saying what changes for the people who use the project, which the Command Center's shipped card shows, and a change only to tests, docs or tooling says so."
 		switch meta.Mode {
 		case "direct-PR":
 			ticket += " Open each pull request ready, with gh pr create and no --draft, once its head is the one you mean to merge and its local checks pass: that starts its CI, and you report it done once that run is green. Open it as a draft, with gh pr create --draft, only while fix rounds are still coming, and mark it ready with gh pr ready <url> once, on the head you mean to merge, only after the draft state check on its head has finished, or the whole workflow runs twice on that head. After that push only to finish its change or fix a failing check, every fix for that run in one push and only once that CI has ended, since a push while it runs cancels it after it billed its minutes. Rerun a check that failed by chance with gh run rerun <run-id> --failed, that job alone, and name the flake's issue in the pull request."
