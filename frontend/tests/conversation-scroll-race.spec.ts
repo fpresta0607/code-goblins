@@ -81,8 +81,9 @@ for (const owner of ["CEO", "goblin"] as const) {
 }
 
 // Reading up through rows not drawn yet while a reply streams, at a wide and
-// a narrow desktop's width, by each way a desktop scrolls.
-for (const [reading, width] of [["wheel", 1440], ["keyboard", 820], ["scrollbar", 1440], ["wheel", 820]] as const) {
+// a narrow desktop's width, by each way a desktop scrolls a chat, which draws
+// no scroll bar to drag (#3346).
+for (const [reading, width] of [["wheel", 1440], ["keyboard", 820], ["wheel", 820]] as const) {
   test(`reading up by ${reading} at ${width} px moves nothing in view while a reply streams`, async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width, height: 900 });
