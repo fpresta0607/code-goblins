@@ -87,6 +87,13 @@
 .home-panel.share { overflow: hidden; }
 .share-state { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 0 auto; color: #8d9ba6; font-weight: 400; }
 .share-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* A terminal on another of his machines fills its tile under a bar with the
+   machine's name, and a dot and Over your tailnet before its tools. */
+.home-panel.machine { overflow: hidden; }
+.machine-state { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 0 auto; color: #8d9ba6; font-weight: 400; }
+.machine-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; background: #071015; }
+.home-panel.full .screen-view.tile > .machine-stage { grid-row: 5; }
+.machine-stage .screen-closed { display: grid; justify-items: start; gap: 10px; }
 .deck-slot, .deck-host { display: contents; }
 .home-edge { display: flex; min-width: 0; min-height: 0; }
 .home-edge > .pane-divider { flex: 1; }
