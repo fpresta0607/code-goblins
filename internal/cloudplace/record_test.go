@@ -89,9 +89,9 @@ func TestNoRecordsDirectoryIsNoRecords(t *testing.T) {
 	}
 }
 
-// A record that cannot be parsed is an error that names its file, never a
-// task the watcher silently stops seeing.
-func TestACorruptRecordMakesRecordsFailNamingItsFile(t *testing.T) {
+// A corrupt record is named in the error, and every record that can be read
+// still comes back, so one bad file never leaves the other tasks unwatched.
+func TestACorruptRecordIsNamedAndTheOthersAreStillRead(t *testing.T) {
 	// Arrange
 	stateDir := t.TempDir()
 	if err := Save(stateDir, recordOf("task-a")); err != nil {
@@ -102,11 +102,14 @@ func TestACorruptRecordMakesRecordsFailNamingItsFile(t *testing.T) {
 	}
 
 	// Act
-	_, err := Records(stateDir)
+	records, err := Records(stateDir)
 
 	// Assert
 	if err == nil || !strings.Contains(err.Error(), "task-b.json") {
-		t.Errorf("Records = %v, want an error naming task-b.json", err)
+		t.Errorf("Records error = %v, want one naming task-b.json", err)
+	}
+	if len(records) != 1 || records[0].Task != "task-a" {
+		t.Errorf("Records = %+v, want task-a still read", records)
 	}
 }
 

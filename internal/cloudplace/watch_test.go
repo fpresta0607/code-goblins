@@ -214,7 +214,7 @@ func TestWatchReadsWhatAPassSawOfATask(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Act
-			got, events, isStop := Watch(c.record, c.seen, passTime, stallTime)
+			got, events, isStop := Watch(c.record, c.seen, passTime, stallTime, true)
 
 			// Assert
 			if want := c.want(c.record); !reflect.DeepEqual(got, want) {
@@ -254,7 +254,7 @@ func TestWatchLeavesAnEndedRecordAlone(t *testing.T) {
 			seen := Seen{PullRequest: openPullRequest(headOne, true), Status: Status{State: StatusFailed}}
 
 			// Act
-			got, events, isStop := Watch(record, seen, passTime, stallTime)
+			got, events, isStop := Watch(record, seen, passTime, stallTime, true)
 
 			// Assert
 			if !reflect.DeepEqual(got, record) || len(events) != 0 || isStop {
@@ -272,8 +272,8 @@ func TestWatchRaisesAQueuedStallOnlyOnce(t *testing.T) {
 	seen := Seen{Status: Status{State: StatusQueued}}
 
 	// Act
-	once, first, _ := Watch(record, seen, passTime, stallTime)
-	_, second, _ := Watch(once, seen, passTime.Add(2*time.Minute), stallTime)
+	once, first, _ := Watch(record, seen, passTime, stallTime, true)
+	_, second, _ := Watch(once, seen, passTime.Add(2*time.Minute), stallTime, true)
 
 	// Assert
 	if len(first) != 1 || len(second) != 0 {
@@ -290,13 +290,13 @@ func TestWatchRaisesAFailedChecksStallOncePerHead(t *testing.T) {
 	moved := opened.Add(time.Hour)
 
 	// Act
-	record, _, _ = Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened, stallTime)
-	_, tooSoon, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime-time.Minute), stallTime)
-	record, stalledOne, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime), stallTime)
-	_, again, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime+time.Minute), stallTime)
-	record, newHead, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved, stallTime)
-	_, early, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved.Add(stallTime-time.Minute), stallTime)
-	_, stalledTwo, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved.Add(stallTime), stallTime)
+	record, _, _ = Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened, stallTime, true)
+	_, tooSoon, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime-time.Minute), stallTime, true)
+	record, stalledOne, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime), stallTime, true)
+	_, again, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, true)}, opened.Add(stallTime+time.Minute), stallTime, true)
+	record, newHead, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved, stallTime, true)
+	_, early, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved.Add(stallTime-time.Minute), stallTime, true)
+	_, stalledTwo, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, true)}, moved.Add(stallTime), stallTime, true)
 
 	// Assert
 	for name, got := range map[string]struct {
@@ -324,10 +324,10 @@ func TestWatchEventsNameTheTaskAndAreKeyedByOccurrence(t *testing.T) {
 	record := startedAgo(10*time.Minute, StateWorking)
 
 	// Act
-	_, opened, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, false)}, passTime, stallTime)
-	_, moved, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, false)}, passTime, stallTime)
-	_, failed, _ := Watch(record, Seen{Status: Status{State: StatusFailed, Detail: "setup script exited 1"}}, passTime, stallTime)
-	_, limited, _ := Watch(startedAgo(4*time.Hour, StateWorking), Seen{}, passTime, stallTime)
+	_, opened, _ := Watch(record, Seen{PullRequest: openPullRequest(headOne, false)}, passTime, stallTime, true)
+	_, moved, _ := Watch(record, Seen{PullRequest: openPullRequest(headTwo, false)}, passTime, stallTime, true)
+	_, failed, _ := Watch(record, Seen{Status: Status{State: StatusFailed, Detail: "setup script exited 1"}}, passTime, stallTime, true)
+	_, limited, _ := Watch(startedAgo(4*time.Hour, StateWorking), Seen{}, passTime, stallTime, true)
 
 	// Assert
 	if len(opened) != 1 || len(moved) != 1 || len(failed) != 1 || len(limited) != 1 {
@@ -352,5 +352,28 @@ func TestWatchEventsNameTheTaskAndAreKeyedByOccurrence(t *testing.T) {
 		if c.event.Key == "" {
 			t.Errorf("%s has no key", name)
 		}
+	}
+}
+
+// A task whose place cannot be stopped from this PC wakes the CEO once at
+// its limit, saying so, and is still watched rather than recorded as
+// stopped while it runs on.
+func TestWatchKeepsWatchingATaskItCannotStopAtItsLimit(t *testing.T) {
+	// Arrange
+	record := startedAgo(4*time.Hour, StateWorking)
+
+	// Act
+	got, events, isStop := Watch(record, Seen{}, passTime, stallTime, false)
+	_, again, _ := Watch(got, Seen{}, passTime.Add(2*time.Minute), stallTime, false)
+
+	// Assert
+	if isStop || got.State != StateWorking {
+		t.Errorf("Watch = state %q, stop %v; want still working and no stop", got.State, isStop)
+	}
+	if len(events) != 1 || events[0].Kind != EventLimit || !strings.Contains(events[0].Detail, "cannot be stopped from this PC") {
+		t.Errorf("events = %+v, want one limit wake saying it cannot be stopped", events)
+	}
+	if len(again) != 1 || again[0].Key != events[0].Key {
+		t.Errorf("second pass events = %+v, want the same limit wake, which the supervisor raises once by its key", again)
 	}
 }

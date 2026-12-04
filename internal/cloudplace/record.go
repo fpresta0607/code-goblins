@@ -108,8 +108,10 @@ func (record Record) validate() error {
 }
 
 // Records reads every record under stateDir, sorted by task. A home with no
-// cloud tasks yet has no records, and a file that cannot be read or parsed is
-// an error naming it, never a task silently left unwatched.
+// cloud tasks yet has no records. A file that cannot be read or parsed is an
+// error naming it, never a task silently left unwatched, and every record
+// that can be read still comes back beside that error, so one bad file never
+// stops the watch of the others.
 func Records(stateDir string) ([]Record, error) {
 	entries, err := os.ReadDir(Dir(stateDir))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -119,6 +121,7 @@ func Records(stateDir string) ([]Record, error) {
 		return nil, err
 	}
 	var records []Record
+	var problems error
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
@@ -126,16 +129,18 @@ func Records(stateDir string) ([]Record, error) {
 		path := filepath.Join(Dir(stateDir), entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
+			continue
 		}
 		var record Record
 		if err := json.Unmarshal(data, &record); err != nil {
-			return nil, fmt.Errorf("cloudplace: %s: %w", path, err)
+			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
+			continue
 		}
 		records = append(records, record)
 	}
 	slices.SortFunc(records, func(a, b Record) int { return cmp.Compare(a.Task, b.Task) })
-	return records, nil
+	return records, problems
 }
 
 // IsWatched reports whether the supervisor still watches record: it has

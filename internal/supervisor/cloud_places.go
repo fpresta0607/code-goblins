@@ -16,7 +16,8 @@ import (
 type CloudPlaces struct {
 	GitHub cloudplace.Getter
 	// Providers hold each place's own reads and stop, by place. A place
-	// without one reads StatusUnknown and is never stopped by the supervisor.
+	// without one reads StatusUnknown and cannot be stopped, so its task is
+	// still watched past its limit, whose wake says so.
 	Providers map[string]cloudplace.Provider
 }
 
@@ -69,7 +70,7 @@ func (s *Service) checkCloudPlaces(ctx context.Context, w *fleetWakes, now time.
 func readCloudTask(ctx context.Context, places *CloudPlaces, record cloudplace.Record) (cloudplace.Seen, error) {
 	pullCtx, cancelPull := context.WithTimeout(ctx, ghCallTimeout)
 	defer cancelPull()
-	pull, err := cloudplace.FindPullRequest(pullCtx, places.GitHub, record.Repository, record.Task)
+	pull, err := cloudplace.FindPullRequest(pullCtx, places.GitHub, record.Repository, record.Task, record.PullRequest)
 	if err != nil {
 		return cloudplace.Seen{}, err
 	}
@@ -88,9 +89,10 @@ func readCloudTask(ctx context.Context, places *CloudPlaces, record cloudplace.R
 // when it ran out of time, saves its record when it changed, and then wakes
 // the CEO for each event that has not woken him.
 func (s *Service) actOnCloudTask(ctx context.Context, w *fleetWakes, places *CloudPlaces, record cloudplace.Record, seen cloudplace.Seen, stall time.Duration, now time.Time) error {
-	updated, events, isStopping := cloudplace.Watch(record, seen, now, stall)
+	provider, hasProvider := places.Providers[record.Place]
+	updated, events, isStopping := cloudplace.Watch(record, seen, now, stall, hasProvider)
 	var problems error
-	if provider, hasProvider := places.Providers[record.Place]; isStopping && hasProvider {
+	if isStopping {
 		stopCtx, cancelStop := context.WithTimeout(ctx, ghCallTimeout)
 		stopErr := provider.Stop(stopCtx, record)
 		cancelStop()
@@ -103,20 +105,20 @@ func (s *Service) actOnCloudTask(ctx context.Context, w *fleetWakes, places *Clo
 			}
 		}
 	}
-	if updated != record {
-		if err := cloudplace.Save(s.Store.Home.State, updated); err != nil {
-			return errors.Join(problems, err)
-		}
-	}
+	// Each wake is raised before the record moves on, and the record is
+	// saved only once every one of them has been, so a wake that cannot be
+	// raised now is seen again, and raised, on the next pass.
 	for _, event := range events {
 		if _, hasWoken := w.Woke[event.Key]; hasWoken {
 			continue
 		}
 		if err := raiseFleetWake(s.Store.Home.State, "cloud-place", event.Key, event.Detail); err != nil {
-			problems = errors.Join(problems, err)
-			continue
+			return errors.Join(problems, fmt.Errorf("cloud place: wake for task %s: %w", record.Task, err))
 		}
 		w.woke(event.Key, now)
+	}
+	if updated != record {
+		problems = errors.Join(problems, cloudplace.Save(s.Store.Home.State, updated))
 	}
 	return problems
 }

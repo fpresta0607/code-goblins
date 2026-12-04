@@ -20,6 +20,7 @@ import (
 const (
 	cloudPullsPath  = "repos/owner/demo/pulls?state=all&sort=updated&direction=desc&per_page=100"
 	cloudChecksPath = "repos/owner/demo/commits/head-one/check-runs?per_page=100"
+	cloudStatusPath = "repos/owner/demo/commits/head-one/status"
 )
 
 var cloudNow = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -136,6 +137,7 @@ func TestCloudPlaceMarkedPullRequestAtANewHeadWakesOnceAndMovesTheRecord(t *test
 	service, h, forge := cloudService(t, nil, cloudRecord("cg-cloud-a", fleetlink.ClaudeCloud, cloudplace.StateWorking, cloudNow.Add(-10*time.Minute)))
 	forge.set(cloudPullsPath, cloudPulls("cg-cloud-a", "head-one"))
 	forge.set(cloudChecksPath, `{"check_runs":[]}`)
+	forge.set(cloudStatusPath, `{"state":"success"}`)
 
 	// Act
 	firstErr := service.checkFleet(context.Background(), cloudNow)
@@ -294,29 +296,75 @@ func TestCloudPlaceAFailedStopStillStopsTheRecordAndSaysSoInTheWake(t *testing.T
 	}
 }
 
-func TestCloudPlaceAPlaceWithNoProviderIsWatchedByItsPullRequestAndStillStoppedAtItsLimit(t *testing.T) {
+// A place with no provider yet cannot be told to stop, so a task there past
+// its limit wakes the CEO once saying so and is still watched, its pull
+// request and its end still seen, rather than recorded as stopped while it
+// runs on.
+func TestCloudPlaceAPlaceWithNoProviderIsWatchedOnPastItsLimitAndSaysItCannotStopIt(t *testing.T) {
 	// Arrange
 	service, h, forge := cloudService(t, nil,
 		cloudRecord("cg-cloud-a", fleetlink.ClaudeCloud, cloudplace.StateWorking, cloudNow.Add(-10*time.Minute)),
 		cloudRecord("cg-cloud-b", fleetlink.ClaudeCloud, cloudplace.StateWorking, cloudNow.Add(-181*time.Minute)))
 	forge.set(cloudPullsPath, cloudPulls("cg-cloud-a", "head-one"))
 	forge.set(cloudChecksPath, `{"check_runs":[]}`)
+	forge.set(cloudStatusPath, `{"state":"success"}`)
 
 	// Act
 	err := service.checkFleet(context.Background(), cloudNow)
+	again := service.checkFleet(context.Background(), cloudNow.Add(cloudWatchEvery))
 
 	// Assert
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || again != nil {
+		t.Fatal(err, again)
 	}
 	if record := savedCloudRecord(t, h, "cg-cloud-a"); record.State != cloudplace.StatePullRequest {
 		t.Fatalf("a's state %q, want pull-request", record.State)
 	}
-	if record := savedCloudRecord(t, h, "cg-cloud-b"); record.State != cloudplace.StateStopped {
-		t.Fatalf("b's state %q, want stopped at its limit", record.State)
+	if record := savedCloudRecord(t, h, "cg-cloud-b"); record.State != cloudplace.StateWorking {
+		t.Fatalf("b's state %q, want still working and watched", record.State)
 	}
-	if wakes := cloudWakes(t, h); len(wakes) != 2 {
-		t.Fatalf("wakes %q, want a pull request wake and a limit wake", wakes)
+	wakes := cloudWakes(t, h)
+	if len(wakes) != 2 || !strings.Contains(strings.Join(wakes, " "), "cannot be stopped from this PC") {
+		t.Fatalf("wakes %q, want a pull request wake and one limit wake saying b cannot be stopped", wakes)
+	}
+}
+
+// A wake that cannot be raised leaves the task's record as it was, so the
+// next pass sees the same change and raises it then, never losing it.
+func TestCloudPlaceAWakeThatCannotBeRaisedIsRaisedOnTheNextPass(t *testing.T) {
+	// Arrange
+	service, h, forge := cloudService(t, nil,
+		cloudRecord("cg-cloud-a", fleetlink.ClaudeCloud, cloudplace.StateWorking, cloudNow.Add(-10*time.Minute)))
+	forge.set(cloudPullsPath, cloudPulls("cg-cloud-a", "head-one"))
+	forge.set(cloudChecksPath, `{"check_runs":[]}`)
+	forge.set(cloudStatusPath, `{"state":"success"}`)
+	queue := filepath.Join(h.State, ".wake-queue")
+	_ = os.Rename(queue, queue+".kept")
+	if err := os.Mkdir(queue, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	blocked := service.checkFleet(context.Background(), cloudNow)
+	held := savedCloudRecord(t, h, "cg-cloud-a")
+	if err := os.Remove(queue); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Rename(queue+".kept", queue)
+	err := service.checkFleet(context.Background(), cloudNow.Add(cloudWatchEvery))
+
+	// Assert
+	if blocked == nil || held.State != cloudplace.StateWorking {
+		t.Fatalf("blocked pass: error %v, record %q; want an error and the record still working", blocked, held.State)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record := savedCloudRecord(t, h, "cg-cloud-a"); record.State != cloudplace.StatePullRequest {
+		t.Fatalf("a's state %q, want pull-request once its wake was raised", record.State)
+	}
+	if wakes := cloudWakes(t, h); len(wakes) != 1 {
+		t.Fatalf("wakes %q, want the pull request wake raised once", wakes)
 	}
 }
 

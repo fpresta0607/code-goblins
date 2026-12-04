@@ -77,8 +77,11 @@ type Event struct {
 // the head whose checks failed. A Claude session reports StatusUnknown, so
 // before its pull request it never stalls. Only a task still starting or
 // working runs out of time, since once its pull request is open GitHub's
-// checks and the train judge it.
-func Watch(record Record, seen Seen, now time.Time, stall time.Duration) (Record, []Event, bool) {
+// checks and the train judge it. canStop says whether its place can be told
+// to stop from this PC: one that cannot is still watched past its limit, and
+// its limit's event says so on every pass, keyed alike, for the caller to
+// raise once.
+func Watch(record Record, seen Seen, now time.Time, stall time.Duration, canStop bool) (Record, []Event, bool) {
 	if !record.IsWatched() {
 		return record, nil, false
 	}
@@ -123,6 +126,10 @@ func Watch(record Record, seen Seen, now time.Time, stall time.Duration) (Record
 		events = append(events, Event{EventStalled, eventKey(record, EventStalled, record.Head), detail})
 	}
 	if record.IsCounting() && now.Sub(record.Started) >= time.Duration(record.LimitMinutes)*time.Minute {
+		if !canStop {
+			detail := fmt.Sprintf("Cloud task %s at %s ran past its %d minute limit and cannot be stopped from this PC, so it runs on and is still watched%s.", record.Task, record.Place, record.LimitMinutes, linkOf(record))
+			return record, append(events, Event{EventLimit, eventKey(record, EventLimit, ""), detail}), false
+		}
 		record.State = StateStopped
 		detail := fmt.Sprintf("Cloud task %s at %s ran past its %d minute limit and is being stopped%s.", record.Task, record.Place, record.LimitMinutes, linkOf(record))
 		events = append(events, Event{EventLimit, eventKey(record, EventLimit, ""), detail})
