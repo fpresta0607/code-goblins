@@ -55,6 +55,7 @@ import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { TrainPanel } from "./train-panel";
 import { SMALL_SCREEN, TOUCH_SCREEN } from "./small-screen";
 import { useVisualViewport } from "./use-visual-viewport";
+import { GoblinHighlightsShelf } from "./goblin-highlights-shelf";
 import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { taskStatus } from "./task-status";
 import { Composer } from "./composer";
@@ -855,6 +856,7 @@ export function App() {
             name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} run={ceoShown || !task ? undefined : taskStatus(task, snapshot).run} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
             subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome && ceoShown ? compact ? "phone" : "desktop" : undefined}
+            shelf={ceoShown ? <GoblinHighlightsShelf snapshot={snapshot} isShown={messagesShown && connected} /> : undefined}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown} onConnectors={openConnectors}
