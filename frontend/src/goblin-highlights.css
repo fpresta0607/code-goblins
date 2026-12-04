@@ -1,0 +1,37 @@
+/* The goblins' pictures above the CEO's conversation (#3409): a fold that
+   says how many goblins made something, and under it one group per goblin
+   in a row that scrolls sideways, so the shelf keeps one height however many
+   goblins work. A group's thumbnails are the ones a chat row draws
+   (CallPictures), larger here, since they are what the shelf is for, and
+   share the card's width: three and the rest counted always fit. */
+.goblin-highlights { flex: none; display: grid; gap: 4px; min-width: 0; padding: 4px 22px 6px; border-bottom: 1px solid var(--border); }
+.highlights-head { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-left: -8px; padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--muted); font-size: .8125rem; font-weight: 700; touch-action: manipulation; }
+.highlights-head:hover { background: var(--glass-bg); color: #edf4f3; }
+.highlights-head .icon, .highlights-head svg { width: 15px; height: 15px; flex: none; }
+.highlights-count { min-width: 1.5em; padding: 0 .4em; border-radius: 999px; background: #15232b; color: #edf4f3; font-variant-numeric: tabular-nums; text-align: center; }
+.highlights-groups { display: flex; gap: 10px; margin: 0; padding: 0; list-style: none; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.highlight-group { flex: none; display: grid; gap: 4px; align-content: start; width: min(280px, 80vw); min-width: 0; padding: 6px 10px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--field-bg); scroll-snap-align: start; }
+.highlight-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.highlight-who p { display: grid; min-width: 0; margin: 0; line-height: 1.3; }
+.highlight-who strong, .highlight-doing, .highlight-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.highlight-who strong { color: #edf4f3; font-size: .875rem; }
+.highlight-doing { color: var(--muted); font-size: .75rem; }
+.highlight-picture { position: relative; display: block; flex: none; }
+.highlight-picture .goblin-avatar { width: 30px; height: 30px; }
+.highlight-picture > .status-dot { position: absolute; top: 0; right: 0; width: 8px; height: 8px; outline: 1px solid #03050aa6; }
+.highlight-line { margin: 0; color: #c9d6dc; font-size: .75rem; }
+.highlight-group .call-pictures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; font-size: 1rem; }
+.highlight-group .call-picture { width: auto; height: 40px; border-radius: 6px; }
+.highlight-group .call-picture.more { min-width: 40px; height: 40px; }
+@media (pointer: coarse) {
+  .highlights-head { min-height: 44px; }
+  .highlight-group .call-picture, .highlight-group .call-picture.more { min-width: 44px; height: 44px; }
+}
+/* Under 50rem a pane that does not fill the phone is as tall as its least
+   (styles.css), which the shelf would take from the conversation, so the
+   shelf brings its own: its fold, and its groups at their tallest, with a
+   touch screen's larger targets and a sideways scrollbar. */
+@media (max-width: 50rem) {
+  .app-shell:not(.fills-phone) .context-pane:has(.goblin-highlights) { min-height: calc(460px + 3.5rem); }
+  .app-shell:not(.fills-phone) .context-pane:has(.highlights-groups) { min-height: calc(460px + 12.5rem); }
+}

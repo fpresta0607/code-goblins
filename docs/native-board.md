@@ -2285,6 +2285,23 @@ Sizing on a switch of style follows [the message box's presentation lifecycle](#
 Every terminal spec whose terminal a fixture page draws, including `terminal-held`, runs a second time in a Messages view's place, in the board's own stage (the stepped-in project in `frontend/playwright.config.ts`), and the terminal specs that load the whole board run under Terminal on a Codex goblin and on a Claude Code one.
 A goblin whose terminal is gone, as one that did not come back after a restart, shows its messages, its box still taking a message, which starts it, and its terminal's own notice is behind them, while its task list names what brings it back.
 
+### What the goblins made, in the CEO's chat
+
+The CEO's chat, on Home and in the CEO's panel, shows the pictures the goblins read, took or made as they work above its conversation and out of its scroll, under From the goblins (the Overlord, 2026-12-03: "hey, Wanda's like currently in this phase and she produced this"; #3409; `docs/plans/2026-12-03-goblin-highlights.md`).
+It holds one group per goblin, the goblin with the newest picture first, so a busy goblin updates its own group and never adds a row to the CEO's conversation.
+A group shows the goblin's name and title, its status as its card reads it, its task, its newest pictures drawn as a row of its own chat draws them (`frontend/src/call-pictures.tsx`, three and then how many more), and a line on the newest: its call's verb and its file's or page's name.
+A click opens the chat's picture viewer, which steps through every picture on the shelf.
+The shelf folds to its one line, which the browser keeps, and under 50rem the pane takes the shelf's height on top of its own least, so the conversation keeps its room.
+It raises no Command Center item, no wake and no notification, asks nothing, and types nothing into the CEO's session.
+
+`GET /api/highlights?token=TOKEN` lists them, refused with 403 without the board's token: `{"goblins":[{"task":"...","generation":"...","conversation":"...","pictures":[{"id":"...","tool":"Read","name":"after-phone.png","at":"..."}]}]}`, at most four pictures a goblin, newest first, from the newest page of each goblin whose task is not queued, paused, failed, done, merged, stopped, ended or settled, read as [A session read as messages](#a-session-read-as-messages) reads a newest page, from the tail of a long conversation.
+Each picture is drawn from `GET /api/messages` with that task, generation, conversation and `picture`, so it is read where the goblin's harness wrote it and nothing is copied or sent anywhere.
+The board reads the list on opening, every fifteen seconds while the chat shows and the tab is in view, and when the tab comes back into view; a picture open in the viewer stays open when a later read no longer lists it.
+
+The supervisor screens each picture before it lists it, so a picture that could show a secret is never named to the browser.
+It lists only a picture that a tool which reads a picture file, Read or `view_image`, returned for the file it names (`.png`, `.jpg`, `.jpeg`, `.gif` or `.webp`), or that a connector's tool returned for the page it names by address; a file is shown by its own name and a page by its host and path, never its query.
+It never lists a picture pasted into a prompt, a screenshot whose call names no file or page, a picture from a command, a computer-use or desktop tool, or one whose tool, file or address names a sign-in, sign-up or account page, a password, secret, token, key, credential or cookie, a settings or billing page, a vault or one-time code, or a terminal, console or shell, matched by the words of each, split at punctuation, between letters and digits and at case changes, a word that starts with a sign-in, password, token, credential, settings, terminal or like stem refused as the stem is (`internal/supervisor/highlights.go`).
+
 
 ### The session event stream
 
