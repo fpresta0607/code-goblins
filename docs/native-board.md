@@ -563,13 +563,18 @@ A task with neither is named by its id.
 The status line and the pull request come from the current generation's lines only, so a respawned task id shows neither its earlier generation's activity nor its pull request until it reports again.
 Cards state progress in plain words, never engine words: Queued, Starting, Start failed, Working, In review gate (with its step, such as In review gate: tests), In line for the machine (with its place), Waiting on you, Waiting on the CEO, Waiting on a goblin by its name, Waiting on CI, Waiting on its deploy, Waiting on its gate, Landing on a train, Landing, waits to merge, Checks passed, Delivered and No fresh evidence.
 `taskStatus` in `frontend/src/task-status.ts` is the one mapping from a goblin's phase, wait, pause and gate line to these words, for its card, its panel, its terminal pane and its canvas node.
+While a goblin works, or waits on CI, its gate or memory with no place in the machine's line, and its gate run, `goblins verify` or CI runs, its status says which in blue with how long it has run, such as In review gate: tests, 4 min, Verifying, full tests, 12 min, or CI running, 18 of 24 checks, from `runStatus` in `frontend/src/run-status.ts`.
+Its session says the same on a line under its name, and one run line at the end of its chat says what runs and how far it got, changing in place rather than adding a row.
+A verify counts as running only while the process that saved its running record still runs, so a verify that ended without saving reads as nothing running.
+Once the run ends, the status says how it went, such as Full tests passed in 19 min, Gate failed at tests or Checks failed, until the goblin reports again, and the run line goes.
+A question, a wait on you, a wait on another goblin, a pause, a start, a place in line and a landing still win over a run.
 A goblin waiting on another goblin names it once, in its card's status line, and links to it from its panel: a button beside its status there opens the goblin it waits on, and Orchestration draws a dashed line from the waiting card to that goblin's card, apart from the family tree.
 A wait a goblin reported says what it does until it takes a prompt after that report: while the turn that prompt started runs it reads Working, its own tool calls in the turn that filed the wait end nothing, and once that turn ends with no newer report the wait stands again.
 The prompt is proven by the harness's native hooks; a goblin whose harness reports none keeps its report.
 A delivered goblin is at work again only on a prompt taken after its latest done report, and then its newer reports say what it does.
 A question or a failure a goblin reported is its state until the goblin takes a prompt after it, as an answer that reached it, a steer or an instruction an Enter submitted, and a failure also while its terminal shows its harness at work since.
 An answer on record or an acknowledgement resumes nothing, since an answer can be to stay held, and a hold its own turn is still finishing stays a hold; the line stays in the goblin's history.
-A gate run that finished, passed, failed, cancelled or interrupted, holds no step and asks for no decision, so it supplies no current In review gate or Waiting status; the card still shows work or an independent wait reported by the goblin.
+A gate run that finished, passed, failed, cancelled or interrupted, holds no step and asks for no decision, so it supplies no current In review gate or Waiting status; the card still shows work or an independent wait reported by the goblin, saying how the run ended while that work has no newer report.
 A gate run on the task's own branch that waits on a decision holds the card at Blocked, under that run's own pull request or none, only while the goblin has reported nothing since the run parked.
 One that parked before the goblin's newest standing report leaves the card to that report: the task's snapshot entry carries it in `parked_runs`, and the CEO is woken once for it with a `parked_run` check wake naming the task, branch, run, step and when it parked, and how to act on it.
 A run waiting on a decision on the branch of one of the task's extra worktrees never sets the task's phase either: it is an entry of `parked_runs` too.
@@ -1937,7 +1942,7 @@ The conversation carries no speaker line: no sender name and no harness icon abo
 What says who spoke is the side and the bubble it already has.
 The conversation is one centred column of a readable width, about 48 times its text size, however wide the panel is, with the message box centred under it.
 A prompt sits on the right in a quiet bubble, and a notice is a quiet line with no bubble.
-An answer he gave on the Command Center or on a session's Scrawl page reads as a small tile on his side for each answer it holds, with what was asked as the question's first sentence up to its question mark (the board types each answer on one line), the option he chose under a check and, for a changed answer, the one it replaced, over one small line, Answered on the board or Answered on the page, so it is told apart from one he typed in the chat (#3036, `frontend/src/answer-tile.tsx`).
+An answer he gave on the Command Center or on a session's Scrawl page reads as a small tile on his side for each answer it holds, with what was asked as the question's first sentence up to its question mark (the board types each answer on one line), the option he chose under a check and, for a changed answer, the one it replaced, so it is told apart from one he typed in the chat, and one given on a Scrawl page over one small line, Answered on the page (#3036, #3407, `frontend/src/answer-tile.tsx`).
 Its Copy keeps the whole of what the board typed, and words of another shape, such as the CEO's own relay of an answer, keep his bubble (`answeredItems` in `frontend/src/answer-tiles.ts`).
 The board types each answer to the CEO behind the Overlord's stamp, as it types every line there, and the session's record still reads it as his answer without the stamp (`promptSource` in `internal/fleettree/messages.go`), so the CEO's conversation draws its tiles as a goblin's does.
 Each message of his that the session's record holds, a slash or `!` command he typed as much as his words, has no label under its bubble, and its date, time and Copy are in the line that shows on a hover or a tap, as any of his messages has (the Overlord, 2026-10-30: "we dont need read 8:26 only and th copy tomestamp hover line").
@@ -3030,6 +3035,23 @@ A closed item moves to the inbox history as You wrote: <answer>, Cleared, Opened
 Only `delivered` earns two checks: an answer the CEO took over because its goblin was replaced reads not yet delivered to the CEO until the CEO's hook reports taking it, then Sent to the CEO: <answer>, and an undelivered answer whose action has aged out of the snapshot reads delivery no longer recorded instead of being assumed delivered.
 Closed items and their copies are pruned a week after they close; open items, answered items whose answer is still on its way, and a closed wait on the Overlord while its goblin's latest report is still that wait are never dropped, and a new item waits in the inbox while all 128 held items are one of these.
 The API contract for the board is `data/board-ui/api-contract.md`.
+
+## Shipped cards
+
+A shipped card tells the Overlord in plain words that a landing is live: one card for each merge train that landed, whether the supervisor or `goblins pr train` landed it, and each pull request merged on its own with `goblins pr merge`.
+A train that lands more of its cars after he was shown its card gets a card of its own for them.
+It needs no answer, so **Got it** closes it to History, it sits after every other item, and it raises no Windows alert or announcement, since those are only for what waits on him.
+Its heading is the one change that people who use the project feel, or how many changes merged into which project, and its pill says Live at the project's address, Going live, Did not go live, Not live yet, Not on your PC yet for Code Goblins itself, or Merged for a project whose deploys the fleet cannot see.
+It says Live only when GitHub records a successful deploy of that change's merge commit, or of a later commit that holds it.
+Each change reads as the line under a `## For you` heading in its pull request's body, which goblins write, or else as the pull request's title cleaned of its type and number.
+A change to tests, docs or tooling is counted in one Behind the scenes line instead.
+The card's Technical details name the train, the merge commit, the pull requests and the deploy.
+A card going live is read again every two minutes, and a card that is not live yet every ten minutes, for 14 days.
+A card going live turns Live in place, and a card that is not live yet is followed by a card of its own when a later deploy, or an installed build of Code Goblins, holds the change.
+A project that goes live on merge but shows no deploy in two hours reads Not live yet.
+The supervisor fills a card from GitHub on its poll, a read that fails keeps it pending, and after an hour of failures it opens as Merged.
+A card he closed is dropped after 30 days.
+The board closes it with a `shipped_clear` action that names the card's `id` as `shipped_id` and its `identity` as `generation`, and the snapshot and the items event carry the open and recently closed cards as `shipped`.
 
 ## Run items
 

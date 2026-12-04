@@ -681,6 +681,9 @@ func TestConnectorsAnswersAndFilesHoldNoCredentialValue(t *testing.T) {
 	b.checked(t, "acme")
 	_, read := b.ask(t, http.MethodGet, "/api/connectors", "", nil)
 	answers := []string{refresh, read}
+	// A check shows on the page before its snapshot file is written, so the
+	// files are searched once the worker that writes them has ended.
+	b.service.closeConnectors()
 	var files strings.Builder
 	err = filepath.WalkDir(filepath.Join(b.state, connectorsFolder), func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() {
