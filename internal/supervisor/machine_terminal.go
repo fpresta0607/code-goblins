@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/host"
 	"github.com/fpresta0607/code-goblins/internal/remoteaccess"
 )
@@ -134,7 +135,7 @@ var sshConnectFailure = regexp.MustCompile(`^ssh: connect to host \S+ port \d+: 
 // address would cut.
 func (s *Service) machineEnded(machine string) string {
 	ended := "The terminal on " + machine + " ended."
-	data, err := os.ReadFile(machineSSHLog(machineTerminalDir(s.Store.Home.State), machineTerminalID(machine)))
+	data, err := fsx.ReadFile(machineSSHLog(machineTerminalDir(s.Store.Home.State), machineTerminalID(machine)))
 	if err != nil {
 		return ended
 	}
