@@ -15,27 +15,53 @@ listens prints nothing, so until it listens it also writes where Python is,
 every <seconds>, to <log>.stack.
 """
 
-import faulthandler
+import _thread
 import runpy
 import socketserver
 import sys
+import time
 
 log, seconds, *command = sys.argv[1:]
 sys.stdout = open(f"{log}.out", "w", buffering=1, encoding="utf-8")
 sys.stderr = open(f"{log}.err", "w", buffering=1, encoding="utf-8")
 stacks = open(f"{log}.stack", "w", encoding="utf-8")
-faulthandler.dump_traceback_later(float(seconds), repeat=True, file=stacks)
+server_thread = _thread.get_ident()
+stacks_lock = _thread.allocate_lock()
+is_listening = False
+
+
+# faulthandler's watchdog read the server's frames without the GIL, and a read
+# while an import changed them ended the server with 0xC0000005. This thread
+# reads them under the GIL, as Python's own code does.
+def write_stacks_until_listening() -> None:
+    started = time.monotonic()
+    while True:
+        time.sleep(float(seconds))
+        with stacks_lock:
+            if is_listening:
+                return
+            frame = sys._current_frames().get(server_thread)
+            lines = [f"After {time.monotonic() - started:.1f} s, most recent call first:\n"]
+            while frame is not None:
+                lines.append(f'  File "{frame.f_code.co_filename}", line {frame.f_lineno} in {frame.f_code.co_name}\n')
+                frame = frame.f_back
+            stacks.writelines(lines)
+            stacks.flush()
+
 
 # Each server the jobs start is a socketserver.TCPServer, which listens here.
 listen = socketserver.TCPServer.server_activate
 
 
 def listen_and_stop_stacks(server: socketserver.TCPServer) -> None:
+    global is_listening
     listen(server)
-    faulthandler.cancel_dump_traceback_later()
+    with stacks_lock:
+        is_listening = True
 
 
 socketserver.TCPServer.server_activate = listen_and_stop_stacks
+_thread.start_new_thread(write_stacks_until_listening, ())
 if command[0] == "-m":
     sys.argv = command[1:]
     runpy.run_module(command[1], run_name="__main__", alter_sys=True)

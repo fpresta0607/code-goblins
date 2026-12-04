@@ -62,6 +62,9 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "a gate wait line of nothing", settings: `{"resource_lines":{"gate_wait_minutes":0}}`},
 		{name: "a gate reply line of nothing", settings: `{"resource_lines":{"gate_reply_ms":0}}`},
 		{name: "an unknown resource line", settings: `{"resource_lines":{"disk_queue":3}}`},
+		{name: "a cloud task stall of nothing", settings: `{"cloud_places":{"stall_minutes":0}}`},
+		{name: "a cloud task stall under 0", settings: `{"cloud_places":{"stall_minutes":-5}}`},
+		{name: "an unknown cloud places setting", settings: `{"cloud_places":{"stall":10}}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -580,5 +583,48 @@ func TestResourceLinesKeepTheirDefaultsUnlessTheFileSetsThem(t *testing.T) {
 				t.Fatalf("resource lines %+v, err %v, want %+v", settings.ResourceLines, err, testCase.want)
 			}
 		})
+	}
+}
+
+// A cloud task's stall is 45 minutes unless the file sets it, and a file that
+// names cloud_places without it keeps the default.
+func TestCloudPlacesStallMinutesIs45UnlessTheFileSetsIt(t *testing.T) {
+	for _, testCase := range []struct {
+		name, settings string
+		want           int
+	}{
+		{name: "no file", want: 45},
+		{name: "a file without cloud_places", settings: `{"disk_floor_gb":20}`, want: 45},
+		{name: "a file with cloud_places and no stall", settings: `{"cloud_places":{}}`, want: 45},
+		{name: "a file that sets it", settings: `{"cloud_places":{"stall_minutes":20}}`, want: 20},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || settings.CloudPlaces.StallMinutes != testCase.want {
+				t.Fatalf("stall minutes %d, err %v, want %d", settings.CloudPlaces.StallMinutes, err, testCase.want)
+			}
+		})
+	}
+}
+
+func TestReadNamesCloudPlacesStallMinutesWhenItIsUnder1(t *testing.T) {
+	// Arrange
+	root := writeSettings(t, `{"cloud_places":{"stall_minutes":0}}`)
+
+	// Act
+	_, err := Read(root)
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "cloud_places: stall_minutes") {
+		t.Fatalf("err %v, want one naming cloud_places: stall_minutes", err)
 	}
 }

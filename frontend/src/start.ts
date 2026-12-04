@@ -20,6 +20,30 @@ export function tighter(memory: Memory): { isCommit: boolean; free: number; tota
     : { isCommit: false, free: memory.available, total: memory.total };
 }
 
+// The memory meter's label: what it counts, memory or commit, in words of one
+// length, and the other, which the label keeps room for, so the line keeps its
+// size as the tighter changes (#3393).
+export function memoryLabel(memory: Memory): { shown: string; other: string } {
+  return tighter(memory).isCommit ? { shown: "Commit free", other: "Memory free" } : { shown: "Memory free", other: "Commit free" };
+}
+
+// What commit is, for the memory bar's tip while the meter shows it.
+export function commitLine(memory: Memory): string {
+  return tighter(memory).isCommit ? "Commit is memory plus page file, the tighter of the two now." : "";
+}
+
+// A bar's fill as the style that scales it from the bar's full width, so it
+// moves on the compositor with no layout or paint (#1716): a whole percent,
+// rounded down as the readings are, so a change too small to see moves and
+// redraws nothing (#3393), and at least one for any reading above none, so a
+// nearly empty bar keeps its sliver; taking twelve figures first drops only a
+// product's rounding error. Its corners are drawn as many times wider as the
+// scale narrows them, so its ends stay as round as the 8 px bar's, 4 px across.
+export function fillStyle(percent: number): { transform: string; borderRadius?: string } {
+  const share = (percent > 0 ? Math.max(1, Math.floor(Number(percent.toPrecision(12)))) : 0) / 100;
+  return share > 0 ? { transform: `scaleX(${share})`, borderRadius: `${Number((4 / share).toFixed(2))}px / 4px` } : { transform: "scaleX(0)" };
+}
+
 // The memory meter at the head of Tasks: the supervisor starts the next
 // queued task, or resumes a paused goblin whose pause cleared, once memory
 // reaches the mark and a new goblin's session leaves the machine's heavy line

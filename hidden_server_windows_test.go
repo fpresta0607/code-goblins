@@ -230,6 +230,52 @@ func TestHiddenServerWritesWhereAServerThatNeverListensIs(t *testing.T) {
 	}
 }
 
+// TestHiddenServerSurvivesItsStacksWhileItsServerImports runs a server that
+// spends its first seconds importing, as a slow start on a busy runner does,
+// through hidden_server.py with a stack each millisecond. A stack taken while
+// Python's imports change the frames it reads must not end the server: the
+// install jobs' stand-in model and release servers ended with 0xC0000005
+// there, at their first stack, before they listened (issues 2291 and 2889).
+func TestHiddenServerSurvivesItsStacksWhileItsServerImports(t *testing.T) {
+	// Arrange
+	dir := t.TempDir()
+	standin.RemoveAtCleanup(t, dir)
+	server := filepath.Join(dir, "server.py")
+	if err := os.WriteFile(server, []byte("import importlib\nimport sys\nimport time\n\n"+
+		"end = time.monotonic() + 3\n"+
+		"while time.monotonic() < end:\n"+
+		"    for name in ('email.utils', 'http.client', 'json', 'html', 'mimetypes'):\n"+
+		"        for loaded in [module for module in sys.modules if module == name or module.startswith(name + '.')]:\n"+
+		"            del sys.modules[loaded]\n"+
+		"        importlib.import_module(name)\n"+
+		"print('imported to the end')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	helper, err := filepath.Abs(filepath.Join("tests", "hidden_server.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "server")
+	command := exec.Command("python", helper, log, "0.001", server)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+
+	// Act
+	err = command.Run()
+
+	// Assert
+	output, _ := os.ReadFile(log + ".out")
+	stacks, _ := os.ReadFile(log + ".stack")
+	if err != nil {
+		t.Fatalf("the server ended with %v while its stacks were taken, before it printed what it imported:\n%s\nits last stack:\n%s", err, output, stacks[max(0, len(stacks)-600):])
+	}
+	if !strings.Contains(string(output), "imported to the end") {
+		t.Errorf("the server did not finish its imports:\n%s", output)
+	}
+	if !strings.Contains(string(stacks), "server.py") {
+		t.Errorf("the server's stacks never named where it was:\n%s", stacks[:min(len(stacks), 600)])
+	}
+}
+
 // TestHiddenServerWritesNoStackAfterItsServerListens runs http.server through
 // hidden_server.py with a stack each second, as the install jobs' release
 // servers run, and lets it run past two of those seconds after it answers. A

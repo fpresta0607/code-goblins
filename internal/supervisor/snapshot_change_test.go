@@ -288,20 +288,26 @@ func boardFixture(t *testing.T, count int) (*Service, *Store, string) {
 // native-inbox again while t.TempDir removed it (#3291). The fixture waits out
 // a build its test left running before the folder goes.
 func TestABoardFixtureWaitsOutTheSnapshotBuildItsTestLeftRunning(t *testing.T) {
-	// Arrange: the build for a change holds its read of the machine's memory
-	// a second, past its test's end.
+	// Arrange: the build for a change holds its read of the machine's
+	// processors a second, past its test's end. It reads them at every build,
+	// where memory is read once a beat.
 	var isChanged atomic.Bool
 	began, held := make(chan struct{}), make(chan struct{})
 	t.Run("a board", func(t *testing.T) {
 		s, _, url := boardFixture(t, 1)
-		s.Options.Dispatch = &Dispatch{Memory: func() (Memory, error) {
-			if isChanged.CompareAndSwap(true, false) {
-				close(began)
-				time.Sleep(time.Second)
-				close(held)
-			}
-			return Memory{Available: 8 << 30, Total: 32 << 30, CommitAvailable: 64 << 30, CommitLimit: 96 << 30}, nil
-		}}
+		s.Options.Dispatch = &Dispatch{
+			Memory: func() (Memory, error) {
+				return Memory{Available: 8 << 30, Total: 32 << 30, CommitAvailable: 64 << 30, CommitLimit: 96 << 30}, nil
+			},
+			Processors: func() (Processors, error) {
+				if isChanged.CompareAndSwap(true, false) {
+					close(began)
+					time.Sleep(time.Second)
+					close(held)
+				}
+				return Processors{PerformanceCores: 8, Free: 1}, nil
+			},
+		}
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		events := openBoard(t, ctx, url)
@@ -352,21 +358,27 @@ func TestABuildThatChangedNothingSendsTheBoardOnlyItsTime(t *testing.T) {
 // A meter reading changed the snapshot, so the board parsed the whole fleet
 // it holds for it (#1611).
 func TestAMeterReadingReachesTheBoardInAnEventOfItsOwn(t *testing.T) {
-	// Arrange: a board open with its first snapshot, its machine's memory
-	// read at 8 GiB free.
+	// Arrange: a board open with its first snapshot, its machine's
+	// processors read at half free. They are read at every build, where
+	// memory is read once a beat.
 	s, _, url := boardFixture(t, 100)
-	var available atomic.Uint64
-	available.Store(8 << 30)
-	s.Options.Dispatch = &Dispatch{Memory: func() (Memory, error) {
-		return Memory{Available: available.Load(), Total: 32 << 30, CommitAvailable: 64 << 30, CommitLimit: 96 << 30}, nil
-	}}
+	var free atomic.Value
+	free.Store(0.5)
+	s.Options.Dispatch = &Dispatch{
+		Memory: func() (Memory, error) {
+			return Memory{Available: 8 << 30, Total: 32 << 30, CommitAvailable: 64 << 30, CommitLimit: 96 << 30}, nil
+		},
+		Processors: func() (Processors, error) {
+			return Processors{PerformanceCores: 8, Free: free.Load().(float64)}, nil
+		},
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	events := openBoard(t, ctx, url)
 	opened := nextEvent(t, events, "its first snapshot")
 
-	// Act: the next reading finds 6 GiB free.
-	available.Store(6 << 30)
+	// Act: the next reading finds a quarter free.
+	free.Store(0.25)
 	s.publish(nil)
 
 	// Assert
@@ -374,8 +386,8 @@ func TestAMeterReadingReachesTheBoardInAnEventOfItsOwn(t *testing.T) {
 	if read.name != "meters" || read.size > 400 {
 		t.Fatalf("the stream sent a %s of %d bytes for a new reading, want the readings in 400 bytes at most (the snapshot was %d)", read.name, read.size, opened.size)
 	}
-	if opened.data.Memory == nil || opened.data.Memory.Available != 8<<30 || read.data.Memory == nil || read.data.Memory.Available != 6<<30 || len(read.data.Questions) != 100 {
-		t.Errorf("the board held %+v and then %+v with %d questions, want 8 GiB free, then 6 GiB with the 100 questions", opened.data.Memory, read.data.Memory, len(read.data.Questions))
+	if opened.data.Processors == nil || opened.data.Processors.Free != 0.5 || read.data.Processors == nil || read.data.Processors.Free != 0.25 || len(read.data.Questions) != 100 {
+		t.Errorf("the board held %+v and then %+v with %d questions, want half the cores free, then a quarter with the 100 questions", opened.data.Processors, read.data.Processors, len(read.data.Questions))
 	}
 }
 
