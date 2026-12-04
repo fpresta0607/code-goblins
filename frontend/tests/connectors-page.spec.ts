@@ -1,5 +1,5 @@
 import { fleet, NOW, play, type Supervisor } from "./connectors-supervisor";
-import { expect, holdStream, openTaskList, taskList, test, type Locator, type Page } from "./site";
+import { expect, holdStream, openSettings, openTaskList, taskList, test, type Locator, type Page } from "./site";
 
 // The Connectors page (#3021, after the tree of #3010 and the drill-down of
 // #2902), laid out as the connector pages of Claude, Cursor and Codex are:
@@ -21,11 +21,10 @@ const BOARD = {
 const ZEKE = "Zeke - Touch Wrangler", IVY = "Ivy - Window Painter";
 
 // The Connectors page is Settings' Connectors tab (#3041), opened from the
-// top bar's cog.
+// top bar's cog, or a phone's menu.
 const connectorsTab = (page: Page) => page.getByRole("dialog", { name: "Settings" }).getByRole("tabpanel", { name: "Connectors" });
 async function openFromSettings(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Connectors" }).click();
+  await openSettings(page, "Connectors");
   return connectorsTab(page);
 }
 
@@ -621,34 +620,36 @@ for (const width of [1440, 390]) {
 
 // The top bar's switch once had a third view, Connectors, and at 320px it was
 // wider than the bar, so the whole board scrolled sideways. Settings' cog
-// took its place (#3041).
+// took its place (#3041), and on a phone it is now in the menu at the bar's
+// start, with the views at the foot of the screen (#3391).
 for (const width of [320, 360]) {
-  test(`the top bar's views and its cog fit a ${width}px screen, each name whole`, async ({ page }) => {
+  test(`the top bar's menu and the views fit a ${width}px screen, each name whole`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width, height: 800 });
     await page.addInitScript(() => localStorage.setItem("ceo-first-open", "shown"));
     await holdStream(page, BOARD);
     await play(page, fleet());
-
-    // Act
     await page.goto("/");
     const views = page.getByRole("group", { name: "Workspace view" });
-    await expect(views.getByRole("button")).toHaveText(["Board", "Orchestration"]);
-    await expect(page.getByRole("button", { name: "Settings", exact: true })).toBeInViewport({ ratio: 1 });
+    for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.getByRole("button").nth(index)).toHaveAccessibleName(name);
+    const menu = page.locator(".topbar").getByRole("button", { name: "Menu", exact: true });
+    await expect(menu).toBeInViewport({ ratio: 1 });
     await page.evaluate(() => document.fonts.ready);
 
+    // Act
+    await menu.click();
+
     // Assert
+    const items = page.getByRole("menu", { name: "Menu", exact: true });
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the board does not scroll sideways").toBe(true);
-    const fit = await views.evaluate((group) => {
-      const bar = group.closest(".topbar")!.getBoundingClientRect(), box = group.getBoundingClientRect();
-      const cut = [...group.querySelectorAll("button")].filter((button) => {
-        const words = document.createRange();
-        words.selectNodeContents(button);
-        return words.getBoundingClientRect().width > button.clientWidth + 0.5 || parseFloat(getComputedStyle(button).fontSize) < 15;
-      }).map((button) => button.textContent);
-      return { isInsideItsBar: box.left >= bar.left && box.right <= bar.right, cut };
-    });
-    expect(fit).toEqual({ isInsideItsBar: true, cut: [] });
+    for (const part of [views, items]) await expect(part).toBeInViewport({ ratio: 1 });
+    const cut = await items.evaluate((list) => [...list.querySelectorAll("[role=menuitem]")].filter((item) => {
+      const words = document.createRange();
+      words.selectNodeContents(item);
+      return words.getBoundingClientRect().width > item.clientWidth + 0.5;
+    }).map((item) => item.textContent));
+    expect(cut).toEqual([]);
   });
 }
 

@@ -1,0 +1,37 @@
+/* The CEO in the middle of the top bar (see CeoMenu): its 3D picture
+   with its name in a pill overlapping its foot, as his Dots reference has its
+   character, and a down chevron in the pill saying it opens; a 54 px target
+   that fits a phone's 56 px row. The name is in the body font, which stays
+   readable at that size where the pixel font does not. Its pictures keep no
+   clipping or rounding of their own, since a loop's glow reaches their
+   edges. */
+.ceo-menu { position: relative; display: grid; justify-items: center; min-width: 0; }
+.ceo-menu-button { display: grid; justify-items: center; min-width: 64px; min-height: 54px; padding: 0 10px; border: 0; border-radius: 16px; background: transparent; box-shadow: none; color: inherit; }
+.ceo-menu-button:hover, .ceo-menu-button[aria-expanded="true"] { background: var(--glass-bg-hover); }
+.ceo-menu .ceo-menu-picture > :is(.goblin-loop, .ceo-state) { width: 100%; height: 100%; }
+.ceo-menu-button > .ceo-menu-picture { width: 44px; height: 44px; }
+.ceo-menu-name { position: relative; display: inline-flex; align-items: center; gap: 1px; margin-top: -8px; padding: 1px 5px 1px 9px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--hero-surface); color: var(--mint); font: 800 .75rem/1.2 var(--font-body); letter-spacing: .04em; }
+.ceo-menu-name > svg { width: 12px; height: 12px; }
+/* Off Home its light stands steady, as its picture does, so a board at rest
+   moves nothing. */
+.ceo-menu .ceo-menu-button.at-rest .status-dot { animation: none; }
+
+/* The goblins it opens, under the bar and inside the screen: the CEO first
+   with the AFK switch beside it, then each goblin at work, each a row of its
+   picture, its name and what its card says. */
+.ceo-menu-crew { position: absolute; top: calc(100% + 8px); left: 50%; z-index: 8; width: min(340px, calc(100vw - 16px)); max-height: min(70dvh, 520px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-bg), var(--hero-surface); box-shadow: var(--glass-shadow); transform: translateX(-50%); }
+.ceo-menu-crew ul { display: grid; gap: 2px; margin: 0; padding: 6px 0 0; border-top: 1px solid var(--glass-border); list-style: none; }
+.ceo-menu-ceo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-bottom: 6px; }
+.ceo-menu-ceo > .ceo-menu-goblin { width: auto; }
+/* What the switch says, the words of a switch that cannot be read or a
+   refusal, is a line of the drop-down under the CEO, since the drop-down
+   scrolls and would cut off anything hung outside it. */
+.ceo-menu-ceo .afk-header { display: contents; }
+.ceo-menu-ceo .afk-header > .muted { flex-basis: 100%; order: 1; padding-inline: 8px; }
+.ceo-menu-ceo .afk-header > .notice { position: static; flex-basis: 100%; order: 2; width: auto; max-width: none; }
+.ceo-menu-goblin { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 8px; border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; color: #edf4f3; text-align: left; }
+.ceo-menu-goblin:hover { background: var(--glass-bg-hover); }
+.ceo-menu-goblin > .ceo-menu-picture { flex: none; width: 40px; height: 40px; }
+.ceo-menu-words { display: grid; min-width: 0; line-height: 1.25; }
+.ceo-menu-words > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ceo-menu-words > span { color: var(--muted); font-size: .8125rem; }

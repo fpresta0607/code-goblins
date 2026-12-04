@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, test, type Page } from "./site";
+import { expect, openCeoPanel, test, type Page } from "./site";
 import { open, openGoblin } from "./session-board";
 
 // The Overlord, 2026-10-26: "i dont like how you remove the selector at the
@@ -13,11 +13,6 @@ import { open, openGoblin } from "./session-board";
 const switcher = (page: Page) => page.getByRole("group", { name: "Panel view", exact: true });
 const taskPanel = (page: Page) => page.locator(".goblin-panel > .panel-task");
 const messages = (page: Page) => page.getByRole("region", { name: "Messages", exact: true });
-
-async function openCeo(page: Page) {
-  await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click();
-  await expect(page.locator("#panel-title")).toHaveText("CEO");
-}
 
 // The selector is two icons with no words and no tip, inside the panel's
 // header on the same row as its picture, all inside the screen.
@@ -47,7 +42,7 @@ for (const who of ["goblin", "CEO"]) {
     // Arrange
     await open(page);
     if (who === "goblin") await openGoblin(page);
-    else await openCeo(page);
+    else await openCeoPanel(page);
 
     // Assert the conversation is what opens, with no Task disclosure fold.
     const views = switcher(page);
@@ -87,7 +82,7 @@ for (const width of [360, 393, 430]) {
       await page.setViewportSize({ width, height: 844 });
       await open(page);
       if (who === "goblin") await openGoblin(page);
-      else await openCeo(page);
+      else await openCeoPanel(page);
       const views = switcher(page);
       const chat = views.getByRole("button", { name: "Chat", exact: true });
       const task = views.getByRole("button", { name: "Task", exact: true });
