@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { BoardActivity, MergeTrain, Snapshot, Task, TreeNode } from "./types";
 import { CeoJobCard } from "./CeoJobCard";
+import { ceoJobWork, isOnWorkCard } from "./ceo-job";
 import { CeoPin } from "./CeoPin";
 import { Disclosure } from "./Disclosure";
 import { FitList } from "./FitList";
@@ -63,9 +64,13 @@ export function Board({ snapshot, layout, selected, selectedChild, selectedTrain
   const pausedShown = useRef<string[]>([]);
   const trainsIn = (name: string) => (snapshot.merge_trains ?? []).filter((train) => trainSection(train) === name);
   const history = trainsIn("Train history");
-  // The CEO's jobs show with the work in progress while they run, and with the
-  // completed work once they ended.
-  const jobsIn = (name: string) => (snapshot.ceo_jobs ?? []).filter((job) => name === (job.state === "running" ? "In progress" : "Completed"));
+  // A CEO job shows on the card of the work it acts on, a goblin's or a
+  // train's, while it runs and a short while after (#3383). One on neither
+  // shows on a card of its own with the work in progress while it runs, and
+  // with the completed work once it ended.
+  const placed = (snapshot.ceo_jobs ?? []).map((job) => ({ job, ...ceoJobWork(job, snapshot.tasks, snapshot.merge_trains ?? [], snapshot.projects) }));
+  const jobsOn = (train: MergeTrain) => placed.filter((each) => each.train?.id === train.id && isOnWorkCard(each.job, Date.parse(snapshot.at))).map((each) => each.job);
+  const jobsIn = (name: string) => placed.filter((each) => !each.task && !each.train && name === (each.job.state === "running" ? "In progress" : "Completed")).map((each) => each.job);
   return <section className={"task-board" + (layout === "stacked" ? " stacked" : "")} aria-label="Task board">
     <CeoPin snapshot={snapshot} now={freshNow} afkToggle={afkToggle} onOpen={onOpenCeo} onCommand={onOpenCommand} onStart={onStartCeo} />
     {COLUMNS.map((column) => {
@@ -76,7 +81,7 @@ export function Board({ snapshot, layout, selected, selectedChild, selectedTrain
       const empty = column.list === "queued" || trains.length > 0 || jobs.length > 0 ? null : <p className="column-empty">{column.empty}</p>;
       return <section key={column.name} className="board-column" aria-label={column.name}>
         <h2>{column.name}<span className="column-count">{tasks.length}</span></h2>
-        {trains.length > 0 && <div className="train-cards">{trains.map((train) => <MergeTrainCard key={train.id} train={train} tasks={snapshot.tasks} now={now} selected={train.id === selectedTrain} onSelect={onSelectTrain} />)}</div>}
+        {trains.length > 0 && <div className="train-cards">{trains.map((train) => <MergeTrainCard key={train.id} train={train} tasks={snapshot.tasks} jobs={jobsOn(train)} now={now} selected={train.id === selectedTrain} onSelect={onSelectTrain} />)}</div>}
         {jobs.length > 0 && <div className="train-cards">{jobs.map((job) => <CeoJobCard key={job.id} job={job} now={now} />)}</div>}
         {column.list === "queued" ? <TasksPanel snapshot={snapshot} selected={selected} now={now} presentations={presentations} hasMeters renderCard={(task) => card(task)} workingOrder={() => workingShown.current.length ? workingShown.current : ids(working)} waitingShown={pausedShown} onSelect={onSelect} />
           : <RenderBoundary scope="list">{column.list ? <RankedCards list={column.list} tasks={tasks} instance={snapshot.instance} revision={snapshot.revision} empty={empty} renderCard={card} shownRef={workingShown} saves={(order) => [...order, ...(pausedShown.current.length ? pausedShown.current : ids(waiting(snapshot, now))), ...ids(timedPaused(snapshot, now))]} />
@@ -85,7 +90,7 @@ export function Board({ snapshot, layout, selected, selectedChild, selectedTrain
     })}
     {history.length > 0 && <section className="train-history" aria-label="Train history">
       <Disclosure title={<>Train history<span className="column-count">{history.length}</span></>}>
-        <div className="train-cards">{history.map((train) => <MergeTrainCard key={train.id} train={train} tasks={snapshot.tasks} now={now} selected={train.id === selectedTrain} onSelect={onSelectTrain} />)}</div>
+        <div className="train-cards">{history.map((train) => <MergeTrainCard key={train.id} train={train} tasks={snapshot.tasks} jobs={jobsOn(train)} now={now} selected={train.id === selectedTrain} onSelect={onSelectTrain} />)}</div>
       </Disclosure>
     </section>}
   </section>;

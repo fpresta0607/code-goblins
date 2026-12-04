@@ -132,7 +132,6 @@ export const MessageRow = memo(function MessageRow({ message, task, harness, pic
       : kept.text && <div className="message-bubble"><LongText isLong={isLongText(kept.text)} {...fold("more")}>
         {command ? <code>{literalLinks((message.source === "shell" ? "!" : "") + kept.text)}</code> : <MessageText text={kept.text} />}
       </LongText></div>}
-    {message.source === "answer" && <p className="message-origin">Answered on the board</p>}
     {message.source === "page" && <p className="message-origin">Answered on the page</p>}
     {printed && <LongText isLong={isLongText(printed)} {...fold("output")}><pre className="message-output">{literalLinks(printed)}</pre></LongText>}
     {(copy || when) && <div className="message-actions" onClick={(event) => event.stopPropagation()}>
