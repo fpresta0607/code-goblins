@@ -270,6 +270,9 @@ type Options struct {
 	// Zone is the owner's time zone, which a scheduled ask's time of day is
 	// in. nil runs no scheduled asks, as in an example home.
 	Zone *time.Location
+	// CloudPlaces is what the supervisor needs to watch tasks at cloud places
+	// (#3400); without it none is watched.
+	CloudPlaces *CloudPlaces
 }
 
 type Service struct {
