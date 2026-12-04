@@ -235,6 +235,63 @@ func TestAProjectRunsOnThisPCAutomaticOrAPairedMachine(t *testing.T) {
 	}
 }
 
+// A project's tasks can be set to run at a cloud place (#3400), which no
+// machine is: Where leaves such a project's start to the cloud places'
+// chooser, as it does for this PC, so a cloud word never reaches Place.
+func TestAProjectRunsAtACloudPlaceWhichWhereNeverNamesAsAMachine(t *testing.T) {
+	for _, word := range []string{ClaudeCloud, CodexCloud, GitHubRunner, Cloud} {
+		t.Run(word, func(t *testing.T) {
+			// Arrange
+			f := newFleet(t)
+			f.pairedHome(t, deskHost, Reading{FreeMemory: 32 << 30}, nil).beat(t)
+
+			// Act
+			setErr := f.board.SetRunsOn("demo", word)
+			runsOn, runsOnErr := f.board.RunsOn("demo")
+			where, whereErr := f.board.Where("demo", 1<<30)
+
+			// Assert
+			if setErr != nil || runsOnErr != nil || runsOn != word {
+				t.Errorf("runs on %q (%v, %v), want %q", runsOn, setErr, runsOnErr, word)
+			}
+			if whereErr != nil || where != "" {
+				t.Errorf("Where = %q, %v; want \"\" so the chooser decides and no machine is named", where, whereErr)
+			}
+		})
+	}
+}
+
+// A machine paired under a word that now names a cloud place, before #3400
+// reserved it, is never silently read as that place: setting or reading
+// Runs on with that word says to pair it again under another name.
+func TestAMachinePairedUnderACloudWordIsNamedNotOverridden(t *testing.T) {
+	// Arrange
+	f := newFleet(t)
+	if err := f.board.save(Machine{Name: Cloud}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(f.board.Dir, runsOnDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.board.Dir, runsOnDir, "kept"), []byte(Cloud), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	setErr := f.board.SetRunsOn("demo", Cloud)
+	where, whereErr := f.board.Where("kept", 1<<30)
+
+	// Assert
+	for _, err := range []error{setErr, whereErr} {
+		if err == nil || !strings.Contains(err.Error(), "pair it again under another name") {
+			t.Errorf("err = %v, want it to say the machine named cloud must be paired again", err)
+		}
+	}
+	if where != "" {
+		t.Errorf("Where = %q, want no machine", where)
+	}
+}
+
 // A task waiting for its machine can be taken back, as can one whose start
 // failed there, but one its machine took stays there: started work never
 // moves by itself. A task is placed once.

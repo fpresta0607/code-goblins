@@ -177,9 +177,8 @@ env:
   # layer, by name, one group a layer: each layer's pull request deletes its
   # group as it lands. The linux and macos jobs skip them.
   PORT_LAYER_SKIPS: |
-    # Layer 6, watching and readings: the browser sign-in, the memory
-    # readings, the process listing and what it reads of a process, and
-    # when a folder was made.
+    # Layer 6, watching and readings: the browser sign-in, the process
+    # listing and what it reads of a process, and when a folder was made.
     TestABoardHearsACEORecordGoStaleWhileItsSessionStands
     TestABrowserIsLentOnTheProjectsOwnLoginHeadlessAndReachingOnlyItsProvidersHosts
     TestACEOsMessagesOpenedWhileItIsAwayWaitForIt
@@ -246,9 +245,6 @@ env:
     TestTheCEOsConversationRecordFollowsTheLiveSession
     TestTheCEOsMessagesWaitForItThroughARestart
     TestTheCardsFetchStoresTheKeysOnHisClickOnThisPC
-    TestTheHeavyLineReadsOnlyTheSlotsHoldersAsItsHolders
-    TestTheMachinesHeavyLineIsReadFromItsAdmissionStore
-    TestTheMachinesHeavyLineWeighsTheDockerOfTheRunAtItsHead
     TestTheSameTaskAskingAgainKeepsItsBrowserAndRenewsItsLease
     TestTheSweepClosesABrowserPastItsLeaseOrWhoseTaskLeft
     TestTheSweepKeepsABrowserInUseAndForgetsOneAStoppedSupervisorLeft

@@ -1,6 +1,6 @@
 ---
 name: design-method
-description: Use when a task designs or redesigns a front end, on the web or on iOS - a mock-up, a redesign, a landing page, a website, a page or an app screen. Runs the whole method in order - real Mobbin references, a live teardown, the product's own design system, concept pictures, critics at phone, tablet and desktop sizes, and a final guidelines review - by loading the skills it names.
+description: Use when a task designs or redesigns a front end, on the web or on iOS - a mock-up, a redesign, a landing page, a website, a page or an app screen. Runs the whole method in order - real Mobbin references, a live teardown, the product's own design system on the component system that fits the project, concept pictures, critics at phone, tablet and desktop sizes, and a final guidelines review - by loading the skills it names.
 ---
 
 # design-method
@@ -40,13 +40,30 @@ Missing: without `reverse-engineer-ui` or its browser, the teardown step goes bl
 
 ## 3. System
 
-Uses: `design-system`, `ui-ux-pro-max`, `ui-styling`.
+Uses: `design-system`, `ui-ux-pro-max`, `ui-styling`, and on the web the component system the project picks, with shadcn's own `shadcn` skill and the shadcn MCP server when that pick is shadcn/ui.
 
 - Build or extend the product's own design system with `design-system`: primitive, semantic and component tokens.
 - Use `ui-ux-pro-max` for style, palette, font pairing and UX rules, and `ui-styling` for the components.
 - When the product already has a look the user likes, extend it; do not replace it.
+- On the web, before you build components, weigh the component systems that fit the project's stack, among them shadcn/ui, Radix's own primitives and themes, and other React libraries, with Tailwind or the project's own styling under them.
+  Weigh each by its fit with the framework, its accessible primitives, how far the product's own tokens restyle it, and what the project already carries.
+- A project already on a component system keeps it unless you show why another serves the product better.
+- Write down which you chose and why, a kept system included.
+- shadcn/ui is one option among several, never a requirement.
+
+When the pick is shadcn/ui:
+
+- A project with a `components.json` builds its components from shadcn registries through shadcn's skill and the shadcn MCP server.
+- A new project may start from a shadcn/create preset, or `shadcn init` for its framework, carrying the product's own tokens.
+- The project carries the server as one entry in its repository's `.mcp.json`, so only work in that repository starts it: `shadcn@<version> mcp` at the shadcn version the project's lockfile resolves, never a range or `@latest`.
+  The server reads `components.json` from the folder it starts in, so when that file sits below the repository root, the entry's command enters that folder before it starts the server.
+- Where shadcn's skill or server gives a `shadcn@latest` command, run it at the project's lockfile version instead.
+- shadcn's skill is `skills/shadcn` in shadcn-ui/ui, a third-party skill and so executable instructions.
+  Read it whole at one pinned commit of shadcn-ui/ui before you install it at user scope, and install that same commit, never a moving branch.
+  The copy already read for this fleet is pinned at commit 4057453399be; an installed copy at another commit is read again before use.
 
 Missing: the system step goes blind for what the absent skill covers: tokens without `design-system`, style, palette, type and UX rules without `ui-ux-pro-max`, components without `ui-styling`.
+Without shadcn's skill, or without the shadcn MCP server in your session, a shadcn project works through its own shadcn CLI, `docs`, `search`, `view` and `add --dry-run`, and you report which part went blind.
 
 ## 4. Concepts
 
@@ -83,5 +100,5 @@ Missing: without it, the final gate is blind: say so in your report, and do not 
 
 ## Deliver
 
-Hand over the references with both their addresses, the teardown captures, the system's tokens, the concepts with their total spend, each piece's critic verdicts at each size, and the guidelines findings with their fixes.
+Hand over the references with both their addresses, the teardown captures, the system's tokens, the component system you chose and why, the concepts with their total spend, each piece's critic verdicts at each size, and the guidelines findings with their fixes.
 List every blind step with what it missed.
