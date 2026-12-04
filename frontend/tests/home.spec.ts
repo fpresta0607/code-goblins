@@ -317,6 +317,25 @@ test("the switch keys on Home open the Board on the goblin they reach", async ({
   await expect(page.locator(".task-board")).toBeVisible();
 });
 
+test.describe("in Classic", () => {
+  test.use({ chatStyle: "classic" });
+
+  test("the switch keys on Home hand the keyboard to the terminal Classic draws for the goblin on the Board", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, board());
+    await expect(field(page, "CEO")).toBeFocused();
+
+    // Act
+    await page.keyboard.press("Control+Alt+ArrowDown");
+
+    // Assert
+    await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+  });
+});
+
 test("a panel he maximized before keeps Home's goblins centred with no column beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -366,7 +385,7 @@ test("on a phone Home hands out no keyboard, since it would cover the conversati
   await expect(field(page, "CEO")).not.toBeFocused();
 });
 
-test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
+test("a goblin waiting on him reads its name in amber on Home, a click opens its conversation in Home's column (#3123), Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
@@ -378,9 +397,11 @@ test("a goblin waiting on him reads its name in amber on Home, a click opens its
   await ivy.click();
 
   // Assert
-  await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#panel-title")).toHaveText(IVY);
-  await expect(page.locator(".task-board")).toBeVisible();
+  await expect(views(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(box(page, IVY)).toBeVisible();
+  await expect(box(page, "CEO")).toHaveCount(0);
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(page.locator(".task-board")).toBeHidden();
 
   // Act
   await views(page).getByRole("button", { name: "Home", exact: true }).click();
@@ -611,7 +632,7 @@ for (const [what, afk] of [["a refusal", AFK_ON], ["the words of a switch that c
   });
 }
 
-test("an empty Home chat says what the goblins should take on, a quick start under the box puts its words in the box with the keyboard after them and sends nothing, and a goblin's empty chat keeps No messages yet", async ({ page }) => {
+test("an empty Home chat says what the goblins should take on, a quick start under the box puts its words in the box with the keyboard after them and sends nothing, and the empty chat of a goblin picked there keeps No messages yet", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   const posts: string[] = [];
@@ -652,14 +673,14 @@ test("an empty Home chat says what the goblins should take on, a quick start und
   // Assert
   expect(await field(page, "CEO").inputValue()).toBe("Ship the fix");
 
-  // Act
+  // Act: the goblin picked there opens its own empty chat in Home's column
+  // (#3123).
   await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
 
   // Assert
-  await expect(page.locator("#panel-title")).toHaveText(NAME);
-  const chat = page.locator(".messages-view:not([hidden])");
-  await expect(chat.getByText("No messages yet", { exact: true })).toBeVisible();
-  await expect(chat.getByText("What should the goblins take on?", { exact: true })).toHaveCount(0);
+  await expect(box(page, NAME)).toBeVisible();
+  await expect(conversation(page).getByText("No messages yet", { exact: true })).toBeVisible();
+  await expect(conversation(page).getByText("What should the goblins take on?", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Quick starts" })).toHaveCount(0);
 });
 

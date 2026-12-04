@@ -93,19 +93,22 @@ type screenMessage struct {
 // browserScreenState is what a view is told of the browser: who drives it, whether
 // this view may, the page shown, by its title and its host alone, since an
 // address can carry a sign-in's code, whether that page has an entry before in
-// its history for a view that drives it to go back to (#2901), and where on
+// its history for a view that drives it to go back to (#2901), where on
 // that page its goblin last pressed its mouse, a place and nothing else
-// (#2537).
+// (#2537), and its goblin's last steps in it, the newest underway while
+// IsStepping (#3208).
 type browserScreenState struct {
-	Type      string       `json:"type"`
-	IsDriven  bool         `json:"is_driven"`
-	CanDrive  bool         `json:"can_drive"`
-	Title     string       `json:"title"`
-	Host      string       `json:"host"`
-	HasPage   bool         `json:"has_page"`
-	CanGoBack bool         `json:"can_go_back"`
-	DriveNote string       `json:"drive_note,omitempty"`
-	Pointer   *screenPlace `json:"pointer,omitempty"`
+	Type       string        `json:"type"`
+	IsDriven   bool          `json:"is_driven"`
+	CanDrive   bool          `json:"can_drive"`
+	Title      string        `json:"title"`
+	Host       string        `json:"host"`
+	HasPage    bool          `json:"has_page"`
+	CanGoBack  bool          `json:"can_go_back"`
+	DriveNote  string        `json:"drive_note,omitempty"`
+	Pointer    *screenPlace  `json:"pointer,omitempty"`
+	Steps      []browserStep `json:"steps"`
+	IsStepping bool          `json:"is_stepping"`
 }
 
 // screenPlace is a place on a page, in its CSS pixels.
@@ -349,7 +352,7 @@ func (s *screenView) showNewest(ctx context.Context) error {
 	return s.call(ctx, s.session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": screenQuality, "maxWidth": screenMaxWidth, "maxHeight": screenMaxHeight, "everyNthFrame": 1}, nil)
 }
 
-// tell sends the view what it shows and who drives it.
+// tell sends the view what it shows, who drives it and its goblin's steps.
 func (s *screenView) tell(ctx context.Context) error {
 	isDriven := s.h.Service.screens.isDriven(s.b)
 	page := screenPage{}
@@ -357,6 +360,7 @@ func (s *screenView) tell(ctx context.Context) error {
 		page = s.pages[at]
 	}
 	told := browserScreenState{Type: "state", IsDriven: isDriven, CanDrive: s.mayDrive, Title: page.title, Host: page.address, HasPage: s.target != ""}
+	told.Steps, told.IsStepping = s.h.Service.screens.stepsOf(s.b)
 	if isDriven && s.mayDrive && s.session != "" {
 		_, told.CanGoBack = s.entryBefore(ctx)
 	}

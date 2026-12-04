@@ -136,6 +136,20 @@ func (v testScreenView) next(t *testing.T) screenSaid {
 	return said
 }
 
+// nextUntil is what the view is told until isWanted holds, the last first:
+// a step its goblin took wakes the view too, as each step is named.
+func (v testScreenView) nextUntil(t *testing.T, isWanted func(screenSaid) bool) []screenSaid {
+	t.Helper()
+	var told []screenSaid
+	for {
+		said := v.next(t)
+		told = append([]screenSaid{said}, told...)
+		if isWanted(said) {
+			return told
+		}
+	}
+}
+
 // send sends message as the board's page does.
 func (v testScreenView) send(t *testing.T, message string) {
 	t.Helper()
@@ -271,7 +285,8 @@ func TestScreenViewFollowsThePageTheGoblinNavigated(t *testing.T) {
 // A press of the goblin's mouse through its DevTools route on the page a view
 // shows reaches that view as the place it pressed and nothing else, as each
 // later word of the browser's state does; a press on another page, its
-// release and its typed text do not (#2537).
+// release and its typed text do not (#2537). No word the view is told
+// carries what it typed (#3208).
 func TestScreenViewShowsWhereTheGoblinPressedOnThePageItShows(t *testing.T) {
 	// Arrange
 	chrome := &fakeGoblinChrome{browser: newFakeBrowser(targetInfo{ID: "docs", Type: "page", Title: "Docs", URL: "https://docs.example.com/"}, targetInfo{ID: "shop", Type: "page", Title: "Shop", URL: "https://example.com/"})}
@@ -289,17 +304,22 @@ func TestScreenViewShowsWhereTheGoblinPressedOnThePageItShows(t *testing.T) {
 	press("shop", "mouseReleased", 7, 8)
 	hear(browserlogin.Command{Method: "Input.insertText", Target: "shop", Params: json.RawMessage(`{"text":"made-up words"}`)})
 	press("shop", "mousePressed", 120.5, 64)
-	pressed := view.next(t)
+	beforePress := view.nextUntil(t, func(said screenSaid) bool { return said.Pointer != nil })
 	board.service.screens.drive(board.browser, true)
-	driven := view.next(t)
+	beforeDriven := view.nextUntil(t, func(said screenSaid) bool { return said.IsDriven })
 
 	// Assert
 	if opened.Pointer != nil || elsewhere.Pointer != nil {
 		t.Fatalf("told %s as it opened and %s after a press on another page, want no pointer", opened.raw, elsewhere.raw)
 	}
-	for _, told := range []screenSaid{pressed, driven} {
-		if told.Pointer == nil || *told.Pointer != (screenPlace{X: 120.5, Y: 64}) || !strings.Contains(told.raw, `"pointer":{"x":120.5,"y":64}`) || strings.Contains(told.raw, "made-up words") {
-			t.Fatalf("told %s, want the pointer at 120.5,64 and nothing typed", told.raw)
+	for _, told := range []screenSaid{beforePress[0], beforeDriven[0]} {
+		if told.Pointer == nil || *told.Pointer != (screenPlace{X: 120.5, Y: 64}) || !strings.Contains(told.raw, `"pointer":{"x":120.5,"y":64}`) {
+			t.Fatalf("told %s, want the pointer at 120.5,64", told.raw)
+		}
+	}
+	for _, told := range append(beforePress, beforeDriven...) {
+		if strings.Contains(told.raw, "made-up words") {
+			t.Fatalf("told %s, want nothing it typed", told.raw)
 		}
 	}
 }
