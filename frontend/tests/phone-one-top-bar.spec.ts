@@ -145,7 +145,7 @@ test.describe("on a phone", () => {
     await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
+  test("on a phone the menu at the bar's start holds the views not showing, then on Home its tiles, and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
@@ -161,7 +161,7 @@ test.describe("on a phone", () => {
 
     // Assert
     const items = page.getByRole("menu", { name: "Menu", exact: true });
-    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
     const shown = (await items.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
@@ -180,6 +180,14 @@ test.describe("on a phone", () => {
     // Assert
     await expect(settings).toHaveCount(0);
     await expect(menu).toBeFocused();
+
+    // Act
+    await navigation(page).getByRole("button", { name: "Board", exact: true }).tap();
+    await shows(page, "Board");
+    await menu.tap();
+
+    // Assert: Home's tiles are Home's alone.
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
   });
 
   test("on a phone the CEO's chat opened from the Board is Home's, not a full screen chat of the Board's own", async ({ page }) => {
