@@ -23,9 +23,10 @@ const CEO_PICTURES: Record<string, CeoState> = {
   waiting: "waiting", blocked: "waiting", ended: "failed", stale: "failed", unavailable: "failed", failed: "failed",
 };
 
-// The CEO in the middle of the top bar, the same on Home, the Board and
-// Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered
-// inside that banner"): its 3D picture with its name under it and its state as
+// The CEO in the top bar, the same on Home, the Board and Orchestration
+// (#3391): in the middle of a phone's bar, and on a wider screen where the
+// brand's little icon was (the Overlord, 2026-12-04: "only need it in the
+// center in mobile"); its 3D picture with its name under it and its state as
 // the light in the picture's corner. While it works on Home it plays its
 // working loop, its demon time loop with AFK on (#3354), as its light
 // breathes; on the Board and Orchestration, which move nothing at rest, it

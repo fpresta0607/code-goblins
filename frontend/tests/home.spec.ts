@@ -3,9 +3,9 @@ import { at, box, field, GOBLIN, NAME, OTHER, open, PAGE, snapshot } from "./ses
 
 // Home (#3053), his focused chat with the CEO and the view the board opens
 // on: the CEO's conversation alone in one 720 px column with today's box,
-// the CEO in the middle of the top bar as the 3D goblin in its state (#3054,
-// #3391) with the word of that state, and the goblins at work in a row
-// centred under it, one waiting on him in amber. The supervisor and the CEO's
+// the CEO in the top bar as the 3D goblin in its state (#3054, #3391) with
+// the word of that state, and the goblins at work in a row centred under the
+// bar, one waiting on him in amber. The supervisor and the CEO's
 // conversation are played by tests/session-board.ts.
 test.use({ opensOnBoard: false });
 
@@ -29,7 +29,7 @@ const goblins = (page: Page) => page.getByRole("group", { name: "The goblins", e
 const conversation = (page: Page) => home(page).getByRole("region", { name: "Messages", exact: true });
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO in the middle of the top bar with its state's light, and the goblins at work in a row centred under it", async ({ page }, testInfo) => {
+test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO in the brand's little icon's place with its state's light, and the goblins at work in a row centred under the bar", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -44,14 +44,22 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await expect(page.locator("#panel-title")).toHaveCount(0);
   await expect(box(page, NAME)).toHaveCount(0);
 
-  // Assert: the CEO in the middle of the top bar, named with its state,
+  // Assert: the CEO at the bar's start in the brand's little icon's place,
+  // before its words, with the views in the bar's middle (the Overlord,
+  // 2026-12-04: "little icon wont be needed in header becasue we have the
+  // 3d", "only need it in the center in mobile"), named with its state,
   // which a light in the corner of its picture shows in place of words, its
-  // working loop playing, and no AFK switch out of its drop-down. Under it the
-  // goblins at work, Zeke, Ivy and Dex, each by its name alone, in a row
-  // centred on the screen, and no paused goblin. AFK is off, so no embers.
+  // working loop playing, and no AFK switch out of its drop-down. Under the
+  // bar the goblins at work, Zeke, Ivy and Dex, each by its name alone, in a
+  // row centred on the screen, and no paused goblin. AFK is off, so no embers.
   await expect(ceo(page, "Working")).toHaveText("CEO");
   const picture = (await ceo(page, "Working").locator(".goblin-loop.ceo-working").boundingBox())!;
-  expect(Math.abs(picture.x + picture.width / 2 - 720), "the CEO in the middle of the bar").toBeLessThan(2);
+  await expect(page.locator(".topbar .brand img"), "no little icon beside the 3D CEO").toHaveCount(0);
+  const words = (await page.locator(".topbar .brand h1").boundingBox())!;
+  expect(picture.x, "the CEO at the bar's start").toBeLessThan(80);
+  expect(picture.x + picture.width, "before the brand's words").toBeLessThanOrEqual(words.x);
+  const switcher = (await views(page).boundingBox())!;
+  expect(Math.abs(switcher.x + switcher.width / 2 - 720), "the views in the middle of the bar").toBeLessThan(2);
   const light = (await ceo(page, "Working").locator(".status-dot").boundingBox())!;
   expect(light.x + light.width, "the light in the picture's right corner").toBeLessThanOrEqual(picture.x + picture.width);
   expect(light.x).toBeGreaterThan(picture.x + picture.width / 2);
@@ -60,7 +68,7 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await expect(crew(page).locator(".home-embers")).toHaveCount(0);
   await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
   const row = (await crew(page).getByRole("list").boundingBox())!;
-  expect(Math.abs(row.x + row.width / 2 - 720), "the goblins centred under the CEO").toBeLessThan(2);
+  expect(Math.abs(row.x + row.width / 2 - 720), "the goblins centred on the screen").toBeLessThan(2);
   expect(row.y, "under the bar").toBeGreaterThan(picture.y + picture.height);
   expect((await crew(page).locator(".home-goblin .goblin-loop").first().boundingBox())!.width).toBe(40);
 

@@ -4,7 +4,7 @@ import { at, box, open, snapshot } from "./session-board";
 // Home's chat after his Dots reference (#3394, the Overlord, 2026-12-03:
 // "For home chat reference and mobile look at how dots looks so cool"): his
 // messages in a filled blue bubble on the right, the CEO's replies in a soft
-// bubble on the left, while the CEO works a pill of its own working loop and
+// bubble on the left, while the CEO works a pill of the harness's dither and
 // the words of what it does, and a rounder box. The Board's panels keep
 // their own look. The conversation is made up.
 test.use({ opensOnBoard: false });
@@ -28,7 +28,7 @@ const reply = (page: Page) => home(page).locator(".message-reply > .message-word
 const working = (page: Page) => home(page).locator(".reply-working");
 
 for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
-  test(`at ${width} px Home's chat has his messages in blue bubbles, the CEO's in soft ones, a pill of the CEO at work and a round box`, async ({ page }, testInfo) => {
+  test(`at ${width} px Home's chat has his messages in blue bubbles, the CEO's in soft ones, a pill while the CEO works and a round box`, async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width, height });
 
@@ -55,11 +55,10 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
     expect(its.width).toBeLessThanOrEqual(column.width * 0.9);
     expect(its.y - (hisBox.y + hisBox.height), "speakers as close as Dots has them").toBeLessThanOrEqual(36);
 
-    // Assert: while the CEO works, a pill on the left holds its working loop
+    // Assert: while the CEO works, a pill on the left holds the harness's dither
     // and says it works.
     await expect(working(page)).toHaveCSS("background-color", SOFT);
-    await expect(working(page).getByRole("status", { name: "Working" })).toHaveClass("goblin-loop ceo-working");
-    await expect(working(page).locator(".goblin-loop")).toHaveCSS("animation-name", "goblin-loop-play");
+    await expect(working(page).getByRole("status", { name: "Working" })).toHaveClass("working-indicator");
     const pill = (await working(page).boundingBox())!;
     expect(Math.abs(pill.x - column.x), "the pill on the left").toBeLessThanOrEqual(2);
     expect(pill.width, "the pill as wide as what it holds").toBeLessThan(column.width / 2);
@@ -88,18 +87,7 @@ test("on a tall tablet Home's box sits at the foot of the screen", async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(1400);
 });
 
-test("on a screen that reduces motion the CEO's pill holds its picture still", async ({ page }) => {
-  // Arrange
-  await page.emulateMedia({ reducedMotion: "reduce" });
-
-  // Act
-  await open(page, board, "", CHAT);
-
-  // Assert
-  await expect(working(page).locator(".goblin-loop.ceo-working")).toHaveCSS("animation-name", "none");
-});
-
-test("the CEO's panel on the Board keeps its own look: plain replies and the harness's working dither", async ({ page }) => {
+test("the CEO's panel on the Board keeps its own look: plain replies and a working row with no pill", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board, "", CHAT);
@@ -112,5 +100,5 @@ test("the CEO's panel on the Board keeps its own look: plain replies and the har
   const panel = page.locator(".context-pane:not(.home)");
   await expect(panel.locator(".message-reply > .message-words").first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(panel.locator(".reply-working .working-indicator")).toBeVisible();
-  await expect(panel.locator(".reply-working .goblin-loop")).toHaveCount(0);
+  await expect(panel.locator(".reply-working")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });

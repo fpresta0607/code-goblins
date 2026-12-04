@@ -581,11 +581,14 @@ export function App() {
   // it is connecting under the usual top bar, and on Home it draws nothing
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
-  // Once the board has its snapshot the CEO stands in the middle of the top
-  // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
-  // is then one row, its menu with Settings at its start and the Command
-  // Center at its end, with the views in a navigation at the foot of the
-  // screen; a wider screen keeps the brand, the views and the cog.
+  // Once the board has its snapshot the CEO is in the top bar, the same on
+  // Home, the Board and Orchestration (#3391). A phone's bar is then one row,
+  // its menu with Settings at its start, the CEO in its middle and the
+  // Command Center at its end, with the views in a navigation at the foot of
+  // the screen. A wider screen's bar has the CEO in
+  // the brand's little icon's place, the views in its middle and the cog at
+  // its end (the Overlord, 2026-12-04: "little icon wont be needed in header
+  // becasue we have the 3d", "only need it in the center in mobile").
   const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
   const isCeoInPhoneBar = compact && isCeoInBar;
   const divided = paneOpen && !panelWide && !compact && !isHome;
@@ -666,16 +669,19 @@ export function App() {
   }}>
     <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
       {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
-        {/* The brand opens Home in this page. */}
-        <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
-          <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
-          {snapshot?.example && <span className="example-label">Example workspace</span>}
-        </a>
+        <div className="topbar-brand">
+          {isCeoInBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} isMoving={isHome} onHome={() => choose("Home")} onOpen={selectTask} />}
+          {/* The brand opens Home in this page. */}
+          <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
+            {!isCeoInBar && <img src={goblinApp} width="48" height="48" alt="" />}<h1>Code Goblins</h1>
+            {snapshot?.example && <span className="example-label">Example workspace</span>}
+          </a>
+        </div>
         {!compact && <div className="view-switch" role="group" aria-label="Workspace view">
           {VIEWS.map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
         </div>}
       </div>}
-      {isCeoInBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} isMoving={isHome} onHome={() => choose("Home")} onOpen={selectTask} />}
+      {isCeoInPhoneBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} isMoving={isHome} onHome={() => choose("Home")} onOpen={selectTask} />}
       <div className="topbar-controls">
         {/* A small screen has no room for the layout's button, since a
             board that narrow is always stacked. */}

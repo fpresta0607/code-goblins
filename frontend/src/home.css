@@ -16,8 +16,9 @@
 /* Its conversation after his Dots reference (#3394): his messages in a
    filled blue bubble with light words, the CEO's replies in a soft bubble at
    the left, each bubble's words its own size, and while the CEO works a pill
-   at the left holding its working loop and the words of what it does, under
-   the CEO's last bubble as the character's thinking line sits in Dots. The
+   at the left holding the harness's dither and the words of what it does,
+   under the CEO's last bubble as the character's thinking line sits in Dots
+   (the Overlord, 2026-12-04: "keep the dither and our own streaming"). The
    box is as round as its pill. The blue is the board's accent blue darkened
    until its light words read at 5.6 to 1, the soft fill the bubble his
    messages had before. His message's time and Copy, which show when he
@@ -32,9 +33,7 @@
 .context-pane.home :is(.message-prompt:is(.overlord, .slash, .shell), .queued-message.pane:not(.ceo)) .message-bubble { border-radius: 1.375em; background: #0b63c4; color: #f4fbff; }
 .context-pane.home .message-prompt.overlord .message-bubble a { color: inherit; }
 .context-pane.home .message-reply > .message-words { justify-self: start; max-width: min(88%, 40em); padding: .6em 1em; border-radius: 1.375em; background: #15232b; }
-.context-pane.home .reply-working { align-self: flex-start; gap: 8px; margin-top: 0; padding: 3px 16px 3px 8px; border-radius: 999px; background: #15232b; }
-.context-pane.home .reply-working > .goblin-loop { width: 30px; height: 30px; }
-.context-pane.home .reply-working.held > .goblin-loop { animation: none; }
+.context-pane.home .reply-working { align-self: flex-start; margin-top: 0; padding: 4px 16px 4px 12px; border-radius: 999px; background: #15232b; }
 .context-pane.home .composer-input { border-radius: 26px; padding-inline: 10px; }
 
 .home-crew { flex: none; padding: 14px 16px 6px; }

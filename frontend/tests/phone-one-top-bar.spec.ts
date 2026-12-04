@@ -219,7 +219,7 @@ test.describe("on a phone", () => {
   }
 });
 
-test("on a 768 px tablet each view keeps the brand, the switch of all three views and the cog, with the CEO in the middle of the bar", async ({ page }, testInfo) => {
+test("on a 768 px tablet each view keeps the brand, the switch of all three views and the cog, with the CEO in the brand's little icon's place", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 768, height: 1024 });
   await open(page, board());
@@ -234,16 +234,20 @@ test("on a 768 px tablet each view keeps the brand, the switch of all three view
     await expect(page.locator(".topbar").getByRole("group", { name: "Workspace view", exact: true }).getByRole("button")).toHaveText(["Home", "Board", "Orchestration"]);
     await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toContainText("Code Goblins");
     await expect(page.locator(".topbar").getByRole("button", { name: "Settings", exact: true })).toBeVisible();
-    const [bar, ceo] = await Promise.all([page.locator(".topbar"), page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true })].map(async (part) => (await part.boundingBox())!));
-    expect(Math.abs(ceo.x + ceo.width / 2 - (bar.x + bar.width / 2)), view + ": the CEO in the middle of the bar").toBeLessThanOrEqual(1);
+    // The CEO is centred on a phone only (the Overlord, 2026-12-04: "only
+    // need it in the center in mobile"), and wider it takes the place of the
+    // brand's little icon ("little icon wont be needed in header becasue we
+    // have the 3d").
+    await expect(page.locator(".topbar .brand img"), view + ": no little icon").toHaveCount(0);
+    const [ceo, words] = await Promise.all([page.locator(".topbar").getByRole("button", { name: "CEO, Working. The goblins", exact: true }), page.locator(".topbar .brand h1")].map(async (part) => (await part.boundingBox())!));
+    expect(ceo.x, view + ": the CEO at the bar's start").toBeLessThan(80);
+    expect(ceo.x + ceo.width, view + ": before the brand's words").toBeLessThanOrEqual(words.x);
     await page.screenshot({ path: testInfo.outputPath(`${view.toLowerCase()}-768.png`) });
   }
 });
 
-// Between a tablet and a wide desktop the brand and the views may take more
-// of the bar's start than half the room beside the CEO, so up to 1088 px the
-// views take a row of their own under it, and past that the CEO stands aside
-// rather than over them.
+// Between a tablet and a wide desktop the CEO, the brand, the views and the
+// bar's end share one row, and none of them is drawn over another.
 interface Box { x: number; y: number; width: number; height: number }
 const overlaps = (one: Box, other: Box) => one.x < other.x + other.width && other.x < one.x + one.width && one.y < other.y + other.height && other.y < one.y + one.height;
 for (const width of [801, 900, 1000, 1100, 1280]) {
@@ -289,7 +293,7 @@ for (const width of [641, 800, 1100, 1280]) {
   });
 }
 
-test("on a 1440 px desktop the top bar is one row: the brand and the switch of all three views at its start, the CEO in its middle, and the cog and the Command Center at its end", async ({ page }, testInfo) => {
+test("on a 1440 px desktop the top bar is one row: the CEO and the brand at its start, the switch of all three views in its middle, and the cog and the Command Center at its end", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -305,9 +309,9 @@ test("on a 1440 px desktop the top bar is one row: the brand and the switch of a
   await expect(bar.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
   await expect(bar.locator(".command-center-menu summary")).toBeVisible();
   const [views, ceo, cog] = await Promise.all([bar.getByRole("group", { name: "Workspace view", exact: true }), bar.getByRole("button", { name: "CEO, Working. The goblins", exact: true }), bar.getByRole("button", { name: "Settings", exact: true })].map(async (part) => (await part.boundingBox())!));
-  expect(Math.abs(ceo.x + ceo.width / 2 - 720), "the CEO in the middle").toBeLessThanOrEqual(1);
-  expect(views.x + views.width, "the views at its start").toBeLessThan(ceo.x);
-  expect(cog.x, "the cog at its end").toBeGreaterThan(ceo.x + ceo.width);
+  expect(ceo.x, "the CEO at its start").toBeLessThan(80);
+  expect(Math.abs(views.x + views.width / 2 - 720), "the views in the middle").toBeLessThanOrEqual(1);
+  expect(cog.x, "the cog at its end").toBeGreaterThan(views.x + views.width);
   expect(Math.round((await bar.boundingBox())!.height), "one row").toBe(76);
   await expect(page.locator(".phone-nav")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
@@ -322,11 +326,14 @@ test("the CEO's drop-down closes when the keyboard leaves it, as a press outside
   await ceo.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("group", { name: "The goblins", exact: true })).toBeVisible();
+  await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button").last().focus();
 
-  // Act
-  await page.keyboard.press("Shift+Tab");
+  // Act: past its last goblin to the brand, which follows the CEO in a wide
+  // bar, since the CEO is the bar's first part.
+  await page.keyboard.press("Tab");
 
   // Assert
   await expect(page.getByRole("group", { name: "The goblins", exact: true })).toHaveCount(0);
   await expect(ceo).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("link", { name: "Code Goblins home", exact: true })).toBeFocused();
 });
