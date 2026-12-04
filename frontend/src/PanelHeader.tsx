@@ -3,6 +3,7 @@ import { message, request } from "./api";
 import { type Session, type Snapshot, type Task } from "./types";
 import { Avatar } from "./Avatar";
 import { PanelStyleMenu, type StyleChoice } from "./panel-style-menu";
+import { TerminalPicker, type TerminalEntry } from "./terminal-picker";
 import { BRAND_MARKS } from "./brandMarks";
 import { Icon } from "./Icon";
 import { Notice } from "./notice";
@@ -63,7 +64,11 @@ import vscodeLogo from "/assets/vscode.svg";
 // and the words that sentence leaves out behind Details, where a failure links
 // to the task's log, the task's buttons, and on the CEO's panel the last AFK
 // report and what a press of Update waits for.
-export function PanelHeader({ task, node, snapshot, isDetails = false, switcher, row, styleChoice, chatState, failedUpdate, onAnswer, onOpenTask, onOpenLog }: { task?: Task; node?: Session; snapshot: Snapshot; isDetails?: boolean; switcher?: ReactNode; row?: { controls: PanelControl[]; corner: ReactNode; notice?: ReactNode }; styleChoice?: StyleChoice; chatState?: ChatState; failedUpdate?: { harness: string; notice: string }; onAnswer: (key: string) => void; onOpenTask: (task: Task) => void; onOpenLog: () => void }) {
+// The terminals a panel's name lists on a touch screen (see TerminalPicker):
+// every one in the switch order, the one shown and what a pick does.
+export interface Terminals { entries: TerminalEntry[]; current: string; onPick: (key: string) => void }
+
+export function PanelHeader({ task, node, snapshot, isDetails = false, switcher, row, styleChoice, terminals, chatState, failedUpdate, onAnswer, onOpenTask, onOpenLog }: { task?: Task; node?: Session; snapshot: Snapshot; isDetails?: boolean; switcher?: ReactNode; row?: { controls: PanelControl[]; corner: ReactNode; notice?: ReactNode }; styleChoice?: StyleChoice; terminals?: Terminals; chatState?: ChatState; failedUpdate?: { harness: string; notice: string }; onAnswer: (key: string) => void; onOpenTask: (task: Task) => void; onOpenLog: () => void }) {
   const [opening, setOpening] = useState(false);
   const [feedback, showFeedback] = useClickFeedback();
   const ceo = !task && !node;
@@ -146,7 +151,7 @@ export function PanelHeader({ task, node, snapshot, isDetails = false, switcher,
     <header className={"panel-header one-row" + (ceo ? " is-ceo" : "")}>
       <div className={"panel-identity" + (chatState?.isReconnecting ? " is-reconnecting" : "")}>
         {styleChoice ? <PanelStyleMenu picture={picture} {...styleChoice} /> : picture}
-        <h2 id="panel-title">{title}</h2>
+        {terminals ? <TerminalPicker title={title} {...terminals} /> : <h2 id="panel-title">{title}</h2>}
         {chatState?.isReconnecting && <span className="panel-reconnecting sr-only" role="status">Reconnecting</span>}
       </div>
       {switcher}

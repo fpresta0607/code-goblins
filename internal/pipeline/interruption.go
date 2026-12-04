@@ -232,7 +232,10 @@ func (reader Reader) preserveRunWorktreeEdits(ctx context.Context, run recoveryR
 	}
 	result, err := reader.runGit(ctx, worktree, false, "rev-parse", "HEAD")
 	head := strings.TrimSpace(string(result.Stdout))
-	if err != nil || result.ExitCode != 0 || !gateCommit.MatchString(head) {
+	if err == nil && (result.ExitCode != 0 || !gateCommit.MatchString(head)) {
+		err = fmt.Errorf("git rev-parse HEAD exited %d with %q", result.ExitCode, head)
+	}
+	if err != nil {
 		return "", fmt.Errorf("pipeline: gate worktree of run %s could not be read, so its unfinished changes are not safe: %w", run.RunID, err)
 	}
 	return reader.preserveWorktreeEdits(ctx, run.RunID, run.RepoID, worktree, head)
@@ -354,7 +357,8 @@ func (reader Reader) importInterruptedHead(ctx context.Context, checkout, branch
 // ResumeInterrupted verifies the saved run without taking custody or starting
 // validation. The contributor resumes with that run's existing history, or
 // with the ended run a validation admission continued it with while the task
-// was paused, which is the same validation (#2462).
+// was paused, which is the same validation (#2462). A failed or cancelled
+// run's unfinished worktree edits are pinned and named in its WorktreeEdits.
 func (reader Reader) ResumeInterrupted(ctx context.Context, project string, prior InterruptedRun) (InterruptedRun, error) {
 	current, err := reader.Interruption(ctx, project, prior.Branch)
 	if err != nil {
@@ -373,6 +377,23 @@ func (reader Reader) ResumeInterrupted(ctx context.Context, project string, prio
 	}
 	if prior.Intent != "" && current.Intent != prior.Intent {
 		return InterruptedRun{}, errors.New("the saved validation intent changed; inspect it before resuming")
+	}
+	// A pause leaves its run running, so a run the gate ended while the task
+	// was paused, as a daemon or PC restart does, passed through no abort and
+	// no recovery that kept its fixer's unfinished edits. They are pinned at
+	// this first read of the ended run, while the gate still keeps its
+	// worktree, and a pin made before it was removed is named (#2264).
+	if current.Status != "failed" && current.Status != "cancelled" {
+		return current, nil
+	}
+	// A gate repository that is gone holds no run worktree and no pin.
+	if _, err := os.Stat(filepath.Join(reader.Root, "repos", current.RepoID+".git")); errors.Is(err, os.ErrNotExist) {
+		return current, nil
+	} else if err != nil {
+		return InterruptedRun{}, err
+	}
+	if current.WorktreeEdits, err = reader.preserveRunWorktreeEdits(ctx, recoveryRecord{RunID: current.ID, RepoID: current.RepoID}); err != nil {
+		return InterruptedRun{}, err
 	}
 	return current, nil
 }

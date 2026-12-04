@@ -576,6 +576,9 @@ summary { cursor: pointer; }
    centered in the room it has (#3219). */
 .loading-line { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 0; color: var(--muted); }
 .loading-line.centered { flex: 1 1 auto; justify-content: center; padding: 24px 12px; text-align: center; }
+/* The connection's pill, alone before the first snapshot, in the middle of
+   the screen (see App, #3360). */
+.connection-wait { position: fixed; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%); }
 .loading-spinner { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #1d3a32; border-top-color: var(--mint); animation: loading-spin .8s linear infinite; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
 /* Reduced motion stops every other animation (below); the spinner keeps
@@ -1513,6 +1516,15 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .panel-style-button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; }
 .panel-style-button:focus-visible { outline-offset: -3px; }
 .panel-style-menu { right: auto; left: 8px; top: calc(100% - 2px); }
+/* On a touch screen the name opens the list of every terminal (see
+   TerminalPicker), a 44 px target that keeps the name's look with a chevron
+   after it, and its list hangs from the header, scrolling past a screen's
+   worth of goblins (#3353). */
+.terminal-picker { display: flex; flex: 0 1 auto; min-width: 0; }
+.terminal-picker-button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-align: left; }
+.terminal-picker-button > .icon { flex: none; width: 14px; height: 14px; transform: rotate(90deg); color: var(--muted); }
+.terminal-picker-button[aria-expanded="true"] > .icon { transform: rotate(-90deg); }
+.terminal-picker-menu { right: auto; left: 8px; top: calc(100% - 2px); min-width: min(260px, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: min(60vh, 420px); overflow-y: auto; }
 .panel-more-menu .labelled-button[aria-checked="true"] { color: var(--mint); border-color: var(--accent-green); background: var(--glass-bg); }
 .one-row > .panel-identity { display: flex; flex: 1 1 0; align-items: center; gap: 6px; min-width: 32px; overflow: hidden; }
 .one-row > .panel-identity:has(> .panel-style) { min-width: 44px; }

@@ -1,17 +1,20 @@
 import type { Gpu } from "./types";
-import { freeShare, gpuFree, gpuMarks } from "./start";
+import { gpuFill, gpuFreeMemory, gpuMarks, gpuShown } from "./start";
 
-// How free the busiest graphics adapter is, the last meter in the memory
-// meter's box, on a bar with no mark, since no start waits on the GPU; its
-// tip names each adapter, how busy it is and the app using most of it, and
-// the same in words is for a screen reader. It shares the memory meter's
-// look, with nothing written under its bar.
+// How much of its own memory the graphics adapter with the most of it has
+// free (see gpuShown), the last meter in the memory meter's box, on a bar with
+// no mark, since no start waits on the GPU; its tip names each adapter's own
+// memory free and the app holding most of it, and the same in words is for a
+// screen reader. It shares the memory meter's look, with nothing written
+// under its bar, and is left out when no adapter has memory of its own.
 export function GpuMeter({ gpu }: { gpu: Gpu }) {
-  const free = gpuFree(gpu), tip = gpuMarks(gpu);
+  const shown = gpuShown(gpu);
+  if (!shown) return null;
+  const tip = gpuMarks(gpu);
   return <div className="disk-meter" role="group" aria-label="GPU">
-    <div className="memory-line"><span>GPU free</span><strong>{freeShare(free)}</strong></div>
+    <div className="memory-line"><span>GPU memory free</span><strong>{gpuFreeMemory(shown)}</strong></div>
     <div className="memory-bar" data-tip={tip} data-tip-align="start">
-      <span className="memory-fill ready" style={{ width: freeShare(free) }} />
+      <span className="memory-fill ready" style={{ width: `${gpuFill(shown)}%` }} />
     </div>
     <p className="sr-only">{tip}</p>
   </div>;
