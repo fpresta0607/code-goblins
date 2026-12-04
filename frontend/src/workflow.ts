@@ -194,7 +194,7 @@ const WAITS: Record<string, string> = { overlord: "the CEO", ci: "CI", deploy: "
 export const WAITING_ON_YOU = "Waiting on you";
 
 // A gate run's id, which a goblin waiting on its gate names.
-const GATE_RUN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+export const GATE_RUN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 // isInLine says a live goblin waits its turn in the machine's heavy line:
 // it reported that it waits on memory, as a goblin whose run waits there
@@ -216,7 +216,7 @@ export function inLineStatus(place: number): string {
   const suffix = place % 100 >= 11 && place % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][place % 10] || "th";
   return place + suffix + " in line for the machine";
 }
-const GATE_STEPS: Record<string, string> = { review: "code review", lint: "lint", push: "push", test: "tests", ci: "CI", pr: "PR", document: "docs" };
+export const GATE_STEPS: Record<string, string> = { review: "code review", lint: "lint", push: "push", test: "tests", ci: "CI", pr: "PR", document: "docs" };
 const TERMINAL_ACTIVITY: Record<string, string> = { busy: "Terminal active", active: "Terminal active", parked: "Terminal waiting for input", idle: "Terminal idle", stale: "Terminal evidence stale", unknown: "Terminal state unknown", unavailable: "Terminal unavailable", launching: "Terminal starting", ended: "Terminal ended" };
 
 // cardActivity is a task card's activity line: for a card the gate holds, its

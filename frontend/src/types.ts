@@ -164,8 +164,12 @@ export interface Task extends Evaluation {
 // unread names evidence that could not be read.
 export interface FleetTree {
   task_id: string; generation: string; harness: string; memory: number; own_memory: number; conversation_at: string;
-  children: TreeNode[]; line_place: number; unread: string[]; source_updated_at: string; fetched_at: string;
+  children: TreeNode[]; line_place: number; unread: string[]; source_updated_at: string; fetched_at: string; verify?: VerifyRun;
 }
+// VerifyRun is a goblin's newest tier of goblins verify: fast, full or deep,
+// and running, passed, failed or not_run, from when it started, empty for a
+// tier that took an earlier pass again, until it ended, empty while it runs.
+export interface VerifyRun { tier: string; status: string; started: string; ended: string }
 // TreeNode is one child of a goblin: a sub-agent, a background shell or
 // monitor, a job of processes (whose group says what it does: dev-server,
 // test, build, browser or other) or its gate run. state is working, waiting,
@@ -184,6 +188,7 @@ function parseTree(value: unknown): FleetTree {
   return {
     task_id: string(t.task_id), generation: string(t.generation), harness: string(t.harness), memory: number(t.memory), own_memory: number(t.own_memory),
     conversation_at: string(t.conversation_at), line_place: number(t.line_place), unread: strings(t.unread), source_updated_at: string(t.source_updated_at), fetched_at: string(t.fetched_at),
+    ...(t.verify == null ? {} : { verify: ((v) => ({ tier: string(v.tier), status: string(v.status), started: string(v.started), ended: string(v.ended) }))(object(t.verify)) }),
     children: array(t.children).map((child) => {
       const c = object(child);
       return { id: string(c.id), kind: string(c.kind), group: string(c.group), parent: string(c.parent), label: string(c.label), detail: string(c.detail), task: string(c.task), state: string(c.state), model: string(c.model),
@@ -222,8 +227,11 @@ export interface DevDriveView { state: string; line: string; note: string; expla
 // failed names the checks that failed or were cancelled and link is the first
 // one's page, or while they run the first running one's; approved says a
 // reviewer approved the pull request; rate_limited names the deploys the host
-// rate limited, which never built the head and checks leaves out.
-export interface HostedChecks { head: string; state: string; checks: number; failed: string[]; rate_limited: string[]; link: string; approved: boolean }
+// rate limited, which never built the head and checks leaves out. While they
+// are pending, done counts those that finished and started is when the first
+// started, and once they ended, ended is when the last finished, each empty
+// when GitHub said none.
+export interface HostedChecks { head: string; state: string; checks: number; done: number; started: string; ended: string; failed: string[]; rate_limited: string[]; link: string; approved: boolean }
 // LocalChecks is the newest goblins gate test run of a task's change: the commit,
 // the level it ran and the one required, passed or failed, how long it took
 // and waited for its turn, and the packages or commands that failed.
@@ -1291,7 +1299,7 @@ export function parseSnapshot(value: unknown): Snapshot {
         ...(t.browser === undefined ? {} : { browser: boolean(t.browser) }),
         ...(t.browser_in_use === undefined ? {} : { browser_in_use: boolean(t.browser_in_use) }),
         ...(t.servers_on == null ? {} : { servers_on: number(t.servers_on) }),
-        ...(t.hosted_checks == null ? {} : { hosted_checks: ((c) => ({ head: string(c.head), state: string(c.state), checks: number(c.checks), failed: strings(c.failed), rate_limited: strings(c.rate_limited), link: string(c.link), approved: c.approved === undefined ? false : boolean(c.approved) }))(object(t.hosted_checks)) }),
+        ...(t.hosted_checks == null ? {} : { hosted_checks: ((c) => ({ head: string(c.head), state: string(c.state), checks: number(c.checks), done: number(c.done), started: string(c.started), ended: string(c.ended), failed: strings(c.failed), rate_limited: strings(c.rate_limited), link: string(c.link), approved: c.approved === undefined ? false : boolean(c.approved) }))(object(t.hosted_checks)) }),
         ...(t.tree == null ? {} : { tree: parseTree(t.tree) }),
         ...(t.local_checks == null ? {} : { local_checks: ((c) => ({ commit: string(c.commit), level: string(c.level), required_level: string(c.required_level), status: string(c.status), duration_seconds: number(c.duration_seconds), queue_seconds: number(c.queue_seconds), failed: strings(c.failed), at: string(c.at) }))(object(t.local_checks)) }),
         ...(t.deployment == null ? {} : { deployment: ((d) => ({ commit: string(d.commit), state: string(d.state), workflows: strings(d.workflows), link: string(d.link), at: string(d.at) }))(object(t.deployment)) }),
