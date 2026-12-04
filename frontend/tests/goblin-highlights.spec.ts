@@ -18,7 +18,7 @@ const picture = (id: string, name: string) => ({ id, tool: "Read", name, at });
 // first since its newest picture is the newer.
 const LISTED = { goblins: [
   { task: GOBLIN.id, generation: GOBLIN.generation, conversation: "zeke-conversation", pictures: [picture("z4", "after-phone.png"), picture("z3", "after-tablet.png"), picture("z2", "before-phone.png"), picture("z1", "concept.png")] },
-  { task: OTHER.id, generation: OTHER.generation, conversation: "ivy-conversation", pictures: [picture("i1", "settings-layout.png")] },
+  { task: OTHER.id, generation: OTHER.generation, conversation: "ivy-conversation", pictures: [picture("i1", "window-layout.png")] },
 ] };
 
 // serve plays the supervisor: the list, only to the board's token, and each
@@ -54,25 +54,19 @@ async function openServed(page: Page, listed: object = LISTED) {
 
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
 const conversation = (page: Page) => home(page).getByRole("log", { name: "Messages of CEO" });
-const shelf = (page: Page) => home(page).getByRole("region", { name: "From the goblins" });
+const shelf = (page: Page) => home(page).getByRole("region", { name: "Pictures from the goblins" });
 const group = (page: Page, name: string) => shelf(page).getByRole("listitem", { name, exact: true });
 const isDrawn = (image: HTMLImageElement) => image.complete && image.naturalWidth > 0;
 
-// At 375 px the CEO's chat fills the phone and at 1440 px the desk, so the
-// shelf's room comes from the conversation, which stays the taller; at 768 px
-// the pane grows from its least, so the shelf brings its own room and the
-// conversation keeps what it had.
-for (const { width, height, isPaneGrown } of [
-  { width: 375, height: 812, isPaneGrown: false },
-  { width: 768, height: 1024, isPaneGrown: true },
-  { width: 1440, height: 900, isPaneGrown: false },
-]) {
+// The CEO's chat fills the screen at every width, so the shelf's room comes
+// from the conversation, which stays the taller, and the shelf takes at most
+// a quarter of the chat.
+for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]]) {
   test(`at ${width} px a goblin's pictures reach the CEO's chat under its group, with its name, task, status and a line on the newest, and the conversation keeps its room`, async ({ page }, testInfo) => {
     // Arrange: the chat with no goblin picture yet.
     await page.setViewportSize({ width, height });
     const { reads } = await openServed(page, { goblins: [] });
     await expect.poll(() => reads.count).toBeGreaterThan(0);
-    const bare = (await conversation(page).boundingBox())!;
 
     // Act: the goblins' pictures arrive at the next read.
     reads.listed = LISTED;
@@ -98,10 +92,10 @@ for (const { width, height, isPaneGrown } of [
     // Assert: the shelf fits, scrolls no page sideways and leaves the
     // conversation its room.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const [held, talk] = await Promise.all([shelf(page).boundingBox(), conversation(page).boundingBox()]);
-    expect(held!.height).toBeLessThan(200);
+    const [held, talk, chat] = await Promise.all([shelf(page).boundingBox(), conversation(page).boundingBox(), home(page).boundingBox()]);
+    expect(held!.height).toBeLessThanOrEqual(chat!.height / 4);
     expect(held!.y + held!.height).toBeLessThanOrEqual(talk!.y + 1);
-    expect(talk!.height).toBeGreaterThanOrEqual(isPaneGrown ? bare.height - 1 : held!.height);
+    expect(talk!.height).toBeGreaterThan(held!.height);
     await page.screenshot({ path: testInfo.outputPath(`ceo-pane-${width}.png`) });
   });
 }
@@ -176,7 +170,7 @@ test("the shelf folds to one line and stays folded once the board opens again", 
   // Arrange
   await page.setViewportSize({ width: 375, height: 812 });
   await openServed(page);
-  const head = shelf(page).getByRole("button", { name: /From the goblins/ });
+  const head = shelf(page).getByRole("button", { name: "Pictures from 2 goblins" });
 
   // Act
   await head.click();
@@ -186,7 +180,7 @@ test("the shelf folds to one line and stays folded once the board opens again", 
   await expect(shelf(page).getByRole("listitem")).toHaveCount(0);
   expect((await shelf(page).boundingBox())!.height).toBeLessThan(56);
   await page.reload();
-  await expect(shelf(page).getByRole("button", { name: /From the goblins/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(shelf(page).getByRole("button", { name: "Pictures from 2 goblins" })).toHaveAttribute("aria-expanded", "false");
 });
 
 test("with no goblin picture to show the CEO's chat has no shelf", async ({ page }) => {

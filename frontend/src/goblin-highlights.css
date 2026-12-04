@@ -1,36 +1,51 @@
 /* The goblins' pictures above the CEO's conversation (#3409): a fold that
    says how many goblins made something, and under it one group per goblin
-   in a row that scrolls sideways, so the shelf keeps one height however many
-   goblins work. A group's thumbnails are the ones a chat row draws
-   (CallPictures), larger here, since they are what the shelf is for, and
-   share the card's width: three and the rest counted always fit. */
-.goblin-highlights { flex: none; display: grid; gap: 4px; min-width: 0; padding: 4px 22px 6px; border-bottom: 1px solid var(--border); }
-.highlights-head { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-left: -8px; padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--muted); font-size: .8125rem; font-weight: 700; touch-action: manipulation; }
+   in a row that swipes sideways, the next group's edge showing, so the shelf
+   keeps one height however many goblins work, each group as wide as the row
+   allows. It takes the box's own column and gutter (.composer-dock), over a
+   hairline as wide as that column, and a row that does not fit runs on
+   through the gutter to the pane's edge. A group is the chat's picture card
+   (.message-picture) and its thumbnails the ones a chat row draws on a touch
+   screen (CallPictures), each one square of the same size, the rest counted
+   in one more. */
+.goblin-highlights { --shelf-gutter: 16px; flex: none; display: grid; gap: 6px; box-sizing: border-box; width: min(100%, 51rem); min-width: 0; margin-inline: auto; padding: 2px var(--shelf-gutter) 0; }
+.goblin-highlights::after { content: ""; height: 1px; margin-top: 2px; background: var(--glass-border); }
+.context-pane.home .goblin-highlights { width: min(100%, calc(720px + 32px)); }
+.highlights-head { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-left: -8px; padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: var(--muted); font-size: .8125rem; font-weight: 400; touch-action: manipulation; }
 .highlights-head:hover { background: var(--glass-bg); color: #edf4f3; }
 .highlights-head .icon, .highlights-head svg { width: 15px; height: 15px; flex: none; }
-.highlights-count { min-width: 1.5em; padding: 0 .4em; border-radius: 999px; background: #15232b; color: #edf4f3; font-variant-numeric: tabular-nums; text-align: center; }
-.highlights-groups { display: flex; gap: 10px; margin: 0; padding: 0; list-style: none; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; }
-.highlight-group { flex: none; display: grid; gap: 4px; align-content: start; width: min(280px, 80vw); min-width: 0; padding: 6px 10px; border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--field-bg); scroll-snap-align: start; }
+.highlights-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.highlights-groups { display: flex; gap: 10px; margin: 0 calc(-1 * var(--shelf-gutter)); padding: 0 var(--shelf-gutter); scroll-padding-inline: var(--shelf-gutter); list-style: none; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
+.highlight-group { flex: 1 0 auto; display: grid; gap: 4px; align-content: start; width: min(320px, 80vw); min-width: 0; padding: 6px 12px; border: 1px solid var(--glass-border-hover); border-radius: var(--radius); background: #071015; scroll-snap-align: start; }
 .highlight-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.highlight-who p { display: grid; min-width: 0; margin: 0; line-height: 1.3; }
-.highlight-who strong, .highlight-doing, .highlight-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.highlight-who strong { color: #edf4f3; font-size: .875rem; }
-.highlight-doing { color: var(--muted); font-size: .75rem; }
+.highlight-who p { display: grid; min-width: 0; margin: 0; line-height: 1.25; }
+.highlight-who strong, .highlight-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The status and the task's title may take two lines, so a phone, which has
+   no hover, still reads a long title whole. */
+.highlight-doing { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.highlight-who strong { color: #edf4f3; font-size: .9375rem; }
+.highlight-doing, .highlight-line { margin: 0; color: var(--muted); font-size: .8125rem; }
+/* Its status word is its card's own, as one word of the line in the line's
+   own size and grey: on Home the light beside the picture carries the
+   phase's colour, as the crew's do (#3335). */
+.highlight-group .highlight-doing .plain-status { display: inline; color: inherit; font-size: inherit; font-weight: 600; line-height: inherit; }
 .highlight-picture { position: relative; display: block; flex: none; }
 .highlight-picture .goblin-avatar { width: 30px; height: 30px; }
 .highlight-picture > .status-dot { position: absolute; top: 0; right: 0; width: 8px; height: 8px; outline: 1px solid #03050aa6; }
-.highlight-line { margin: 0; color: #c9d6dc; font-size: .75rem; }
-.highlight-group .call-pictures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; font-size: 1rem; }
-.highlight-group .call-picture { width: auto; height: 40px; border-radius: 6px; }
-.highlight-group .call-picture.more { min-width: 40px; height: 40px; }
+.highlight-group .call-pictures { font-size: 1rem; }
+.highlight-group .call-picture, .highlight-group .call-picture.more { width: 44px; min-width: 44px; height: 44px; padding: 0; }
+.highlight-group .call-picture.more { font-weight: 400; }
 @media (pointer: coarse) {
   .highlights-head { min-height: 44px; }
-  .highlight-group .call-picture, .highlight-group .call-picture.more { min-width: 44px; height: 44px; }
 }
+@container (max-width: 480px) {
+  .goblin-highlights { --shelf-gutter: 8px; }
+}
+.fills-phone .context-pane.home .goblin-highlights { --shelf-gutter: 6px; }
 /* Under 50rem a pane that does not fill the phone is as tall as its least
    (styles.css), which the shelf would take from the conversation, so the
    shelf brings its own: its fold, and its groups at their tallest, with a
-   touch screen's larger targets and a sideways scrollbar. */
+   touch screen's larger targets. */
 @media (max-width: 50rem) {
   .app-shell:not(.fills-phone) .context-pane:has(.goblin-highlights) { min-height: calc(460px + 3.5rem); }
   .app-shell:not(.fills-phone) .context-pane:has(.highlights-groups) { min-height: calc(460px + 12.5rem); }

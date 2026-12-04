@@ -16,7 +16,7 @@ A goblin already makes or reads every picture through a tool call, which its tra
 
 ## How the pane groups them
 
-The CEO's chat pane, on Home and in the CEO's panel, shows a shelf above the conversation, outside its scroll: "From the goblins".
+The CEO's chat pane, on Home and in the CEO's panel, shows a shelf above the conversation, outside its scroll, headed "Pictures from 2 goblins" with however many there are.
 It holds one group per goblin, newest first, and never more than one: a busy goblin updates its own group and never adds rows to the CEO's conversation.
 Each group shows the goblin's name and title, the task's board title, its phase as its card reads it, its newest pictures as the same thumbnails its modern chat draws at a row's end (`CallPictures`: three and a "+N"), and one line on the newest picture: the call's verb and the file's name.
 A click opens the same picture viewer the chat uses, stepping through every picture on the shelf.

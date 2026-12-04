@@ -53,9 +53,9 @@ export function GoblinHighlightsShelf({ snapshot, isShown }: { snapshot: Snapsho
     try { localStorage.setItem(FOLDED_KEY, String(!isFolded)); } catch { /* kept for this view alone */ }
     setFolded(!isFolded);
   };
-  return <section className="goblin-highlights" aria-label="From the goblins">
+  return <section className="goblin-highlights" aria-label="Pictures from the goblins">
     <button type="button" className="highlights-head" aria-expanded={!isFolded} onClick={fold}>
-      <Icon name="images" /><span>From the goblins</span><span className="highlights-count">{groups.length}</span><Chevron collapsed={isFolded} />
+      <Chevron collapsed={isFolded} /><Icon name="images" /><span>Pictures from <span className="highlights-count">{groups.length}</span> {groups.length === 1 ? "goblin" : "goblins"}</span>
     </button>
     {!isFolded && <PictureOpener value={(source) => setViewing({ sources, source })}><ul className="highlights-groups">
       {groups.map((group) => <li key={group.task.id} className="highlight-group" aria-label={group.name}>

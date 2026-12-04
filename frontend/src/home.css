@@ -6,6 +6,11 @@
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
+/* Under 50rem the board's panes stack, and Home has no board above its pane,
+   so the pane takes the screen's height below the top bar rather than only
+   its least, and the box sits at the screen's foot with the conversation
+   above it rather than empty room under it. */
+@media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
 
 .home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
 .home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }

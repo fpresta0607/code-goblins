@@ -193,6 +193,7 @@ A chat's picture keeps its Chat style menu on purpose: it switches that panel's 
 Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
 Over it the CEO sits at the top centre with its state, its panel's status, and the AFK switch under it, and the goblins at work, the ones the CEO's bar counts, sit either side as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
 On a phone the switch sits beside the CEO in Home's one row, and, as on the Board's bar, a CEO that is not running keeps it only while AFK mode is not off.
+Under 50rem, where the board's panes stack, Home's pane takes the screen's height below the top bar, so its box sits at the screen's foot with the conversation above it rather than empty room under it (#3409).
 Each one's state shows as a small glass light in its picture's top right corner, in its card's colour, with no words beside it (#3335, the Overlord, 2026-12-03: "Don't say working just have a blue dot"): a light whose goblin works breathes slowly, every other stands steady, so a board at rest moves nothing, and a screen set to reduce motion keeps them all still.
 The words go to the CEO's name and each goblin's description: Working and how long it has worked, by its card's own clock, counting by the minute, amber for one whose wait is in his Command Center, with no time, since that clock counts from the goblin's start, or whatever else its card reads, such as Waiting on the CEO (#3203).
 Each goblin there is its kind's short loop (#3354): its working loop while it works, as its light breathes, and its still while it waits, is paused or sits idle.
@@ -2292,9 +2293,10 @@ A goblin whose terminal is gone, as one that did not come back after a restart, 
 
 ### What the goblins made, in the CEO's chat
 
-The CEO's chat, on Home and in the CEO's panel, shows the pictures the goblins read, took or made as they work above its conversation and out of its scroll, under From the goblins (the Overlord, 2026-12-03: "hey, Wanda's like currently in this phase and she produced this"; #3409; `docs/plans/2026-12-03-goblin-highlights.md`).
+The CEO's chat, on Home and in the CEO's panel, shows the pictures the goblins read, took or made as they work above its conversation and out of its scroll, under a heading that counts the goblins, such as Pictures from 2 goblins (the Overlord, 2026-12-03: "hey, Wanda's like currently in this phase and she produced this"; #3409; `docs/plans/2026-12-03-goblin-highlights.md`).
 It holds one group per goblin, the goblin with the newest picture first, so a busy goblin updates its own group and never adds a row to the CEO's conversation.
-A group shows the goblin's name and title, its status as its card reads it, its task, its newest pictures drawn as a row of its own chat draws them (`frontend/src/call-pictures.tsx`, three and then how many more), and a line on the newest: its call's verb and its file's or page's name.
+A group shows the goblin's name and title, its status as its card reads it, its task, its newest pictures drawn as a row of its own chat draws them (`frontend/src/call-pictures.tsx`, three and then how many more, each a square of one size), and a line on the newest: its call's verb and its file's or page's name.
+The shelf sits in the conversation's own column and gutter, each group on the chat's picture card, and on a narrow screen its groups swipe sideways with the next one's edge showing.
 A click opens the chat's picture viewer, which steps through every picture on the shelf.
 The shelf folds to its one line, which the browser keeps, and under 50rem the pane takes the shelf's height on top of its own least, so the conversation keeps its room.
 It raises no Command Center item, no wake and no notification, asks nothing, and types nothing into the CEO's session.
