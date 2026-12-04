@@ -93,9 +93,10 @@ const PICKED_UP = "Picked up the session again.";
 const PICKED_UP_MS = 8000;
 export function MessagesView({ query, instance, pages, name, task, run, terminal, harness, model, effort, isCompacting, sent, pending, subscriptions, spend, now, shown, visible, home, shelf, onChild, onComposerDock, onAskSlot, onOpenCommand, onState, box }: {
   query: string; instance: string; name: string; task?: Task; run?: RunLine; terminal: string; harness: string; model: string; effort: string; isCompacting: boolean;
-  // home says the view is Home's on a desktop or a phone (#3203): its empty
-  // chat says what it is for, with the quick starts under the box, or under
-  // that line on a phone.
+  // home says the view is the CEO's chat on Home, on a desktop or a phone
+  // (#3203): its empty chat says what it is for, with the quick starts under
+  // the box, or under that line on a phone. A goblin picked on Home keeps No
+  // messages yet.
   home?: "desktop" | "phone";
   // shelf is what stands above the conversation, out of its scroll: the
   // goblins' pictures in the CEO's chat (#3409).

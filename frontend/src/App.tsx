@@ -8,6 +8,12 @@ import { useTaskClicks } from "./use-task-clicks";
 import { withClicks } from "./task-clicks";
 import { Board, type BoardLayout } from "./Board";
 import { CeoMenu } from "./ceo-menu";
+import { browserTile, HOME_PANEL_ICONS, HOME_PANELS, HomePanelRow, isHomePanel, machineTile, tileIcon, tileMachine, tileTask, type AddableTile, type HomePanelName, type HomeTile } from "./home-panel-row";
+import { HomeMachineTile, parseMachineNames } from "./home-machine-tile";
+import { fitBetween, gridMinimum, HomePanels, trackBetween, type HomePanel } from "./home-panels";
+import { HomeBrowserTile } from "./home-browser-tile";
+import { HAS_SHARE_PICKER, HomeShareTile, useSharedWindows } from "./home-share-tile";
+import { TasksPanel } from "./TasksPanel";
 import { PanelMore } from "./panel-more";
 import { HomeCrew } from "./home-crew";
 import { CommandCenterMenu } from "./command-center-menu";
@@ -34,7 +40,7 @@ import { useWindowMove } from "./useWindowMove";
 import { useAppBadgeRenewal } from "./use-app-badge-renewal";
 import { updateSucceededRecently } from "./update-progress";
 import { windowTarget } from "./terminalWindow";
-import { message, request } from "./api";
+import { message, request, useResource } from "./api";
 import { FirstRun } from "./FirstRun";
 import { Alerts } from "./Alerts";
 import { AfkBoard } from "./afk-board";
@@ -55,7 +61,7 @@ import { MessagesView, QUIET_CHAT } from "./messages-view";
 import { taskStatus } from "./task-status";
 import { Composer } from "./composer";
 import { useTerminalLink } from "./terminal-link";
-import { ceoEngine, liveCeoSession } from "./workflow";
+import { ceoEngine, isAtWork, liveCeoSession } from "./workflow";
 import { messagesQuery, type MessagePage } from "./session-messages";
 import { isPendingMessage, messagesTo, takesMessages } from "./messages";
 import { CHAT_STYLE_CHANGED, ceoDoor, useChatStyle, type ChatStyle } from "./chat-style";
@@ -75,6 +81,8 @@ const TerminalDeck = boardPage(() => import("./TerminalDeck").then((module) => m
 const Orchestration = boardPage(() => import("./Orchestration").then((module) => module.Orchestration), "Orchestration");
 const Lineage = boardPage(() => import("./Lineage").then((module) => module.Lineage), "Orchestration");
 const SettingsPanel = boardPage(() => import("./settings-panel").then((module) => module.SettingsPanel), "Settings");
+// Home's Diagnostics panel arrives the first time it opens (#3121).
+const DiagnosticsPanel = boardPage(() => import("./diagnostics-panel").then((module) => module.DiagnosticsPanel), "Diagnostics");
 // The build this tab last reloaded onto the supervisor's because a page could
 // not arrive, kept for the tab's life. A browser that cannot keep it never
 // reloads for a missing page, since it could not tell a second reload from
@@ -82,6 +90,15 @@ const SettingsPanel = boardPage(() => import("./settings-panel").then((module) =
 const MISSING_PAGE_RELOAD_KEY = "ceo-missing-page-reload";
 
 const PANE_WIDTH_KEY = "ceo-pane-width";
+// Home's open panels, in the order they opened, and the width of their grid
+// beside the chat, which an edge dragged leaves at least MIN_HOME_CHAT wide
+// (#3125).
+const HOME_PANELS_KEY = "ceo-home-panels";
+const HOME_WIDTH_KEY = "ceo-home-panels-width";
+const MIN_HOME_CHAT = 420;
+// The most tiles Home's grid holds beside its chat: a fourth opened closes
+// the one opened first.
+const MAX_HOME_TILES = 3;
 // Recorded once this browser has shown the board, so its first open, and
 // only that one, arranges the panel for him.
 const FIRST_OPEN_KEY = "ceo-first-open";
@@ -152,6 +169,25 @@ export function App() {
   const [resizing, setResizing] = useState(false);
   const [maximizedChoice, setMaximizedChoice] = useState(() => ({ task: stored(MAXIMIZED_KEYS.task), terminal: stored(MAXIMIZED_KEYS.terminal) }));
   const [terminalOpened, setTerminalOpened] = useState(false);
+  const [homePanels, setHomePanels] = useState<HomeTile[]>(() => (stored(HOME_PANELS_KEY) ?? "").split(",").flatMap((word): HomeTile[] => isHomePanel(word) ? [word] : tileTask(word) ? [browserTile(tileTask(word))] : tileMachine(word) ? [machineTile(tileMachine(word))] : []));
+  const [homeFull, setHomeFull] = useState("");
+  const sharing = useSharedWindows();
+  const [homeWidth, setHomeWidth] = useState<number | null>(() => Number(stored(HOME_WIDTH_KEY)) || null);
+  const homeGrid = useRef<HTMLElement>(null);
+  // The one terminal deck draws into a host that moves between the panel's
+  // stage and Home's Terminal panel (#3125), so a move never connects its
+  // terminals again.
+  const [deckHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "deck-host";
+    return host;
+  });
+  const [stageSlot, setStageSlot] = useState<HTMLDivElement | null>(null);
+  const [terminalSlot, setTerminalSlot] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const slot = terminalSlot ?? stageSlot;
+    if (slot && deckHost.parentElement !== slot) slot.appendChild(deckHost);
+  }, [deckHost, stageSlot, terminalSlot]);
   // The session whose Messages view, or the box it holds, was last shown,
   // which stays mounted. A Classic terminal that shows neither loads none.
   const [messagesOpened, setMessagesOpened] = useState("");
@@ -285,8 +321,9 @@ export function App() {
   // or its terminal stepped in.
   // A home that already chose its CEO stays on the board while it comes back.
   const firstRun = !!snapshot && showsFirstRun({ ceoRuns: snapshot.ceo_runs, ceoClosed: snapshot.ceo_closed, ceoConfigured: snapshot.ceo_configured, choice: firstRunChoice });
-  // Home shows the CEO's conversation alone, in the panel's place: a choice
-  // of anything else leaves Home for the Board (select, switchTo), and Home
+  // Home shows the CEO's conversation alone, in the panel's place, or a
+  // goblin's picked in its crew or in Diagnostics (pick): a choice of
+  // anything else leaves Home for the Board (select, switchTo), and Home
   // itself is chosen with no selection and the panel open (choose).
   const isHome = view === "Home" && !firstRun;
   const ceoShown = !selected && (view === "Orchestration" || ceoOpen || isHome);
@@ -323,7 +360,7 @@ export function App() {
   // saved one: a step out of Classic's terminal to read back. It holds while
   // the panel shows that session, and nothing switches it back by itself.
   const [sessionStyle, setSessionStyle] = useState<{ session: string; style: ChatStyle } | null>(null);
-  const styleOf = (key: string, isOnHome = isHome): ChatStyle => isOnHome && key === CEO_KEY ? "modern" : sessionStyle?.session === key ? sessionStyle.style : chatStyle;
+  const styleOf = (key: string, isOnHome = isHome): ChatStyle => isOnHome ? "modern" : sessionStyle?.session === key ? sessionStyle.style : chatStyle;
   const isBoxWorking = composerActivity.terminal === terminalKey && composerActivity.isActive && composerTerminal === terminalKey;
   // A choice of style, from the session's picture in the panel's header or
   // the Workspace setting, redraws the open panel in that style at once. It
@@ -359,7 +396,7 @@ export function App() {
   const switchTo = (key: string, takesKeyboard = true) => {
     if (key === CEO_KEY) { setSelected(null); setCeoOpen(true); } else { setSelected({ task: key }); setCeoOpen(false); if (view === "Home") setView("Board"); }
     setPaneOpen(true);
-    if (takesKeyboard) keyboardTo(key);
+    if (takesKeyboard) keyboardTo(key, isHome && key === CEO_KEY);
   };
   // The CEO's terminal, opened from its bar on the board or its card on the
   // canvas, hands focus back to that button when it closes. On a phone the
@@ -434,7 +471,7 @@ export function App() {
   // browser closed gives way to the conversation, which stays when a browser
   // starts again, so nothing brings the Screen view back by itself (#2362).
   if (panelView === "screen" && !views.includes("screen")) setPanelView("terminal");
-  const shownView: PanelView = child ? "terminal" : views.includes(panelView) ? panelView : views.includes("terminal") ? "terminal" : "task";
+  const shownView: PanelView = child || isHome ? "terminal" : views.includes(panelView) ? panelView : views.includes("terminal") ? "terminal" : "task";
   // The session whose chat row opened its Screen view, which takes the
   // keyboard as it opens, once: another view, another session or a closed
   // panel ends it.
@@ -491,8 +528,8 @@ export function App() {
   // Screen view while that goblin's browser runs, which takes the keyboard.
   const hasScreen = views.includes("screen");
   const rowOpener = useMemo<RowOpener>(() => ({
-    screen: hasScreen ? () => { setPanelView("screen"); setScreenAsked(terminalKey); } : undefined,
-  }), [hasScreen, terminalKey, setScreenAsked]);
+    screen: hasScreen ? () => { if (isHome) setView("Board"); setPanelView("screen"); setScreenAsked(terminalKey); } : undefined,
+  }), [hasScreen, isHome, terminalKey, setScreenAsked]);
   // Once offered, the composer stays reachable as input becomes ready so an
   // upload, a Send still landing, a failed Send to retry or its own recording
   // keeps its controls and result.
@@ -589,6 +626,74 @@ export function App() {
   // it is connecting under the usual top bar, and on Home it draws nothing
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
+  // His other machines a terminal opens on, read again each minute while
+  // Home shows (#3208), unknown until the first read arrives.
+  const machineList = useResource(isHomeShown ? "/api/machine-terminals" : null, parseMachineNames, String(now)).data;
+  const machines = machineList ?? [];
+  const phoneHome = isHomeShown && compact;
+  // A goblin picked on Home, in its crew or in Diagnostics, opens its
+  // conversation in Home's column, with the keyboard in its box on a desktop
+  // (#3123); a phone puts its panel away to show it.
+  const pick = (next: Task, source: HTMLElement) => {
+    returnFocus.current = source;
+    setSelected({ task: next.id });
+    setCeoOpen(false);
+    setSelectionEpoch((epoch) => epoch + 1);
+    if (compact) showTiles([]); else keyboardTo(next.id);
+  };
+  // Home's tiles (#3125, #3208): on a desktop every open one, at most three,
+  // in the grid beside the chat, and on a phone the last one opened, over
+  // the chat. A press in the row opens a tile after the others or closes it,
+  // and on a phone the header's menu opens one in place of the one shown. A
+  // goblin's browser shows while its goblin is on the board, a terminal on
+  // another machine while his tailnet lists it online, a window shared from
+  // this PC while it is shared, and one in full screen covers the chat as a
+  // phone's tile does. Any change to the tiles leaves full screen, so a tile
+  // opened shows, the tiles kept are those shown, and a shared window whose
+  // tile closed stops being shared. Until his machines are first read, a
+  // terminal on one is kept but not shown, so a change to the tiles then
+  // does not drop it.
+  const homeKept = !isHomeShown || !snapshot ? [] : homePanels.filter((tile) => isHomePanel(tile) || (machineList ? machines.includes(tileMachine(tile)) : tileMachine(tile) !== "") || sharing.shares.has(tile) || snapshot.tasks.some((task) => task.id === tileTask(tile)));
+  const homeReady = homeKept.filter((tile) => !tileMachine(tile) || machines.includes(tileMachine(tile)));
+  const homeShown = compact ? homeReady.slice(-1) : homeReady;
+  const fullTile = !compact && homeShown.some((tile) => tile === homeFull) ? homeFull : "";
+  const showTiles = (next: HomeTile[]) => {
+    setHomePanels(next);
+    store(HOME_PANELS_KEY, next.join(","));
+    setHomeFull("");
+    sharing.keepOnly(next);
+  };
+  const togglePanel = (name: HomeTile) => {
+    const isOpen = homeShown.includes(name);
+    showTiles(compact ? isOpen ? [] : [name] : isOpen ? homeKept.filter((each) => each !== name) : [...homeKept, name].slice(-MAX_HOME_TILES));
+  };
+  const isHomeDivided = !compact && homeShown.length > 0;
+  const isHomeCovered = compact && homeShown.length > 0 || !!fullTile;
+  // The goblins' browsers, the shared windows and the terminals on his other
+  // machines Home shows, and the browsers and terminals + can add, each by
+  // its name.
+  const browserNamed = (task: Task): AddableTile => ({ tile: browserTile(task.id), name: (task.goblin_name || goblinName(task)) + "'s browser" });
+  const machineNamed = (machine: string): AddableTile => ({ tile: machineTile(machine), name: "Terminal on " + machine });
+  const homeOthers = !snapshot ? [] : homeShown.flatMap((tile): AddableTile[] => {
+    const shared = sharing.shares.get(tile);
+    return shared ? [{ tile, name: shared.name }] : tileMachine(tile) ? [machineNamed(tileMachine(tile))] : snapshot.tasks.filter((each) => each.id === tileTask(tile)).map(browserNamed);
+  });
+  const homeAddable = !snapshot ? [] : [...snapshot.tasks.filter((each) => isAtWork(each) && !homeShown.includes(browserTile(each.id))).map(browserNamed),
+    ...machines.filter((machine) => !homeShown.includes(machineTile(machine))).map(machineNamed)];
+  const shareWindow = async () => {
+    const tile = await sharing.share();
+    if (tile) togglePanel(tile);
+  };
+  // A phone's tile covers the chat, and its back arrow returns to it.
+  const backToChat = <button type="button" className="tile-tool" aria-label="Back to the chat" onClick={() => showTiles([])}><Icon name="back" /></button>;
+  // A panel's head on Home: its name in a bar, with Close, or a phone's back
+  // arrow, as a goblin's browser wears its toolbar (#3208).
+  const tileHead = (name: HomePanelName) => <div className="tile-bar">
+    {compact && backToChat}
+    <Icon name={HOME_PANEL_ICONS[name]} /><strong>{name}</strong>
+    {!compact && <button type="button" className="tile-tool" aria-label={"Close " + name} data-tip="Close" onClick={() => togglePanel(name)}><Icon name="close" /></button>}
+  </div>;
+  const homeTerminal = homeShown.includes("Terminal");
   // Once the board has its snapshot the CEO stands in the middle of the top
   // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
   // is then one row, its menu with Settings at its start and the Command
@@ -597,7 +702,8 @@ export function App() {
   const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
   const isCeoInPhoneBar = compact && isCeoInBar;
   const divided = paneOpen && !panelWide && !compact && !isHome;
-  const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
+  const layout: CSSProperties | undefined = isHomeDivided ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${trackBetween(homeWidth, gridMinimum(homeShown.length), MIN_HOME_CHAT)}` }
+    : panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
   // own, beside the board; a refusal says so beside the control for a moment.
   const shownWindow = snapshot && (terminalShown || messagesShown) && !child ? windowTarget(snapshot, ceoShown, selected ? task : undefined) : null;
@@ -661,16 +767,20 @@ export function App() {
   // and leaves it as it was, without the tour, which lights a board first run
   // does not show.
   const openSettings = () => setSettingsTab("General");
-  // A phone's menu at the bar's start: the views not showing, then Settings
-  // (the Overlord, 2026-12-04: "settings cog can be in hamburger menu on left
-  // on mobile").
+  // A phone's menu at the bar's start: the views not showing, then on Home
+  // the tiles it opens over the chat (#3208), then Settings (the Overlord,
+  // 2026-12-04: "settings cog can be in hamburger menu on left on mobile"), so
+  // the bar keeps the same parts on every view.
   const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
     ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+    ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: tileIcon(each.tile) }))] : [])
+      .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
     { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
+    if (event.key === "Escape" && fullTile && !event.defaultPrevented) { event.preventDefault(); setHomeFull(""); }
   }}>
     <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
       {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
@@ -721,9 +831,10 @@ export function App() {
     {snapshot && <ComebackBanner comeback={snapshot.comeback} />}
     {snapshot && <CrossingBanner crossing={snapshot.crossing} />}
     {snapshot && <Alerts snapshot={snapshot} onOpen={(key) => setCommandFocus({ key, at: Date.now() })} />}
+    {isHomeShown && !compact && <HomePanelRow open={homeShown} others={homeOthers} addable={homeAddable} onToggle={togglePanel} onShare={HAS_SHARE_PICKER ? () => void shareWindow() : undefined} notice={<ClickFeedback text={sharing.failure} />} />}
     {firstRun ? <main className="first-run-region" aria-label="First run">
       {snapshot && <FirstRun instance={snapshot.instance} devDrive={snapshot.dev_drive} onStarting={() => setFirstRunChoice("setup")} onStarted={() => { setFirstRunChoice("started"); setView("Board"); switchTo(CEO_KEY); }} onBoard={() => { setFirstRunChoice("board"); setView("Board"); }} />}
-    </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && divided ? " resizing" : "")} style={layout}>
+    </main> : <div ref={workspace} className={"workspace" + (paneOpen ? " with-pane" : "") + (view === "Board" && boardLayout === "kanban" ? " kanban" : "") + (resizing && (divided || isHomeDivided) ? " resizing" : "") + (isHomeCovered ? " home-covered" : "")} style={layout}>
       <main ref={canvas} className="canvas-region" aria-label={view} hidden={!snapshot || panelWide || fillsPhone || isHomeShown}>
         {!snapshot ? null
           : !cardStart ? <LoadingLine text="Connecting to the supervisor" isCentered />
@@ -735,10 +846,10 @@ export function App() {
                 onSelect={(node, source) => select(node.session ? { session: node.session.id } : node.task ? { task: node.task.id } : {}, source)}
                 onOpenScreen={openScreen} onChild={(task, baby, source) => select(childSelection(task, baby), source)} onOpenCeo={openCeo} />}</Suspense>}
       </main>
-      {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
+      {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} onOpen={selectTask} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} onOpen={pick} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
@@ -756,16 +867,17 @@ export function App() {
           {snapshot && messagesSource && messagesSource === messagesOpened && <RowOpener value={rowOpener}><MessagesView key={snapshot.instance + messagesSource} query={messagesSource} instance={snapshot.instance} pages={messagePages}
             name={ceoShown || !task ? "CEO" : goblinName(task)} task={ceoShown ? undefined : task} run={ceoShown || !task ? undefined : taskStatus(task, snapshot).run} terminal={terminalKey} harness={panelHarness} model={panelEngine.model} effort={panelEngine.effort}
             isCompacting={isCompacting} sent={panelSent} pending={panelPending}
-            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome ? compact ? "phone" : "desktop" : undefined}
+            subscriptions={snapshot.subscriptions} spend={snapshot.key_spend} now={freshNow} shown={messagesShown} visible={connected} home={isHome && ceoShown ? compact ? "phone" : "desktop" : undefined}
             shelf={ceoShown ? <GoblinHighlightsShelf snapshot={snapshot} isShown={messagesShown && connected} /> : undefined}
             onChild={(baby, source) => { if (task) select(childSelection(task, baby), source); }} onComposerDock={setMessageDock} onAskSlot={setAskSlot}
             onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })} onState={setChatState}
             box={(model, history, effort, usage, onSend, isTurnRunning, handedOver) => createPortal(<Composer isWorking={isTurnRunning} isCompacting={isCompacting} history={history} handedOver={handedOver} usage={usage} onSend={onSend} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} hasConversation={!queuedBox} askSlot={askSlot} isShown={boxOnScreen} model={model} effort={effort} onActive={reportComposerActivity} isTerminalShown={terminalShown} onConnectors={openConnectors}
               focus={boxOnScreen ? boxFocus : 0} />, composerTarget)} /></RowOpener>}
-          {snapshot && showsPanel && terminalOpened && <Suspense fallback={terminalShown ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover"><LoadingLine text="Connecting to the terminal" /></div></div></div> : null}>
-            <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown} behind={messagesShown} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined} onConnectors={openConnectors}
+          <div ref={setStageSlot} className="deck-slot" />
+          {snapshot && showsPanel && terminalOpened && createPortal(<Suspense fallback={terminalShown || homeTerminal ? <div className="terminal-deck"><div className="deck-stage"><div className="terminal-cover"><LoadingLine text="Connecting to the terminal" /></div></div></div> : null}>
+            <TerminalDeck snapshot={snapshot} task={selected ? task : undefined} node={selected ? selectedSession : undefined} child={child} ceo={ceoShown} shown={terminalShown || messagesShown || homeTerminal} behind={messagesShown && !homeTerminal} hasComposer={boxOnScreen} connected={connected} focus={switchFocus} onHistory={messagesSource ? readHistory : undefined} onConnectors={openConnectors}
               onOwner={task && snapshot.sessions.some((session) => ownsTaskSession(session, task)) ? () => { setSelected({ task: task.id }); setSelectionEpoch((epoch) => epoch + 1); } : undefined} />
-          </Suspense>}
+          </Suspense>, deckHost)}
         </div>
         <div ref={setClassicDock} className="classic-queue" hidden={!queuedBox} />
         {snapshot && !messagesSource && !deckOwnsBox && createPortal(<Composer key={terminalKey} isWorking={isWorking} snapshot={snapshot} task={ceoShown ? undefined : task} name={ceoShown || !task ? "CEO" : goblinName(task)} terminal={terminalKey} onActive={reportComposerActivity} isShown={boxOnScreen} isTerminalShown={terminalShown} onConnectors={openConnectors}
@@ -774,6 +886,22 @@ export function App() {
         {panelWide && !child && <div ref={setSide} className="panel-side" />}
         </div>
       </aside>
+      {isHomeDivided && !fullTile && <PaneDivider workspace={workspace} pane={homeGrid} size={homeWidth} onSize={setHomeWidth} onResizing={setResizing} onDone={(width) => store(HOME_WIDTH_KEY, String(width))} fit={fitBetween(gridMinimum(homeShown.length), MIN_HOME_CHAT)} label="Resize the panels" />}
+      {snapshot && homeShown.length > 0 && <HomePanels grid={homeGrid} full={fullTile} onResizing={setResizing} panels={homeShown.flatMap((tile): HomePanel[] => {
+        if (isHomePanel(tile)) return [{ tile, label: tile, kind: tile.toLowerCase(), head: tileHead(tile), body: tile === "Tasks"
+          ? <TasksPanel snapshot={snapshot} now={now} presentations={presentations} hasMeters={false} selected={task?.id} onSelect={selectTask} />
+          : tile === "Terminal" ? <div ref={setTerminalSlot} className="deck-slot" />
+          : <Suspense fallback={<LoadingLine text="Loading Diagnostics" isCentered />}><DiagnosticsPanel snapshot={snapshot} now={now} onOpen={pick} /></Suspense> }];
+        const shared = sharing.shares.get(tile);
+        if (shared) return [{ tile, label: "", kind: "share", body: <HomeShareTile share={shared} isFull={tile === fullTile}
+          onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }];
+        const machine = tileMachine(tile);
+        if (machine) return [{ tile, label: "", kind: "machine", body: <HomeMachineTile machine={machine} instance={snapshot.instance} isConnected={connected} isFull={tile === fullTile}
+          onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }];
+        const goblin = snapshot.tasks.find((each) => each.id === tileTask(tile));
+        return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
+          onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onBoard={(source) => openScreen(goblin, source)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }] : [];
+      })} />}
     </div>}
     {/* A phone's views, each one tap from the others, at the foot of the
         screen as the Overlord's Dots reference has them (#3391), as icons

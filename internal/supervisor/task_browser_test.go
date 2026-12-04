@@ -19,13 +19,14 @@ import (
 )
 
 // fakeBrowser stands in for a goblin's Chrome: it answers the target
-// commands the supervisor's own clients send from its pages, and a page's
-// history with history, records every command, and raises the events a test
-// hands it.
+// commands the supervisor's own clients send from its pages, a page's
+// history with history and any other command with what answer gives,
+// records every command, and raises the events a test hands it.
 type fakeBrowser struct {
 	mu      sync.Mutex
 	pages   []targetInfo
 	history json.RawMessage
+	answer  func(method string, params json.RawMessage) any
 	calls   []fakeCall
 	events  chan browserlogin.Event
 	// hear is what the goblin's last DevTools connection was served with.
@@ -127,6 +128,10 @@ func (c fakeClient) Call(_ context.Context, session, method string, params, resu
 	case "Page.getNavigationHistory":
 		if f.history != nil {
 			answer = f.history
+		}
+	default:
+		if f.answer != nil {
+			answer = f.answer(method, data)
 		}
 	}
 	f.mu.Unlock()

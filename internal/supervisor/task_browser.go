@@ -137,6 +137,12 @@ type taskBrowser struct {
 	lapse  *time.Timer
 	// pointer is where the goblin last pressed its mouse, for its views.
 	pointer screenPointer
+	// steps are its goblin's last browserSteps steps in it, stepped counts
+	// them all, and isTyping says its goblin still types into one field, so
+	// the keys typed there are one step.
+	steps    []browserStep
+	stepped  int
+	isTyping bool
 	// idle closes the browser once nobody uses it, and unwatched hands it
 	// back once a person drove it with no view open for unwatchedControl.
 	idle, unwatched *time.Timer
@@ -309,7 +315,10 @@ func (t *taskBrowsers) isInUse(task, generation string) bool {
 // use hears a command of b's goblin. One that does more than set up a page
 // is use: the browser reads as in use for t.inUse, which the board hears of
 // as it starts and as it lapses, and its unused close counts from it. A
-// press of its mouse is where its views show its pointer.
+// press of its mouse is where its views show its pointer, and a command that
+// is a step is told to its views and named by what it acts on (#3208). The
+// board looks before it returns, so before the command goes on to the
+// browser, since a press on a link can leave the page it pressed on.
 func (t *taskBrowsers) use(b *taskBrowser, command browserlogin.Command) {
 	if isSetup(command.Method) {
 		return
@@ -330,20 +339,84 @@ func (t *taskBrowsers) use(b *taskBrowser, command browserlogin.Command) {
 	if b.lapse != nil {
 		b.lapse.Stop()
 	}
-	b.lapse = time.AfterFunc(t.inUse, t.notify)
+	// Its views hear the lapse too, since the newest step reads as underway
+	// only while the browser is in use.
+	b.lapse = time.AfterFunc(t.inUse, func() {
+		t.notify()
+		t.mu.Lock()
+		wakeViewersLocked(b)
+		t.mu.Unlock()
+	})
 	if isPress {
 		b.pointer = screenPointer{target: command.Target, x: press.X, y: press.Y}
-		for wake := range b.viewers {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		}
+		wakeViewersLocked(b)
 	}
+	words, verb, find := commandStep(command, b.isTyping)
+	b.isTyping = typingAfter(command, b.isTyping)
+	if words != "" {
+		b.stepped++
+		b.steps = append(b.steps, browserStep{Number: b.stepped, Words: words})
+		b.steps = b.steps[max(0, len(b.steps)-browserSteps):]
+		wakeViewersLocked(b)
+	}
+	step := b.stepped
 	t.settleLocked(b)
 	t.mu.Unlock()
 	if !wasInUse {
 		t.notify()
+	}
+	if words != "" && find != nil && command.Target != "" {
+		t.nameStep(b, step, command.Target, verb, find)
+	}
+}
+
+// nameStep names b's step number by what find finds on target, through a
+// DevTools session of the board's own on that page, and tells b's views. A
+// step it cannot name in stepNaming keeps the words it had.
+func (t *taskBrowsers) nameStep(b *taskBrowser, number int, target, verb string, find stepFinder) {
+	ctx, cancel := context.WithTimeout(context.Background(), stepNaming)
+	defer cancel()
+	client, err := b.source.Open(ctx)
+	if err != nil {
+		return
+	}
+	defer client.Close()
+	var attached struct {
+		Session string `json:"sessionId"`
+	}
+	if client.Call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": target, "flatten": true}, &attached) != nil || attached.Session == "" {
+		return
+	}
+	name := find(ctx, client, attached.Session)
+	detach, done := context.WithTimeout(context.Background(), time.Second)
+	_ = client.Call(detach, "", "Target.detachFromTarget", map[string]string{"sessionId": attached.Session}, nil)
+	done()
+	if name == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if at := slices.IndexFunc(b.steps, func(step browserStep) bool { return step.Number == number }); at >= 0 && !b.isClosed {
+		b.steps[at].Words = verb + " " + name
+		wakeViewersLocked(b)
+	}
+}
+
+// stepsOf is b's goblin's last steps in it, and whether the newest is
+// underway: its goblin used its browser within t.inUse.
+func (t *taskBrowsers) stepsOf(b *taskBrowser) ([]browserStep, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(b.steps), len(b.steps) > 0 && time.Since(b.usedAt) < t.inUse
+}
+
+// wakeViewersLocked tells each view of b to tell its view again.
+func wakeViewersLocked(b *taskBrowser) {
+	for wake := range b.viewers {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -405,12 +478,7 @@ func (t *taskBrowsers) drive(b *taskBrowser, isDriven bool) bool {
 	changed := !b.isClosed && b.isDriven != isDriven
 	if changed {
 		b.isDriven = isDriven
-		for wake := range b.viewers {
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-		}
+		wakeViewersLocked(b)
 		t.settleLocked(b)
 	}
 	t.mu.Unlock()

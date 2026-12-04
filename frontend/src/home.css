@@ -6,18 +6,25 @@
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
+/* What scrolls up under the crew fades out over 56 px instead of stopping
+   at a hard line, from the moment it scrolls (#3208). A browser without
+   scroll timelines draws the fade throughout. */
+@property --home-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes home-fade { to { --home-fade: 56px; } }
+.context-pane.home .conversation { mask-image: linear-gradient(to bottom, transparent, #000 var(--home-fade)); animation: home-fade linear both; animation-timeline: scroll(self); animation-range: 0 56px; }
 /* Under 50rem the board's panes stack, and Home has no board above its pane,
    so the pane takes the screen's height below the top bar rather than only
    its least, and the box sits at the screen's foot with the conversation
    above it rather than empty room under it. */
 @media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
 
-.home-crew { flex: none; padding: 14px 16px 6px; }
+.home-crew { flex: none; padding: 0 16px; }
 .home-side { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
 .home-goblin > span:not(.home-goblin-picture) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-goblin.waiting { color: var(--amber); }
+.home-goblin[aria-pressed="true"] { background: var(--glass-bg-hover); box-shadow: inset 0 0 0 1px var(--mint); }
 /* Each one's status is a small glass light in its picture's top right
    corner, as if powered on (#3335): a highlight and a darker rim over its
    card's colour, amber while it waits on him. A light whose goblin works
@@ -47,3 +54,60 @@
    6 px edge and 6 px here make the 12 px gutters. */
 .fills-phone .context-pane.home .conversation { padding-inline: 6px; }
 .fills-phone .context-pane.home .composer-dock { padding-inline: 6px; padding-bottom: 6px; }
+
+/* Home's row of tiles under the top bar (#3125), apart from the view switch,
+   and the open tiles in a grid on the right of the chat with a draggable edge
+   between them. Each tile is the panel's surface under a bar for its head,
+   with one hairline between them, 8 px corners and one depth, and no border
+   or glow; the row's open buttons are filled, never ringed (#3208). */
+.home-panel-row { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex: none; }
+.home-panel-row button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: #8d9ba6; font-size: .8125rem; font-weight: 600; box-shadow: none; }
+.home-panel-row button .icon { width: 16px; height: 16px; }
+.home-panel-row button:hover { background: rgba(237, 244, 243, 0.05); color: #edf4f3; }
+.home-panel-row button[aria-pressed="true"] { background: rgba(237, 244, 243, 0.08); color: #edf4f3; }
+.home-panel-row .panel-more > .icon-button { justify-content: center; width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 6px; }
+.home-panels { display: grid; gap: 0; min-width: 0; min-height: 0; }
+.home-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; border: 0; border-radius: 8px; background: #0d1317; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); }
+.home-panel.tasks { padding: 14px 16px; }
+.tile-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 0 8px; border-bottom: 1px solid rgba(237, 244, 243, 0.07); background: #151b20; color: #edf4f3; font-size: .8125rem; }
+.tile-bar > .icon { width: 16px; height: 16px; color: #8d9ba6; }
+.tile-bar > strong { flex: 1; min-width: 0; font-weight: 700; }
+.home-panel.tasks > .tile-bar { top: -14px; margin: -14px -16px 8px; }
+.tile-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #8d9ba6; box-shadow: none; }
+.tile-tool:hover, .tile-tool[aria-pressed="true"] { background: rgba(237, 244, 243, 0.08); color: #edf4f3; }
+.tile-tool .icon { width: 16px; height: 16px; }
+/* A goblin's browser folds its steps to the newest in a short tile. */
+.home-panel.browser { overflow: hidden; container: tile / size; }
+/* The tile in full screen covers the chat and spans the grid, over the
+   tiles it leaves as they are. */
+.home-panels.has-full > .home-panel:not(.full), .home-panels.has-full > .home-edge { visibility: hidden; }
+.home-panel.terminal { overflow: hidden; }
+/* A window shared from this PC fills its tile under a bar with its name,
+   and a dot and Sharing at the bar's end before its tools. */
+.home-panel.share { overflow: hidden; }
+.share-state { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 0 auto; color: #8d9ba6; font-weight: 400; }
+.share-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+/* A terminal on another of his machines fills its tile under a bar with the
+   machine's name, and a dot and Over your tailnet before its tools. */
+.home-panel.machine { overflow: hidden; }
+.machine-state { display: flex; align-items: center; gap: 6px; flex: none; margin: 0 0 0 auto; color: #8d9ba6; font-weight: 400; }
+.machine-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; background: #071015; }
+.home-panel.full .screen-view.tile > .machine-stage { grid-row: 5; }
+.machine-stage .screen-closed { display: grid; justify-items: start; gap: 10px; }
+.deck-slot, .deck-host { display: contents; }
+.home-edge { display: flex; min-width: 0; min-height: 0; }
+.home-edge > .pane-divider { flex: 1; }
+/* On a phone the one panel shown covers the chat under the row, and the
+   chat keeps its place behind it until the panel closes. */
+.workspace.home-covered { position: relative; }
+.workspace.home-covered > .context-pane { visibility: hidden; }
+.workspace.home-covered > .home-panels { position: absolute; inset: 0; }
+
+/* Diagnostics (#3121): the machine's meters, what needs a look and the
+   memory guard's last action, each a line. */
+.diagnostics { display: grid; align-content: start; gap: 14px; padding: 14px 16px; }
+.diagnostics .task-meters { margin: 0; }
+.diagnostics-line { margin: 0; color: var(--muted); }
+.diagnostics-looks { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.diagnostics-looks button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 10px 12px; border-radius: 12px; text-align: left; }
+.diagnostics-when { margin-left: auto; color: var(--muted); }

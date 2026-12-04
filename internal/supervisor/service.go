@@ -115,6 +115,9 @@ type Options struct {
 	VerifyReports func(project string) ([]verify.Report, error)
 	// Runs opens run items' windows; without it no item can run.
 	Runs RunLauncher
+	// Machines opens the board's terminals on his other machines (#3208);
+	// without it none opens.
+	Machines MachineLauncher
 	// PollPage waits up to a timeout for the Overlord's feedback on a Lavish
 	// page; without it no page is polled.
 	PollPage func(ctx context.Context, file, reply string, timeout time.Duration) (axi.PagePoll, error)
@@ -283,6 +286,9 @@ type Service struct {
 	Started   time.Time
 	mu        sync.Mutex
 	lastError string
+	// machineTerminalLocks holds a lock for each of his other machines a
+	// terminal opens or ends on (machineLock).
+	machineTerminalLocks sync.Map
 	// sessionStreams holds each session's conversation stream as this
 	// supervisor has read it, so a board view renders what the fleet agrees
 	// on rather than reading the harness again for itself.

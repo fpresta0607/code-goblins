@@ -12,7 +12,7 @@ const BROWSING = snapshot({}, { browser: true });
 // IN_USE is a goblin whose browser runs and which it sent a command a short
 // time ago (#2537).
 const IN_USE = snapshot({}, { browser: true, browser_in_use: true });
-const STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false };
+const STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false, steps: [], is_stepping: false };
 
 interface ScreenRelay {
   // views counts the connections the board opened and closed those it

@@ -235,6 +235,12 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 		_ = view.Close(websocket.StatusTryAgainLater, "Too many terminal views are open.")
 		return
 	}
+	// A terminal on another of his machines opens only on his own boards,
+	// refused before anything about it is read.
+	if r.URL.Query().Get("machine") != "" && h.isOffHisBoards(r) {
+		_ = view.Close(websocket.StatusPolicyViolation, ONLY_HIS_BOARDS)
+		return
+	}
 	binding, err := h.Service.nativeBinding(r.URL.Query())
 	if err != nil {
 		_ = view.Close(closeCode(err), err.Error())
@@ -388,7 +394,11 @@ func (h *HTTP) nativeTerminal(w http.ResponseWriter, r *http.Request) {
 			case err != nil:
 				relay.closing = &websocket.CloseError{Code: websocket.StatusGoingAway, Reason: "The terminal's host stopped answering."}
 			case event.Exited:
-				relay.closing = &websocket.CloseError{Code: websocket.StatusNormalClosure, Reason: fmt.Sprintf("The terminal ended with exit code %d.", event.Code)}
+				why := fmt.Sprintf("The terminal ended with exit code %d.", event.Code)
+				if binding.ended != nil {
+					why = binding.ended()
+				}
+				relay.closing = &websocket.CloseError{Code: websocket.StatusNormalClosure, Reason: why}
 			case event.Cols > 0:
 				relay.size(event.Cols, event.Rows)
 			case event.Unread != nil:
@@ -780,7 +790,8 @@ func typedAlone(screens harness.Screens, screen []string, typed string) bool {
 }
 
 // nativeBinding is the terminal a native view shows: a task's, the
-// registered CEO's, or a run item's on its card. Its host records itself as
+// registered CEO's, a run item's on its card, or the board's terminal on one
+// of his other machines. Its host records itself as
 // id in the state directory dir, and key names it among every view's: every
 // run item's terminal is recorded as run, in the item's own directory. check
 // repeats what opening it proved: it returns an error once the view must
@@ -790,13 +801,16 @@ func typedAlone(screens harness.Screens, screen []string, typed string) bool {
 // access, which only this PC does. isLaunching, when set, says the terminal's host may not run
 // yet because its goblin starts or resumes now. harness, when set, returns the
 // harness the terminal runs at the moment, whose screens the relay reads: for
-// the CEO, the one it registered as. A run item's terminal has none.
+// the CEO, the one it registered as. A run item's terminal has none. ended,
+// when set, says why the terminal ended once its program exits, in place of
+// its exit code: for a terminal on another machine, what ssh last logged.
 type nativeBinding struct {
 	id, name, dir, key string
 	harness            func() string
 	localOnly          string
 	check              func(ctx context.Context) (custody, err error)
 	isLaunching        func() bool
+	ended              func() string
 }
 
 func (s *Service) nativeBinding(query url.Values) (nativeBinding, error) {
@@ -824,6 +838,9 @@ func (s *Service) nativeBinding(query url.Values) (nativeBinding, error) {
 			}
 			return nil, nil
 		}}, nil
+	}
+	if machine := query.Get("machine"); machine != "" {
+		return s.machineBinding(machine)
 	}
 	// A view of the CEO names the terminal it expects the CEO in, so a CEO
 	// that moved is opened again rather than shown in a view of another.
