@@ -127,7 +127,7 @@ func Records(stateDir string) ([]Record, error) {
 			continue
 		}
 		path := filepath.Join(Dir(stateDir), entry.Name())
-		data, err := os.ReadFile(path)
+		data, err := fsx.ReadFile(path)
 		if err != nil {
 			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
 			continue
