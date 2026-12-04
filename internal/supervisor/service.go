@@ -551,10 +551,13 @@ type Service struct {
 	// readers, and buildSnapshot stands in for Snapshot in a test of that.
 	snapshots     sharedSnapshots
 	buildSnapshot func() (Snapshot, error)
-	// steadyMemory and steadyDisk are the snapshot's readings of memory and
-	// disk, taken on the processor meter's beat rather than at every build.
+	// steadyMemory and steadyDisk are the readings of memory and disk the
+	// meter beat and the snapshot share, memory taken at most once a
+	// liveBeat and disk at most once a processorWindow, and beat is the meter
+	// beat's state.
 	steadyMemory steadyReading[Memory]
 	steadyDisk   steadyReading[Disk]
+	beat         meterBeat
 	// reads is what the snapshot remembers of the fleet's files, and
 	// historyReads what the Completed column's rebuild remembers of each
 	// finished task's, kept apart so neither crowds the other past keptLimit.
@@ -794,6 +797,12 @@ func (s *Service) run(ctx context.Context) {
 		s.keepFleetWakes(ctx, fleetWatchEvery)
 	}()
 	defer func() { s.cancel(); <-fleetDone }()
+	beatDone := make(chan struct{})
+	go func() {
+		defer close(beatDone)
+		s.keepMeterBeat(ctx, liveBeat)
+	}()
+	defer func() { s.cancel(); <-beatDone }()
 	guardDone := make(chan struct{})
 	go func() {
 		defer close(guardDone)
@@ -2548,7 +2557,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 	}
 	if dispatch := s.Options.Dispatch; dispatch != nil {
-		memory, err := s.steadyMemory.read(out.At, dispatch.Memory)
+		// The readings shared with the meter beat go by the time they are
+		// read, not out.At, when the build began: a build can take seconds,
+		// and a beat that read meanwhile would look like a clock set back.
+		memory, err := s.steadyMemory.read(time.Now().UTC(), liveBeat, dispatch.Memory)
 		room, roomErr := s.room(out.At)
 		if err == nil && roomErr == nil {
 			memory.PoolLine, memory.PoolGrowth = poolLine, poolGrowth
@@ -2575,7 +2587,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if dispatch.Disk != nil {
 			// A drive that cannot be read still shows, as its error line.
-			if disk, err := s.steadyDisk.read(out.At, dispatch.Disk); err == nil || len(disk.Drives) > 0 {
+			if disk, err := s.steadyDisk.read(time.Now().UTC(), processorWindow, dispatch.Disk); err == nil || len(disk.Drives) > 0 {
 				out.Disk = &disk
 			}
 		}
@@ -2590,6 +2602,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 				out.GPU = &gpu
 			}
 		}
+		s.keepMeterFrame(liveMeters{Memory: out.Memory, Disk: out.Disk, Processors: out.Processors, GPU: out.GPU})
 	}
 	reading := s.rowReading(out.At, out.Memory)
 	for i := range out.Tasks {

@@ -151,18 +151,21 @@ func TestASnapshotsReadingsAreTakenOutOfWhatItsChangesCarry(t *testing.T) {
 	}
 }
 
-// streamEvent is one event of a board's stream: its name, its size, and the
-// snapshot the board holds once it took it in.
+// streamEvent is one event of a board's stream: its name, its size, the
+// snapshot the board holds once it took it in, and the meters the beat's live
+// events laid over its meter box.
 type streamEvent struct {
 	name string
 	size int
 	data Snapshot
+	live liveMeters
 }
 
 // openBoard opens one board's event stream and reports each event on the
 // channel it returns with what the board holds after it: the snapshot it
-// opened with, and each change and reading applied to what it held. An event
-// of another name changes nothing it holds.
+// opened with, each change and reading applied to what it held, and each live
+// event applied to the meters it holds apart. An event of another name
+// changes nothing it holds.
 func openBoard(t *testing.T, ctx context.Context, url string) <-chan streamEvent {
 	t.Helper()
 	request, _ := http.NewRequestWithContext(ctx, "GET", url+"/api/events", nil)
@@ -175,7 +178,9 @@ func openBoard(t *testing.T, ctx context.Context, url string) <-chan streamEvent
 	go func() {
 		defer close(events)
 		reader := bufio.NewReaderSize(response.Body, 4<<20)
+		// The meters the live events change start empty, as a board's do.
 		var held any
+		var liveHeld any = map[string]any{}
 		name := ""
 		for {
 			line, err := reader.ReadString('\n')
@@ -207,13 +212,27 @@ func openBoard(t *testing.T, ctx context.Context, url string) <-chan streamEvent
 					t.Errorf("the board could not take the change %s: %v", data, err)
 					return
 				}
+			case "live":
+				var c boardChange
+				if json.Unmarshal([]byte(data), &c) != nil {
+					return
+				}
+				if liveHeld, err = applied(liveHeld, c); err != nil {
+					t.Errorf("the board could not take the live change %s: %v", data, err)
+					return
+				}
 			}
 			var snapshot Snapshot
 			whole, _ := json.Marshal(held)
 			if json.Unmarshal(whole, &snapshot) != nil {
 				return
 			}
-			events <- streamEvent{name, len(data), snapshot}
+			var meters liveMeters
+			whole, _ = json.Marshal(liveHeld)
+			if json.Unmarshal(whole, &meters) != nil {
+				return
+			}
+			events <- streamEvent{name, len(data), snapshot, meters}
 		}
 	}()
 	return events

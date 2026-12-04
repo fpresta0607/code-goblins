@@ -14,6 +14,11 @@ func MachineProcessors() (Processors, error) {
 	return Processors{}, errors.New("the processors are read only on Windows and Linux so far")
 }
 
+// MachineProcessorsNow is read only on Windows and Linux so far.
+func MachineProcessorsNow() (Processors, error) {
+	return Processors{}, errors.New("the processors are read only on Windows and Linux so far")
+}
+
 // CommitHolders is read only on Windows and Linux so far.
 func CommitHolders() ([]CommitHolder, error) {
 	return nil, errors.New("commit is read only on Windows and Linux so far")
