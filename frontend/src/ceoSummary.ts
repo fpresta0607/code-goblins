@@ -1,5 +1,5 @@
 import type { Snapshot } from "./types.ts";
-import { leftByTheCEO, waitingItems } from "./commandQueue.ts";
+import { asksHim, leftByTheCEO, waitingItems } from "./commandQueue.ts";
 import { afkLine } from "./afk.ts";
 import { isAtWork } from "./workflow.ts";
 
@@ -21,7 +21,7 @@ import { isAtWork } from "./workflow.ts";
 // unlit, is the bar's one way to whatever is there.
 export function ceoSummary(snapshot: Snapshot, now = Date.now()): { waiting: number; line: string } {
   const away = afkLine(snapshot.afk, now);
-  const waiting = waitingItems(snapshot).length;
+  const waiting = waitingItems(snapshot).filter(asksHim).length;
   if (away) return { waiting, line: away };
   const goblins = snapshot.tasks.filter(isAtWork).length;
   const fleet = goblins ? goblins + (goblins === 1 ? " goblin" : " goblins") + " at work." : "No goblins are at work.";

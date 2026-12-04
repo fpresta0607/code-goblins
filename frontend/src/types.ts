@@ -605,6 +605,7 @@ export interface Snapshot {
   runs?: Run[];
   credentials?: CredentialRequest[];
   browser_signins?: BrowserSignIn[];
+  shipped?: Shipped[];
   // history_count is how many closed items History lists: the snapshot
   // carries those closed in the last hour, and History reads the rest when it
   // opens.
@@ -728,6 +729,22 @@ export interface Review {
   // machine is the machine working for this board whose task raised the
   // item there, which takes his answer itself; "" for this board's own.
   machine: string;
+}
+// One pull request on a shipped card: line is its plain line, and a behind
+// change touches only tests, docs or tooling, which the card counts in one line.
+export interface ShippedChange { line: string; behind: boolean; number: number; url: string }
+// A card for one landing, a merge train or a pull request merged on its own, or
+// the card that follows it once it is live. The supervisor writes its words:
+// tone is on (mint), wait (amber), bad (red) or off (muted), and live says
+// whether GitHub shows the change went live. It needs no answer: Got it closes it.
+export interface Shipped {
+  id: string; identity: string; repository: string; project: string; train: string; commit: string;
+  changes: ShippedChange[]; kind: string; live: string; title: string; status: string; tone: string; why: string;
+  // address is where it is live, which the card opens only while live is "live".
+  address: string; details: string[];
+  // follows is the card a follow card follows, "" for any other.
+  follows: string;
+  state: string; created_at: string; updated_at: string; seen_at: string;
 }
 // A file delivered with goblins deliver: kind is set when its page shows it, and
 // download says its page offers it to download.
@@ -1050,14 +1067,24 @@ function itemLists(v: Record<string, unknown>) {
       return { id: string(signin.id), generation: string(signin.generation), login: string(signin.login), provider: string(signin.provider), account: string(signin.account),
         project: string(signin.project), task: string(signin.task), state, reason: string(signin.reason), created_at: string(signin.created_at), expires_at: string(signin.expires_at), closed_at: string(signin.closed_at) };
     }),
+    shipped: array(v.shipped).map(parseShipped),
     actions: array(v.actions).map(parseAction),
   };
 }
+function parseShipped(value: unknown): Shipped {
+  const s = object(value);
+  const state = string(s.state);
+  if (state !== "open" && state !== "seen") throw new Error("Invalid shipped card state");
+  return { id: string(s.id), identity: string(s.identity), repository: string(s.repository), project: string(s.project), train: string(s.train), commit: string(s.commit),
+    changes: array(s.changes).map((value): ShippedChange => { const change = object(value); return { line: string(change.line), behind: change.behind === true, number: number(change.number), url: string(change.url) }; }),
+    kind: string(s.kind), live: string(s.live), title: string(s.title), status: string(s.status), tone: string(s.tone), why: string(s.why), address: string(s.address), details: strings(s.details), follows: string(s.follows),
+    state, created_at: string(s.created_at), updated_at: string(s.updated_at), seen_at: string(s.seen_at) };
+}
 // ClosedItems are the closed items History reads when it opens.
-export type ClosedItems = Required<Pick<Snapshot, "questions" | "reviews" | "runs" | "credentials" | "browser_signins">>;
+export type ClosedItems = Required<Pick<Snapshot, "questions" | "reviews" | "runs" | "credentials" | "browser_signins" | "shipped">>;
 export function parseClosedItems(value: unknown): ClosedItems {
-  const { questions, reviews, runs, credentials, browser_signins } = itemLists(object(value));
-  return { questions, reviews, runs, credentials, browser_signins };
+  const { questions, reviews, runs, credentials, browser_signins, shipped } = itemLists(object(value));
+  return { questions, reviews, runs, credentials, browser_signins, shipped };
 }
 function parsePerson(p: Record<string, unknown>): Person {
   return { login: string(p.login), name: string(p.name), avatar_url: string(p.avatar_url) };

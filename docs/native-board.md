@@ -3036,6 +3036,23 @@ Only `delivered` earns two checks: an answer the CEO took over because its gobli
 Closed items and their copies are pruned a week after they close; open items, answered items whose answer is still on its way, and a closed wait on the Overlord while its goblin's latest report is still that wait are never dropped, and a new item waits in the inbox while all 128 held items are one of these.
 The API contract for the board is `data/board-ui/api-contract.md`.
 
+## Shipped cards
+
+A shipped card tells the Overlord in plain words that a landing is live: one card for each merge train that landed, whether the supervisor or `goblins pr train` landed it, and each pull request merged on its own with `goblins pr merge`.
+A train that lands more of its cars after he was shown its card gets a card of its own for them.
+It needs no answer, so **Got it** closes it to History, it sits after every other item, and it raises no Windows alert or announcement, since those are only for what waits on him.
+Its heading is the one change that people who use the project feel, or how many changes merged into which project, and its pill says Live at the project's address, Going live, Did not go live, Not live yet, Not on your PC yet for Code Goblins itself, or Merged for a project whose deploys the fleet cannot see.
+It says Live only when GitHub records a successful deploy of that change's merge commit, or of a later commit that holds it.
+Each change reads as the line under a `## For you` heading in its pull request's body, which goblins write, or else as the pull request's title cleaned of its type and number.
+A change to tests, docs or tooling is counted in one Behind the scenes line instead.
+The card's Technical details name the train, the merge commit, the pull requests and the deploy.
+A card going live is read again every two minutes, and a card that is not live yet every ten minutes, for 14 days.
+A card going live turns Live in place, and a card that is not live yet is followed by a card of its own when a later deploy, or an installed build of Code Goblins, holds the change.
+A project that goes live on merge but shows no deploy in two hours reads Not live yet.
+The supervisor fills a card from GitHub on its poll, a read that fails keeps it pending, and after an hour of failures it opens as Merged.
+A card he closed is dropped after 30 days.
+The board closes it with a `shipped_clear` action that names the card's `id` as `shipped_id` and its `identity` as `generation`, and the snapshot and the items event carry the open and recently closed cards as `shipped`.
+
 ## Run items
 
 A run item is a command the CEO, or a goblin, needs the Overlord to run, such as a PowerShell or Git Bash script, a sign-in or a step that needs administrator rights; he runs it with one click from the Command Center instead of copying and pasting it:

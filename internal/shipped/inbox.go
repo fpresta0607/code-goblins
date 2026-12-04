@@ -15,13 +15,16 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 )
 
-// Landing is a pull request that merged on its own, which goblins pr merge
-// files for the supervisor to make a card of.
+// Landing is a pull request that merged, which goblins pr merge files for the
+// supervisor to make a card of, and goblins pr train for each car it landed,
+// with the train and the train's own pull request.
 type Landing struct {
 	Repository string `json:"repository"`
 	Number     int    `json:"number"`
 	URL        string `json:"url"`
 	Title      string `json:"title"`
+	Train      string `json:"train,omitempty"`
+	TrainPR    string `json:"train_pr,omitempty"`
 }
 
 // Filed is a file of the inbox: the landing it holds, or why it cannot be
