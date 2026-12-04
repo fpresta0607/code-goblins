@@ -24,6 +24,11 @@ var ErrNoRoom = errors.New("waits for room")
 // is left as it was, and it resumes once what refused it is put right.
 var ErrResumeRefused = errors.New("resume refused, and the task is left as it was")
 
+// ErrInvalidLifecycle marks a lifecycle record that was read whole but is not
+// a valid record, which no later reading makes valid, unlike a read that
+// failed.
+var ErrInvalidLifecycle = errors.New("not a valid lifecycle record")
+
 type Lifecycle struct {
 	ID                string            `json:"id"`
 	Generation        string            `json:"generation"`
@@ -140,13 +145,13 @@ func ReadLifecycle(directory, id string) (Lifecycle, error) {
 	}
 	var record Lifecycle
 	if err := json.Unmarshal(data, &record); err != nil {
-		return Lifecycle{}, fmt.Errorf("read lifecycle %s: %w", id, err)
+		return Lifecycle{}, fmt.Errorf("read lifecycle %s: %w: %w", id, ErrInvalidLifecycle, err)
 	}
 	if record.ID != id {
-		return Lifecycle{}, errors.New("lifecycle task identity does not match")
+		return Lifecycle{}, fmt.Errorf("%w: lifecycle task identity does not match", ErrInvalidLifecycle)
 	}
 	if err := record.validate(); err != nil {
-		return record, err
+		return record, fmt.Errorf("%w: %w", ErrInvalidLifecycle, err)
 	}
 	record.Teardown = pendingTeardown(record.Teardown)
 	return record, nil

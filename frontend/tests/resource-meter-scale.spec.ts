@@ -7,17 +7,19 @@ const machine = { total: MEMORY_TOTAL, commit_limit: 48 * GB, floor: 4 * GB, nex
 const cores = { performance_cores: 6, efficiency_cores: 4, efficiency_free: 0, next: 0.25, busiest: [] };
 
 // One reading of every resource pill: free memory, the kernel's pools, free
-// disk on the home's drive and the Dev Drive, and how free the CPU and the GPU
-// are, beside the fill each pill should draw as a percent of its bar, or null
-// for a pill whose range was not read and so draws no fill. CPU and GPU arrive
-// as shares of their whole, so their range is never unknown.
+// disk on the home's drive and the Dev Drive, how free the CPU is and how much
+// of the GPU's own memory is in use, beside the fill each pill should draw as
+// a percent of its bar, or null for a pill whose range was not read and so
+// draws no fill. CPU arrives as a share of its cores and GPU memory with its
+// size, and a GPU with no memory of its own has no pill, so neither range is
+// ever unknown.
 interface Reading { memory: object; disk: object; processors: object; gpu: object; fills: (number | null)[] }
 
-const reading = (memoryFree: number, pools: number, homeFree: number, devDriveFree: number, cpuFree: number, gpuBusy: number, fills: (number | null)[], sizes = { memory: MEMORY_TOTAL, home: HOME_SIZE, devDrive: DEV_DRIVE_SIZE }): Reading => ({
+const reading = (memoryFree: number, pools: number, homeFree: number, devDriveFree: number, cpuFree: number, gpuUsed: number, fills: (number | null)[], sizes = { memory: MEMORY_TOTAL, home: HOME_SIZE, devDrive: DEV_DRIVE_SIZE }): Reading => ({
   memory: { ...machine, total: sizes.memory, commit_limit: sizes.memory ? machine.commit_limit : 0, available: memoryFree, commit_available: sizes.memory ? 48 * GB : 0, paged_pool: pools / 2, nonpaged_pool: pools / 2 },
   disk: { drive: "C:", free: homeFree, total: sizes.home, floor: 15 * GB, wake: 10 * GB, drives: [{ drive: "C:", free: homeFree, total: sizes.home }, { drive: "D:", free: devDriveFree, total: sizes.devDrive, dev_drive: true }] },
   processors: { ...cores, free: cpuFree },
-  gpu: { adapters: [{ name: "NVIDIA GeForce RTX 5060 Laptop GPU", busy: gpuBusy, busiest: "" }] },
+  gpu: { adapters: [{ name: "NVIDIA GeForce RTX 5060 Laptop GPU", memory: 8 * GB, memory_used: gpuUsed * 8 * GB }] },
   fills,
 });
 
