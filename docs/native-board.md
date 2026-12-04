@@ -2740,9 +2740,10 @@ goblins question --id layout-choice-001 --text "Which layout should I use?" --op
 Omit `--option` when the question needs a written answer.
 `--recommend` must exactly match a supplied option, which the modal shows first with its real recommendation; omit the flag when no option is recommended.
 `--for <task>` names the goblin whose decision the question puts to him, which the fleet must know: while the question waits, that goblin's waits on him must declare whether they are this decision, and one it declares with `goblins notify --follows <this question's ID>` is hidden while the question waits and closed by its answer, never a card of its own.
-The Supreme Overlord Command Center shows each supplied choice as a button, the recommended one first as the lantern button, and always offers Other for a written answer.
-One press of a choice sends it, and keys 1 to 4 send the first four choices of the card in view, each shown beside its choice, except while he types in a box (#3042).
-Other opens the box for his own words, with dictation and its own Send decision, and a send that fails shows Retry there.
+The Supreme Overlord Command Center shows each supplied choice as a radio, the recommended one first and marked Recommended, and always offers Other for a written answer.
+A press of a choice, or keys 1 to 4 for the first four choices of the card in view except while he types in a box, picks it, and nothing is sent until Send decision, so he can change his pick first (#3345).
+Every choice, Other included, lights alike under the pointer, and Skip sits beside Send decision.
+Other opens the box for his own words, with dictation, and a send that fails shows Retry.
 The box for a written answer has a microphone at its bottom right corner, and Ctrl+Shift+Space held anywhere in its card, as on the Other just chosen, dictates into the box and puts the caret there: until 15 October 2026 only the box itself heard the keys, and choosing Other leaves the keyboard on the choice, so a dictation held there was never typed.
 On a pending question the box also takes a picture pasted into it, a file dropped on it and one picked with Add files at its bottom left corner, which on a touch screen opens Paste a picture and Photos or files, as the message box does (#2206).
 Each is kept through `POST /api/composer/file` in the asking goblin's `composer-files` folder, or the state folder's for the CEO, and shows above his words with a Remove button.
@@ -2759,7 +2760,7 @@ A local path in either is a link to the whole path, as one in the question's wor
 The inbox lists each waiting question by its whole title, and History each question on at most two lines, both with the marks dropped.
 A question that opens with a bullet, a fenced block or a table row, or whose first line is over 80 characters, has no title, so its card shows it whole as body text and its inbox row on at most two lines.
 The [decisions procedure](contract/decisions.md#user-decisions-on-the-board) sets how long a title and the words before `Details:` may be, and which questions are refused for going over.
-No choice is preselected and written text is sent only from Other, by its Send decision.
+No choice is preselected and written text is sent only when Other is picked.
 Use a new stable ID for a new question, and keep the same ID/content for an uncertain publication retry.
 The publisher walks up to 32 process ancestors and verifies the registered CEO PID, creation time and live native identity; a worker cannot escalate on the CEO's behalf.
 For a CEO in a native terminal, a publisher whose chain of parents stops short of the CEO is proven instead by the terminal's proof value, as for a goblin's question.
@@ -2882,11 +2883,10 @@ A question's first choice that ends with `(Recommended)` is shown first and mark
 A question that writes `options:` more than once, such as in a detail, or has fewer than two choices after it on its line, is refused before anything is recorded, since no reader could tell its choices from its words.
 The same question sent again while its notify still waits unanswered wakes the CEO once: the goblin is told it already asked it, and once it is answered the same words are a new ask.
 Every reader takes the choices after the last marker, so one named in a detail of a notify recorded before that refusal stays part of its question.
-The card shows the choices as a plain list of buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
-Only the History change card, where he changes an answer already given, keeps them as radio buttons.
+The card shows the choices as a plain list of radio buttons, each the answer's own text with no A, B or C, because the Overlord picks an answer, not a letter.
 `goblins notify` and `goblins question` refuse, recording nothing, a choice that is only a letter or number, such as `a`, `B)`, `(c)` or `2`, and say to write the answer itself as the choice.
 When every choice starts with the goblin's own letter in order, such as `A) `, `b. `, `(c) ` or `D: `, the card drops those letters from what it shows; the answer is still the goblin's choice word for word.
-A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that sends that image's choice at once, as one press of the choice does, and shows only while the card could send it.
+A goblin can attach one review image to each choice with `--image <path>`, repeated in the order of the choices, so the Overlord picks by picture: the card shows a thumbnail for each choice, captioned with its answer, and any thumbnail opens a full-size gallery with its position, side buttons, arrow keys, swipe, click-to-zoom and a Choose this answer button that picks that image's choice, for Send decision to send, and shows only while the card could change its pick.
 While the gallery is open it replaces the card, so a strip of the question's thumbnails under the image jumps straight to any other image.
 When the asking goblin has a review page live, the card and its gallery offer it with Open review; [Review items](#review-items) says which page.
 An image must be a PNG, JPEG, GIF or WebP of at most 10 MiB inside the task's worktree, task scratch or data directory, reached without a symlink or junction, and `goblins notify` refuses a wrong count or a bad image before anything is recorded.

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -86,23 +89,69 @@ func TestAGateTaskRejectsUnboundRunAndOwnerEvidence(t *testing.T) {
 	}
 }
 
-// A gate home whose worktrees\<repo> is a junction to a folder elsewhere, as
-// one moved to a Dev Drive is, reads its run from its own state database,
-// not from one beside the junction's target.
-func TestAGateRunBehindAJunctionNamesItsOwner(t *testing.T) {
-	// Arrange
+// junctionedGateRun is a gate run whose gate home's worktrees\repo is a
+// junction to a folder elsewhere, as one moved to a Dev Drive is, with its
+// owner cg-example recorded and NM_HOME naming the gate home. It returns the
+// run's folder spelled through the junction and spelled at its target, where
+// no state database lies two folders up.
+func junctionedGateRun(t *testing.T) (throughJunction, atTarget string) {
+	t.Helper()
 	elsewhere := t.TempDir()
 	project, gateRoot, worktree := gateTaskFixtureThrough(t, filepath.Join(elsewhere, "worktrees", "repo"), "cg-example")
+	t.Setenv("NM_HOME", gateRoot)
 	if err := state.WriteTaskMeta(filepath.Join(os.Getenv("GOBLINS_HOME"), "state"), state.TaskMeta{ID: "cg-example", Project: project, Worktree: filepath.Join(project, ".worktrees", "gb-cg-example")}); err != nil {
 		t.Fatal(err)
 	}
 	writeGateSource(t, gateRoot, project, worktree, "feature")
+	return worktree, filepath.Join(elsewhere, "worktrees", "repo", "run")
+}
+
+// A junctioned gate run reads its run from the gate home's own state
+// database, by either spelling of its folder (#2279).
+func TestAGateRunBehindAJunctionNamesItsOwner(t *testing.T) {
+	for _, isAtTarget := range []bool{false, true} {
+		t.Run(map[bool]string{false: "through the junction", true: "at the junction's target"}[isAtTarget], func(t *testing.T) {
+			// Arrange
+			worktree, target := junctionedGateRun(t)
+			if isAtTarget {
+				worktree = target
+			}
+
+			// Act
+			task, err := gateTask(worktree, standIn())
+
+			// Assert
+			if task != "cg-example" || err != nil {
+				t.Fatalf("task=%q, err=%v; want cg-example from the gate home's own state database", task, err)
+			}
+		})
+	}
+}
+
+// goblins gate test in a junctioned gate run whose folder is spelled at the
+// junction's target names its task in its report and its turn (#2279).
+func TestGateTestInAJunctionedGateRunNamesItsTask(t *testing.T) {
+	// Arrange
+	_, target := junctionedGateRun(t)
+	t.Chdir(target)
+	runtime := standIn()
+	var turns bytes.Buffer
+	runtime.gateRun = func(command []string, _ string, _ []string, stdout, stderr io.Writer) (int, error) {
+		if command[1] == "test" {
+			if exit := runGateTurns(&turns, stderr, plenty); exit != 0 {
+				t.Errorf("turns exited %d", exit)
+			}
+		}
+		return 0, nil
+	}
 
 	// Act
-	task, err := gateTask(worktree, standIn())
+	var stdout, stderr bytes.Buffer
+	exit := gateTestWith(runtime, &stdout, &stderr)
 
 	// Assert
-	if task != "cg-example" || err != nil {
-		t.Fatalf("task=%q, err=%v; want cg-example from the gate home's own state database", task, err)
+	report, _ := lastReport(t)
+	if exit != 0 || report.Task != "cg-example" || !strings.Contains(turns.String(), ", task cg-example (pid ") || stderr.Len() != 0 {
+		t.Fatalf("exit=%d, task=%q, turns=%q, stderr=%q; want the run named for cg-example", exit, report.Task, turns.String(), stderr.String())
 	}
 }
