@@ -17,11 +17,12 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/overlap"
 	"github.com/fpresta0607/code-goblins/internal/routing"
 	"github.com/fpresta0607/code-goblins/internal/triage"
 )
 
-const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide triage <owner>/<repository>#<issue> | goblins decide score kind|triage --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]"
+const decideUsage = "usage: goblins decide kind --brief <file> | goblins decide triage <owner>/<repository>#<issue> | goblins decide score kind|triage|overlap --set <file> --model <id> --key-env <variable> --record <file> --budget-usd <dollars> --worst-usd <dollars> [--api chat|system-one] [--floor <certainty>] [--base-url <address>]"
 
 // decideUse is one question goblins decide asks, with what a scoring set's
 // item sends for its input: the same text the question's caller sends.
@@ -31,8 +32,9 @@ type decideUse struct {
 }
 
 var decideUses = map[string]decideUse{
-	"kind":   {question: routing.KindQuestion, state: func(brief string) (string, error) { return routing.AskText(brief), nil }},
-	"triage": {question: triage.Question, state: triage.StateOf},
+	"kind":    {question: routing.KindQuestion, state: func(brief string) (string, error) { return routing.AskText(brief), nil }},
+	"triage":  {question: triage.Question, state: triage.StateOf},
+	"overlap": {question: overlap.Question, state: overlap.StateOf},
 }
 
 // issueReference is an issue named as owner/repository#number.
