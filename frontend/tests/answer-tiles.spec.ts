@@ -31,18 +31,21 @@ for (const width of [390, 1440]) {
     await page.getByRole("button", { name: CEO_DOOR }).first().click();
     const messages = page.getByRole("log", { name: "Messages of CEO" });
     await expect(messages.getByText("Shipping.")).toBeVisible();
+    // Its picture is taken before the checks, so a run that fails them keeps it too.
+    await page.screenshot({ path: testInfo.outputPath(`answer-tiles-${width}.png`) });
 
     // Assert
     const tiles = messages.locator(".answer-tile");
     await expect(tiles.locator(".answer-tile-title")).toHaveText(["Ship the fold across messages?", "Which first?", "Keep Classic one click away?", "answer-tiles"]);
     await expect(tiles.locator(".answer-tile-choice")).toHaveText(["A (Recommended)", "The fold", "Yes, in the task panel", "Build it as shown"]);
     for (const details of ["It folds the CEO's calls between its words.", "Terminal stays in the task panel."]) await expect(messages.getByText(details)).toHaveCount(0);
-    await expect(messages.locator('[data-message="m2"] .message-origin')).toHaveText("Answered on the board");
+    // His answers on the board read as his by their tiles alone, with no caption under them (#3407).
+    await expect(messages.locator('[data-message="m2"] .message-origin')).toHaveCount(0);
+    await expect(messages.getByText("Answered on the board")).toHaveCount(0);
     await expect(messages.locator('[data-message="m4"] .message-origin')).toHaveText("Answered on the page");
     await expect(messages.locator('[data-message="m5"] .message-bubble')).toHaveText("Ship it once the phone spec passes");
     for (const tile of await tiles.all()) expect((await tile.boundingBox())?.height ?? 0, "a tile stays small").toBeLessThan(90);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: testInfo.outputPath(`answer-tiles-${width}.png`) });
   });
 }
 
