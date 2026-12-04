@@ -17,7 +17,7 @@ import (
 func leaveDesk(t *testing.T, f *fleet, desk *standIn) ([]string, error) {
 	t.Helper()
 	var said []string
-	err := f.board.Leave(context.Background(), "desk", Leaving{
+	err := f.board.Leave(context.Background(), "desk", Reaching{
 		SSH: SSH{Runner: desk, Dir: "ssh-dir", KnownHosts: filepath.Join(f.board.Dir, "known_hosts")},
 		Say: func(line string) { said = append(said, line) },
 	})

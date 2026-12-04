@@ -48,9 +48,11 @@ type standIn struct {
 	hostKey string
 	// leaveFails, when set, is what its goblins leave says as it fails.
 	leaveFails string
-	copied     map[string][]byte
-	requests   []execx.Request
-	commands   []string
+	// restartFails, when set, is what its goblins restart says as it fails.
+	restartFails string
+	copied       map[string][]byte
+	requests     []execx.Request
+	commands     []string
 }
 
 func newStandIn(f *fleet, t *testing.T, system, version, program string) *standIn {
@@ -150,6 +152,11 @@ func (s *standIn) answer(ctx context.Context, command string) execx.Result {
 			return execx.Result{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}
 		}
 		return execx.Result{Stdout: []byte("Start at login is off.\nThis machine no longer works for the board on " + left + ".\nSaved each goblin's place and stopped Code Goblins.\n")}
+	case slices.Equal(words, []string{"goblins", "restart"}) && s.program != "":
+		if s.restartFails != "" {
+			return execx.Result{ExitCode: 1, Stderr: []byte(s.restartFails)}
+		}
+		return execx.Result{Stdout: []byte("Saved each goblin's place and stopped Code Goblins.\nCode Goblins started again.\n")}
 	}
 	return missing
 }

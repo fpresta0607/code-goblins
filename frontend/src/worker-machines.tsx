@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { message, reportToCeo, request } from "./api";
 import { array, number, object, string, type Run } from "./types";
 import { freeGigabytes } from "./start";
-import { MachineLeave } from "./machine-leave";
+import { MachineRun } from "./machine-run";
 
 // How often the list reads the machines again while the board shows: a
 // machine beats every ten seconds.
@@ -27,7 +27,7 @@ function parseMachines(value: unknown): WorkerMachine[] {
 // The owner's other machines that work for this board (goblins link), each
 // connected, with its goblins and free memory, or out of reach. With none
 // paired it shows nothing. On this PC, whose SSH reaches them, the row of a
-// machine added by its address offers Leave.
+// machine added by its address offers Restart and Leave.
 export function WorkerMachines({ instance, runs, connected }: { instance: string; runs: Run[]; connected: boolean }) {
   const [machines, setMachines] = useState<WorkerMachine[]>([]);
   useEffect(() => {
@@ -47,7 +47,10 @@ export function WorkerMachines({ instance, runs, connected }: { instance: string
       <span className="worker-machine-name">{machine.name}</span>
       <span className={"worker-machine-state" + (machine.isConnected ? " connected" : "")}>{machine.isConnected ? "Connected" : "Out of reach"}</span>
       {machine.isConnected && <span className="worker-machine-reading">{machine.goblins === 1 ? "1 goblin" : `${machine.goblins} goblins`}{machine.freeMemory > 0 && `, ${freeGigabytes(machine.freeMemory)} GB free`}</span>}
-      {isThisPC && machine.address && <MachineLeave machine={machine.name} instance={instance} runs={runs} connected={connected} />}
+      {isThisPC && machine.address && <div className="worker-machine-actions">
+        <MachineRun action="restart" machine={machine.name} instance={instance} runs={runs} connected={connected} />
+        <MachineRun action="leave" machine={machine.name} instance={instance} runs={runs} connected={connected} />
+      </div>}
     </li>)}</ul>
   </section>;
 }

@@ -4,10 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,27 +26,9 @@ import (
 // A leave run again there finds no board.
 func TestGoblinsLinkLeaveStopsTheDeskThereAndDropsIt(t *testing.T) {
 	// Arrange
-	const (
-		boardHost = "home.tail.example.ts.net"
-		deskHost  = "desk.tail.example.ts.net"
-		origin    = "https://" + boardHost + ":4311"
-	)
-	asTheCEO(t)
-	t.Setenv(installbase.UserEnvFileVariable, filepath.Join(t.TempDir(), "user-env.json"))
-	wait, look := quitWait, quitLook
-	quitWait, quitLook = time.Minute, 10*time.Millisecond
-	t.Cleanup(func() { quitWait, quitLook = wait, look })
 	board, desk := testHome(t), testHome(t)
-	address := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
-	}))
-	t.Cleanup(address.Close)
-	writeTestFile(t, filepath.Join(board.State, "remote-access.json"), `{"enabled":true,"origin":"`+origin+`","login":"owner@example.com","target":"`+address.URL+`"}`)
-	if err := writeBoardRecord(board.State, boardRecord{PID: os.Getpid(), URL: address.URL}); err != nil {
-		t.Fatal(err)
-	}
 	var hasFleetEnded atomic.Bool
-	deskSupervisor, err := supervisor.Start(t.Context(), desk, supervisor.Options{
+	deps, overSSH, deskSupervisor := deskWithSupervisor(t, board, desk, supervisor.Options{
 		Fleet: &supervisor.Fleet{End: func(context.Context) (supervisor.FleetEnd, error) {
 			hasFleetEnded.Store(true)
 			return supervisor.FleetEnd{Ended: []proc.Entry{{ExeBase: "claude.exe", PID: 5102}}}, nil
@@ -64,49 +42,7 @@ func TestGoblinsLinkLeaveStopsTheDeskThereAndDropsIt(t *testing.T) {
 				return "", errors.New("nothing starts on the desk in this test")
 			},
 		},
-		InspectCaller: func(pid int) ([]proc.Entry, []string, error) {
-			started := time.Now().Add(-time.Hour)
-			return []proc.Entry{
-				{PID: pid, ParentPID: 4242, ExeBase: "goblins.exe", Start: started},
-				{PID: 4242, ParentPID: 900, ExeBase: "cmd.exe", Start: started},
-				{PID: 900, ExeBase: "sshd-session.exe", Start: started},
-			}, []string{"USERNAME=you"}, nil
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(deskSupervisor.Close)
-	deskAlive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-deskSupervisor.Done():
-			http.Error(w, "the desk's supervisor ended", http.StatusServiceUnavailable)
-		default:
-			fmt.Fprintf(w, `{"pid":%d}`, os.Getpid())
-		}
-	}))
-	t.Cleanup(deskAlive.Close)
-	if err := writeBoardRecord(desk.State, boardRecord{PID: os.Getpid(), URL: deskAlive.URL}); err != nil {
-		t.Fatal(err)
-	}
-	boardTailscale := linkTailscale{host: boardHost, peer: deskHost, target: address.URL}
-	boardRemote := boardRemoteAccess(board, address.URL)
-	boardRemote.Commands = boardTailscale
-	tailnet := httptest.NewTLSServer(&fleetlink.Board{Dir: linkDir(board), Self: boardRemote.Self})
-	t.Cleanup(tailnet.Close)
-	transport := tailnet.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, tailnet.Listener.Addr().String())
-	}
-	transport.TLSClientConfig.ServerName = "example.com"
-	deskDeps := testCommandRuntimeForHome(desk)
-	deskDeps.tailscale, deskDeps.linkCaller = linkTailscale{host: deskHost, peer: boardHost}, &http.Client{Transport: transport, Timeout: 30 * time.Second}
-	deps := testCommandRuntimeForHome(board)
-	deps.tailscale, deps.ssh = boardTailscale, &deskOverSSH{host: deskHost, hostKey: "AAAAdesk", deps: deskDeps}
-	var added, addStderr bytes.Buffer
-	if exit := runWithRuntime([]string{"link", "add", "you@desk"}, &added, &addStderr, deps); exit != 0 {
-		t.Fatalf("goblins link add: exit %d, stdout %q, stderr %q", exit, added.String(), addStderr.String())
-	}
+	}, os.Getpid())
 	var stdout, stderr, again, againStderr bytes.Buffer
 
 	// Act
@@ -119,7 +55,7 @@ func TestGoblinsLinkLeaveStopsTheDeskThereAndDropsIt(t *testing.T) {
 	case <-time.After(time.Minute):
 		t.Fatal("the desk's supervisor had not ended a minute after it quit")
 	}
-	againExit := runWithRuntime([]string{"leave"}, &again, &againStderr, deskDeps)
+	againExit := runWithRuntime([]string{"leave"}, &again, &againStderr, overSSH.deps)
 
 	// Assert
 	if !strings.Contains(stdout.String(), "desk: This machine no longer works for the board on home.") || !strings.Contains(stdout.String(), "Ended 1 process: 1 claude.exe.") || !strings.Contains(stdout.String(), "desk left this board.") {
