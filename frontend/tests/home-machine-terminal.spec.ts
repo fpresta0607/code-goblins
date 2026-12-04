@@ -149,6 +149,10 @@ test.describe("on a desktop", () => {
     const machines = await hisMachines(page);
     await addTile(page, "Terminal on laptop");
     await expect(screenText(page)).toContainText(PROMPT.trim());
+    // The replayed prompt is written while the view is still staged, and a
+    // view that closes before it is shown is covered by design, so the
+    // terminal ends only once its screen shows.
+    await expect(machine(page).locator(".xterm-screen")).toBeVisible();
 
     // Act
     machines.views[0].close({ code: 1000, reason: REFUSED });
