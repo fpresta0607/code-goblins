@@ -46,6 +46,9 @@ type Result struct {
 	ReusedFor string    `json:"reused_for,omitempty"`
 	// Packages are what became of each package a test command ran.
 	Packages []PackageResult `json:"packages,omitempty"`
+	// PID is the process that saved a tier as running, which the board
+	// checks still runs before it says the tier does.
+	PID int `json:"pid,omitempty"`
 }
 
 // PackageResult is what became of one package's tests: passed, failed,
