@@ -3,6 +3,7 @@
 package supervisor
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -182,6 +183,36 @@ func TestSendNowOfAStackJoinsNothingWhenItCannotGoNowOrWouldBeTooLong(t *testing
 			}
 			if after, first := messagesOf(store, "task-1"), store.db.Actions[0]; !slices.Equal(after, before) || first.Status != moved.Status || first.IsSentNow != moved.IsSentNow {
 				t.Fatalf("the store holds %q with the first %s, sent now %t, after a refusal; want %q untouched, the first %s, sent now %t", after, first.Status, first.IsSentNow, before, moved.Status, moved.IsSentNow)
+			}
+		})
+	}
+}
+
+// Only a Send now names messages to go with it: any other action that names
+// some is refused in plain words and changes nothing (#3339).
+func TestOnlyASendNowNamesMessagesToSendWithIt(t *testing.T) {
+	for _, testCase := range []struct{ name, body string }{
+		{name: "a new message", body: `{"id":"with-1","kind":"message","task_id":"task-1","text":"one more","with":["m2"]}`},
+		{name: "a take-back", body: `{"id":"with-2","kind":"message_withdraw","task_id":"task-1","text":"also check the iPad","target":"m1","with":["m2"]}`},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			store, _ := testStore(t)
+			queueMessageFor(t, store, "m1", "task-1", "also check the iPad", true, "")
+			queueMessageFor(t, store, "m2", "task-1", "merge main first", true, "")
+			handler := NewHTTP(&Service{Store: store, Instance: "instance-1"}, "board.local", nil)
+			before, actions := messagesOf(store, "task-1"), len(store.Snapshot().Actions)
+
+			// Act
+			response := boardRequest(handler, "POST", "/api/actions", testCase.body)
+
+			// Assert
+			var refusal struct{ Error string }
+			if err := json.Unmarshal(response.Body.Bytes(), &refusal); err != nil || response.Code != 400 || refusal.Error != "Only a Send now names messages to send with it." {
+				t.Fatalf("answered %d %s, want 400 that says only a Send now names messages to send with it", response.Code, response.Body)
+			}
+			if after := messagesOf(store, "task-1"); !slices.Equal(after, before) || len(store.Snapshot().Actions) != actions {
+				t.Fatalf("the store holds %q in %d actions after the refusal, want %q in %d", after, len(store.Snapshot().Actions), before, actions)
 			}
 		})
 	}
