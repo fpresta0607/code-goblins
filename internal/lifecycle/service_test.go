@@ -724,6 +724,78 @@ func TestLifecycleRejectsStaleGenerationBeforeStoppingAnything(t *testing.T) {
 	}
 }
 
+// A lifecycle record read whole that is no valid record keeps no gate run
+// anything can read, so only a stop goes past it, which retires the task: it
+// writes a fresh record with no saved run, so its stop finds the task's run by
+// its branch, and names the record it could not read. A pause or a resume,
+// which carry what the record saved, refuse with nothing stopped and the
+// record as it was, and so does a stop whose read of the record failed, since
+// a later read can find it whole (#2263).
+func TestOnlyAStopGoesPastALifecycleRecordThatIsNoRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name, action  string
+		isReadFailure bool
+	}{
+		{name: "a pause", action: "pause"},
+		{name: "a resume", action: "resume"},
+		{name: "a stop", action: "stop"},
+		{name: "a stop whose read failed", action: "stop", isReadFailure: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: a record that is no record, or one whose read fails,
+			// as a folder in its place does.
+			service, meta := lifecycleFixture(t)
+			record := state.LifecyclePath(service.StateDir, meta.ID)
+			if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tc.isReadFailure {
+				if err := os.Mkdir(record, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(record, []byte("not a lifecycle record"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			stoppedWith := []string{}
+			service.Operations.Stop = func(_ context.Context, _ state.TaskMeta, record *state.Lifecycle) ([]string, error) {
+				stoppedWith = append(stoppedWith, record.GateRun)
+				return nil, nil
+			}
+			reason := ""
+			if tc.action == "pause" {
+				reason = "overlord"
+			}
+
+			// Act
+			result, err := service.Run(t.Context(), Request{ID: meta.ID, Generation: meta.SpawnGen, Operation: tc.action + "-1", Action: tc.action, Reason: reason})
+
+			// Assert
+			if tc.action != "stop" || tc.isReadFailure {
+				if err == nil || len(stoppedWith) != 0 {
+					t.Fatalf("%s = %+v, %v, stopped %d times; want it refused with nothing stopped", tc.name, result, err, len(stoppedWith))
+				}
+				if tc.isReadFailure {
+					if info, statErr := os.Stat(record); statErr != nil || !info.IsDir() {
+						t.Fatalf("the record after a refused %s: %v, want it as it was", tc.name, statErr)
+					}
+				} else if data, readErr := os.ReadFile(record); readErr != nil || string(data) != "not a lifecycle record" {
+					t.Fatalf("the record after a refused %s = %q, %v; want it as it was", tc.name, data, readErr)
+				}
+				return
+			}
+			if err != nil || result.Phase != "stopped" || !slices.Equal(stoppedWith, []string{""}) {
+				t.Fatalf("stop = %+v, %v, stopped with saved runs %q; want it stopped once with none saved", result, err, stoppedWith)
+			}
+			if !slices.ContainsFunc(result.Problems, func(problem string) bool { return strings.Contains(problem, "lifecycle record could not be read") }) {
+				t.Errorf("the stop's problems %q do not name the record it could not read", result.Problems)
+			}
+			if fresh, readErr := state.ReadLifecycle(service.StateDir, meta.ID); readErr != nil || fresh.Phase != "stopped" {
+				t.Errorf("the record after the stop = %+v, %v; want a fresh stopped record", fresh, readErr)
+			}
+		})
+	}
+}
+
 func TestStopNeverArchivesWhileProcessesCouldNotBeStopped(t *testing.T) {
 	service, meta := lifecycleFixture(t)
 	archived := false

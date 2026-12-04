@@ -278,8 +278,12 @@ type commandRuntime struct {
 	setupAgent func(ctx context.Context, stateDir, chosen string, rerun bool, list *onboarding.Checklist, stdout, stderr io.Writer) (string, error)
 	choose     func(output io.Writer, step onboarding.Step) (int, error)
 	// killTree ends a process and everything it started, for goblins stop
-	// --force.
+	// --force and goblins restart.
 	killTree func(int) error
+	// startAgain starts Code Goblins again in his signed-in session for
+	// goblins restart, and says whether it started there, false when it
+	// starts at the next sign-in instead.
+	startAgain func(h home.Home) (bool, error)
 	// projectsRoot reads the machine's projects root. A runtime without one
 	// (a test's) has no root, so a bare project name stays what it was before
 	// names resolved: refused where a checkout is needed, a literal scope
@@ -656,6 +660,7 @@ func defaultCommandRuntime() commandRuntime {
 		killTree: func(pid int) error {
 			return killTree(context.Background(), execx.OSRunner{}, pid)
 		},
+		startAgain:         startInSession,
 		launchJob:          launchCEOJob,
 		jobSelf:            []string{executable},
 		startSupervisor:    supervisor.Start,
@@ -801,6 +806,10 @@ func runWithRuntime(args []string, stdout, stderr io.Writer, runtime commandRunt
 		return runLink(args[1:], stdout, stderr, runtime)
 	case "join":
 		return runJoin(args[1:], stdout, stderr, runtime)
+	case "leave":
+		return runLeave(args[1:], stdout, stderr, runtime)
+	case "restart":
+		return runRestart(args[1:], stdout, stderr, runtime)
 	case "update":
 		return runUpdate(args[1:], stdout, stderr, runtime)
 	case "host":

@@ -58,8 +58,8 @@ type Dispatch struct {
 	// Processors reads how free the machine's performance cores are; nil
 	// reads none, and nothing waits on them.
 	Processors func() (Processors, error)
-	// GPU reads the machine's graphics adapters and how busy each is; nil
-	// reads none.
+	// GPU reads the machine's graphics adapters and how much of each one's
+	// own memory is in use; nil reads none.
 	GPU func() (GPU, error)
 	// Processes lists the machine's processes with their private working sets,
 	// for what a goblin that just started still has to take of memory

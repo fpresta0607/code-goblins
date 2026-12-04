@@ -24,7 +24,7 @@ func TestWaitingListsWhatTheBoardsPageAlerts(t *testing.T) {
 		"runs":[{"id":"u1","title":"Install the tool","state":"ready","created_at":"2026-10-01T12:02:00Z"},{"id":"u2","title":"ran","state":"finished","created_at":"2026-10-01T12:00:00Z"},
 			{"id":"u3","title":"Sign in","state":"ready","credential_request":"c1","created_at":"2026-10-01T12:00:00Z"},
 			{"id":"u4","title":"Mend Tailscale for remote access","state":"running","remote_fix":"tailscale","created_at":"2026-10-01T12:03:00Z"},
-			{"id":"u5","title":"Add desk to this board","state":"running","machine_add":"you@desk.example.ts.net","created_at":"2026-10-01T12:03:00Z"}],
+			{"id":"u5","title":"Add desk to this board","state":"running","for_machine":"you@desk.example.ts.net","created_at":"2026-10-01T12:03:00Z"}],
 		"credentials":[{"id":"c1","project":"shop","state":"open","task":"shop","names":["API_KEY"],"created_at":"2026-10-01T12:06:00Z"},{"id":"c2","project":"blog","state":"saved","names":["TOKEN"],"created_at":"2026-10-01T12:00:00Z"},
 			{"id":"c3","project":"shop","state":"open","task":"shop","names":[],"why":"Create the shop's test account","created_at":"2026-10-01T12:07:00Z"}]}`
 
