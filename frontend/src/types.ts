@@ -359,6 +359,14 @@ export interface GpuAdapter { name: string; busy: number; busiest: string }
 // Gpu is the machine's graphics adapters, at least one: a machine with none
 // has no gpu in its snapshot.
 export interface Gpu { adapters: GpuAdapter[] }
+// ResourceMeasure is one measure of the supervisor's watch of the machine at
+// its latest sample: its value in its unit beside its line, whether it is past
+// the line and since when, the worst it read since, what it holds up, and why
+// it was not read. is_floor says it is past its line under it, as free memory
+// is, rather than at or over it.
+export interface ResourceMeasure { key: string; name: string; unit: string; value: number; line: number; is_floor: boolean; is_over: boolean; since: string; worst: number; holds: string; unread: string }
+// ResourceWatch is the supervisor's watch of the machine at its latest sample.
+export interface ResourceWatch { at: string; measures: ResourceMeasure[] }
 export interface Session {
   runtime?: RuntimeEvidence;
   // is_compacting says the session's own hooks report it compacts now.
@@ -604,6 +612,9 @@ export interface Snapshot {
   // processors and gpu are each absent on a board that cannot read them.
   processors: Processors | null;
   gpu: Gpu | null;
+  // resources is the supervisor's watch of the machine; absent on a board
+  // that does not watch it.
+  resources: ResourceWatch | null;
   afk: Afk;
   // projects names each live GitHub project's repository and the people
   // active there, by the project name tasks carry.
@@ -722,6 +733,9 @@ export interface Run {
   // remote_fix is the row of the Remote access setting whose mending command
   // the Overlord ran from it, which draws its terminal.
   remote_fix: string;
+  // machine_add is the address of the machine the Devices tab's Add adds,
+  // which draws its terminal.
+  machine_add: string;
   // task is the goblin whose own command this is, empty for the CEO's;
   // terminal is whether the item's terminal runs, which its card draws.
   task: string; terminal: boolean;
@@ -1011,7 +1025,7 @@ function itemLists(v: Record<string, unknown>) {
       return { id: string(r.id), identity: string(r.identity), title: string(r.title), shell: string(r.shell), admin: r.admin === undefined ? false : boolean(r.admin),
         command: string(r.command), cwd: string(r.cwd), state: string(r.state), exit_code: r.exit_code === undefined || r.exit_code === null ? null : number(r.exit_code),
         output: string(r.output), reason: string(r.reason), created_at: string(r.created_at), expires_at: string(r.expires_at), ran_at: string(r.ran_at), finished_at: string(r.finished_at),
-        credential_request: string(r.credential_request), credential_names: strings(r.credential_names), remote_fix: string(r.remote_fix),
+        credential_request: string(r.credential_request), credential_names: strings(r.credential_names), remote_fix: string(r.remote_fix), machine_add: string(r.machine_add),
         task: string(r.task), terminal: r.terminal === undefined ? false : boolean(r.terminal), ceo_unwoken: r.ceo_unwoken === undefined ? 0 : number(r.ceo_unwoken), ceo_stopped: r.ceo_stopped === undefined ? false : boolean(r.ceo_stopped),
         update: r.update == null ? null : (({ from, to, page, published, notes, signing, publisher, sum }) => ({ from: string(from), to: string(to), page: string(page), published: string(published),
           notes: strings(notes), signing: string(signing), publisher: string(publisher), sum: string(sum) }))(object(r.update)), mail: parseMail(r.mail) };
@@ -1090,7 +1104,7 @@ function keySpendStatus(value: unknown): KeySpend["status"] {
 // what nearly every build moves, its meters: after the first snapshot they
 // come in an event of their own, which the board takes without parsing the
 // fleet it holds again (#1611).
-export type Readings = Pick<Snapshot, "at" | "revision" | "memory" | "disk" | "processors" | "gpu">;
+export type Readings = Pick<Snapshot, "at" | "revision" | "memory" | "disk" | "processors" | "gpu" | "resources">;
 
 export function parseReadings(v: Record<string, unknown>): Readings {
   return {
@@ -1114,6 +1128,14 @@ export function parseReadings(v: Record<string, unknown>): Readings {
     }))(object(v.processors)),
     gpu: v.gpu === undefined || v.gpu === null ? null : {
       adapters: array(object(v.gpu).adapters).map((value) => { const a = object(value); return { name: string(a.name), busy: number(a.busy), busiest: a.busiest === undefined ? "" : string(a.busiest) }; }),
+    },
+    resources: v.resources === undefined || v.resources === null ? null : {
+      at: string(object(v.resources).at),
+      measures: array(object(v.resources).measures).map((value) => {
+        const m = object(value);
+        return { key: string(m.key), name: string(m.name), unit: string(m.unit), value: number(m.value), line: number(m.line), is_floor: m.is_floor === true, is_over: m.is_over === true,
+          since: string(m.since), worst: number(m.worst), holds: string(m.holds), unread: string(m.unread) };
+      }),
     },
   };
 }

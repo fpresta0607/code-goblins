@@ -53,6 +53,15 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "an OpenRouter cap of nothing", settings: `{"openrouter_cap":{"monthly_usd":0,"task_usd":0}}`},
 		{name: "an OpenRouter cap with no task stop", settings: `{"openrouter_cap":{"monthly_usd":50}}`},
 		{name: "an OpenRouter task stop past the monthly cap", settings: `{"openrouter_cap":{"monthly_usd":5,"task_usd":10}}`},
+		{name: "a goblin connector that is no plugin server", settings: `{"claude_goblin_connectors":["mobbin"]}`},
+		{name: "a goblin connector with no server part", settings: `{"claude_goblin_connectors":["plugin:mobbin"]}`},
+		{name: "a processor line of nothing", settings: `{"resource_lines":{"processor_busy_percent":0}}`},
+		{name: "a processor line past the whole processor", settings: `{"resource_lines":{"processor_busy_percent":101}}`},
+		{name: "a memory line of nothing", settings: `{"resource_lines":{"memory_free_gb":0}}`},
+		{name: "a file access line under 0", settings: `{"resource_lines":{"file_access_ms":-1}}`},
+		{name: "a gate wait line of nothing", settings: `{"resource_lines":{"gate_wait_minutes":0}}`},
+		{name: "a gate reply line of nothing", settings: `{"resource_lines":{"gate_reply_ms":0}}`},
+		{name: "an unknown resource line", settings: `{"resource_lines":{"disk_queue":3}}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -376,6 +385,34 @@ func TestClaudeGoblinsOnStreamIsOffUnlessAHomeTurnsItOn(t *testing.T) {
 	}
 }
 
+func TestEveryClaudeGoblinIsGivenMobbinUnlessTheFileSaysOtherwise(t *testing.T) {
+	for _, testCase := range []struct {
+		name, settings string
+		want           []string
+	}{
+		{name: "no file", want: []string{"plugin:mobbin:mobbin"}},
+		{name: "a file without the setting", settings: `{"disk_floor_gb":20}`, want: []string{"plugin:mobbin:mobbin"}},
+		{name: "a file that names others", settings: `{"claude_goblin_connectors":["plugin:figma:figma","plugin:mobbin:mobbin"]}`, want: []string{"plugin:figma:figma", "plugin:mobbin:mobbin"}},
+		{name: "a file that names none", settings: `{"claude_goblin_connectors":[]}`, want: []string{}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || strings.Join(settings.ClaudeGoblinConnectors, ",") != strings.Join(testCase.want, ",") {
+				t.Fatalf("goblin connectors %q, err %v, want %q", settings.ClaudeGoblinConnectors, err, testCase.want)
+			}
+		})
+	}
+}
+
 func TestStaleWorkDaysIsSevenUnlessTheFileSetsIt(t *testing.T) {
 	for _, testCase := range []struct {
 		name, settings string
@@ -508,6 +545,39 @@ func TestConversationDaysIsSevenUnlessTheFileSetsIt(t *testing.T) {
 			// Assert
 			if err != nil || settings.ConversationDays != testCase.want {
 				t.Fatalf("conversation days %v, err %v, want %v", settings.ConversationDays, err, testCase.want)
+			}
+		})
+	}
+}
+
+// Each line of the watch of the machine has its default, and a file that sets
+// one line keeps the default of every other.
+func TestResourceLinesKeepTheirDefaultsUnlessTheFileSetsThem(t *testing.T) {
+	defaults := ResourceLines{ProcessorBusyPercent: 90, MemoryFreeGB: 6, FileAccessMS: 1000, GateWaitMinutes: 30, GateReplyMS: 1000}
+	setOne := defaults
+	setOne.FileAccessMS = 250
+	for _, testCase := range []struct {
+		name, settings string
+		want           ResourceLines
+	}{
+		{name: "no file", want: defaults},
+		{name: "a file without them", settings: `{"disk_floor_gb":20}`, want: defaults},
+		{name: "a file that sets one", settings: `{"resource_lines":{"file_access_ms":250}}`, want: setOne},
+		{name: "a file that sets all", settings: `{"resource_lines":{"processor_busy_percent":100,"memory_free_gb":8,"file_access_ms":500,"gate_wait_minutes":45,"gate_reply_ms":2000}}`, want: ResourceLines{ProcessorBusyPercent: 100, MemoryFreeGB: 8, FileAccessMS: 500, GateWaitMinutes: 45, GateReplyMS: 2000}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			if err != nil || settings.ResourceLines != testCase.want {
+				t.Fatalf("resource lines %+v, err %v, want %+v", settings.ResourceLines, err, testCase.want)
 			}
 		})
 	}

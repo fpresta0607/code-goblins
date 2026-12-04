@@ -38,6 +38,14 @@ func PreserveWork(ctx context.Context, commands execx.Runner, meta state.TaskMet
 			result.Kept[0] += " (its project checkout " + meta.Project + " is gone)"
 			return result, nil
 		}
+		// So has a worktree gone, or a folder that lost its .git link, while
+		// the project checkout stays: what is left of it stays where it is,
+		// and nothing here touches the branch the project checkout holds for
+		// it (#2246).
+		if isWorktree, checkErr := IsGitWorktree(ctx, commands, meta.Worktree); checkErr == nil && !isWorktree {
+			result.Kept[0] += " (no longer a Git worktree)"
+			return result, nil
+		}
 		return result, errors.New("worktree could not be verified; left in place")
 	}
 	if !fsx.EqualPath(filepath.Clean(strings.TrimSpace(string(top.Stdout))), filepath.Clean(meta.Worktree)) {
@@ -93,4 +101,26 @@ func PreserveWork(ctx context.Context, commands execx.Runner, meta state.TaskMet
 	result.CanRemove = true
 	result.Kept = []string{fmt.Sprintf("branch %s, verified on origin", result.Branch)}
 	return result, nil
+}
+
+// IsGitWorktree reports whether dir is still a Git worktree: it holds the
+// .git link Git reads it by, and Git still resolves that link. A folder gone,
+// one whose link went, or one whose link names a worktree Git pruned is none.
+func IsGitWorktree(ctx context.Context, commands execx.Runner, dir string) (bool, error) {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	result, err := commands.Run(ctx, execx.Request{Dir: dir, Name: "git", Args: []string{"rev-parse", "--git-dir"}})
+	if err != nil {
+		return false, err
+	}
+	if result.ExitCode != 0 {
+		if stderr := string(result.Stderr); strings.Contains(stderr, "not a git repository") || strings.Contains(stderr, "gitfile does not point to a valid repository") {
+			return false, nil
+		}
+		return false, fmt.Errorf("read whether %s is still a Git worktree: git exited %d: %s", dir, result.ExitCode, strings.TrimSpace(string(result.Stderr)))
+	}
+	return true, nil
 }

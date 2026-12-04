@@ -56,6 +56,11 @@ type LaunchSpec struct {
 	// Only the claude adapter reads it, through --mcp-config; codex ignores
 	// it and uses the operator's own codex configuration.
 	MCPConfig string
+	// ConnectorConfig is the path of the configuration that holds the
+	// browser sign-in connectors the goblin is given, the plugin servers
+	// signed in on this PC, and empty when it is given none. Only the claude
+	// adapter reads it, through a second --mcp-config.
+	ConnectorConfig string
 	// Settings is the path of the Claude Code settings file a goblin starts
 	// with, which holds the goblin hooks (install.GoblinSettings), and empty
 	// for a launch that runs none. Only the claude adapter reads it.
