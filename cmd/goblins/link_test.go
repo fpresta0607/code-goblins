@@ -41,7 +41,7 @@ func TestPairingIsRefusedInAGoblinsOrAGateAgentsTerminal(t *testing.T) {
 			h := testHome(t)
 			deps := testCommandRuntimeForHome(h)
 
-			for _, args := range [][]string{{"link"}, {"link", "add", "you@desk"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}} {
+			for _, args := range [][]string{{"link"}, {"link", "add", "you@desk"}, {"link", "leave", "desk"}, {"link", "restart", "desk"}, {"link", "remove", "desk"}, {"link", "runs-on", "demo", "desk"}, {"link", "cancel", "task"}, {"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}, {"leave"}, {"restart"}} {
 				var stdout, stderr bytes.Buffer
 
 				// Act
@@ -71,6 +71,8 @@ func TestPairingNeedsTheTailnet(t *testing.T) {
 		"adding while remote access is off":  {[]string{"link", "add", "you@desk"}, "Turn remote access on first"},
 		"a join without Tailscale":           {[]string{"join", "https://home.tail.example.ts.net:4311/link/join#token.print"}, "Tailscale is not ready"},
 		"cutting off a machine never paired": {[]string{"link", "remove", "desk"}, `no machine named "desk"`},
+		"leaving a machine never paired":     {[]string{"link", "leave", "desk"}, `no machine named "desk"`},
+		"restarting a machine never paired":  {[]string{"link", "restart", "desk"}, `no machine named "desk"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -231,7 +233,7 @@ func TestTheBoardListsAMachineJoinedWithItsLinkAsConnected(t *testing.T) {
 // answers as the desk's shell would, keeps the SHA-256 of what scp copies,
 // pins the desk's host key as accept-new does in the known hosts file each
 // call names, and runs the desk's own goblins join, in the desk's home,
-// with the link it gets.
+// with the link it gets, and its own goblins leave and goblins restart.
 type deskOverSSH struct {
 	host, hostKey string
 	deps          commandRuntime
@@ -273,6 +275,10 @@ func (d *deskOverSSH) Run(_ context.Context, r execx.Request) (execx.Result, err
 	case strings.HasPrefix(command, "cmd /c goblins join ") && d.runs != "":
 		var stdout, stderr bytes.Buffer
 		exit := runWithRuntime([]string{"join", strings.TrimPrefix(command, "cmd /c goblins join ")}, &stdout, &stderr, d.deps)
+		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
+	case (command == "cmd /c goblins leave" || command == "cmd /c goblins restart") && d.runs != "":
+		var stdout, stderr bytes.Buffer
+		exit := runWithRuntime([]string{strings.TrimPrefix(command, "cmd /c goblins ")}, &stdout, &stderr, d.deps)
 		return execx.Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), ExitCode: exit}, nil
 	}
 	return execx.Result{ExitCode: 9009, Stderr: []byte("'" + command + "' is not recognized as an internal or external command\r\n")}, nil
@@ -407,6 +413,42 @@ func TestGoblinsLinkAddPairsAMachineByItsAddressWithNoLinkToCarry(t *testing.T) 
 			}
 			if string(pins) != c.wantPins {
 				t.Errorf("known hosts = %q, want %q", pins, c.wantPins)
+			}
+		})
+	}
+}
+
+// goblins link leave and goblins link restart take a machine's name, and
+// goblins leave and goblins restart nothing, and each refuses any other words
+// before it touches the home.
+func TestGoblinsLeaveAndRestartRefuseAnyOtherWords(t *testing.T) {
+	for name, c := range map[string]struct {
+		args  []string
+		usage string
+	}{
+		"link leave with no machine":     {[]string{"link", "leave"}, "goblins link leave <machine>"},
+		"link leave with a word after":   {[]string{"link", "leave", "desk", "now"}, "goblins link leave <machine>"},
+		"leave with a word after":        {[]string{"leave", "desk"}, "usage: goblins leave"},
+		"link restart with no machine":   {[]string{"link", "restart"}, "goblins link restart <machine>"},
+		"link restart with a word after": {[]string{"link", "restart", "desk", "now"}, "goblins link restart <machine>"},
+		"restart with a word after":      {[]string{"restart", "desk"}, "usage: goblins restart"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			asTheCEO(t)
+			h := testHome(t)
+			deps := testCommandRuntimeForHome(h)
+			var stdout, stderr bytes.Buffer
+
+			// Act
+			exit := runWithRuntime(c.args, &stdout, &stderr, deps)
+
+			// Assert
+			if exit != 2 || !strings.Contains(stderr.String(), c.usage) {
+				t.Errorf("%q: exit %d, stderr %q; want the usage", c.args, exit, stderr.String())
+			}
+			if _, err := os.Stat(h.State); !os.IsNotExist(err) {
+				t.Errorf("a refused %q touched the home's state: %v", c.args, err)
 			}
 		})
 	}

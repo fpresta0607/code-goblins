@@ -1,7 +1,11 @@
 package supervisor
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -47,5 +51,34 @@ func TestRunShellPathFindsExactlyTheNamedShell(t *testing.T) {
 				t.Fatalf("runShellPath = %q, %v; want %q", got, err, test.want)
 			}
 		})
+	}
+}
+
+// Until #3314's Leave, the board kept the machine of a Devices tab run, which
+// was Add's alone then, as machine_add, and it keeps every such run's machine
+// as for_machine since. An Add run kept before the update is still the
+// Devices tab's run once the board reads it again: History never lists it.
+func TestAnAddRunKeptBeforeLeaveIsStillTheDevicesTabsRun(t *testing.T) {
+	// Arrange
+	_, h := testStore(t)
+	kept, err := json.Marshal(Database{Schema: 1, Sessions: map[string]Session{}, Tasks: map[string]Evaluation{}, TaskSessions: map[string]string{}, Runs: []Run{{ID: "machine-add-1", Title: "Add desk to this board", State: "succeeded", ForMachine: "you@desk.example.ts.net"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept = bytes.ReplaceAll(kept, []byte(`"for_machine":`), []byte(`"machine_add":`))
+	if err := os.WriteFile(filepath.Join(h.State, ".supervisor.json"), kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	store, err := Open(h)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := store.Snapshot().Runs
+	if len(runs) != 1 || runs[0].ForMachine != "you@desk.example.ts.net" || len(listedRuns(runs)) != 0 {
+		t.Errorf("the Add run kept before Leave reads as %+v, and History lists %d runs, want the Devices tab's run for you@desk.example.ts.net, listed nowhere", runs, len(listedRuns(runs)))
 	}
 }

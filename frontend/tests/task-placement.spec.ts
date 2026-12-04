@@ -94,6 +94,30 @@ for (const style of ["modern", "classic"]) {
   }
 }
 
+// The Overlord, 2026-12-03, of the phone Board: "Up next needs better padding
+// between card and itself" (#3392). Each group's heading leaves the same
+// space above the first row under it, Up next as Waiting and Scheduled do.
+for (const [style, width] of ["modern", "classic"].flatMap((style) => [375, 768, 1440].map((width) => [style, width] as const))) {
+  test(`in ${style} at ${width}px each group's heading in Tasks leaves the same space above its first row`, async ({ page }, testInfo) => {
+    // Arrange
+    await page.setViewportSize({ width, height: 2400 });
+    await open(page, style);
+    const gap = (region: string, first: string) => column(page, "Tasks").getByRole("region", { name: region, exact: true }).evaluate((group, selector) => {
+      const heading = group.querySelector(".column-divider")!.getBoundingClientRect();
+      return group.querySelector(selector)!.getBoundingClientRect().top - heading.bottom;
+    }, first);
+
+    // Act
+    const gaps = { upNext: await gap("Up next", ".task-card-shell"), waiting: await gap("Waiting", ".task-card-shell"), scheduled: await gap("Scheduled", ".schedule-row") };
+    await column(page, "Tasks").screenshot({ path: testInfo.outputPath(`up-next-${style}-${width}.png`) });
+
+    // Assert
+    expect(gaps.waiting).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(gaps.upNext - gaps.waiting), JSON.stringify(gaps)).toBeLessThanOrEqual(1);
+    expect(Math.abs(gaps.scheduled - gaps.waiting), JSON.stringify(gaps)).toBeLessThanOrEqual(1);
+  });
+}
+
 test("a held task's row opens its panel, and an ask's row opens the scheduled asks", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 1600 });

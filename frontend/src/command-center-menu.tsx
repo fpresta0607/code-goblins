@@ -6,7 +6,7 @@ import { message, reportToCeo } from "./api";
 import { countedTitle, showBadge } from "./arrivals";
 import { boardPage } from "./board-page";
 import { CommandCenterButton } from "./command-center-button";
-import { waitingItems } from "./commandQueue";
+import { asksHim, waitingItems } from "./commandQueue";
 import { cloudWork } from "./cloud-work";
 
 const CommandCenter = boardPage(() => import("./CommandCenter").then((module) => module.CommandCenter), "Command Center");
@@ -25,7 +25,7 @@ export function CommandCenterMenu({ snapshot, connected, presentations, now, foc
   // A presentation reaches him only when its goblin asks him to watch it; a
   // goblin's own test run stays off the Command Center. Cloud work ready
   // waits on him until he brings it back or leaves it.
-  const needing = waitingItems(snapshot).length + presentations.filter((event) => event.watch).length + cloudWork(snapshot).length;
+  const needing = waitingItems(snapshot).filter(asksHim).length + presentations.filter((event) => event.watch).length + cloudWork(snapshot).length;
   const baseTitle = useRef(document.title);
   useEffect(() => {
     document.title = countedTitle(baseTitle.current, needing);

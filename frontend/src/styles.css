@@ -180,8 +180,10 @@ button:disabled, textarea:disabled { cursor: default; opacity: .55; }
    Scheduled, each under a thin labelled divider, like a page break, while
    another group shows. */
 .task-group { display: grid; gap: 16px; margin-top: 22px; }
-.task-queue-heading { margin-bottom: 16px; }
 .column-divider { display: flex; align-items: center; gap: 10px; margin: 0; color: #edf4f3; font: 700 1rem/1.3 var(--font-body); }
+/* Up next sits in no grid, so its heading takes the groups' gap as its own
+   margin, over the divider's margin: 0 (#3392). */
+.column-divider.task-queue-heading { margin-bottom: 16px; }
 .column-divider::before, .column-divider::after { content: ""; flex: 1; height: 1px; background: var(--glass-border-hover); }
 /* The first-run page: one card over the workshop, what is already set up,
    the agents as one row of icon tabs, the optional projects folder, and
@@ -1556,6 +1558,12 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .panel-chat-state::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: calc(.725em - 4px); border-radius: 50%; background: var(--amber); }
 .panel-chat-state.is-note::before { background: var(--accent-green); }
 .fills-phone .panel-chat-state { margin-inline: 6px; }
+/* While a goblin's verify, gate run or CI runs, and once it ended until the
+   goblin reports again, its status takes a line under the row, as its card
+   says it (#3368). */
+.panel-run { margin: 0 8px; padding-block: 6px; font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.panel-run > .status-dot { margin-right: 8px; }
+.fills-phone .panel-run { margin-inline: 6px; }
 .panel-identity.is-reconnecting .goblin-avatar { position: relative; }
 .panel-identity.is-reconnecting .goblin-avatar::after { content: ""; position: absolute; right: 0; bottom: 0; width: 12px; height: 12px; border: 2px solid var(--body-bg); border-radius: 50%; background: var(--amber); }
 /* The goblin's whole name and task id, which the row may cut short, open its
@@ -1567,7 +1575,7 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
    as every control of a panel keeps from the next. */
 .panel-view-switch { display: flex; flex: none; align-self: center; gap: 8px; padding: 0; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--field-bg); }
 .goblin-panel > .panel-top { order: 0; }
-.goblin-panel > :is(.panel-header, .ceo-header-line, .panel-header-line, .panel-chat-state) { order: 1; }
+.goblin-panel > :is(.panel-header, .ceo-header-line, .panel-header-line, .panel-run, .panel-chat-state) { order: 1; }
 .goblin-panel > .panel-task { order: 3; }
 .panel-view-switch > button { display: inline-grid; place-items: center; width: 44px; min-height: 44px; padding: 0; border-color: transparent; border-radius: 999px; background: transparent; color: var(--muted); }
 .panel-view-switch .icon { width: 17px; height: 17px; }

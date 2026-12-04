@@ -991,7 +991,7 @@ func (s *Service) pollCI(ctx context.Context, w *fleetWakes, now time.Time, curr
 		}
 		errs = errors.Join(errs, pullsErr, mainErr, overlapErr, trainErr, reportUnreadable(s.Store.Home.State, w, repo, redactedError(errors.Join(pullsUnreadable, mainUnreadable)), "sign gh in with gh auth login, or point origin at GitHub, or set origin's default branch with git remote set-head origin -a", now))
 	}
-	errs = errors.Join(errs, s.advanceUnwatchedTrains(ctx, runner, w, repos, currentTime), s.keepTrains(now))
+	errs = errors.Join(errs, s.advanceUnwatchedTrains(ctx, runner, w, repos, currentTime), s.keepTrains(now), s.watchShipped(ctx, w, now))
 	maps.DeleteFunc(w.SameArea, func(id string, _ sameArea) bool {
 		return !slices.ContainsFunc(goblins, func(goblin ciGoblin) bool { return goblin.id == id })
 	})

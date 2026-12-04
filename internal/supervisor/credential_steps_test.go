@@ -45,7 +45,7 @@ func (b *credentialBoard) fromOwnersBrowser() {
 		ownOwner: func() (proc.Owner, error) { return owner, nil },
 	}
 	b.service.peerOf = func(netip.AddrPort, netip.AddrPort) (int, error) { return 7001, nil }
-	b.service.inspectCaller = func(int) ([]proc.Entry, []string, error) {
+	b.service.Options.InspectCaller = func(int) ([]proc.Entry, []string, error) {
 		started := time.Now().Add(-time.Hour)
 		return []proc.Entry{
 			{PID: 7001, ParentPID: 900, ExeBase: "chrome.exe", Start: started},
