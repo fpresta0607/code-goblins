@@ -233,10 +233,21 @@ button.message-baby:focus-visible { outline: var(--focus-ring); outline-offset: 
 .queued-bubble.waiting { opacity: .55; }
 .queued-message.pane > :is(.message-pictures, .pasted-texts, .queued-bubble) { grid-column: 1 / -1; }
 .queued-message.pane > .message-pictures { justify-content: flex-end; }
-.queued-message.pane > .queued-state { order: 1; display: flex; align-items: center; gap: .3em; margin-inline-start: .35em; }
+.queued-message.pane > .queued-state, .queued-stack > .queued-state { order: 1; display: flex; align-items: center; gap: .3em; margin-inline-start: .35em; }
 .queued-state .icon { width: 1.15em; height: 1.15em; }
+/* Two or more of his messages to one session stack as one card, as Claude
+   stacks its queued messages: a line each, hairlines between them, with its
+   own Edit and Cancel at its end, and the card's one Send now and state at its
+   corner, as one message has them at its bubble's (#3339). */
+.queued-stack { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: end; align-items: center; align-self: flex-end; gap: .35em 0; max-width: min(80%, 40em); }
+.queued-stack > .queued-lines { grid-column: 1 / -1; display: grid; padding: 0 .15em 0 .95em; }
+.queued-message.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 .25em; }
+.queued-message.line + .queued-message.line { border-top: 1px solid var(--glass-border); }
+.queued-message.line > :is(.message-pictures, .pasted-texts) { grid-column: 1 / -1; padding-top: .55em; }
+.queued-message.line > .queued-bubble { padding: .55em 0; }
+.queued-message.line .queued-actions { flex-wrap: nowrap; gap: 0; }
 
-.queued-message.pane .queued-actions { justify-content: flex-end; }
+.queued-message.pane .queued-actions, .queued-stack > .queued-actions { justify-content: flex-end; }
 .queued-line { display: flex; flex-wrap: wrap; gap: .25em .6em; margin: 0; color: var(--muted); font-size: .8125em; }
 .queued-actions { display: flex; flex-wrap: wrap; gap: .35em; }
 .queued-actions .labelled-button { min-height: 30px; padding: 2px 10px; font-size: .8125em; }
