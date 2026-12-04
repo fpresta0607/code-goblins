@@ -1040,7 +1040,7 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
               session's reading, the dither included (the Overlord,
               2026-10-28: "connecting screens don't need to display the dither
               or usage unavailable"). */}
-          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} retry={link?.screen?.retry} />}
+          {shown && held.isWorking && reachesEnd && <ReplyWorking said={held.said} ink={harnessInk(harness)} isCompacting={isCompacting} isStopping={isStopping} isHeld={!isAtWork || phase !== "live" || isReconnecting || !visible} isHome={!!home} retry={link?.screen?.retry} />}
           {shown && run && reachesEnd && phase === "live" && <RunProgress run={run} />}
           {/* His messages on their way, not yet in the session's record, at the
               conversation's end in its one scroll (the Overlord, 2026-10-29:

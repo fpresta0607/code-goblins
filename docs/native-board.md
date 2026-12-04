@@ -196,6 +196,11 @@ A repair that starts a run closes Settings, so its card shows in the Command Cen
 Settings holds no model: the model and its effort are picked in the chat box's model modal, which applies them to the running session.
 A chat's picture keeps its Chat style menu on purpose: it switches that panel's view in place, as Zed's in-place toggles do, rather than holding a setting.
 Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
+Its conversation takes after his Dots reference (#3394, the Overlord, 2026-12-03: "For home chat reference and mobile look at how dots looks so cool"), at every width: his messages in a filled blue bubble on the right, the CEO's replies in a soft bubble on the left, 32 px between messages, and a box with round ends.
+His message's time and Copy float in those 32 px, so they show on a point or a tap without moving the conversation.
+Where the workspace stacks its parts, up to 800 px wide, Home's pane fills the screen, since no board sits over it, so its box stays at the foot.
+While the CEO works, the row that says so is a pill at the left holding the CEO's own working loop in the harness dither's place, with the words of what it does; it holds still on a screen set to reduce motion, while the row is held and while the turn stops.
+The CEO's panel on the Board keeps the plain replies and the dither.
 Over it, under the CEO in the header, the goblins at work, the ones the CEO's bar counts, sit in a row centred on the screen as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
 As on the Board's bar, a CEO that is not running keeps the AFK switch only while AFK mode is not off.
 Each one's state shows as a small glass light in its picture's top right corner, in its card's colour, with no words beside it (#3335, the Overlord, 2026-12-03: "Don't say working just have a blue dot"): a light whose goblin works breathes slowly, every other stands steady, so a board at rest moves nothing, and a screen set to reduce motion keeps them all still.
