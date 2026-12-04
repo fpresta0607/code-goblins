@@ -47,10 +47,10 @@ export function WorkerMachines({ instance, runs, connected }: { instance: string
       <span className="worker-machine-name">{machine.name}</span>
       <span className={"worker-machine-state" + (machine.isConnected ? " connected" : "")}>{machine.isConnected ? "Connected" : "Out of reach"}</span>
       {machine.isConnected && <span className="worker-machine-reading">{machine.goblins === 1 ? "1 goblin" : `${machine.goblins} goblins`}{machine.freeMemory > 0 && `, ${freeGigabytes(machine.freeMemory)} GB free`}</span>}
-      {isThisPC && machine.address && <>
+      {isThisPC && machine.address && <div className="worker-machine-actions">
         <MachineRun action="restart" machine={machine.name} instance={instance} runs={runs} connected={connected} />
         <MachineRun action="leave" machine={machine.name} instance={instance} runs={runs} connected={connected} />
-      </>}
+      </div>}
     </li>)}</ul>
   </section>;
 }

@@ -499,6 +499,10 @@ test("on this PC, Restart on a machine's row asks first, then restarts it in its
   const { sent, push, desk, server } = await openMachineRun(page, "restart");
   await page.getByRole("region", { name: "Machines that work for this board" }).screenshot({ path: testInfo.outputPath("machine-restart-row.png") });
   await expect(server.getByRole("button", { name: "Restart", exact: true })).toHaveCount(0);
+  // Restart and Leave stay together on one line, even in the narrow panel.
+  const restartAt = (await desk.getByRole("button", { name: "Restart", exact: true }).boundingBox())!;
+  const leaveAt = (await desk.getByRole("button", { name: "Leave", exact: true }).boundingBox())!;
+  expect(leaveAt.y).toBe(restartAt.y);
 
   // Act: he presses Restart, then says not now.
   await desk.getByRole("button", { name: "Restart", exact: true }).click();
@@ -516,9 +520,13 @@ test("on this PC, Restart on a machine's row asks first, then restarts it in its
   await desk.getByRole("button", { name: "Restart desk" }).click();
   await push({ revision: 2, runs: [{ ...RESTART, state: "running", terminal: true }] });
 
-  // Assert: its terminal is under its row, and nothing waits on him.
-  await expect(desk.getByRole("region", { name: "Terminal of Restart Code Goblins on desk" })).toBeVisible();
+  // Assert: its terminal is under its row, below Leave as well as Restart,
+  // and nothing waits on him.
+  const terminal = desk.getByRole("region", { name: "Terminal of Restart Code Goblins on desk" });
+  await expect(terminal).toBeVisible();
   await expect(desk.getByRole("button", { name: "Restart", exact: true })).toBeDisabled();
+  const leaveAbove = (await desk.getByRole("button", { name: "Leave", exact: true }).boundingBox())!;
+  expect((await terminal.boundingBox())!.y).toBeGreaterThanOrEqual(leaveAbove.y + leaveAbove.height);
   await page.getByRole("region", { name: "Machines that work for this board" }).screenshot({ path: testInfo.outputPath("machine-restart-running.png") });
   expect(sent).toEqual([{ machine: "desk" }]);
   await expect(page.locator(".run-card")).toHaveCount(0);
