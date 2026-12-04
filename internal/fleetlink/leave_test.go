@@ -65,6 +65,36 @@ func TestAddingAMachineKeepsTheAddressItWasAddedBy(t *testing.T) {
 	}
 }
 
+// One machine's record that cannot be read breaks neither the list of the
+// machines that work for the board nor where a task can run: that machine is
+// listed by its name alone, as before the board kept each machine's address,
+// with no address for its Restart or Leave to reach it by.
+func TestAMachineWhoseRecordCannotBeReadIsListedByItsNameAlone(t *testing.T) {
+	// Arrange
+	board := &Board{Dir: t.TempDir()}
+	dir := filepath.Join(board.Dir, machinesDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, record := range map[string]string{
+		"desk":   `{"name":"desk","key":"AAAA","address":"you@desk.example.ts.net"}`,
+		"server": `{"name":"server","key":`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name+".json"), []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	machines, err := board.Machines()
+
+	// Assert
+	want := []MachineState{{Name: "desk", State: "out_of_reach", Address: "you@desk.example.ts.net"}, {Name: "server", State: "out_of_reach"}}
+	if err != nil || !slices.Equal(machines, want) {
+		t.Errorf("the board lists %+v, %v, want %+v", machines, err, want)
+	}
+}
+
 // The owner's word on 2026-12-03 (#3314): Leave on a machine's row stops
 // Code Goblins there, keeps it from starting again and unpairs it. Over his
 // SSH the machine runs its own goblins leave, then the board drops it. A

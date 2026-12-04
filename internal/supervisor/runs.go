@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -134,6 +135,25 @@ type Run struct {
 	// Mail is a message the item gives him to send himself, such as an
 	// email, which his card copies with one click.
 	Mail *Mail `json:"mail,omitempty"`
+}
+
+// UnmarshalJSON reads a run as the board keeps it. Until #3314's Leave, the
+// board kept the machine of a Devices tab run, Add's alone then, as
+// machine_add: such a run read again is still the Devices tab's.
+func (r *Run) UnmarshalJSON(data []byte) error {
+	type kept Run
+	var run struct {
+		kept
+		MachineAdd string `json:"machine_add"`
+	}
+	if err := json.Unmarshal(data, &run); err != nil {
+		return err
+	}
+	*r = Run(run.kept)
+	if r.ForMachine == "" {
+		r.ForMachine = run.MachineAdd
+	}
+	return nil
 }
 
 // RunRequest is what goblins run-request asks for; CommandFile and MessageFile
