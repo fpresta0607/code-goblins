@@ -6,9 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/cloudplace"
 	"github.com/fpresta0607/code-goblins/internal/fleetjob"
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
@@ -43,7 +47,47 @@ func runStatus(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		return 1
 	}
 	fmt.Fprintf(stdout, "  board   %s\n  status  %s\n  pid     %d\n", record.URL, boardStatus(context.Background(), record.URL), record.PID)
+	printCloudStatus(stdout, h.State)
 	return 0
+}
+
+// printCloudStatus names the tasks at cloud places that have not finished:
+// how many are at each place, then each with its state and the pull request
+// it opened, a failed or stopped one included. Records that cannot be read
+// are named and change nothing else.
+func printCloudStatus(stdout io.Writer, stateDir string) {
+	records, err := cloudplace.Records(stateDir)
+	if err != nil {
+		fmt.Fprintf(stdout, "  cloud   unreadable: %s\n", strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	shown := slices.DeleteFunc(records, func(record cloudplace.Record) bool { return record.State == cloudplace.StateFinished })
+	if len(shown) == 0 {
+		return
+	}
+	var counts []string
+	for _, place := range []string{fleetlink.ClaudeCloud, fleetlink.CodexCloud, fleetlink.GitHubRunner} {
+		count := 0
+		for _, record := range shown {
+			if record.Place == place {
+				count++
+			}
+		}
+		if count > 0 {
+			counts = append(counts, fmt.Sprintf("%s %d", cloudplace.PlaceName(place), count))
+		}
+	}
+	noun := "tasks"
+	if len(shown) == 1 {
+		noun = "task"
+	}
+	fmt.Fprintf(stdout, "  cloud   %d %s: %s\n", len(shown), noun, strings.Join(counts, ", "))
+	for _, record := range shown {
+		line := fmt.Sprintf("          %s in %s, %s", record.Task, cloudplace.PlaceName(record.Place), record.State)
+		if record.PullRequest != "" {
+			line += ", " + record.PullRequest
+		}
+		fmt.Fprintln(stdout, line)
+	}
 }
 
 // runStop stops the supervisor: it asks the one its board record names to

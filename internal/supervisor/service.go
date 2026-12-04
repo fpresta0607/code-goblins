@@ -2405,13 +2405,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			out.Tasks = append(out.Tasks, brief)
 		}
 	}
-	if placed, err := s.placedTasks(); err != nil {
-		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
-	} else {
-		for _, task := range placed {
-			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
-				out.Tasks = append(out.Tasks, task)
-			}
+	// Every row that could be read shows, beside the issue naming what could
+	// not, so one unreadable record takes no other task off the board.
+	placed, err := s.placedTasks(out.At)
+	if err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "Some tasks placed on other machines or at cloud places cannot be read: "+err.Error())
+	}
+	for _, task := range placed {
+		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+			out.Tasks = append(out.Tasks, task)
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {

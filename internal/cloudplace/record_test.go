@@ -182,3 +182,51 @@ func TestARecordIsWatchedAndCountedByItsState(t *testing.T) {
 		})
 	}
 }
+
+// A place is named for the board and the status line the way the Overlord
+// reads it, and anything else is its own word.
+func TestPlaceNameSpeaksEachPlaceInWords(t *testing.T) {
+	for place, want := range map[string]string{
+		fleetlink.ClaudeCloud:  "Claude cloud",
+		fleetlink.CodexCloud:   "Codex cloud",
+		fleetlink.GitHubRunner: "GitHub runner",
+		"desk":                 "desk",
+		"":                     "",
+	} {
+		t.Run(place, func(t *testing.T) {
+			// Act
+			name := PlaceName(place)
+
+			// Assert
+			if name != want {
+				t.Errorf("PlaceName(%q) = %q, want %q", place, name, want)
+			}
+		})
+	}
+}
+
+// The title and project a start fills in are kept in the record's file, and
+// a record that has neither writes neither.
+func TestARecordKeepsItsTitleAndProject(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	record := recordOf("task-a")
+	record.Title, record.Project = "Fix the total", "demo"
+	bare := recordOf("task-b")
+
+	// Act
+	errTitled, errBare := Save(stateDir, record), Save(stateDir, bare)
+	records, err := Records(stateDir)
+	data, readErr := os.ReadFile(filepath.Join(Dir(stateDir), "task-b.json"))
+
+	// Assert
+	if errTitled != nil || errBare != nil || err != nil || readErr != nil {
+		t.Fatalf("Save, Save, Records, ReadFile = %v, %v, %v, %v", errTitled, errBare, err, readErr)
+	}
+	if len(records) != 2 || records[0].Title != "Fix the total" || records[0].Project != "demo" {
+		t.Errorf("Records = %+v, want task-a with its title and project", records)
+	}
+	if strings.Contains(string(data), "title") || strings.Contains(string(data), "project") {
+		t.Errorf("a record with neither title nor project wrote %s", data)
+	}
+}

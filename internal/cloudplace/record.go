@@ -33,6 +33,10 @@ const (
 // through its provider and GitHub rather than through a machine's beat.
 type Record struct {
 	Task string `json:"task"`
+	// Title and Project are what the board's row for it says, which the start
+	// that wrote the record fills in.
+	Title   string `json:"title,omitempty"`
+	Project string `json:"project,omitempty"`
 	// Place is claude-cloud, codex-cloud or github-runner, never "cloud".
 	Place string `json:"place"`
 	// Account is the Claude account or Codex environment it runs on.
@@ -60,6 +64,20 @@ type Record struct {
 	// Stalled is what its one stall wake was raised for: "queued", or the
 	// head whose checks failed.
 	Stalled string `json:"stalled,omitempty"`
+}
+
+// PlaceName is how the board and goblins status name place: "Claude cloud",
+// "Codex cloud" or "GitHub runner", and any other word as it is.
+func PlaceName(place string) string {
+	switch place {
+	case fleetlink.ClaudeCloud:
+		return "Claude cloud"
+	case fleetlink.CodexCloud:
+		return "Codex cloud"
+	case fleetlink.GitHubRunner:
+		return "GitHub runner"
+	}
+	return place
 }
 
 // Dir is the folder under stateDir that holds one record file per task.
