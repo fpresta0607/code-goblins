@@ -69,7 +69,8 @@ func splitClaudePluginServer(name string) (plugin, server string, isPluginServer
 // no command, headers, bearer token variable or environment of its own, since
 // Claude Code keeps that sign-in itself. A plugin that is not installed, or
 // does not define the server, is ErrConnectorNotInstalled. Another plugin it
-// cannot read is passed over, so it never hides this one.
+// cannot read is passed over, so it never hides this one, and is named with
+// ErrConnectorNotInstalled, since it may be the one that defines the server.
 func ClaudePluginConnector(configDir, name string) (json.RawMessage, error) {
 	plugin, server, isPluginServer := splitClaudePluginServer(name)
 	if !isPluginServer {
@@ -79,33 +80,42 @@ func ClaudePluginConnector(configDir, name string) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
+	var unread []error
 	for _, install := range installs {
 		if install.Scope != "user" {
 			continue
 		}
 		found, err := ReadClaudePlugin(install.InstallPath)
-		switch {
-		case err != nil && install.Plugin == plugin:
-			return nil, err
-		case err != nil:
-			continue
-		}
 		if cmp.Or(found.Name, install.Plugin) != plugin {
+			if err != nil {
+				unread = append(unread, err)
+			}
 			continue
 		}
 		if entry, isDefined := found.Servers[server]; isDefined {
 			return entry, checkBrowserSignIn(name, entry)
 		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	return nil, fmt.Errorf("harness: Claude plugin server %s: %w", name, ErrConnectorNotInstalled)
+	notInstalled := fmt.Errorf("harness: Claude plugin server %s: %w", name, ErrConnectorNotInstalled)
+	if len(unread) > 0 {
+		return nil, fmt.Errorf("%w, unless a plugin that could not be read defines it: %w", notInstalled, errors.Join(unread...))
+	}
+	return nil, notInstalled
 }
 
 // ClaudePluginInstall is one install of a plugin that the installed_plugins.json
 // of a Claude configuration records.
 type ClaudePluginInstall struct {
 	// Plugin is the plugin's name in its marketplace, its id before the @.
-	Plugin      string
-	Scope       string
+	Plugin string
+	Scope  string
+	// ProjectPath is the folder an install for one folder is for, which
+	// Claude Code loads it in alone; it is empty for one it loads in every
+	// folder.
+	ProjectPath string
 	InstallPath string
 }
 
@@ -124,6 +134,7 @@ func ClaudePluginInstalls(configDir string) ([]ClaudePluginInstall, error) {
 	var installed struct {
 		Plugins map[string][]struct {
 			Scope       string `json:"scope"`
+			ProjectPath string `json:"projectPath"`
 			InstallPath string `json:"installPath"`
 		} `json:"plugins"`
 	}
@@ -135,7 +146,7 @@ func ClaudePluginInstalls(configDir string) ([]ClaudePluginInstall, error) {
 		plugin, _, _ := strings.Cut(id, "@")
 		for _, install := range installed.Plugins[id] {
 			if install.InstallPath != "" {
-				installs = append(installs, ClaudePluginInstall{Plugin: plugin, Scope: install.Scope, InstallPath: install.InstallPath})
+				installs = append(installs, ClaudePluginInstall{Plugin: plugin, Scope: install.Scope, ProjectPath: install.ProjectPath, InstallPath: install.InstallPath})
 			}
 		}
 	}
@@ -155,7 +166,9 @@ type ClaudePlugin struct {
 // declares, in order, a server declared later replacing an earlier one of its
 // name. A shape is the servers themselves, a path of a servers file inside the
 // plugin, or a list of these. An MCP bundle, an .mcpb or .dxt archive, holds
-// its servers inside it, which is not opened here, so it adds none.
+// its servers inside it, which is not opened here, so it adds none. A
+// .mcp.json it cannot read adds none either, as Claude Code passes over it:
+// the plugin comes back with its other servers and that file's error.
 func ReadClaudePlugin(folder string) (ClaudePlugin, error) {
 	manifestPath := filepath.Join(folder, ".claude-plugin", "plugin.json")
 	var manifest struct {
@@ -171,15 +184,13 @@ func ReadClaudePlugin(folder string) (ClaudePlugin, error) {
 		return ClaudePlugin{}, fmt.Errorf("harness: %s is not valid JSON of a plugin", manifestPath)
 	}
 	plugin := ClaudePlugin{Name: manifest.Name, Servers: map[string]json.RawMessage{}}
-	if err := addServersFile(plugin.Servers, filepath.Join(folder, ".mcp.json"), true); err != nil {
-		return ClaudePlugin{}, err
-	}
+	unread := addServersFile(plugin.Servers, filepath.Join(folder, ".mcp.json"), true)
 	if len(manifest.MCPServers) > 0 && !bytes.Equal(manifest.MCPServers, []byte("null")) {
 		if err := addServersShape(plugin.Servers, manifest.MCPServers, folder, manifestPath); err != nil {
 			return ClaudePlugin{}, err
 		}
 	}
-	return plugin, nil
+	return plugin, unread
 }
 
 // addServersShape adds to servers those of one shape of a manifest's

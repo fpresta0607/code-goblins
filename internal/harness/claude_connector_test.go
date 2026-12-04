@@ -245,6 +245,35 @@ func TestClaudePluginConnectorReadsPastAnotherPluginItCannotRead(t *testing.T) {
 	}
 }
 
+// A plugin's own .mcp.json that cannot be read adds no servers, as Claude Code
+// passes over it, and the servers its manifest declares still count.
+func TestClaudePluginConnectorFindsWhatItsManifestDeclaresPastAnUnreadableMCPJSON(t *testing.T) {
+	configDir, installPath := t.TempDir(), t.TempDir()
+	installConnectorPlugin(t, configDir, "mobbin@mobbin", "user", installPath)
+	writeConnectorFile(t, installPath, `{"name":"mobbin","mcpServers":{"mobbin":`+mobbinEntry+`}}`, ".claude-plugin", "plugin.json")
+	writeConnectorFile(t, installPath, "{secret-value", ".mcp.json")
+
+	got, err := ClaudePluginConnector(configDir, "plugin:mobbin:mobbin")
+
+	if err != nil || string(got) != mobbinEntry {
+		t.Fatalf("entry = %s, error %v, want %s", got, err, mobbinEntry)
+	}
+}
+
+// A server no plugin defines is not installed, and a plugin that could not be
+// read is named with it, since it may be the one that defines it.
+func TestClaudePluginConnectorNamesAPluginItCouldNotReadWhenNoneDefinesTheServer(t *testing.T) {
+	configDir, installPath := t.TempDir(), t.TempDir()
+	installConnectorPlugin(t, configDir, "mobbin-tools@mobbin", "user", installPath)
+	writeConnectorFile(t, installPath, `{"name":`, ".claude-plugin", "plugin.json")
+
+	_, err := ClaudePluginConnector(configDir, "plugin:mobbin:mobbin")
+
+	if !errors.Is(err, ErrConnectorNotInstalled) || !strings.Contains(err.Error(), filepath.Join(installPath, ".claude-plugin", "plugin.json")) {
+		t.Fatalf("error = %v, want it not installed, naming the plugin it could not read", err)
+	}
+}
+
 func TestClaudePluginConnectorReportsWhatIsNotInstalled(t *testing.T) {
 	tests := []struct {
 		name   string

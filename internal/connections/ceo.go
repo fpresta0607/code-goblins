@@ -87,16 +87,9 @@ func (e Environment) ReadCEO(where CEOSession, from int64, prior CEO, session []
 	if err != nil {
 		problems = append(problems, "The home's .mcp.json could not be read.")
 	}
-	plugins, err := pluginServerNames(filepath.Join(e.UserHome, ".claude"))
+	plugins, err := pluginServerNames(filepath.Join(e.UserHome, ".claude"), where.Home)
 	if err != nil {
 		problems = append(problems, "Claude Code's plugins could not be read.")
-		// The names the last read gave stay, so a plugin's switch does not go
-		// dim while one of its files cannot be read.
-		for _, item := range prior.Items {
-			if strings.HasPrefix(item.Name, "plugin:") {
-				plugins = append(plugins, item.Name)
-			}
-		}
 	}
 	ceo.Error = strings.Join(problems, " ")
 	names := configNames(slices.Concat(settings.Connectors, slices.Collect(maps.Keys(settings.Servers)), slices.Collect(maps.Keys(project.Servers)), project.Disabled, shownFromSettings, declared, plugins, recordNames(session)))
