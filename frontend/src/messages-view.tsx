@@ -216,8 +216,8 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
   // that moves above him, takes its room from it, so the rows below stay
   // where he reads them and the view writes no scroll position: a browser
   // carrying his scroll on drops one written meanwhile, as Chromium does on
-  // its way to where a key's or a wheel's smooth scroll or a dragged
-  // scrollbar set out for, and the rows jump by what their estimates missed.
+  // its way to where a key's or a wheel's smooth scroll set out for, and the
+  // rows jump by what their estimates missed.
   // roomHeights is the window's heights the room stands for when it was last
   // laid out, roomShift how far the room stands from them, and roomTop the
   // message drawn first then. The room's style draws its window's heights
@@ -504,7 +504,7 @@ export function MessagesView({ query, instance, pages, name, task, run, terminal
     }
   }, []);
   // restLater counts his scroll at rest once REST_MS pass with no scroll and
-  // nothing held down on the list, a dragged scrollbar included, and settles
+  // nothing held down on the list, and settles
   // the list then. A finger is held until the last one lifts, though the
   // browser cancels its pointer once it takes the pan, and a mouse or pen
   // only by its main button, as a context menu that opens on a press takes
