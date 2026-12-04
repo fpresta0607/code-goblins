@@ -352,10 +352,13 @@ export interface DiskDrive { drive: string; free: number; total: number; dev_dri
 // share of the performance cores that must be free for the supervisor to
 // start a goblin by itself, and the apps that used the most processor. A
 // machine with cores of one kind has performance cores only.
-export interface Processors { performance_cores: number; efficiency_cores: number; free: number; efficiency_free: number; next: number; busiest: string[] }
-// GpuAdapter is one graphics adapter: the share of its busiest engine in use,
-// from 0 to 1, and the app using most of it, empty when none is.
-export interface GpuAdapter { name: string; busy: number; busiest: string }
+export interface Processors { performance_cores: number; efficiency_cores: number; free: number; efficiency_free: number; next: number; busiest: BusyApp[] }
+// BusyApp is an app that used the processor, and how many cores it used.
+export interface BusyApp { name: string; cores: number }
+// GpuAdapter is one graphics adapter: its own memory and how much of it is in
+// use, in bytes, and the app holding most of it with how much, empty and 0
+// when none does.
+export interface GpuAdapter { name: string; memory: number; memory_used: number; busiest: string; busiest_memory: number }
 // Gpu is the machine's graphics adapters, at least one: a machine with none
 // has no gpu in its snapshot.
 export interface Gpu { adapters: GpuAdapter[] }
@@ -1124,10 +1127,13 @@ export function parseReadings(v: Record<string, unknown>): Readings {
     }))(object(v.disk)),
     processors: v.processors === undefined || v.processors === null ? null : (({ performance_cores, efficiency_cores, free, efficiency_free, next, busiest }) => ({
       performance_cores: number(performance_cores), efficiency_cores: number(efficiency_cores), free: number(free), efficiency_free: number(efficiency_free), next: number(next),
-      busiest: array(busiest).map((name) => string(name)),
+      busiest: array(busiest).map((value) => { const app = object(value); return { name: string(app.name), cores: number(app.cores) }; }),
     }))(object(v.processors)),
     gpu: v.gpu === undefined || v.gpu === null ? null : {
-      adapters: array(object(v.gpu).adapters).map((value) => { const a = object(value); return { name: string(a.name), busy: number(a.busy), busiest: a.busiest === undefined ? "" : string(a.busiest) }; }),
+      adapters: array(object(v.gpu).adapters).map((value) => {
+        const a = object(value);
+        return { name: string(a.name), memory: number(a.memory), memory_used: number(a.memory_used), busiest: a.busiest === undefined ? "" : string(a.busiest), busiest_memory: a.busiest_memory === undefined ? 0 : number(a.busiest_memory) };
+      }),
     },
     resources: v.resources === undefined || v.resources === null ? null : {
       at: string(object(v.resources).at),
