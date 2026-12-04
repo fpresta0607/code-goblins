@@ -25,13 +25,14 @@ async function shows(page: Page, view: View) {
   else await expect(page.getByRole("main", { name: "Orchestration" }).getByText("Zeke - Touch Wrangler", { exact: true })).toBeVisible();
 }
 
-// The bar's parts, each by its name and where it is drawn, rounded to the
-// pixel: what the bar's own row holds, and what its controls' group holds.
+// The bar's parts, each by its name, or its first named control's, and where
+// it is drawn, rounded to the pixel: what the bar's own row holds, and what
+// its controls' group holds.
 const barParts = (page: Page) => page.locator(".topbar").evaluate((bar) => [...bar.children, ...bar.querySelector(".topbar-controls")?.children ?? []]
   .filter((part) => !part.classList.contains("topbar-controls") && part.getClientRects().length)
   .map((part) => {
     const box = part.getBoundingClientRect();
-    return { name: part.getAttribute("aria-label") || (part.textContent ?? "").trim() || part.className, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) };
+    return { name: part.getAttribute("aria-label") || part.querySelector("[aria-label]")?.getAttribute("aria-label") || (part.textContent ?? "").trim() || part.className, x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) };
   }));
 
 // A phone's browser draws its scrollbar over the page, as a mobile Chromium
@@ -87,7 +88,7 @@ test.describe("on a phone", () => {
     }
   });
 
-  test("on a phone the CEO in the middle of the bar opens the goblins, the CEO first with the AFK switch beside it, and the bar holds no other AFK switch", async ({ page }) => {
+  test("on a phone the CEO in the middle of the bar opens the goblins, the CEO first with the AFK switch beside it, and the bar holds no other AFK switch", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
@@ -110,6 +111,7 @@ test.describe("on a phone", () => {
     const shown = (await goblins.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     expect(shown.x + shown.width, "inside the screen").toBeLessThanOrEqual(375);
+    await page.screenshot({ path: testInfo.outputPath("ceo-menu-375.png") });
 
     // Act: Escape closes it, back on the CEO.
     await page.keyboard.press("Escape");
@@ -143,7 +145,7 @@ test.describe("on a phone", () => {
     await expect(navigation(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }) => {
+  test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
@@ -163,6 +165,7 @@ test.describe("on a phone", () => {
     const shown = (await items.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: testInfo.outputPath("menu-375.png") });
 
     // Act
     await items.getByRole("menuitem", { name: "Settings", exact: true }).tap();
