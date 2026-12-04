@@ -229,7 +229,7 @@ func (s *Snapshots) readCEO(force bool) {
 		}
 		return
 	}
-	basis := s.fingerprint(filepath.Join(s.Env.UserHome, ".claude.json")) + "-" + s.fingerprint(filepath.Join(where.Home, ".mcp.json"))
+	basis := s.fingerprint(filepath.Join(s.Env.UserHome, ".claude.json")) + "-" + s.fingerprint(filepath.Join(where.Home, ".mcp.json")) + "-" + s.fingerprint(filepath.Join(s.Env.UserHome, ".claude", "plugins", "installed_plugins.json"))
 	s.mu.Lock()
 	kept := s.ceo
 	s.mu.Unlock()

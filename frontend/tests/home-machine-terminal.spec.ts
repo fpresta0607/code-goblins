@@ -269,7 +269,7 @@ test.describe("on a desktop", () => {
   });
 });
 
-test("on a 390 px phone + opens a terminal on his laptop over the chat, and the back arrow returns to the chat and leaves it running", async ({ page }) => {
+test("on a 390 px phone the header's menu opens a terminal on his laptop over the chat, and the back arrow returns to the chat and leaves it running", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, snapshot());
@@ -277,8 +277,8 @@ test("on a 390 px phone + opens a terminal on his laptop over the chat, and the 
   const top = page.locator(".topbar");
 
   // Act
-  await top.getByRole("button", { name: "Add", exact: true }).click();
-  await menu(page).getByRole("menuitem", { name: "Terminal on laptop", exact: true }).click();
+  await top.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem", { name: "Terminal on laptop", exact: true }).click();
 
   // Assert
   await expect(screenText(page)).toContainText(PROMPT.trim());

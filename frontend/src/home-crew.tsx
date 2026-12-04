@@ -32,13 +32,13 @@ export function crewLoop(task: Task, phase: string, isDemonTime: boolean): strin
 // status is a light in the corner of its picture, with no words under its
 // name (#3335), amber while it waits on him, and its description says it
 // (#3203): Working with how long it has worked, by its card's own clock,
-// counting by the minute, or whatever else its card reads. A wait on him has no time, since that clock counts
-// from the goblin's start and would read a wait begun a minute ago as an
-// hour's. Each goblin is its short loop (#3354): its kind's working loop
-// while it works, as its light breathes, and its still otherwise. While AFK
-// mode is on the crew is in demon time: each goblin shows its demon time
-// loop, whose sheet carries its red glow and embers, held at rest while it
-// does not work.
+// counting by the minute, or whatever else its card reads. A wait on him has
+// no time, since that clock counts from the goblin's start and would read a
+// wait begun a minute ago as an hour's. Each goblin is its short loop
+// (#3354): its kind's working loop while it works, as its light breathes, and
+// its still otherwise. While AFK mode is on the crew is in demon time: each
+// goblin shows its demon time loop, whose sheet carries its red glow and
+// embers, held at rest while it does not work.
 export function HomeCrew({ snapshot, now, picked, onOpen }: { snapshot: Snapshot; now: number; picked: string; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
   if (!crew.length) return null;

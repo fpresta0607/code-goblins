@@ -9,7 +9,8 @@ import type { ReviewControls } from "./review";
 import { QueuedTasks } from "./QueuedTasks";
 import { ScheduleList } from "./schedule-list";
 import type { CardStarter } from "./useStart";
-import { taskGroup } from "./task-placement";
+import { isTimedPause, taskGroup } from "./task-placement";
+import { ScheduledTaskPanel } from "./scheduled-task-panel";
 import { TaskControls } from "./task-controls";
 import { CloudHandoffDetails } from "./cloud-handoff-details";
 import { LifecycleDetails } from "./lifecycle-details";
@@ -43,11 +44,15 @@ export type PanelView = "terminal" | "task" | "screen";
 // screen beside the panel, which then holds the machine meters, so the list
 // draws them only otherwise, and under no heading of that column (#1598). A
 // goblin's baby goblin (child) has the same panel, with its name and its task
-// above its terminal, which is all it shows.
-export function GoblinPanel({ task, node, child, snapshot, connected, reviews, view, views, onView, shouldFocusScreen, maximized, side, isBoardShown, now, presentations, cardStart, onAnswer, onOpenTask, onConnectors, row, styleChoice, terminals, chatState, failedUpdate }: {
+// above its terminal, which is all it shows. A goblin paused until a time
+// shows its schedule in place of its header's details and controls (#3427).
+export function GoblinPanel({ task, node, child, snapshot, connected, reviews, view, views, onView, shouldFocusScreen, maximized, side, isBoardShown, now, presentations, cardStart, onAnswer, onOpenTask, onConnectors, onOpenChat, row, styleChoice, terminals, chatState, failedUpdate }: {
   task?: Task; node?: Session; child?: TreeNode; snapshot: Snapshot; connected: boolean; reviews: ReviewControls;
   view: PanelView; views: PanelView[]; onView: (view: PanelView) => void; shouldFocusScreen: boolean; maximized: boolean; side: HTMLElement | null; isBoardShown: boolean;
   now: number; presentations: BoardActivity[]; onAnswer: (key: string) => void; onOpenTask: (task: Task) => void; onConnectors: () => void;
+  // onOpenChat opens a scheduled goblin's last conversation, which its
+  // schedule stands in for until he asks for it (#3427).
+  onOpenChat: () => void;
   // row is the top row's controls, corner button and notice (see PanelRow),
   // styleChoice the chat style its picture offers, chatState what keeps its
   // conversation from being the session's own now and failedUpdate the update
@@ -72,9 +77,12 @@ export function GoblinPanel({ task, node, child, snapshot, connected, reviews, v
     setLogOpen(true);
     requestAnimationFrame(() => document.getElementById("task-activity")?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
+  const isSchedule = !child && !!task && owner && isTimedPause(task, now);
   const taskList = <>
-    {!child && <PanelHeader task={task} node={node} snapshot={snapshot} isDetails onAnswer={onAnswer} onOpenTask={onOpenTask} onOpenLog={openLog} />}
-    {task && <div className="panel-content lifecycle-panel">
+    {!child && !isSchedule && <PanelHeader task={task} node={node} snapshot={snapshot} isDetails onAnswer={onAnswer} onOpenTask={onOpenTask} onOpenLog={openLog} />}
+    {task && isSchedule ? <div className="panel-content lifecycle-panel">
+      <ScheduledTaskPanel task={task} snapshot={snapshot} now={now} onOpenChat={onOpenChat} />
+    </div> : task && <div className="panel-content lifecycle-panel">
       <TaskControls task={task} snapshot={snapshot} start={cardStart(task)} />
       <LifecycleDetails task={task} />
       <CloudHandoffDetails task={task} />

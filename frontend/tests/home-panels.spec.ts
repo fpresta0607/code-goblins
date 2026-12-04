@@ -47,7 +47,7 @@ const row = (page: Page) => page.getByRole("group", { name: "Panels", exact: tru
 const toggle = (page: Page, name: string) => row(page).getByRole("button", { name, exact: true });
 const panel = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
-const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the goblins at work" });
+const crew = (page: Page) => page.getByRole("region", { name: "The goblins at work" });
 const edge = (page: Page, name: string) => page.getByRole("separator", { name, exact: true });
 const panelView = (page: Page, name: "Chat" | "Task" | "Screen") => page.getByRole("group", { name: "Panel view", exact: true }).getByRole("button", { name, exact: true });
 const rect = async (locator: Locator) => (await locator.boundingBox())!;
@@ -444,14 +444,14 @@ test.describe("on a desktop in Classic", () => {
 
 test.describe("on a 390 px phone", () => {
   test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 390, height: 844 }); });
-  // The phone keeps the chat as Home's main view, and + in its top row opens
-  // the panels over it (#3208).
+  // The phone keeps the chat as Home's main view, and the header's menu
+  // opens the panels over it (#3208).
   const openOver = async (page: Page, name: string) => {
-    await page.locator(".topbar").getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menu", { name: "Add", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+    await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem", { name, exact: true }).click();
   };
 
-  test("+ in the top row opens one panel at a time over the chat under the row, and its back arrow returns to the chat", async ({ page }) => {
+  test("the header's menu opens one panel at a time over the chat under the header, and its back arrow returns to the chat", async ({ page }) => {
     // Arrange
     await open(page, board());
     await expect(home(page)).toBeVisible();
