@@ -7,7 +7,9 @@ A task whose gate run is still open is refused before anything changes, as a pau
 `goblins kill <id>` aborts that run after keeping its commits and retires the task, whatever state the task's worktree is in.
 While the task's worktree is gone or no longer a Git worktree, it names no branch, so the kill finds the run its pause or resume saved, by its id, and aborts the newest run on that run's branch, once its head is pinned in the gate repository and fetched into the project checkout, and leaves what is left of the worktree in place (issue #2246).
 A paused task's run is the one its pause saved, read by its id whatever state the task's worktree is in, so `--force-archive`, for a worktree that cannot be validated, and the cleanup of an empty folder refuse it the same way.
-A task whose lifecycle record, where a pause saves its run, cannot be read is refused as one whose gate cannot be read is.
+A task whose lifecycle record, where a pause saves its run, cannot be read is refused as one whose gate cannot be read is, and the refusal names that record and `goblins kill <id>`.
+The kill writes a fresh record over one that is no valid record, reads the run of the task's branch in place of the saved one, aborts an open one after keeping its commits and retires the task (issue #2263).
+A worktree gone or no longer a Git worktree names no branch, so its run is not read, as for a task with no saved run, and a record whose read failed, rather than one read whole that is no record, is refused by the kill too until a later read finds it.
 The run of the worktree's branch is read as well while that folder is still a Git worktree, since a goblin that runs again can start a newer run there, and either run still open refuses.
 A worktree already gone, or a folder no longer a Git worktree, names no branch, so the saved run's own branch is read in its place, as the kill reads it, and a task with no saved run retires without its run being read.
 A task whose project checkout is gone (issue #1578), or whose gate holds no database, names no run either way, as its kill aborts none, so the kill's own retirement goes through.
