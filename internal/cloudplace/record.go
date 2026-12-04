@@ -1,0 +1,156 @@
+package cloudplace
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
+	"github.com/fpresta0607/code-goblins/internal/fsx"
+	"github.com/fpresta0607/code-goblins/internal/state"
+)
+
+// The states a cloud task's record moves through.
+const (
+	StateStarting    = "starting"
+	StateWorking     = "working"
+	StatePullRequest = "pull-request"
+	StateFailed      = "failed"
+	StateStopped     = "stopped"
+	StateFinished    = "finished"
+)
+
+// Record is what the home keeps of one task at a cloud place (#3400): where
+// it runs, as what, what it has opened and when it last moved. It is a record
+// of its own, beside fleetlink's placements, since a cloud place answers
+// through its provider and GitHub rather than through a machine's beat.
+type Record struct {
+	Task string `json:"task"`
+	// Place is claude-cloud, codex-cloud or github-runner, never "cloud".
+	Place string `json:"place"`
+	// Account is the Claude account or Codex environment it runs on.
+	Account string `json:"account,omitempty"`
+	// Run is the session, task or run id it runs as, and Link an https link
+	// to it.
+	Run  string `json:"run"`
+	Link string `json:"link,omitempty"`
+	// Repository is owner/name.
+	Repository string `json:"repository"`
+	// Branch is known from the start for a runner or Codex task, and for a
+	// Claude session only once its marked pull request appears.
+	Branch       string    `json:"branch,omitempty"`
+	Issue        string    `json:"issue,omitempty"`
+	Started      time.Time `json:"started"`
+	LimitMinutes int       `json:"limit_minutes"`
+	// Moved is when it last moved: when it started, or when its pull
+	// request's head last changed.
+	Moved       time.Time `json:"moved"`
+	PullRequest string    `json:"pull_request,omitempty"`
+	Head        string    `json:"head,omitempty"`
+	// Digest is the digest of its start packet.
+	Digest string `json:"digest,omitempty"`
+	State  string `json:"state"`
+	// Stalled is what its one stall wake was raised for: "queued", or the
+	// head whose checks failed.
+	Stalled string `json:"stalled,omitempty"`
+}
+
+// Dir is the folder under stateDir that holds one record file per task.
+func Dir(stateDir string) string {
+	return filepath.Join(stateDir, "cloud-places")
+}
+
+// Save writes record as its task's file, replacing the one it holds. A record
+// no place could have made is refused and nothing is written.
+func Save(stateDir string, record Record) error {
+	if err := record.validate(); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := Dir(stateDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return fsx.AtomicWriteFile(filepath.Join(dir, record.Task+".json"), data)
+}
+
+func (record Record) validate() error {
+	if err := state.ValidTaskID(record.Task); err != nil {
+		return err
+	}
+	switch record.Place {
+	case fleetlink.ClaudeCloud, fleetlink.CodexCloud, fleetlink.GitHubRunner:
+	default:
+		return fmt.Errorf("cloudplace: task %s has place %q, which is not a cloud place", record.Task, record.Place)
+	}
+	switch record.State {
+	case StateStarting, StateWorking, StatePullRequest, StateFailed, StateStopped, StateFinished:
+	default:
+		return fmt.Errorf("cloudplace: task %s has unknown state %q", record.Task, record.State)
+	}
+	if record.LimitMinutes < 1 {
+		return fmt.Errorf("cloudplace: task %s has a limit of %d minutes", record.Task, record.LimitMinutes)
+	}
+	if record.Started.IsZero() {
+		return fmt.Errorf("cloudplace: task %s has no start time", record.Task)
+	}
+	return nil
+}
+
+// Records reads every record under stateDir, sorted by task. A home with no
+// cloud tasks yet has no records, and a file that cannot be read or parsed is
+// an error naming it, never a task silently left unwatched.
+func Records(stateDir string) ([]Record, error) {
+	entries, err := os.ReadDir(Dir(stateDir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var records []Record
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(Dir(stateDir), entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		var record Record
+		if err := json.Unmarshal(data, &record); err != nil {
+			return nil, fmt.Errorf("cloudplace: %s: %w", path, err)
+		}
+		records = append(records, record)
+	}
+	slices.SortFunc(records, func(a, b Record) int { return cmp.Compare(a.Task, b.Task) })
+	return records, nil
+}
+
+// IsWatched reports whether the supervisor still watches record: it has
+// neither failed, been stopped nor finished.
+func (record Record) IsWatched() bool {
+	switch record.State {
+	case StateStarting, StateWorking, StatePullRequest:
+		return true
+	}
+	return false
+}
+
+// IsCounting reports whether record counts against its place's budget: it is
+// still starting or working, since once its pull request is open its place
+// has room again.
+func (record Record) IsCounting() bool {
+	return record.State == StateStarting || record.State == StateWorking
+}

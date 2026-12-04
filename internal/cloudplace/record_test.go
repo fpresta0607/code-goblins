@@ -1,0 +1,181 @@
+package cloudplace
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fpresta0607/code-goblins/internal/fleetlink"
+)
+
+// recordOf is a valid record of task, which a test then spoils one field of.
+func recordOf(task string) Record {
+	started := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	return Record{
+		Task:         task,
+		Place:        fleetlink.GitHubRunner,
+		Run:          "12345",
+		Link:         "https://github.com/owner/demo/actions/runs/12345",
+		Repository:   "owner/demo",
+		Branch:       "goblins/" + task,
+		Issue:        "owner/demo#7",
+		Started:      started,
+		LimitMinutes: 180,
+		Moved:        started,
+		Digest:       "abc123",
+		State:        StateStarting,
+	}
+}
+
+// Records read back what Save wrote, whatever order they were saved in, sorted
+// by task.
+func TestSavedRecordsAreReadBackSortedByTask(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	later, earlier := recordOf("task-b"), recordOf("task-a")
+	earlier.Place = fleetlink.ClaudeCloud
+	earlier.Account = "work"
+	earlier.PullRequest = "https://github.com/owner/demo/pull/9"
+	earlier.Head = "deadbeef"
+	earlier.Stalled = "queued"
+	earlier.State = StatePullRequest
+
+	// Act
+	errLater := Save(stateDir, later)
+	errEarlier := Save(stateDir, earlier)
+	records, err := Records(stateDir)
+
+	// Assert
+	if errLater != nil || errEarlier != nil || err != nil {
+		t.Fatalf("Save, Save, Records = %v, %v, %v", errLater, errEarlier, err)
+	}
+	if want := []Record{earlier, later}; !reflect.DeepEqual(records, want) {
+		t.Errorf("Records = %+v, want %+v", records, want)
+	}
+}
+
+// Saving a record again replaces the one it holds for the task.
+func TestSavingARecordAgainReplacesIt(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	record := recordOf("task-a")
+	if err := Save(stateDir, record); err != nil {
+		t.Fatal(err)
+	}
+	record.State = StateWorking
+
+	// Act
+	err := Save(stateDir, record)
+	records, readErr := Records(stateDir)
+
+	// Assert
+	if err != nil || readErr != nil || len(records) != 1 || records[0].State != StateWorking {
+		t.Errorf("Records = %+v, %v after Save = %v; want the one working record", records, readErr, err)
+	}
+}
+
+// A home that has never started a cloud task has no directory of records,
+// which is no records and no error.
+func TestNoRecordsDirectoryIsNoRecords(t *testing.T) {
+	// Act
+	records, err := Records(filepath.Join(t.TempDir(), "missing"))
+
+	// Assert
+	if err != nil || len(records) != 0 {
+		t.Errorf("Records = %+v, %v; want none", records, err)
+	}
+}
+
+// A record that cannot be parsed is an error that names its file, never a
+// task the watcher silently stops seeing.
+func TestACorruptRecordMakesRecordsFailNamingItsFile(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	if err := Save(stateDir, recordOf("task-a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(Dir(stateDir), "task-b.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	_, err := Records(stateDir)
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "task-b.json") {
+		t.Errorf("Records = %v, want an error naming task-b.json", err)
+	}
+}
+
+// Save refuses a record that no place could have made, and writes nothing.
+func TestSaveRefusesAnInvalidRecordAndWritesNothing(t *testing.T) {
+	for name, spoil := range map[string]func(*Record){
+		"a task that is not a task id": func(r *Record) { r.Task = "../escape" },
+		"an empty task":                func(r *Record) { r.Task = "" },
+		"a place that is only cloud":   func(r *Record) { r.Place = fleetlink.Cloud },
+		"an unknown place":             func(r *Record) { r.Place = "elsewhere" },
+		"an unknown state":             func(r *Record) { r.State = "dancing" },
+		"a limit of zero minutes":      func(r *Record) { r.LimitMinutes = 0 },
+		"no start time":                func(r *Record) { r.Started = time.Time{} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			stateDir := t.TempDir()
+			record := recordOf("task-a")
+			spoil(&record)
+
+			// Act
+			err := Save(stateDir, record)
+
+			// Assert
+			if err == nil {
+				t.Error("Save = nil, want a refusal")
+			}
+			if _, statErr := os.Stat(Dir(stateDir)); !os.IsNotExist(statErr) {
+				t.Errorf("Save left %s behind: %v", Dir(stateDir), statErr)
+			}
+		})
+	}
+}
+
+// Dir is the cloud-places folder of the state directory.
+func TestRecordsLiveInTheCloudPlacesFolder(t *testing.T) {
+	// Act
+	dir := Dir(filepath.Join("state"))
+
+	// Assert
+	if want := filepath.Join("state", "cloud-places"); dir != want {
+		t.Errorf("Dir = %q, want %q", dir, want)
+	}
+}
+
+// Only a task that has not ended is watched, and only one still working
+// counts against its place's budget: once its pull request is open its place
+// has room again.
+func TestARecordIsWatchedAndCountedByItsState(t *testing.T) {
+	for state, c := range map[string]struct{ isWatched, isCounting bool }{
+		StateStarting:    {true, true},
+		StateWorking:     {true, true},
+		StatePullRequest: {true, false},
+		StateFailed:      {false, false},
+		StateStopped:     {false, false},
+		StateFinished:    {false, false},
+	} {
+		t.Run(state, func(t *testing.T) {
+			// Arrange
+			record := recordOf("task-a")
+			record.State = state
+
+			// Act
+			isWatched, isCounting := record.IsWatched(), record.IsCounting()
+
+			// Assert
+			if isWatched != c.isWatched || isCounting != c.isCounting {
+				t.Errorf("IsWatched, IsCounting = %v, %v; want %v, %v", isWatched, isCounting, c.isWatched, c.isCounting)
+			}
+		})
+	}
+}
