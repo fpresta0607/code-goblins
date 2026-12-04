@@ -28,6 +28,8 @@ const isUntitled = new URLSearchParams(location.search).has("untitled");
 const hasImages = new URLSearchParams(location.search).has("images");
 // ?offline draws the board with its connection dropped.
 const isOffline = new URLSearchParams(location.search).has("offline");
+// ?single seeds the long question alone, a card with no other beside it.
+const isSingle = new URLSearchParams(location.search).has("single");
 
 const at = "2026-12-01T14:46:19Z";
 const snapshot = parseSnapshot({
@@ -37,7 +39,7 @@ const snapshot = parseSnapshot({
   ] : [
     { id: "nightly-import-slot", identity: "a".repeat(64), text: LONG, options: ["Move it", "Keep 01:00"], recommended: "Move it", status: "pending", created_at: at, image_count: hasImages ? 2 : 0 },
     { id: "release-notes-page", identity: "b".repeat(64), text: SHORT, options: ["Keep it", "Drop it"], status: "pending", created_at: at },
-  ],
+  ].slice(0, isSingle ? 1 : 2),
 });
 
 function QuestionTitles() {
