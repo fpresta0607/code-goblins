@@ -220,6 +220,8 @@ type fleetWakes struct {
 	// seen working in it.
 	Repos    map[string]time.Time `json:"repos,omitempty"`
 	CIPolled time.Time            `json:"ci_polled,omitzero"`
+	// CloudPolled is when the tasks at cloud places were last read.
+	CloudPolled time.Time `json:"cloud_polled,omitzero"`
 	// Woke holds when each key last woke the CEO.
 	Woke map[string]time.Time `json:"woke,omitempty"`
 	// Scheduled holds, by rule, the scheduled ask's last run.
@@ -350,7 +352,7 @@ func machineClocks() (time.Time, time.Duration) {
 // reading met once, however many readings met it, and each repository whose
 // CI cannot be read at every cycle until a poll reads it again.
 func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
-	if (s.Options.Dispatch == nil || s.Options.Dispatch.Memory == nil && s.Options.Dispatch.LongTurnWaits == nil) && s.Options.CI == nil && s.Options.Progress == nil && s.Options.Defender == nil && s.Options.Shared == nil && s.Options.Tree == nil && s.Options.Zone == nil && s.Options.CEO == nil {
+	if (s.Options.Dispatch == nil || s.Options.Dispatch.Memory == nil && s.Options.Dispatch.LongTurnWaits == nil) && s.Options.CI == nil && s.Options.Progress == nil && s.Options.Defender == nil && s.Options.Shared == nil && s.Options.Tree == nil && s.Options.Zone == nil && s.Options.CEO == nil && s.Options.CloudPlaces == nil {
 		return nil
 	}
 	clocks := s.Options.Clocks
@@ -366,7 +368,7 @@ func (s *Service) checkFleet(ctx context.Context, now time.Time) error {
 	w, readErr := readFleetWakes(stateDir)
 	err := errors.Join(readErr, s.pauseAtAllowanceFloor(ctx, &w, now), s.pollCI(ctx, &w, now, currentTime))
 	err = errors.Join(err, s.reconcilePreparedWaits(ctx, &w, now))
-	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkTaskSpend(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now), s.checkDefaultAnswers(ctx, &w, now))
+	err = errors.Join(err, s.checkMemory(ctx, &w, now), s.checkHandles(&w, now), s.checkDisk(&w, now), s.checkGateGrowth(&w, now), s.checkGoblinFolders(ctx, &w), s.checkTaskSpend(ctx, &w), s.checkLongTurnWaits(&w, now), s.checkProgress(ctx, &w, now), s.checkDefender(ctx, &w, now), s.checkCEOWaits(&w, now), s.checkSharedServices(ctx, &w, now), s.checkRepeatedCalls(ctx, &w), s.checkScheduledAsks(&w, now), s.checkDefaultAnswers(ctx, &w, now), s.checkCloudPlaces(ctx, &w, now))
 	w.RootReadings = s.currentRootReadings()
 	// The reading's end is its start and the time the machine was awake
 	// through it: a sleep that fell inside the reading, in its progress probe

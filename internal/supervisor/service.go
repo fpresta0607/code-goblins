@@ -270,6 +270,9 @@ type Options struct {
 	// Zone is the owner's time zone, which a scheduled ask's time of day is
 	// in. nil runs no scheduled asks, as in an example home.
 	Zone *time.Location
+	// CloudPlaces is what the supervisor needs to watch tasks at cloud places
+	// (#3400); without it none is watched.
+	CloudPlaces *CloudPlaces
 }
 
 type Service struct {
@@ -451,6 +454,9 @@ type Service struct {
 	engineFrom    map[string]state.TaskMeta
 	engineIdle    map[string]engineIdleReading
 	changeErrors  map[string]taskChangeError
+	// pausing is the condition each board Pause that runs now records, which
+	// a paused goblin shows while it is paused again (#3427).
+	pausing map[string]state.PauseCondition
 	// asked are the Starts and Resumes the Overlord clicked that wait their
 	// turn, oldest first; starts guards it. isAskedRunning says a runAsked
 	// loop runs them now, and isAskedAgain that it was called again
@@ -548,6 +554,10 @@ type Service struct {
 	// readers, and buildSnapshot stands in for Snapshot in a test of that.
 	snapshots     sharedSnapshots
 	buildSnapshot func() (Snapshot, error)
+	// steadyMemory and steadyDisk are the snapshot's readings of memory and
+	// disk, taken on the processor meter's beat rather than at every build.
+	steadyMemory steadyReading[Memory]
+	steadyDisk   steadyReading[Disk]
 	// reads is what the snapshot remembers of the fleet's files, and
 	// historyReads what the Completed column's rebuild remembers of each
 	// finished task's, kept apart so neither crowds the other past keptLimit.
@@ -2410,7 +2420,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	s.starts.Lock()
 	starting, overlordStart := s.starting, s.overlordStart
 	startErrors, changing, changeErrors := maps.Clone(s.startErrors), maps.Clone(s.changing), maps.Clone(s.changeErrors)
-	engineFrom := maps.Clone(s.engineFrom)
+	engineFrom, pausing := maps.Clone(s.engineFrom), maps.Clone(s.pausing)
 	asked := map[string]string{}
 	for _, change := range s.asked {
 		asked[change.task] = "start"
@@ -2513,7 +2523,13 @@ func (s *Service) Snapshot() (Snapshot, error) {
 				task.Switching = true
 				prior := engineFrom[task.ID]
 				task.Harness, task.Model, task.Effort = prior.Harness, prior.Model, prior.Effort
-			} else {
+			} else if pause, isPausing := pausing[task.ID]; action == "pause" && task.Phase == "paused" && task.Lifecycle != nil && isPausing {
+				// A paused goblin paused again only takes its new condition,
+				// so it reads paused with that condition throughout.
+				shown := *task.Lifecycle
+				shown.Pause = &pause
+				task.Lifecycle = &shown
+			} else if action != "pause" || task.Phase != "paused" {
 				task.Phase = map[string]string{"pause": "pausing", "handoff": "pausing", "resume": "resuming", "stop": "stopping"}[action]
 			}
 		}
@@ -2541,7 +2557,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 	}
 	if dispatch := s.Options.Dispatch; dispatch != nil {
-		memory, err := dispatch.Memory()
+		memory, err := s.steadyMemory.read(out.At, dispatch.Memory)
 		room, roomErr := s.room(out.At)
 		if err == nil && roomErr == nil {
 			memory.PoolLine, memory.PoolGrowth = poolLine, poolGrowth
@@ -2568,7 +2584,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 		if dispatch.Disk != nil {
 			// A drive that cannot be read still shows, as its error line.
-			if disk, err := dispatch.Disk(); err == nil || len(disk.Drives) > 0 {
+			if disk, err := s.steadyDisk.read(out.At, dispatch.Disk); err == nil || len(disk.Drives) > 0 {
 				out.Disk = &disk
 			}
 		}

@@ -83,12 +83,16 @@ func (e Environment) ReadCEO(where CEOSession, from int64, prior CEO, session []
 			}
 		}
 	}
-	declared, err := mcpJSONNames(where.Home)
+	declared, err := mcpConfigNames(filepath.Join(where.Home, ".mcp.json"))
 	if err != nil {
 		problems = append(problems, "The home's .mcp.json could not be read.")
 	}
+	plugins, err := pluginServerNames(filepath.Join(e.UserHome, ".claude"), where.Home)
+	if err != nil {
+		problems = append(problems, "Claude Code's plugins could not be read.")
+	}
 	ceo.Error = strings.Join(problems, " ")
-	names := configNames(slices.Concat(settings.Connectors, slices.Collect(maps.Keys(settings.Servers)), slices.Collect(maps.Keys(project.Servers)), project.Disabled, shownFromSettings, declared, recordNames(session)))
+	names := configNames(slices.Concat(settings.Connectors, slices.Collect(maps.Keys(settings.Servers)), slices.Collect(maps.Keys(project.Servers)), project.Disabled, shownFromSettings, declared, plugins, recordNames(session)))
 	ceo.Items = ceoItems(session, names, project.Disabled, prior.Items)
 	return ceo, session, offset
 }
@@ -119,10 +123,11 @@ func repositoryRoot(folder string) string {
 	}
 }
 
-// mcpJSONNames names the MCP servers a folder's .mcp.json declares, reading
-// past each server's own fields. A folder with no such file declares none.
-func mcpJSONNames(folder string) ([]string, error) {
-	data, err := readBounded(filepath.Join(folder, ".mcp.json"), mcpConfigLimit)
+// mcpConfigNames names the MCP servers an MCP config file, as a folder's
+// .mcp.json, declares, reading past each server's own fields. A missing file
+// declares none.
+func mcpConfigNames(path string) ([]string, error) {
+	data, err := readBounded(path, mcpConfigLimit)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

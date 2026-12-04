@@ -59,3 +59,25 @@ test("a queued task being removed says Removing", () => {
   const shown = withClicks(snapshot(7), new Map([["queued-one", { action: "stop", revision: null }]]));
   assert.equal(card(shown, "queued-one").status, "Removing");
 });
+
+// A scheduled goblin's panel moves its start by pausing it again until the
+// new time (#3427). The goblin stays paused while that runs, so its card and
+// the Scheduled list show the new time at once, and Keep waiting with no time
+// shows it paused until he resumes it.
+for (const [why, until, expected] of [
+  ["a new time", "2026-12-04T15:00:00.000Z", { reason: "dependency", until: "date:2026-12-04T15:00:00.000Z" }],
+  ["no time", undefined, { reason: "overlord", until: "" }],
+] as const) {
+  test(`a pause of a paused goblin with ${why} shows its new condition at once and keeps it paused`, () => {
+    // Arrange
+    const clicked: ReadonlyMap<string, TaskClick> = new Map([["paused-one", { action: "pause", revision: null, until }]]);
+
+    // Act
+    const shown = withClicks(snapshot(7), clicked).tasks.find((task) => task.id === "paused-one")!;
+
+    // Assert
+    assert.equal(shown.phase, "paused");
+    assert.equal(shown.lifecycle?.pause?.reason, expected.reason);
+    assert.equal(shown.lifecycle?.pause?.until, expected.until);
+  });
+}
