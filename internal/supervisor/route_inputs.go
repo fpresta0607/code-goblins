@@ -3,7 +3,9 @@ package supervisor
 import (
 	"errors"
 	"io/fs"
+	"slices"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/project"
 	"github.com/fpresta0607/code-goblins/internal/routing"
@@ -35,6 +37,10 @@ func LoadRouteInputs(dataDir, checkout string) (RouteInputs, error) {
 		return RouteInputs{}, err
 	}
 	in := RouteInputs{Table: table, Decide: policy.Decide}
+	// A project the decide block leaves out never has its brief sent.
+	if len(in.Decide.Projects) > 0 && !slices.Contains(in.Decide.Projects, auth.ProjectName(checkout)) {
+		in.Decide = decide.Settings{}
+	}
 	if checkout == "" {
 		return in, nil
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/fsx"
 	"github.com/fpresta0607/code-goblins/internal/home"
@@ -22,11 +23,11 @@ import (
 // else the keyword rules (#3034). Each question is recorded in the home's
 // state/decide/calls.jsonl under task, and an outage is said once (sayDecideDown).
 func classifyBrief(h home.Home, settings decide.Settings, task, brief string) (routing.Assessment, string) {
-	if !settings.IsOn() {
+	if !settings.IsOn() || !settings.Uses.Kind {
 		return routing.Classify(brief), "rules"
 	}
 	assessment, answer := routing.ClassifyAsking(brief, func(question decide.Question, state string) decide.Answer {
-		answer := decide.Client{Settings: settings, Getenv: os.Getenv}.Ask(context.Background(), question, state)
+		answer := decide.Client{Settings: settings, Key: auth.KeyReader(settings.KeyProject)}.Ask(context.Background(), question, state)
 		// A record that cannot be written costs the fleet only its history,
 		// so the spawn goes on.
 		_ = decide.Append(filepath.Join(h.State, "decide", "calls.jsonl"), decide.Record{At: time.Now().UTC(), Use: question.Use, Input: decide.InputHash(question, state), Item: task, Asked: settings.Model, Answer: answer})
