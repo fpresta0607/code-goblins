@@ -33,6 +33,10 @@ const (
 // through its provider and GitHub rather than through a machine's beat.
 type Record struct {
 	Task string `json:"task"`
+	// Title and Project are what the board's row for it says, which the start
+	// that wrote the record fills in.
+	Title   string `json:"title,omitempty"`
+	Project string `json:"project,omitempty"`
 	// Place is claude-cloud, codex-cloud or github-runner, never "cloud".
 	Place string `json:"place"`
 	// Account is the Claude account or Codex environment it runs on.
@@ -60,6 +64,23 @@ type Record struct {
 	// Stalled is what its one stall wake was raised for: "queued", or the
 	// head whose checks failed.
 	Stalled string `json:"stalled,omitempty"`
+	// Ended is when it failed, was stopped or finished, zero while it is
+	// watched.
+	Ended time.Time `json:"ended,omitzero"`
+}
+
+// PlaceName is how the board and goblins status name place: "Claude cloud",
+// "Codex cloud" or "GitHub runner", and any other word as it is.
+func PlaceName(place string) string {
+	switch place {
+	case fleetlink.ClaudeCloud:
+		return "Claude cloud"
+	case fleetlink.CodexCloud:
+		return "Codex cloud"
+	case fleetlink.GitHubRunner:
+		return "GitHub runner"
+	}
+	return place
 }
 
 // Dir is the folder under stateDir that holds one record file per task.
@@ -137,6 +158,10 @@ func Records(stateDir string) ([]Record, error) {
 			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
 			continue
 		}
+		if err := record.validate(); err != nil {
+			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
+			continue
+		}
 		records = append(records, record)
 	}
 	slices.SortFunc(records, func(a, b Record) int { return cmp.Compare(a.Task, b.Task) })
@@ -158,4 +183,20 @@ func (record Record) IsWatched() bool {
 // has room again.
 func (record Record) IsCounting() bool {
 	return record.State == StateStarting || record.State == StateWorking
+}
+
+// EndedShownFor is how long the board and goblins status show a task that
+// failed or was stopped after it ended, so the Overlord sees it and ended
+// tasks never pile up.
+const EndedShownFor = 24 * time.Hour
+
+// IsShown reports whether the board and goblins status show record at now:
+// while it is watched, and for EndedShownFor after it failed or was stopped.
+// A finished task is in its pull request's history instead.
+func (record Record) IsShown(now time.Time) bool {
+	if record.IsWatched() {
+		return true
+	}
+	isEndedShown := record.State == StateFailed || record.State == StateStopped
+	return isEndedShown && !record.Ended.IsZero() && now.Sub(record.Ended) < EndedShownFor
 }
