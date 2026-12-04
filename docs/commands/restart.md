@@ -4,7 +4,8 @@
 
 Starts Code Goblins on this Windows machine again, as the board's Restart on its row does over SSH.
 It asks the supervisor to quit, as `goblins quit` does, which saves each working goblin's place first, and prints what the quit did.
-A quit that has not ended after a minute, or a board or pipe that gives no answer while its supervisor runs, is stuck: it ends the supervisor by its recorded pid, checked by when it started, which ends every process the fleet started with it.
+A quit that has not ended after a minute, or a pipe that gives no answer to the quit while its supervisor runs, is stuck: it ends the supervisor by its pid, checked by when it started as the lock it holds records, which ends every process the fleet started with it.
+A board that is only slow to answer is not stuck while its pipe takes the quit, and a board record whose supervisor ended, whose pid another program may hold since, ends nothing.
 A supervisor that answers and refuses the quit, such as one whose PC is restarting, is not stuck: it keeps running, and the restart says why and starts nothing, unless that supervisor's own quit is under way, which it waits for as for its own.
 It then starts Code Goblins in his signed-in session, as Start at login does, through a one-time scheduled task it removes, so Code Goblins comes back with his desktop and his saved sign-ins.
 With nobody signed in, Code Goblins starts at the next sign-in through Start at login, and with that off too it says so and fails.

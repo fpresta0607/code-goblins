@@ -67,13 +67,10 @@ func pauseOnDesk(t *testing.T, desk home.Home, args []string) error {
 func TestGoblinsLinkRestartSavesTheDesksWorkAndStartsItAgain(t *testing.T) {
 	// Arrange
 	board, desk := testHome(t), testHome(t)
-	standIn := lastingProgram(120)
-	if err := standIn.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = standIn.Process.Kill(); _ = standIn.Wait() })
 	var hasFleetEnded atomic.Bool
-	deps, overSSH, deskSupervisor := deskWithSupervisor(t, board, desk, supervisor.Options{
+	// The desk's supervisor runs in this test's process, which its board
+	// record names and its watcher lock holds, as a desk's own does.
+	deps, overSSH, _ := deskWithSupervisor(t, board, desk, supervisor.Options{
 		Fleet: &supervisor.Fleet{End: func(context.Context) (supervisor.FleetEnd, error) {
 			hasFleetEnded.Store(true)
 			return supervisor.FleetEnd{Ended: []proc.Entry{{ExeBase: "claude.exe", PID: 5102}}}, nil
@@ -90,11 +87,7 @@ func TestGoblinsLinkRestartSavesTheDesksWorkAndStartsItAgain(t *testing.T) {
 				return "", errors.New("nothing starts on the desk in this test")
 			},
 		},
-	}, standIn.Process.Pid)
-	go func() {
-		<-deskSupervisor.Done()
-		_ = standIn.Process.Kill()
-	}()
+	}, os.Getpid())
 	meta := workingOnDesk(t, desk, "desk-task")
 	var ended []int
 	starts := 0

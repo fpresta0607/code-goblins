@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,18 +18,23 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/lock"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
 // restartRuntime is quitRuntime's home, whose supervisor quits as quit
-// says, with ends recording each pid ended and ending the stand-in, and
-// starts counting each start again in his session, which says isStarted.
+// says and holds the watcher lock as a supervisor does, with ends recording
+// each pid ended and ending the stand-in, and starts counting each start
+// again in his session, which says isStarted.
 func restartRuntime(t *testing.T, isStarted bool, quit func(h home.Home, board *exec.Cmd) error) (commandRuntime, home.Home, *int, *[]int, *int) {
 	t.Helper()
 	asTheCEO(t)
 	runtime, h, asks := quitRuntime(t, quit)
 	record, err := readBoardRecord(h.State)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lock.AcquireNamedOwner(h.State, ".watch.lock", record.PID, "exclusive-spawn"); err != nil {
 		t.Fatal(err)
 	}
 	var ended []int
@@ -110,21 +116,21 @@ func TestGoblinsRestartSavesEachPlaceThenStartsCodeGoblinsAgain(t *testing.T) {
 	}
 }
 
-// A supervisor whose quit has not ended after the minute, whose pipe gives
-// no answer to the quit, or whose board does not answer at all while its
-// process runs, is stuck: goblins restart ends it by its pid, whose end ends
-// the fleet it started, then starts Code Goblins again.
+// A supervisor whose quit has not ended after the minute, or whose pipe gives
+// no answer to the quit, whether its board answers or not, is stuck: goblins
+// restart ends it by its pid, whose end ends the fleet it started, then
+// starts Code Goblins again.
 func TestGoblinsRestartEndsAStuckSupervisorByItsPid(t *testing.T) {
+	unanswered := errors.New("the supervisor gave no answer to the run request")
 	for _, c := range []struct {
 		name         string
 		isUnanswered bool
 		quitErr      error
-		wantAsks     int
 		want         string
 	}{
-		{name: "a quit that does not end", wantAsks: 1, want: "had not saved every place after 1s"},
-		{name: "a pipe that gives no answer", quitErr: errors.New("the supervisor gave no answer to the run request"), wantAsks: 1, want: "did not take the quit"},
-		{name: "a board that does not answer", isUnanswered: true, want: "does not answer"},
+		{name: "a quit that does not end", want: "had not saved every place after 1s"},
+		{name: "a pipe that gives no answer", quitErr: unanswered, want: "did not take the quit"},
+		{name: "a board and a pipe that give no answer", isUnanswered: true, quitErr: unanswered, want: "did not take the quit"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			// Arrange
@@ -148,8 +154,8 @@ func TestGoblinsRestartEndsAStuckSupervisorByItsPid(t *testing.T) {
 			if exit != 0 || stderr != "" {
 				t.Fatalf("goblins restart = %d, stdout %q, stderr %q, want it to restart", exit, stdout, stderr)
 			}
-			if *asks != c.wantAsks || len(*ended) != 1 || (*ended)[0] != record.PID || *starts != 1 {
-				t.Errorf("goblins restart asked the quit %d times, ended %v and started again %d times, want %d, the supervisor pid %d and once", *asks, *ended, *starts, c.wantAsks, record.PID)
+			if *asks != 1 || len(*ended) != 1 || (*ended)[0] != record.PID || *starts != 1 {
+				t.Errorf("goblins restart asked the quit %d times, ended %v and started again %d times, want once, the supervisor pid %d and once", *asks, *ended, *starts, record.PID)
 			}
 			if !strings.Contains(stdout, c.want) || !strings.HasSuffix(stdout, "Code Goblins started again.\n") {
 				t.Errorf("goblins restart printed %q, want it to say %q and that Code Goblins started again", stdout, c.want)
@@ -203,6 +209,87 @@ func TestGoblinsRestartEndsNoSupervisorThatAnswersItsQuit(t *testing.T) {
 			t.Errorf("goblins restart = %d, stderr %q, ended %v, started %d times; want the refusal, nothing ended and no start", exit, stderr, *ended, *starts)
 		}
 	})
+}
+
+// goblins restart knows the supervisor by the watcher lock it holds for as
+// long as it runs, which names it by its start as well as its pid, and never
+// by a board record alone, which a supervisor that ended leaves behind for
+// another program to take its pid. A board slow to answer is not stuck while
+// its pipe takes the quit, and a supervisor that cannot be read is neither
+// ended by its pid nor started beside.
+func TestGoblinsRestartKnowsItsSupervisorByTheLockItHolds(t *testing.T) {
+	quitEnds := func(h home.Home, board *exec.Cmd) error {
+		go func() {
+			time.Sleep(200 * time.Millisecond)
+			writeQuit(t, h, supervisor.Quit{State: "ended", At: time.Now().UTC(), Report: quitReport})
+			_ = board.Process.Kill()
+		}()
+		return nil
+	}
+	unanswered := func(home.Home, *exec.Cmd) error {
+		return errors.New("the supervisor gave no answer to the run request")
+	}
+	for _, c := range []struct {
+		name       string
+		isUnheld   bool
+		holder     func(*lock.Info)
+		quit       func(h home.Home, board *exec.Cmd) error
+		wantExit   int
+		want       string
+		wantErr    string
+		wantAsks   int
+		wantStarts int
+	}{
+		{name: "a board record whose pid another program holds now", holder: func(holder *lock.Info) { holder.Start = holder.Start.Add(-time.Hour) }, quit: unanswered, want: "Code Goblins was not running here.\nCode Goblins started again.\n", wantStarts: 1},
+		{name: "a board record whose supervisor holds no lock", isUnheld: true, quit: unanswered, want: "Code Goblins was not running here.\nCode Goblins started again.\n", wantStarts: 1},
+		{name: "a board slow to answer whose pipe takes the quit", quit: quitEnds, want: quitReport + "\nCode Goblins started again.\n", wantAsks: 1, wantStarts: 1},
+		{name: "a supervisor that cannot be read", holder: func(holder *lock.Info) { holder.Hostname = "another-pc" }, quit: unanswered, wantExit: 1, wantErr: "could not be read, so it was not ended by its pid", wantAsks: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			// Arrange
+			waitBrieflyToRestart(t)
+			runtime, h, asks, ended, starts := restartRuntime(t, true, c.quit)
+			record, err := readBoardRecord(h.State)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.URL = "http://127.0.0.1:1"
+			if err := writeBoardRecord(h.State, record); err != nil {
+				t.Fatal(err)
+			}
+			watchLock := filepath.Join(h.State, ".watch.lock")
+			if c.isUnheld {
+				if err := os.Remove(watchLock); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.holder != nil {
+				holder, err := lock.ReadNamed(h.State, ".watch.lock")
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.holder(holder)
+				data, err := json.Marshal(holder)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(watchLock, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Act
+			exit, stdout, stderr := restartCommand(runtime)
+
+			// Assert
+			if exit != c.wantExit || !strings.HasSuffix(stdout, c.want) || !strings.Contains(stderr, c.wantErr) || (c.wantErr == "") != (stderr == "") {
+				t.Fatalf("goblins restart = %d, stdout %q, stderr %q, want %d, stdout ending %q and stderr saying %q", exit, stdout, stderr, c.wantExit, c.want, c.wantErr)
+			}
+			if *asks != c.wantAsks || len(*ended) != 0 || *starts != c.wantStarts {
+				t.Errorf("goblins restart asked the quit %d times, ended %v and started again %d times, want %d, nothing and %d", *asks, *ended, *starts, c.wantAsks, c.wantStarts)
+			}
+		})
+	}
 }
 
 // With no supervisor running, there is nothing to save: goblins restart

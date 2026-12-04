@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/harness"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/lock"
-	"github.com/fpresta0607/code-goblins/internal/proc"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
 )
 
@@ -68,47 +66,54 @@ func runRestart(args []string, stdout, stderr io.Writer, runtime commandRuntime)
 
 // stopForRestart stops the supervisor of h for a restart and says how: by
 // its quit, which saves each working goblin's place, or by its pid once the
-// quit has not ended after restartSaveWait, or at once when its board or its
-// pipe gives no answer while its process runs. A supervisor that refuses the
-// quit keeps running, unless its own quit is under way, which it waits for. The supervisor's end ends the fleet it
-// started, since its job ends the fleet's processes with it.
+// quit has not ended after restartSaveWait, or at once when its pipe gives
+// no answer while its process runs. A supervisor that refuses the quit keeps
+// running, unless its own quit is under way, which it waits for. The
+// supervisor's end ends the fleet it started, since its job ends the fleet's
+// processes with it.
 func stopForRestart(h home.Home, stdout io.Writer, runtime commandRuntime) error {
 	record, err := readBoardRecord(h.State)
 	if err != nil {
 		fmt.Fprintln(stdout, "Code Goblins was not running here.")
 		return nil
 	}
-	started, _ := proc.StartTime(record.PID)
-	instance, _ := lock.InstanceOf(record.PID)
-	hostname, _ := os.Hostname()
-	running := lock.Info{PID: record.PID, Start: started, Instance: instance, Hostname: hostname}
-	if err := boardAlive(context.Background(), record); err != nil {
-		if !running.VerifiedAlive() {
-			fmt.Fprintln(stdout, "Code Goblins was not running here.")
-			return nil
-		}
-		fmt.Fprintf(stdout, "The supervisor (pid %d) does not answer, so it ends now, and every process the fleet started with it.\n", record.PID)
-		return endForRestart(running, runtime)
+	// The supervisor holds the watcher lock for as long as it runs, whose
+	// record names it by its start as well as its pid: a supervisor that
+	// ended can leave its board record behind, and another program take its
+	// pid.
+	running, err := lock.ReadNamed(h.State, ".watch.lock")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("the supervisor's lock could not be read: %w", err)
+	}
+	if err != nil || running.PID != record.PID || !running.Alive() {
+		fmt.Fprintln(stdout, "Code Goblins was not running here.")
+		return nil
 	}
 	asked := time.Now()
 	if err := runtime.quitRequest()(h); err != nil {
 		var refusal supervisor.Refusal
 		if !errors.As(err, &refusal) {
 			fmt.Fprintf(stdout, "The supervisor (pid %d) did not take the quit, so it ends now, and every process the fleet started with it: %v\n", record.PID, err)
-			return endForRestart(running, runtime)
+			return endForRestart(*running, runtime)
 		}
-		if quit, err := supervisor.ReadQuit(h.State); err != nil || quit.State != "quitting" || !quit.At.After(started) {
+		if quit, err := supervisor.ReadQuit(h.State); err != nil || quit.State != "quitting" || !quit.At.After(running.Start) {
 			return refusal
 		}
 	}
 	fmt.Fprintln(stdout, "Code Goblins is quitting: each working goblin saves its place, then every process the fleet started ends.")
+	// A supervisor that ends lets go of its lock, and one that died holds it
+	// no longer either.
+	isSupervisor := func() bool { return lock.HeldByNamed(h.State, ".watch.lock", running.PID) }
 	for deadline := asked.Add(restartSaveWait); time.Now().Before(deadline); time.Sleep(quitLook) {
-		isStopped := !running.Alive()
+		isStopped := !isSupervisor()
 		if quit, err := supervisor.ReadQuit(h.State); err == nil && quit.State == "ended" && quit.At.After(asked) {
 			fmt.Fprintln(stdout, quit.Report)
-			for ended := time.Now().Add(restartEndWait); time.Now().Before(ended) && running.Alive(); time.Sleep(quitLook) {
+			for ended := time.Now().Add(restartEndWait); time.Now().Before(ended); time.Sleep(quitLook) {
+				if !isSupervisor() {
+					return nil
+				}
 			}
-			return endForRestart(running, runtime)
+			return endForRestart(*running, runtime)
 		}
 		if isStopped {
 			fmt.Fprintln(stdout, "The supervisor stopped before its quit ended, so what it had not ended yet ended with it.")
@@ -116,7 +121,7 @@ func stopForRestart(h home.Home, stdout io.Writer, runtime commandRuntime) error
 		}
 	}
 	fmt.Fprintf(stdout, "The quit had not saved every place after %s, so the supervisor (pid %d) ends now, and every process the fleet started with it.\n", restartSaveWait, record.PID)
-	return endForRestart(running, runtime)
+	return endForRestart(*running, runtime)
 }
 
 // endForRestart ends the supervisor running and every process under it, by
