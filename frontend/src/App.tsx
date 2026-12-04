@@ -674,7 +674,7 @@ export function App() {
           {VIEWS.map((name) => <button key={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}>{name}</button>)}
         </div>}
       </div>}
-      {isCeoInBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} onHome={() => choose("Home")} onOpen={selectTask} />}
+      {isCeoInBar && snapshot && <CeoMenu snapshot={snapshot} afkToggle={afkToggle} isMoving={isHome} onHome={() => choose("Home")} onOpen={selectTask} />}
       <div className="topbar-controls">
         {/* A small screen has no room for the layout's button, since a
             board that narrow is always stacked. */}

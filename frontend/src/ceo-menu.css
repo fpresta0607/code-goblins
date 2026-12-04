@@ -12,6 +12,9 @@
 .ceo-menu-button > .ceo-menu-picture { width: 44px; height: 44px; }
 .ceo-menu-name { position: relative; display: inline-flex; align-items: center; gap: 1px; margin-top: -8px; padding: 1px 5px 1px 9px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--hero-surface); color: var(--mint); font: 800 .75rem/1.2 var(--font-body); letter-spacing: .04em; }
 .ceo-menu-name > svg { width: 12px; height: 12px; }
+/* Off Home its light stands steady, as its picture does, so a board at rest
+   moves nothing. */
+.ceo-menu .ceo-menu-button.at-rest .status-dot { animation: none; }
 
 /* The goblins it opens, under the bar and inside the screen: the CEO first
    with the AFK switch beside it, then each goblin at work, each a row of its

@@ -1,13 +1,27 @@
 import type { Snapshot, Task } from "./types";
-import { Avatar } from "./Avatar";
 import { clockText } from "./cards";
 import { taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
-import { isAtWork, personaFor, statusText, WAITING_ON_YOU } from "./workflow";
+import { isAtWork, personaFor, statusText, WAITING_ON_YOU, type Persona } from "./workflow";
+import "./goblin-loop.css";
 import "./home.css";
 
-// Demon time's embers, each placed and timed by its place in home.css.
-const EMBERS = [1, 2, 3, 4, 5, 6];
+// The goblins with loops of their own; every other kind shows the builder's
+// (#3354).
+const LOOP_GOBLINS: Persona[] = ["builder", "reviewer", "tester"];
+// The phases of a goblin at work, whose light breathes in home.css.
+const MOVING_PHASES = ["working", "busy", "active", "started"];
+
+// crewLoop is a goblin's short loop for its status's phase, as Home's row and
+// the CEO's drop-down show it: its kind's working loop while it works, its
+// still otherwise, and its demon time loop with AFK on, at rest while it does
+// not work.
+export function crewLoop(task: Task, phase: string, isDemonTime: boolean): string {
+  const persona = personaFor(task);
+  const kind = LOOP_GOBLINS.includes(persona) ? persona : "builder";
+  const isMoving = MOVING_PHASES.includes(phase);
+  return "goblin-loop " + kind + (isDemonTime ? "-demon" + (isMoving ? "" : " at-rest") : isMoving ? "-working" : "-still");
+}
 
 // Home's row over the conversation (#3053): the goblins at work, the ones the
 // CEO's bar counts, centred under the CEO in the top bar (#3391) as their
@@ -19,11 +33,15 @@ const EMBERS = [1, 2, 3, 4, 5, 6];
 // has worked, by its card's own clock, counting by the minute, or whatever
 // else its card reads. A wait on him has no time, since that clock counts
 // from the goblin's start and would read a wait begun a minute ago as an
-// hour's. While AFK mode is on the crew is in demon time: each goblin glows
-// red off its own edges and embers rise over them.
+// hour's. Each goblin is its short loop (#3354): its kind's working loop
+// while it works, as its light breathes, and its still otherwise. While AFK
+// mode is on the crew is in demon time: each goblin shows its demon time
+// loop, whose sheet carries its red glow and embers, held at rest while it
+// does not work.
 export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: number; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
   if (!crew.length) return null;
+  const isDemonTime = snapshot.afk.state === "on";
   const goblin = (task: Task) => {
     const status = taskStatus(task, snapshot);
     const isWaiting = status.text === WAITING_ON_YOU;
@@ -31,14 +49,12 @@ export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: n
     const state = status.text === statusText("working") && clock && clock !== "just started" ? status.text + " " + clock : status.text;
     return <li key={task.id}>
       <button className={"home-goblin" + (isWaiting ? " waiting" : "")} aria-label={"Open " + goblinName(task) + (isWaiting ? ", waiting on you" : "")} aria-description={isWaiting ? undefined : state} data-tip={goblinName(task)} onClick={(event) => onOpen(task, event.currentTarget)}>
-        <span className={"home-goblin-picture phase-" + status.phase}><Avatar persona={personaFor(task)} small /><span className="status-dot" /></span>
+        <span className={"home-goblin-picture phase-" + status.phase}><span className={crewLoop(task, status.phase, isDemonTime)} aria-hidden="true" /><span className="status-dot" /></span>
         <span>{task.goblin_name || goblinName(task)}</span>
       </button>
     </li>;
   };
-  const isDemonTime = snapshot.afk.state === "on";
   return <section className={"home-crew" + (isDemonTime ? " demon-time" : "")} aria-label="The goblins at work">
     <ul className="home-side">{crew.map(goblin)}</ul>
-    {isDemonTime && <span className="home-embers" aria-hidden="true">{EMBERS.map((ember) => <span key={ember} />)}</span>}
   </section>;
 }

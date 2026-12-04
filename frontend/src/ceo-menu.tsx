@@ -6,13 +6,10 @@ import { Chevron } from "./Chevron";
 import { ceoStatus, taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
 import type { AfkToggleState } from "./useAfkToggle";
-import { isAtWork, personaFor } from "./workflow";
+import { crewLoop } from "./home-crew";
+import { isAtWork } from "./workflow";
 import "./goblin-loop.css";
 import "./ceo-menu.css";
-
-const WORKING_PHASES = new Set(["working", "busy", "active", "started"]);
-// The goblins with loops of their own; every other kind shows the builder's.
-const LOOPED_GOBLINS = new Set(["builder", "reviewer", "tester"]);
 
 // The goblin's picture for each phase the CEO's status reads, so the picture
 // and its name say the same thing: amber eyes while it waits, red while it is
@@ -35,15 +32,19 @@ function isAfkSwitchShown(snapshot: Snapshot, afkToggle: AfkToggleState): boolea
 // The CEO in the middle of the top bar, the same on Home, the Board and
 // Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered
 // inside that banner"): its 3D picture with its name under it and its state as
-// the light in the picture's corner. While it works it plays its working
-// loop, its demon time loop with AFK on (#3354), and otherwise shows the
-// picture of its state. Pressing it opens the goblins: the CEO first with the
-// AFK switch beside it, its one place on a phone ("that's where the toggle
-// exists for the AFK. That way it doesn't have to appear and be redundant"),
+// the light in the picture's corner. While it works on Home it plays its
+// working loop, its demon time loop with AFK on (#3354), as its light
+// breathes; on the Board and Orchestration, which move nothing at rest, it
+// holds its picture and its light. Otherwise it shows the picture of its
+// state, or in demon time its demon time loop at rest, though a CEO that
+// waits or is not running keeps its amber or red picture, which says so.
+// Pressing it opens the goblins: the CEO first with the AFK switch beside it,
+// its one place on a phone ("that's where the toggle exists for the AFK. That
+// way it doesn't have to appear and be redundant"),
 // then every goblin at work in its own loop, or its still while it waits, is
 // paused or sits idle. The CEO opens Home, where its chat is, and a goblin
 // its panel on the Board.
-export function CeoMenu({ snapshot, afkToggle, onHome, onOpen }: { snapshot: Snapshot; afkToggle: AfkToggleState; onHome: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
+export function CeoMenu({ snapshot, afkToggle, isMoving, onHome, onOpen }: { snapshot: Snapshot; afkToggle: AfkToggleState; isMoving: boolean; onHome: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
   const [isOpen, setIsOpen] = useState(false);
   const crewId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -57,18 +58,17 @@ export function CeoMenu({ snapshot, afkToggle, onHome, onOpen }: { snapshot: Sna
   const { text, phase } = ceoStatus(snapshot);
   const isDemonTime = snapshot.afk.state === "on";
   const crew = snapshot.tasks.filter(isAtWork);
-  const ceoPicture = CEO_PICTURES[phase] === "working"
-    ? <span className={"goblin-loop " + (isDemonTime ? "ceo-demon" : "ceo-working")} aria-hidden="true" />
-    : <CeoStatePicture state={CEO_PICTURES[phase] ?? "idle"} />;
+  const state = CEO_PICTURES[phase] ?? "idle";
+  const isLooping = state === "working" && isMoving;
+  const ceoPicture = isDemonTime && state !== "waiting" && state !== "failed"
+    ? <span className={"goblin-loop ceo-demon" + (isLooping ? "" : " at-rest")} aria-hidden="true" />
+    : isLooping ? <span className="goblin-loop ceo-working" aria-hidden="true" />
+    : <CeoStatePicture state={state} />;
   const goblin = (task: Task) => {
     const status = taskStatus(task, snapshot);
-    const persona = personaFor(task);
-    const kind = LOOPED_GOBLINS.has(persona) ? persona : "builder";
-    const isWorking = WORKING_PHASES.has(status.phase);
-    const look = isDemonTime ? kind + "-demon" + (isWorking ? "" : " at-rest") : isWorking ? kind + "-working" : kind + "-still";
     return <li key={task.id}>
       <button className={"ceo-menu-goblin phase-" + status.phase} onClick={() => { setIsOpen(false); if (button.current) onOpen(task, button.current); }}>
-        <span className={"ceo-menu-picture home-goblin-picture phase-" + status.phase}><span className={"goblin-loop " + look} aria-hidden="true" /><span className="status-dot" /></span>
+        <span className={"ceo-menu-picture home-goblin-picture phase-" + status.phase}><span className={crewLoop(task, status.phase, isDemonTime)} aria-hidden="true" /><span className="status-dot" /></span>
         <span className="ceo-menu-words"><strong>{goblinName(task)}</strong><span>{status.text}</span></span>
       </button>
     </li>;
@@ -79,7 +79,7 @@ export function CeoMenu({ snapshot, afkToggle, onHome, onOpen }: { snapshot: Sna
     setIsOpen(false);
     button.current?.focus();
   }}>
-    <button ref={button} className={"ceo-menu-button phase-" + phase} aria-expanded={isOpen} aria-controls={isOpen ? crewId : undefined} aria-label={"CEO, " + text + ". The goblins"} onClick={() => setIsOpen(!isOpen)}>
+    <button ref={button} className={"ceo-menu-button phase-" + phase + (isMoving ? "" : " at-rest")} aria-expanded={isOpen} aria-controls={isOpen ? crewId : undefined} aria-label={"CEO, " + text + ". The goblins"} onClick={() => setIsOpen(!isOpen)}>
       <span className={"ceo-menu-picture home-goblin-picture phase-" + phase}>{ceoPicture}<span className="status-dot" /></span>
       <span className="ceo-menu-name">CEO<Chevron collapsed={false} /></span>
     </button>
