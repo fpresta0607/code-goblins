@@ -2,16 +2,25 @@ import type { Snapshot, Task } from "./types.ts";
 import { hasItemWaitingOnHim } from "./commandQueue.ts";
 import { turnStatus } from "./start.ts";
 import { pausedWithParent, pauseStatus } from "./task-words.ts";
-import { asksOverlord, liveCeoSession, nodeStatus, statusPhase } from "./workflow.ts";
+import { asksOverlord, isAtWork, liveCeoSession, nodeStatus, statusPhase } from "./workflow.ts";
+import { ceoJobOnTask, ceoVerification } from "./ceo-job.ts";
+import { trainStatus } from "./pull-request-test.ts";
 
-// A task's status: the words it reads and the phase its dot is drawn in.
-export interface TaskStatus { text: string; phase: string }
+// A task's status: the words it reads and the phase its dot is drawn in, and
+// whether they are the CEO's verification of its work.
+export interface TaskStatus { text: string; phase: string; isVerification?: boolean }
 
 // How long after its session starts a goblin the supervisor has no evidence
 // of yet still reads as starting. goblins spawn ends once its goblin took its
 // brief, and its first native activity followed 9 seconds later on a scratch
 // board on 2026-10-08: past this, no evidence is worth saying.
 const STARTUP_MS = 2 * 60_000;
+
+// isLiveWork says a goblin's status may be the CEO's verification or its merge
+// train's: it is at work in In progress and started, it is not stopping and
+// no action of its failed, and its pull request has not merged.
+const isLiveWork = (task: Task) =>
+  isAtWork(task) && !task.starting && !task.merged && !["stopping", "stopped"].includes(task.phase) && task.lifecycle?.phase !== "failed";
 
 // isStartingUp says a goblin is in its first minutes, as of the snapshot's
 // own time, with no evidence yet of what it does.
@@ -38,6 +47,21 @@ export function taskStatus(task: Task, snapshot: Snapshot): TaskStatus {
   if (phase === task.phase && isStartingUp(task, snapshot)) return { text: "Starting", phase: "started" };
   if (phase === "paused" && task.phase === "paused") return { text: task.cloud_handoff ? "In the cloud" : pauseStatus(task.lifecycle?.pause, snapshot.tasks, snapshot.ci_usual, pausedWithParent(task, snapshot.tasks)), phase };
   const isWaitingOnYou = asksOverlord(snapshot, task.id) && hasItemWaitingOnHim(snapshot, task.id);
+  // A job the CEO runs on the task, such as an approval of its gate step, is
+  // what the goblin's work waits on, so its CEO verification takes the status
+  // while it runs and a short while after it ended. Else a merge train that
+  // carries its pull request says where it stands there, as the train's card
+  // does. A wait on him, and a state that ends or holds its work, come first
+  // (#3383).
+  if (!isWaitingOnYou && isLiveWork(task)) {
+    const now = Date.parse(snapshot.at), job = ceoJobOnTask(task, snapshot.ceo_jobs ?? [], now);
+    if (job) {
+      const verification = ceoVerification(job, task, now);
+      return { text: verification.text, phase: "pr-" + verification.tone, isVerification: true };
+    }
+    const onTrain = trainStatus(task, trains);
+    if (onTrain) return { text: onTrain.text, phase: "pr-" + onTrain.tone };
+  }
   return { text: nodeStatus({ id: task.id, title: task.title, task, relation: "" }, isWaitingOnYou, snapshot.tasks, trains), phase };
 }
 
