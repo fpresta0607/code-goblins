@@ -10,17 +10,19 @@ import (
 )
 
 // The Overlord asked on 2026-10-09 for CPU and GPU meters beside memory and
-// disk in Tasks. The snapshot carries what they show: how free the
+// disk in Tasks, and on 2026-12-03 for both in cores and gigabytes rather
+// than percentages (#3385). The snapshot carries what they show: how free the
 // performance cores are against the mark at which the supervisor starts a
-// goblin by itself, the efficiency cores beside them, and each graphics
-// adapter with the program using most of it.
+// goblin by itself, the efficiency cores beside them, the apps using the most
+// with the cores each used, and each graphics adapter's own memory with how
+// much of it is in use and the program holding most of it.
 func TestSnapshotShowsTheProcessorsAgainstTheNextStartAndTheGraphicsAdapters(t *testing.T) {
 	// Arrange
 	handler, _ := startBoard(t, 9*gigabyte, &spawnRecorder{})
 	handler.Service.Options.Dispatch.Processors = func() (Processors, error) {
-		return Processors{PerformanceCores: 6, EfficiencyCores: 4, Free: 0.55, EfficiencyFree: 0.125}, nil
+		return Processors{PerformanceCores: 6, EfficiencyCores: 4, Free: 0.55, EfficiencyFree: 0.125, Busiest: []BusyApp{{Name: "WmiPrvSE", Cores: 1.3}}}, nil
 	}
-	adapters := GPU{Adapters: []GPUAdapter{{Name: "Intel(R) Graphics", Busy: 0.75, Busiest: "siqshift-desktop.exe"}, {Name: "NVIDIA GeForce RTX 5060 Laptop GPU"}}}
+	adapters := GPU{Adapters: []GPUAdapter{{Name: "Intel(R) Graphics", Memory: 128 << 20}, {Name: "NVIDIA GeForce RTX 5060 Laptop GPU", Memory: 8_279_556_096, MemoryUsed: 1 << 30, Busiest: "siqshift-desktop.exe", BusiestMemory: 768 << 20}}}
 	handler.Service.Options.Dispatch.GPU = func() (GPU, error) { return adapters, nil }
 
 	// Act
@@ -30,7 +32,7 @@ func TestSnapshotShowsTheProcessorsAgainstTheNextStartAndTheGraphicsAdapters(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantProcessors := Processors{PerformanceCores: 6, EfficiencyCores: 4, Free: 0.55, EfficiencyFree: 0.125, Next: 0.25}
+	wantProcessors := Processors{PerformanceCores: 6, EfficiencyCores: 4, Free: 0.55, EfficiencyFree: 0.125, Next: 0.25, Busiest: []BusyApp{{Name: "WmiPrvSE", Cores: 1.3}}}
 	if !reflect.DeepEqual(snapshot.Processors, &wantProcessors) {
 		t.Fatalf("processors = %+v, want %+v", snapshot.Processors, wantProcessors)
 	}
@@ -41,8 +43,8 @@ func TestSnapshotShowsTheProcessorsAgainstTheNextStartAndTheGraphicsAdapters(t *
 		value any
 		want  string
 	}{
-		"processors": {snapshot.Processors, `{"performance_cores":6,"efficiency_cores":4,"free":0.55,"efficiency_free":0.125,"next":0.25}`},
-		"gpu":        {snapshot.GPU, `{"adapters":[{"name":"Intel(R) Graphics","busy":0.75,"busiest":"siqshift-desktop.exe"},{"name":"NVIDIA GeForce RTX 5060 Laptop GPU","busy":0}]}`},
+		"processors": {snapshot.Processors, `{"performance_cores":6,"efficiency_cores":4,"free":0.55,"efficiency_free":0.125,"next":0.25,"busiest":[{"name":"WmiPrvSE","cores":1.3}]}`},
+		"gpu":        {snapshot.GPU, `{"adapters":[{"name":"Intel(R) Graphics","memory":134217728,"memory_used":0},{"name":"NVIDIA GeForce RTX 5060 Laptop GPU","memory":8279556096,"memory_used":1073741824,"busiest":"siqshift-desktop.exe","busiest_memory":805306368}]}`},
 	} {
 		if got, err := json.Marshal(test.value); err != nil || string(got) != test.want {
 			t.Errorf("%s reaches the board as %s (%v), want %s", name, got, err, test.want)
