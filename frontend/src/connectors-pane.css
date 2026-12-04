@@ -18,6 +18,13 @@
 .connectors-pane-ways button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: #edf4f3; font-size: .875rem; font-weight: 600; box-shadow: none; }
 .connectors-pane-ways button:hover, .connectors-pane-ways button:focus-visible { background: var(--glass-bg-hover); }
 .connectors-pane-ways .icon { width: 16px; height: 16px; color: var(--muted); }
+/* One focus ring, the board's, as on the Connectors tab, never the message
+   box's mint ring beside it (the Overlord, 2026-12-03: "dont show the focus
+   green ring in connetors it looks messy", #3342): each control draws it on
+   itself, but for the search's words and a row's switch, whose box and row
+   draw it around them. */
+.composer .connectors-pane :is(button, input):focus-visible { outline: var(--focus-ring); outline-offset: -3px; }
+.composer .connectors-pane :is(.connectors-search input, .connector-open):focus-visible { outline: none; }
 .connectors-pane .connector-section { margin: 0; }
 .connectors-pane .connector-section + .connector-section { margin-top: 6px; }
 .connectors-pane .connector-section-head { margin: 4px 8px 2px; }

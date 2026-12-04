@@ -1,8 +1,9 @@
-import type { Disk, Gpu, Memory, Processors } from "./types";
+import type { Disk, Gpu, Memory, Processors, ResourceWatch } from "./types";
 import { DiskMeter } from "./DiskMeter";
 import { GpuMeter } from "./GpuMeter";
 import { PoolMeter } from "./pool-meter";
 import { ProcessorMeter } from "./ProcessorMeter";
+import { ResourceMeter } from "./resource-meter";
 import { commitLine, fillWidth, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
 import { useEased } from "./use-eased";
 
@@ -14,8 +15,8 @@ import { useEased } from "./use-eased";
 // two, the meter shows commit instead, and its bar's tip says what commit is
 // and names the apps holding the most of it. Its label keeps one size either
 // way, and its number and bar move from one reading to the next, as every
-// meter's in the box does (#3393). The kernel's pools are the second meter in the same
-// box, beside memory, when the snapshot names their line (the Overlord,
+// meter's in the box does (#3393). The kernel's pools are the second meter in
+// the same box, beside memory, when the snapshot names their line (the Overlord,
 // 2026-10-18: "the header shows the restart button in terminal cfo for safe
 // pc restart"). Free disk, when the snapshot has it, comes next, then how free
 // the processors are and how free the GPU is, as the Overlord asked on
@@ -24,8 +25,10 @@ import { useEased } from "./use-eased";
 // container"). No text sits under a bar or between two meters, whatever the
 // scheduler did, as the Overlord ruled on 2026-10-07 ("dont need extra text
 // under") and again on 2026-10-09 ("dont display nothing starts text too much
-// text"): why nothing starts reaches the CEO as a wake.
-export function MemoryMeter({ memory, disk = null, processors = null, gpu = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null }) {
+// text"): why nothing starts reaches the CEO as a wake. Each measure of the
+// supervisor's watch of the machine that is past its line is a row of its own
+// after GPU while it stays past it (ResourceMeter).
+export function MemoryMeter({ memory, disk = null, processors = null, gpu = null, resources = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null; resources?: ResourceWatch | null }) {
   const state = meterState(memory), scale = meterScale(memory), label = memoryLabel(memory);
   const free = useEased(tighter(memory).free);
   const tip = [memoryMarks(memory), commitLine(memory), holdersLine(memory)].filter(Boolean).join(" ");
@@ -43,5 +46,6 @@ export function MemoryMeter({ memory, disk = null, processors = null, gpu = null
     {disk && <DiskMeter disk={disk} />}
     {processors && <ProcessorMeter processors={processors} />}
     {gpu && <GpuMeter gpu={gpu} />}
+    {resources && <ResourceMeter watch={resources} />}
   </div>;
 }

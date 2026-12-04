@@ -115,6 +115,17 @@ func (service Service) Run(ctx context.Context, request Request) (result state.L
 	}
 	defer func() { err = errors.Join(err, lock.ReleaseExclusiveNamed(service.StateDir, lockName)) }()
 	prior, priorErr := state.ReadLifecycle(service.StateDir, request.ID)
+	// A stop retires its task whatever its record holds, or no command could:
+	// the cleanup refuses a record that is no valid record, since the gate run
+	// a pause saved in it cannot be read either. So a stop writes a fresh
+	// record over one, with nothing saved in it, and finds the task's gate run
+	// by its branch, which its checkpoint aborts after keeping its commits
+	// (#2263). A read that failed refuses, since a later one can find the
+	// record whole.
+	var invalid error
+	if errors.Is(priorErr, state.ErrInvalidLifecycle) && request.Action == "stop" {
+		prior, invalid, priorErr = state.Lifecycle{}, priorErr, nil
+	}
 	if priorErr != nil && !errors.Is(priorErr, os.ErrNotExist) {
 		return result, priorErr
 	}
@@ -239,6 +250,9 @@ func (service Service) Run(ctx context.Context, request Request) (result state.L
 		handedOver = errors.Join(handedOver, err)
 	}
 	result = state.Lifecycle{ID: request.ID, Generation: meta.SpawnGen, RequestGeneration: request.Generation, Operation: request.Operation, Action: request.Action, Started: time.Now().UTC(), Reason: request.Reason, Title: meta.Title, GoblinName: meta.GoblinName, GoblinTitle: meta.GoblinTitle, Project: meta.Project, Kept: []string{"worktree " + meta.Worktree, "task session and branch"}, Session: prior.Session, Watched: request.IsWatched}
+	if invalid != nil {
+		result.Problems = append(result.Problems, "the task's lifecycle record could not be read, so whatever it kept, as a gate run its pause saved or messages kept for its resume, is lost: the stop wrote a fresh one and read the task's gate run by its branch, which a worktree gone or no longer a Git worktree does not name: "+invalid.Error())
+	}
 	if handedOver != nil {
 		result.Problems = append(result.Problems, handedOver.Error())
 	}

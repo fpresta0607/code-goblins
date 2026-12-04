@@ -14,7 +14,8 @@ Windows keeps a hidden process that asks for nothing on the efficiency cores and
 Keeping off half of the performance cores costs the fleet speed only while its work fills every core it keeps: on 2026-10-10, with the efficiency cores in the mask, 59% of what it got through on every core, on the six performance cores it was measured on.
 Your own terminal keeps every core, and so does a machine with one performance core or with more than 64 processor threads.
 The work that waits is named with the reason where the scheduler says what waits, and the `idle` wake tells you of it.
-A Start or Resume the Overlord clicks, a reported production defect and a `goblins spawn` you type do not wait on the processors.
+What the supervisor starts or resumes by itself also waits while file access on the home's drive is past its line in the supervisor's [watch of the machine](../native-board.md#the-watch-of-the-machine), since a start would stall with it, and the scheduler says so as `nothing starts while file access stalls:` with the drive, its reading and its line.
+A Start or Resume the Overlord clicks, a reported production defect and a `goblins spawn` you type do not wait on the processors or on file access.
 A task whose project runs on another machine waits on none of this PC's admission, disk floor, processors or test slots, since that machine's own start check admits it ([another machine works for this board](../remote-access.md#another-machine-works-for-this-board)).
 The board's Tasks box shows the same reading as **CPU free** in cores, such as 3.3 of 6 P-cores (performance cores), with the two apps using the processor most and the cores each used in its tip.
 Beside it, **GPU memory free** shows the graphics adapter with the most memory of its own, such as 6.1 of 7.7 GB, as Windows measures it, and its tip names each adapter's own memory free and the app holding most of it; no start waits on it.
