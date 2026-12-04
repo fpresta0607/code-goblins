@@ -58,6 +58,9 @@ type Settings struct {
 	// Uses switches each use of the model on by itself; each is off until
 	// its switch is on.
 	Uses Uses `json:"uses,omitzero"`
+	// Projects names the projects whose text may be sent to the model; with
+	// none named, every project's may.
+	Projects []string `json:"projects,omitempty"`
 }
 
 // Uses holds one switch for each use the fleet asks the model on its own.
