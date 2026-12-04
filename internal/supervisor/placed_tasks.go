@@ -18,12 +18,12 @@ import (
 // where its record says it stands at now, whether or not any machine works
 // for this board.
 func (s *Service) placedTasks(now time.Time) ([]Task, error) {
-	// A record that cannot be read costs the board that task's row only:
-	// every other row comes back beside the error naming it.
+	// A cloud record that cannot be read costs the board that task's row
+	// only: every other cloud row comes back beside the error naming it.
 	tasks, machinesErr := s.machineTasks()
 	records, recordsErr := cloudplace.Records(s.Store.Home.State)
 	for _, record := range records {
-		if record.State != cloudplace.StateFinished {
+		if record.IsShown(now) {
 			tasks = append(tasks, cloudTask(record, now))
 		}
 	}
@@ -107,7 +107,7 @@ func cloudTask(record cloudplace.Record, now time.Time) Task {
 	case cloudplace.StateStopped:
 		task.Phase, task.Reason = "failed", "Stopped in "+place
 	}
-	if record.Link != "" && (record.State == cloudplace.StateStarting || record.State == cloudplace.StateWorking) {
+	if record.Link != "" && record.State != cloudplace.StatePullRequest {
 		task.Reason += " (" + record.Link + ")"
 	}
 	return task

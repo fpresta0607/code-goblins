@@ -22,6 +22,10 @@ func TestTheBoardShowsEachTaskAtACloudPlaceByItsState(t *testing.T) {
 		record.Link = "https://github.com/owner/demo/actions/runs/12345"
 		return record
 	}
+	ended := func(record cloudplace.Record) cloudplace.Record {
+		record.Ended = now.Add(-time.Minute)
+		return record
+	}
 	pulled := cloudRecord("one", fleetlink.GitHubRunner, cloudplace.StatePullRequest, started)
 	pulled.PullRequest = "https://github.com/owner/demo/pull/9"
 	for name, c := range map[string]struct {
@@ -35,8 +39,8 @@ func TestTheBoardShowsEachTaskAtACloudPlaceByItsState(t *testing.T) {
 		"working with a link":   {linked(cloudRecord("one", fleetlink.GitHubRunner, cloudplace.StateWorking, started)), "working", "Runs in GitHub runner, 47 minutes in (https://github.com/owner/demo/actions/runs/12345)"},
 		"pull request":          {pulled, "working", "Its pull request is open in GitHub runner: https://github.com/owner/demo/pull/9"},
 		"pull request and link": {linked(pulled), "working", "Its pull request is open in GitHub runner: https://github.com/owner/demo/pull/9"},
-		"failed":                {linked(cloudRecord("one", fleetlink.CodexCloud, cloudplace.StateFailed, started)), "failed", "Failed in Codex cloud"},
-		"stopped":               {linked(cloudRecord("one", fleetlink.ClaudeCloud, cloudplace.StateStopped, started)), "failed", "Stopped in Claude cloud"},
+		"failed":                {ended(linked(cloudRecord("one", fleetlink.CodexCloud, cloudplace.StateFailed, started))), "failed", "Failed in Codex cloud (https://github.com/owner/demo/actions/runs/12345)"},
+		"stopped":               {ended(linked(cloudRecord("one", fleetlink.ClaudeCloud, cloudplace.StateStopped, started))), "failed", "Stopped in Claude cloud (https://github.com/owner/demo/actions/runs/12345)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange
@@ -223,5 +227,29 @@ func TestACloudTaskRunTimeReadsInWholeMinutes(t *testing.T) {
 				t.Errorf("placedTasks = %+v, %v; want the reason %q", tasks, err, c.want)
 			}
 		})
+	}
+}
+
+// A task that failed or was stopped leaves the board a day after it ended,
+// so ended tasks never pile up on it.
+func TestAnEndedCloudTaskLeavesTheBoardADayAfterItEnded(t *testing.T) {
+	// Arrange
+	store, h := testStore(t)
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for task, ago := range map[string]time.Duration{"recent": time.Hour, "old": 48 * time.Hour} {
+		record := cloudRecord(task, fleetlink.CodexCloud, cloudplace.StateFailed, now.Add(-ago-time.Hour))
+		record.Ended = now.Add(-ago)
+		if err := cloudplace.Save(h.State, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := &Service{Store: store, Instance: "instance"}
+
+	// Act
+	tasks, err := service.placedTasks(now)
+
+	// Assert
+	if err != nil || len(tasks) != 1 || tasks[0].ID != "recent" {
+		t.Errorf("placedTasks = %+v, %v; want the recent one alone", tasks, err)
 	}
 }

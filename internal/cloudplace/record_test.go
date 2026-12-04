@@ -230,3 +230,58 @@ func TestARecordKeepsItsTitleAndProject(t *testing.T) {
 		t.Errorf("a record with neither title nor project wrote %s", data)
 	}
 }
+
+// A task is shown until a day after it ended: one still watched always, a
+// failed or stopped one for a day after its end, a finished one never.
+func TestARecordIsShownUntilADayAfterItEnded(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	ended := func(state string, ago time.Duration) Record {
+		record := recordOf("task-a")
+		record.State, record.Ended = state, now.Add(-ago)
+		return record
+	}
+	working := recordOf("task-a")
+	noEnd := recordOf("task-a")
+	noEnd.State = StateFailed
+	for name, c := range map[string]struct {
+		record  Record
+		isShown bool
+	}{
+		"working":                  {working, true},
+		"failed an hour ago":       {ended(StateFailed, time.Hour), true},
+		"stopped a day ago":        {ended(StateStopped, 24*time.Hour), false},
+		"failed two days ago":      {ended(StateFailed, 48*time.Hour), false},
+		"finished a minute ago":    {ended(StateFinished, time.Minute), false},
+		"failed with no end noted": {noEnd, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if isShown := c.record.IsShown(now); isShown != c.isShown {
+				t.Errorf("IsShown = %v, want %v", isShown, c.isShown)
+			}
+		})
+	}
+}
+
+// A record a place could not have made, such as one edited by hand, is named
+// as unreadable and never shown half-read, while the others are still read.
+func TestRecordsNamesARecordNoPlaceCouldHaveMade(t *testing.T) {
+	// Arrange
+	stateDir := t.TempDir()
+	if err := Save(stateDir, recordOf("task-a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(Dir(stateDir), "task-b.json"), []byte(`{"task":"task-b","place":"cloud","state":"working","limit_minutes":180,"started":"2026-12-04T12:00:00Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	records, err := Records(stateDir)
+
+	// Assert
+	if err == nil || !strings.Contains(err.Error(), "task-b.json") {
+		t.Errorf("Records error = %v, want one naming task-b.json", err)
+	}
+	if len(records) != 1 || records[0].Task != "task-a" {
+		t.Errorf("Records = %+v, want task-a alone", records)
+	}
+}

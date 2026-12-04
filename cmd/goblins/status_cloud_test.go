@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,16 +78,28 @@ func TestGoblinsStatusSaysNothingOfCloudPlacesWithNoTasksAtOne(t *testing.T) {
 	}
 }
 
-// A task that failed or was stopped is still named, with its state, though it
-// is no longer watched, and one task reads as one.
-func TestGoblinsStatusNamesAFailedOrStoppedCloudTask(t *testing.T) {
-	for _, state := range []string{cloudplace.StateFailed, cloudplace.StateStopped} {
-		t.Run(state, func(t *testing.T) {
+// A task that failed or was stopped is still named, with its state, for a
+// day after it ended, and one task reads as one; after that day it is gone.
+func TestGoblinsStatusNamesAFailedOrStoppedCloudTaskForADay(t *testing.T) {
+	for _, c := range []struct {
+		state   string
+		ago     time.Duration
+		isNamed bool
+	}{
+		{cloudplace.StateFailed, time.Hour, true},
+		{cloudplace.StateStopped, time.Hour, true},
+		{cloudplace.StateFailed, 48 * time.Hour, false},
+	} {
+		t.Run(fmt.Sprintf("%s %s ago", c.state, c.ago), func(t *testing.T) {
 			// Arrange
 			f, _ := newCommandFixture(t)
+			now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+			f.runtime.now = func() time.Time { return now }
 			board := fakeBoard(t, busySnapshot)
 			f.record(board)
-			if err := cloudplace.Save(f.home.State, statusCloudRecord("task-a", fleetlink.CodexCloud, state)); err != nil {
+			record := statusCloudRecord("task-a", fleetlink.CodexCloud, c.state)
+			record.Ended = now.Add(-c.ago)
+			if err := cloudplace.Save(f.home.State, record); err != nil {
 				t.Fatal(err)
 			}
 
@@ -94,7 +107,10 @@ func TestGoblinsStatusNamesAFailedOrStoppedCloudTask(t *testing.T) {
 			exit, stdout, stderr := f.command("status")
 
 			// Assert
-			want := "  board   " + board + "\n" + statusBoardLines + "  cloud   1 task: Codex cloud 1\n" + "          task-a in Codex cloud, " + state + "\n"
+			want := "  board   " + board + "\n" + statusBoardLines
+			if c.isNamed {
+				want += "  cloud   1 task: Codex cloud 1\n" + "          task-a in Codex cloud, " + c.state + "\n"
+			}
 			if exit != 0 || stdout != want {
 				t.Errorf("exit=%d stdout=%q stderr=%q, want %q", exit, stdout, stderr, want)
 			}

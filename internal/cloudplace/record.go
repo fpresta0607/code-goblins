@@ -64,6 +64,9 @@ type Record struct {
 	// Stalled is what its one stall wake was raised for: "queued", or the
 	// head whose checks failed.
 	Stalled string `json:"stalled,omitempty"`
+	// Ended is when it failed, was stopped or finished, zero while it is
+	// watched.
+	Ended time.Time `json:"ended,omitzero"`
 }
 
 // PlaceName is how the board and goblins status name place: "Claude cloud",
@@ -155,6 +158,10 @@ func Records(stateDir string) ([]Record, error) {
 			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
 			continue
 		}
+		if err := record.validate(); err != nil {
+			problems = errors.Join(problems, fmt.Errorf("cloudplace: %s: %w", path, err))
+			continue
+		}
 		records = append(records, record)
 	}
 	slices.SortFunc(records, func(a, b Record) int { return cmp.Compare(a.Task, b.Task) })
@@ -176,4 +183,20 @@ func (record Record) IsWatched() bool {
 // has room again.
 func (record Record) IsCounting() bool {
 	return record.State == StateStarting || record.State == StateWorking
+}
+
+// EndedShownFor is how long the board and goblins status show a task that
+// failed or was stopped after it ended, so the Overlord sees it and ended
+// tasks never pile up.
+const EndedShownFor = 24 * time.Hour
+
+// IsShown reports whether the board and goblins status show record at now:
+// while it is watched, and for EndedShownFor after it failed or was stopped.
+// A finished task is in its pull request's history instead.
+func (record Record) IsShown(now time.Time) bool {
+	if record.IsWatched() {
+		return true
+	}
+	isEndedShown := record.State == StateFailed || record.State == StateStopped
+	return isEndedShown && !record.Ended.IsZero() && now.Sub(record.Ended) < EndedShownFor
 }

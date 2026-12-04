@@ -107,3 +107,35 @@ func TestComposeNamesAnUnreadableCloudRecord(t *testing.T) {
 		t.Errorf("the cloud line is %q, want UNREADABLE with the error cut to %d bytes", line, briefErrorWidth)
 	}
 }
+
+// Several unreadable records still make one line, so the fleet state keeps
+// one fact to a line and nothing spills onto a line of its own.
+func TestComposeNamesSeveralUnreadableCloudRecordsOnOneLine(t *testing.T) {
+	// Arrange
+	h := newDigestHome(t)
+	if err := os.MkdirAll(cloudplace.Dir(h.State), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.json", "b.json"} {
+		if err := os.WriteFile(filepath.Join(cloudplace.Dir(h.State), name), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Act
+	fleet := fleetStateOf(t, h)
+
+	// Assert
+	cloudLines := 0
+	for _, line := range strings.Split(fleet, "\n") {
+		if strings.HasPrefix(line, "cloudplace: ") {
+			t.Errorf("an unreadable record spills onto a line of its own: %q", line)
+		}
+		if strings.HasPrefix(line, "Cloud tasks: UNREADABLE (cloudplace: ") {
+			cloudLines++
+		}
+	}
+	if cloudLines != 1 {
+		t.Errorf("the fleet state %q has %d cloud lines, want one", fleet, cloudLines)
+	}
+}

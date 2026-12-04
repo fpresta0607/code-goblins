@@ -90,10 +90,10 @@ func Watch(record Record, seen Seen, now time.Time, stall time.Duration, canStop
 	if pull != nil {
 		switch {
 		case pull.IsMerged:
-			record.State = StateFinished
+			record.State, record.Ended = StateFinished, now
 			return record, nil, false
 		case !pull.IsOpen:
-			record.State = StateFailed
+			record.State, record.Ended = StateFailed, now
 			detail := fmt.Sprintf("Cloud task %s at %s failed: its pull request %s was closed without merging.", record.Task, record.Place, pull.URL)
 			return record, []Event{{EventFailed, eventKey(record, EventFailed, ""), detail}}, false
 		case pull.Head != record.Head:
@@ -111,7 +111,7 @@ func Watch(record Record, seen Seen, now time.Time, stall time.Duration, canStop
 	}
 	isPullRequestOpen := pull != nil && pull.IsOpen
 	if !isPullRequestOpen && seen.Status.State == StatusFailed {
-		record.State = StateFailed
+		record.State, record.Ended = StateFailed, now
 		detail := fmt.Sprintf("Cloud task %s at %s failed: %s%s.", record.Task, record.Place, seen.Status.Detail, linkOf(record))
 		return record, []Event{{EventFailed, eventKey(record, EventFailed, ""), detail}}, false
 	}
@@ -130,7 +130,7 @@ func Watch(record Record, seen Seen, now time.Time, stall time.Duration, canStop
 			detail := fmt.Sprintf("Cloud task %s at %s ran past its %d minute limit and cannot be stopped from this PC, so it runs on and is still watched%s.", record.Task, record.Place, record.LimitMinutes, linkOf(record))
 			return record, append(events, Event{EventLimit, eventKey(record, EventLimit, ""), detail}), false
 		}
-		record.State = StateStopped
+		record.State, record.Ended = StateStopped, now
 		detail := fmt.Sprintf("Cloud task %s at %s ran past its %d minute limit and is being stopped%s.", record.Task, record.Place, record.LimitMinutes, linkOf(record))
 		events = append(events, Event{EventLimit, eventKey(record, EventLimit, ""), detail})
 		return record, events, true

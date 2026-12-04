@@ -2406,10 +2406,10 @@ func (s *Service) Snapshot() (Snapshot, error) {
 		}
 	}
 	// Every row that could be read shows, beside the issue naming what could
-	// not, so one unreadable record takes no other task off the board.
+	// not, so one unreadable cloud record takes no other task off the board.
 	placed, err := s.placedTasks(out.At)
 	if err != nil {
-		out.Issues = append(slices.Clone(out.Issues), "Some tasks placed on other machines or at cloud places cannot be read: "+err.Error())
+		out.Issues = append(slices.Clone(out.Issues), "Some tasks placed on other machines or at cloud places cannot be read: "+strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
 	for _, task := range placed {
 		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {

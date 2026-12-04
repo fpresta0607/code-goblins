@@ -47,20 +47,20 @@ func runStatus(args []string, stdout, stderr io.Writer, runtime commandRuntime) 
 		return 1
 	}
 	fmt.Fprintf(stdout, "  board   %s\n  status  %s\n  pid     %d\n", record.URL, boardStatus(context.Background(), record.URL), record.PID)
-	printCloudStatus(stdout, h.State)
+	printCloudStatus(stdout, h.State, quotaClock(runtime))
 	return 0
 }
 
-// printCloudStatus names the tasks at cloud places that have not finished:
+// printCloudStatus names the tasks at cloud places the board shows at now:
 // how many are at each place, then each with its state and the pull request
-// it opened, a failed or stopped one included. Records that cannot be read
-// are named and change nothing else.
-func printCloudStatus(stdout io.Writer, stateDir string) {
+// it opened, a failed or stopped one for a day after it ended. Records that
+// cannot be read are named and change nothing else.
+func printCloudStatus(stdout io.Writer, stateDir string, now time.Time) {
 	records, err := cloudplace.Records(stateDir)
 	if err != nil {
 		fmt.Fprintf(stdout, "  cloud   unreadable: %s\n", strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
-	shown := slices.DeleteFunc(records, func(record cloudplace.Record) bool { return record.State == cloudplace.StateFinished })
+	shown := slices.DeleteFunc(records, func(record cloudplace.Record) bool { return !record.IsShown(now) })
 	if len(shown) == 0 {
 		return
 	}

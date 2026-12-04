@@ -521,7 +521,7 @@ func writeCEOWaits(waits []supervisor.CEOWait, err error, now time.Time, room, e
 func writeCloudTasks(w io.Writer, stateDir string) {
 	records, err := cloudplace.Records(stateDir)
 	if err != nil {
-		fmt.Fprintf(w, "Cloud tasks: UNREADABLE (%s)\n", cutError(err, briefErrorWidth))
+		fmt.Fprintf(w, "Cloud tasks: UNREADABLE (%s)\n", cutError(errors.New(strings.ReplaceAll(err.Error(), "\n", "; ")), briefErrorWidth))
 	}
 	counts := map[string]int{}
 	watched := 0
