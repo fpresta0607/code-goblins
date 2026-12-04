@@ -285,6 +285,7 @@ It also carries `handle_holder`, the process holding the most handles open, by i
 The meter shows whichever of free memory and free commit is the tighter, memory on a tie, labelled "Commit free" when it is commit, with its tip saying commit is memory plus page file and naming those apps; Start's tooltip, the Next chip and Resume's tooltip follow the tighter one too.
 Its label keeps room for both words, so the line keeps one size and place as the tighter changes (#3393).
 Every meter in the box moves its number and bar from one reading to the next over 600 ms, or at once with reduced motion or when it starts counting something else, such as commit in place of memory.
+Its bar moves by a transform, which the compositor runs with no layout or paint, and its number's text is written frame by frame outside React, so a reading costs its meter one render (#1716).
 Its bar fills by whole percents rounded down, and at least one for any reading above none, so a change too small to see redraws nothing.
 The snapshot keeps its memory and disk readings for 10 seconds, as the CPU and GPU readers already keep theirs, so a meter's reading changes at most every 10 seconds rather than at each snapshot build, which runs on every change and at least every 15 seconds.
 A failed reading is taken again at the next build.

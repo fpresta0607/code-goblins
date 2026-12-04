@@ -32,11 +32,13 @@ export function commitLine(memory: Memory): string {
   return tighter(memory).isCommit ? "Commit is memory plus page file, the tighter of the two now." : "";
 }
 
-// A bar's fill as a whole percent, rounded down as the readings are, so a
-// change too small to see moves and redraws nothing (#3393), and at least one
-// for any reading above none, so a nearly empty bar keeps its sliver; taking
-// twelve figures first drops only a product's rounding error.
-export const fillWidth = (percent: number) => `${percent > 0 ? Math.max(1, Math.floor(Number(percent.toPrecision(12)))) : 0}%`;
+// A bar's fill as the transform that scales it from the bar's full width, so
+// it moves on the compositor with no layout or paint (#1716): a whole percent,
+// rounded down as the readings are, so a change too small to see moves and
+// redraws nothing (#3393), and at least one for any reading above none, so a
+// nearly empty bar keeps its sliver; taking twelve figures first drops only a
+// product's rounding error.
+export const fillScale = (percent: number) => `scaleX(${(percent > 0 ? Math.max(1, Math.floor(Number(percent.toPrecision(12)))) : 0) / 100})`;
 
 // The memory meter at the head of Tasks: the supervisor starts the next
 // queued task, or resumes a paused goblin whose pause cleared, once memory

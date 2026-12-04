@@ -4,8 +4,8 @@ import { GpuMeter } from "./GpuMeter";
 import { PoolMeter } from "./pool-meter";
 import { ProcessorMeter } from "./ProcessorMeter";
 import { ResourceMeter } from "./resource-meter";
-import { commitLine, fillWidth, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
-import { useEased } from "./use-eased";
+import { commitLine, fillScale, freeGigabytes, holdersLine, memoryLabel, memoryMarks, meterScale, meterState, tighter } from "./start";
+import { useEasedText } from "./use-eased-text";
 
 // Free memory at the head of Tasks: its name and value, and a bar marked with
 // the floor under which nothing starts and the mark at which the next task
@@ -30,13 +30,13 @@ import { useEased } from "./use-eased";
 // after GPU while it stays past it (ResourceMeter).
 export function MemoryMeter({ memory, disk = null, processors = null, gpu = null, resources = null }: { memory: Memory; disk?: Disk | null; processors?: Processors | null; gpu?: Gpu | null; resources?: ResourceWatch | null }) {
   const state = meterState(memory), scale = meterScale(memory), label = memoryLabel(memory);
-  const free = useEased(tighter(memory).free, label.shown);
+  const free = useEasedText<HTMLElement>(tighter(memory).free, (shown) => `${freeGigabytes(shown)} GB`, label.shown);
   const tip = [memoryMarks(memory), commitLine(memory), holdersLine(memory)].filter(Boolean).join(" ");
   return <div className="memory" role="group" aria-label="Memory">
-    <div className="memory-line"><span className="steady-label" data-room={label.other}>{label.shown}</span><strong>{freeGigabytes(free)} GB</strong></div>
+    <div className="memory-line"><span className="steady-label" data-room={label.other}>{label.shown}</span><strong ref={free} /></div>
     <div className="memory-bar" key={label.shown} data-tip={tip}>
       {scale && <>
-        <span className={"memory-fill " + state.tone} style={{ width: fillWidth(scale.fill) }} />
+        <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
         <span className="memory-mark floor" style={{ left: `${scale.floor}%` }} />
         <span className="memory-mark" style={{ left: `${scale.next}%` }} />
       </>}

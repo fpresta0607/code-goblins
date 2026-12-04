@@ -1324,9 +1324,10 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
 .memory-bar { position: relative; height: 8px; border-radius: 8px; background: rgba(163, 179, 194, 0.14); }
 /* The bar is thin, so its tip answers a pointer a little above and below it. */
 .memory-bar::after { content: ""; position: absolute; inset: -8px 0; }
-/* A meter takes each reading at once: the meters are read for nearly every
-   snapshot, and an eased width redrew the bar for 0.4 s each time (#1716). */
-.memory-fill { position: absolute; inset: 0 auto 0 0; border-radius: 8px; background: linear-gradient(90deg, var(--accent-green), var(--accent-blue)); }
+/* A meter's fill never eases its width: the meters are read for nearly every
+   snapshot, and an eased width redrew the bar for 0.4 s each time (#1716). It
+   spans the bar and is scaled to its reading. */
+.memory-fill { position: absolute; inset: 0 auto 0 0; width: 100%; transform-origin: left; border-radius: 8px; background: linear-gradient(90deg, var(--accent-green), var(--accent-blue)); }
 .memory-fill.waiting { background: var(--amber); }
 .memory-fill.under { background: var(--red); }
 .memory-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: #e4eeeb; }
@@ -1335,11 +1336,11 @@ a.wait-open, a.open-page { min-height: 44px; border: 1px solid var(--accent-gree
    words and with no height, so its line never changes size (#3393). */
 .steady-label { display: inline-flex; flex-direction: column; }
 .steady-label::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; }
-/* A meter's bar and marks move from one reading to the next over the time
-   useEased moves its number (#3393). */
+/* A meter's bar moves from one reading to the next over the time
+   useEasedText moves its number (#3393), by a transform the compositor runs
+   with no layout or paint, never by its width (#1716). */
 @media (prefers-reduced-motion: no-preference) {
-  .memory-fill { transition: width 600ms cubic-bezier(0.33, 1, 0.68, 1); }
-  .memory-mark { transition: left 600ms cubic-bezier(0.33, 1, 0.68, 1); }
+  .memory-fill { transition: transform 600ms cubic-bezier(0.33, 1, 0.68, 1); }
 }
 .disk-meter { display: grid; gap: 6px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--glass-border); }
 .memory > .disk-meter:first-child { margin-top: 0; padding-top: 0; border-top: 0; }

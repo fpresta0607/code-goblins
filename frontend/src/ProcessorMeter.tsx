@@ -1,6 +1,6 @@
 import type { Processors } from "./types";
-import { fillWidth, freeCores, processorMarks, processorScale, processorState } from "./start";
-import { useEased } from "./use-eased";
+import { fillScale, freeCores, processorMarks, processorScale, processorState } from "./start";
+import { useEasedText } from "./use-eased-text";
 
 // How many of the performance cores are free, a meter in the memory meter's
 // box under disk, on a bar marked where the supervisor starts the next task by
@@ -10,11 +10,11 @@ import { useEased } from "./use-eased";
 // shares the memory meter's look, with nothing written under its bar.
 export function ProcessorMeter({ processors }: { processors: Processors }) {
   const state = processorState(processors), scale = processorScale(processors), tip = processorMarks(processors);
-  const free = useEased(processors.free);
+  const free = useEasedText<HTMLElement>(processors.free, (shown) => freeCores({ ...processors, free: shown }));
   return <div className="disk-meter" role="group" aria-label="CPU">
-    <div className="memory-line"><span>CPU free</span><strong>{freeCores({ ...processors, free })}</strong></div>
+    <div className="memory-line"><span>CPU free</span><strong ref={free} /></div>
     <div className="memory-bar" data-tip={tip} data-tip-align="start">
-      <span className={"memory-fill " + state.tone} style={{ width: fillWidth(scale.fill) }} />
+      <span className={"memory-fill " + state.tone} style={{ transform: fillScale(scale.fill) }} />
       <span className="memory-mark" style={{ left: `${scale.next}%` }} />
     </div>
     <p className="sr-only">{state.text} {tip}</p>
