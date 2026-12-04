@@ -182,8 +182,8 @@ A full bound makes room by dropping its oldest succeeded, failed or unconfirmed 
 ## Board and orchestration
 
 The header switches between Home, Board and Orchestration, with one main view visible at a time and one contextual pane on the right.
-Once the board has its snapshot the CEO stands in the middle of the header on every view, the same on Home, the Board and Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered inside that banner"), with the brand and the views at its start and the cog and the Command Center at its end (the Overlord's pick through the CEO, decision 1033432).
-Up to 1088 px, where the brand and the views have no room beside a centred CEO, the views take a row of their own under it, as on a tablet, and wider than that a CEO with no room to stand centred stands aside rather than over them.
+Once the board has its snapshot the CEO is in the header on every view, the same on Home, the Board and Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered inside that banner").
+Wider than a phone it stands in the brand's little icon's place, before the brand's words, with the views in the header's middle and the cog and the Command Center at its end; it is centred on a phone only (the Overlord, 2026-12-04: "little icon wont be needed in header becasue we have the 3d", "only need it in the center in mobile"), and its drop-down opens from its left edge.
 It is the 3D goblin with its name and a down chevron in a pill over its foot and its state as the light in its picture's corner, named for that state, and while it works on Home it plays its working loop, or its demon time loop with AFK on.
 Pressing it opens a drop-down of the goblins (`frontend/src/ceo-menu.tsx`): the CEO first with the AFK switch beside it, then every goblin at work, each its picture, its name and what its card says; the CEO there opens Home, a goblin its panel on the Board, and Escape or a press outside it closes it, though a press in a dialog it opened, such as the question before AFK goes on, leaves it open.
 The AFK switch is there and nowhere else in the header, so it never shows twice ("that's where the toggle exists for the AFK. That way it doesn't have to appear and be redundant"), and what it says, a refusal or the words of a switch that cannot be read, is a line of the drop-down under it.
@@ -196,6 +196,11 @@ A repair that starts a run closes Settings, so its card shows in the Command Cen
 Settings holds no model: the model and its effort are picked in the chat box's model modal, which applies them to the running session.
 A chat's picture keeps its Chat style menu on purpose: it switches that panel's view in place, as Zed's in-place toggles do, rather than holding a setting.
 Home is the view the board opens on (#3053, the Overlord, 2026-12-01: "Yes, Home opens first"): his focused chat with the CEO, the CEO's own conversation and Modern Chat box, as the CEO's panel draws them, alone in one 720 px column with no panel beside it, and Modern Chat there whatever style the CEO's panel keeps.
+Its conversation takes after his Dots reference (#3394, the Overlord, 2026-12-03: "For home chat reference and mobile look at how dots looks so cool"), at every width: his messages in a filled blue bubble on the right, the CEO's replies in a soft bubble on the left, 32 px between messages, and a box with round ends.
+His message's time and Copy float in those 32 px, so they show on a point or a tap without moving the conversation.
+Where the workspace stacks its parts, up to 800 px wide, Home's pane fills the screen, since no board sits over it, so its box stays at the foot.
+While the CEO works, the row that says so is a pill at the left holding the harness's dither and the words of what it does (the Overlord, 2026-12-04: "keep the dither and our own streaming").
+The CEO's panel on the Board keeps the plain replies and the working row with no pill.
 Over it, under the CEO in the header, the goblins at work, the ones the CEO's bar counts, sit in a row centred on the screen as their 40 px pictures with their first names; one whose wait is in his Command Center has its name in amber, and a click on any opens its panel on the Board.
 As on the Board's bar, a CEO that is not running keeps the AFK switch only while AFK mode is not off.
 Under 50rem, where the board's panes stack, Home's pane takes the screen's height below the top bar, so its box sits at the screen's foot with the conversation above it rather than empty room under it (#3409).

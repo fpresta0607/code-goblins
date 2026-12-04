@@ -6,11 +6,37 @@
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
 .context-pane.home .conversation-items { max-width: 720px; }
 .context-pane.home .composer-dock { width: min(100%, calc(720px + 32px)); }
-/* Under 50rem the board's panes stack, and Home has no board above its pane,
-   so the pane takes the screen's height below the top bar rather than only
-   its least, and the box sits at the screen's foot with the conversation
-   above it rather than empty room under it. */
-@media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
+/* Under 50rem the workspace stacks its parts and a pane keeps to its own
+   height under the Board (styles.css); Home has no board over it, so its
+   shell is the screen's height and its pane fills the screen below the top
+   bar, the box at the screen's foot with the conversation above it, not
+   empty room under it, and the conversation scrolls inside it. */
+@media (max-width: 50rem) {
+  .app-shell:has(.context-pane.home:not([hidden])) { height: 100dvh; }
+  .context-pane.home { flex: 1; max-height: none; }
+}
+/* Its conversation after his Dots reference (#3394): his messages in a
+   filled blue bubble with light words, the CEO's replies in a soft bubble at
+   the left, each bubble's words its own size, and while the CEO works a pill
+   at the left holding the harness's dither and the words of what it does,
+   under the CEO's last bubble as the character's thinking line sits in Dots
+   (the Overlord, 2026-12-04: "keep the dither and our own streaming"). The
+   box is as round as its pill. The blue is the board's accent blue darkened
+   until its light words read at 5.6 to 1, the soft fill the bubble his
+   messages had before. His message's time and Copy, which show when he
+   points at it or taps it, float over the 32 px between it and the next, as
+   tall as Copy, so speakers sit about as close as Dots has them and nothing
+   moves as they show, and the conversation keeps that room under its last.
+   Every message of his is blue: typed, a command, or waiting to be sent. */
+.context-pane.home .conversation { padding-bottom: 40px; }
+.context-pane.home .conversation-items { gap: 32px; }
+.context-pane.home .conversation-room { margin-top: -32px; }
+.context-pane.home .message-prompt .message-actions { position: absolute; top: 100%; right: 0; z-index: 1; min-height: 32px; }
+.context-pane.home :is(.message-prompt:is(.overlord, .slash, .shell), .queued-message.pane:not(.ceo)) .message-bubble { border-radius: 1.375em; background: #0b63c4; color: #f4fbff; }
+.context-pane.home .message-prompt.overlord .message-bubble a { color: inherit; }
+.context-pane.home .message-reply > .message-words { justify-self: start; max-width: min(88%, 40em); padding: .6em 1em; border-radius: 1.375em; background: #15232b; }
+.context-pane.home .reply-working { align-self: flex-start; margin-top: 0; padding: 4px 16px 4px 12px; border-radius: 999px; background: #15232b; }
+.context-pane.home .composer-input { border-radius: 26px; padding-inline: 10px; }
 
 .home-crew { flex: none; padding: 14px 16px 6px; }
 .home-side { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
