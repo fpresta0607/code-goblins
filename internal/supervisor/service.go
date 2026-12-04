@@ -2006,8 +2006,9 @@ type Snapshot struct {
 	// Processors is how free the machine's performance cores are for the
 	// meter beside disk, absent on a board that cannot read them.
 	Processors *Processors `json:"processors,omitempty"`
-	// GPU is the machine's graphics adapters and how busy each is for the
-	// meter beside the processors, absent on a board that cannot read them.
+	// GPU is the machine's graphics adapters and how much of each one's own
+	// memory is in use, for the meter beside the processors, absent on a
+	// board that cannot read them.
 	GPU *GPU `json:"gpu,omitempty"`
 	// Resources is the watch of the machine at its latest sample, whose
 	// measures past their lines the board shows at once; absent on a board
