@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/execx"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/install"
 	"github.com/fpresta0607/code-goblins/internal/supervisor"
@@ -86,7 +90,8 @@ func TestServeDispatchReadsAHeavyLineStandingStill(t *testing.T) {
 // names, as goblins gate turn writes it, or else the GOBLINS_TASK_ID of the
 // holder's process, and none for a holder that names neither, or whose
 // process is a gate's step, which runs in the gate daemon's environment, and
-// that can be another goblin's (#2808).
+// that can be another goblin's (#2808). Each holder is a process of its own,
+// started with its environment, as a goblin's run is.
 func TestServeDispatchReadsWhichGoblinsHoldATurn(t *testing.T) {
 	for _, test := range []struct {
 		name        string
@@ -105,14 +110,7 @@ func TestServeDispatchReadsWhichGoblinsHoldATurn(t *testing.T) {
 			// Arrange
 			store := t.TempDir()
 			t.Setenv("GOBLINS_VERIFY_DIR", store)
-			t.Setenv("NO_MISTAKES_GATE", test.gate)
-			t.Setenv("GOBLINS_TASK_ID", test.environment)
-			plentyFree := func() (uint64, error) { return 16 << 30, nil }
-			turn, err := verify.Admission{Dir: filepath.Join(store, "slots"), Floor: 4 << 30, Available: plentyFree, Task: test.cardTask, Who: "a run that holds", Budget: time.Hour, Limit: time.Minute, Poll: 10 * time.Millisecond}.Wait(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer turn.Release()
+			holdTurn(t, filepath.Join(store, "slots"), test.cardTask, "GOBLINS_TASK_ID="+test.environment, "NO_MISTAKES_GATE="+test.gate)
 			dispatch := serveDispatch(testHome(t))
 			if dispatch.TurnHolders == nil {
 				t.Fatal("serve's Dispatch reads no holders of the heavy line")
@@ -127,6 +125,61 @@ func TestServeDispatchReadsWhichGoblinsHoldATurn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// turnHolderTestProgram is this binary as a run that holds a turn of the
+// machine's heavy line, in the line of the folder it is given, under the task
+// its card is given, until its input closes.
+const turnHolderTestProgram = "turn-holder-test-program"
+
+// holdTurn starts a process that holds a turn of the line in slots, its card
+// naming cardTask, with environment added to this test's own, and waits until
+// it holds it. It lets the turn go when its test ends.
+func holdTurn(t *testing.T, slots, cardTask string, environment ...string) {
+	t.Helper()
+	holder := execx.Command(os.Args[0], turnHolderTestProgram, slots, cardTask)
+	holder.Env = append(os.Environ(), environment...)
+	holder.Stderr = os.Stderr
+	release, err := holder.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, err := holder.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		release.Close()
+		if err := holder.Wait(); err != nil {
+			t.Errorf("the run holding a turn ended with %v", err)
+		}
+	})
+	if line, err := bufio.NewReader(said).ReadString('\n'); err != nil || line != "held\n" {
+		holder.Process.Kill()
+		t.Fatalf("the run holding a turn said %q, %v; want held", line, err)
+	}
+}
+
+func runTurnHolderTestProgram() (int, bool) {
+	if len(os.Args) != 4 || os.Args[1] != turnHolderTestProgram {
+		return 0, false
+	}
+	plentyFree := func() (uint64, error) { return 16 << 30, nil }
+	turn, err := verify.Admission{Dir: os.Args[2], Floor: 4 << 30, Available: plentyFree, Task: os.Args[3], Who: "a run that holds", Budget: time.Hour, Limit: time.Minute, Poll: 10 * time.Millisecond}.Wait(context.Background())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1, true
+	}
+	defer turn.Release()
+	fmt.Println("held")
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1, true
+	}
+	return 0, true
 }
 
 // The board's supervisor weighs the Docker of the run at the head of the

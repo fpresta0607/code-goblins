@@ -149,6 +149,10 @@ func TestMain(m *testing.M) {
 	if code, ok := runGateTurnTestProgram(); ok {
 		os.Exit(code)
 	}
+	// The test of which goblins hold a turn runs this binary as a holder.
+	if code, ok := runTurnHolderTestProgram(); ok {
+		os.Exit(code)
+	}
 	// A codex guard a test arms runs this binary as the home's goblins.exe.
 	if len(os.Args) > 1 && os.Args[1] == "codex-guard" {
 		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))

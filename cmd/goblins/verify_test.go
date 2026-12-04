@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -416,19 +417,23 @@ func TestVerifySavesEachCommandsStatus(t *testing.T) {
 // standard error, and the tier keeps the command's own result.
 func TestVerifyNamesWhatACommandLeftRunning(t *testing.T) {
 	// Arrange
-	runtime, taskTmp := measuredTask(t, `"verification": {"fast": [["cmd", "/d", "/c", "start", "/b", "ping", "-n", "60", "127.0.0.1"]]}`)
+	command, left := `["sh", "-c", "sleep 60 &"]`, "sleep"
+	if goruntime.GOOS == "windows" {
+		command, left = `["cmd", "/d", "/c", "start", "/b", "ping", "-n", "60", "127.0.0.1"]`, "ping.exe"
+	}
+	runtime, taskTmp := measuredTask(t, `"verification": {"fast": [`+command+`]}`)
 
 	// Act
 	var stdout, stderr bytes.Buffer
 	exit := runWithRuntime([]string{"verify", "t1"}, &stdout, &stderr, runtime)
 
 	// Assert
-	if exit != 0 || !strings.Contains(strings.ToLower(stderr.String()), "ping.exe pid") {
-		t.Fatalf("exit = %d, stderr = %q, want a pass naming ping as left running", exit, stderr.String())
+	if exit != 0 || !strings.Contains(strings.ToLower(stderr.String()), left+" pid") {
+		t.Fatalf("exit = %d, stderr = %q, want a pass naming %s as left running", exit, stderr.String(), left)
 	}
 	results := savedResults(t, filepath.Join(taskTmp, "verification-fast.json"))
-	if len(results) != 1 || results[0].Status != "passed" || len(results[0].Leftovers) != 1 || !strings.EqualFold(results[0].Leftovers[0].Name, "ping.exe") {
-		t.Fatalf("saved = %+v, want a pass that names ping as left running", results)
+	if len(results) != 1 || results[0].Status != "passed" || len(results[0].Leftovers) != 1 || !strings.EqualFold(results[0].Leftovers[0].Name, left) {
+		t.Fatalf("saved = %+v, want a pass that names %s as left running", results, left)
 	}
 }
 

@@ -137,22 +137,21 @@ env:
     ./internal/digest
     ./internal/doctor
     ./internal/fleet
-    ./internal/fleettree
     ./internal/fsx
     ./internal/layout
     ./internal/memory
     ./internal/pathguard
     ./internal/pipeline
     ./internal/sandbox
-    ./internal/startwatch
     ./internal/update
     ./internal/voice
     ./internal/watch
   # The packages the macos job leaves out: LINUX_EXCEPT's,
   # internal/harnessmap and internal/install, which wait here on the macOS
-  # installer, layer 8m, and internal/supervisor, which comes off it as it
-  # came off LINUX_EXCEPT, with the tests that wait on a later layer skipped
-  # by name.
+  # installer, layer 8m, internal/fleettree and internal/startwatch, which
+  # wait here on macOS's process readings, and internal/supervisor, which
+  # comes off it as it came off LINUX_EXCEPT, with the tests that wait on a
+  # later layer skipped by name.
   MACOS_EXCEPT: >-
     ./internal/cleanup
     ./internal/connections
@@ -177,13 +176,10 @@ env:
   # layer, by name, one group a layer: each layer's pull request deletes its
   # group as it lands. The linux and macos jobs skip them.
   PORT_LAYER_SKIPS: |
-    # Layer 6, watching and readings: the browser sign-in, the process
-    # listing and what it reads of a process, and when a folder was made.
-    TestABoardHearsACEORecordGoStaleWhileItsSessionStands
+    # Layer 6, watching and readings: the browser sign-in, which process
+    # holds a connection or where it writes its output, when a folder was
+    # made, and the gate's owner.
     TestABrowserIsLentOnTheProjectsOwnLoginHeadlessAndReachingOnlyItsProvidersHosts
-    TestACEOsMessagesOpenedWhileItIsAwayWaitForIt
-    TestACEOsPagesAndPicturesAskedForWhileItIsAwayAreRefused
-    TestACEOsRecordThatNamesAConversationItNeverWroteIsReported
     TestACardFetchMeetingASignInLeavesHisSignInCardToSaySo
     TestACardFetchThatStoppedSaysWhyOnTheCard
     TestAFetchCarriesOnByItselfOnceHeSignsIn
@@ -209,7 +205,6 @@ env:
     TestALoginWhoseBrowserIsStillClosingIsLentOnlyOnceItIsGone
     TestALoginWhoseChromeExitedIsClosedBeforeItIsLentAgain
     TestALoginWhoseCloseWasUnconfirmedIsLentAgainOnceItsChromeIsGone
-    TestARecoveryCycleKeepsTheCEOOnTheLiveConversation
     TestAStoppingBrokerEndsItsProcessesEvenWhenTheRegistryCannotBeRead
     TestAStoppingSupervisorClosesItsBrowsersAndLendsNoMore
     TestBrowserAttachRequiresItsDeclaredServicesEffectiveGrant
@@ -236,20 +231,15 @@ env:
     TestGivingABrowserBackClosesItAndRecordsTheLoginUsed
     TestNamingAnotherProjectsAccountReachesItsLoginOnlyOnceThatProjectNamesIt
     TestNoTaskBorrowsALoginWhileAFetchDrivesIt
-    TestNotifyDoneNamesWhatTheGoblinLeftRunning
+    TestProcessChildReadsInheritedCaptureWithoutAPathInItsCommand
     TestProjectsNamingOneAccountShareItsLoginAndOthersKeepTheirOwn
-    TestServeDispatchReadsWhichGoblinsHoldATurn
     TestSignOutAndForgetAreRefusedWhereTheyMustNotAct
     TestSignOutEndsTheSessionAndKeepsTheLoginWhileForgetDropsIt
     TestTheBoardsDevToolsRouteAnswersOnlyTheOwnersProcesses
-    TestTheCEOsConversationRecordFollowsTheLiveSession
-    TestTheCEOsMessagesWaitForItThroughARestart
     TestTheCardsFetchStoresTheKeysOnHisClickOnThisPC
     TestTheSameTaskAskingAgainKeepsItsBrowserAndRenewsItsLease
     TestTheSweepClosesABrowserPastItsLeaseOrWhoseTaskLeft
     TestTheSweepKeepsABrowserInUseAndForgetsOneAStoppedSupervisorLeft
-    TestVerifyNamesWhatACommandLeftRunning
-    TestVerifyRecordsEachCommandAsAMeasuredExecution
     # Layer 7, end to end: folders opened with xdg-open, the shell without
     # Windows PowerShell, and a goblin's gate runs, sandbox and cleanup.
     TestACleanupOfAPausedGoblinHandsItsKeptMessagesToTheCEO
@@ -271,6 +261,7 @@ env:
     TestOpenCardPathOpensAPathNamedInAnotherCase
     TestOpenCardPathOpensFileExplorerAtAPathTheCardNames
     TestOpenCardPathRefusesANamedPathThatCannotOpen
+    TestReadEndsAChildWhoseProcessesEndedOnceSilentPastTheMark
     TestRunRequestCommandRefusesBeforeRecordingAnything
     TestRunShellPathFindsExactlyTheNamedShell
     TestSandboxRunRunsTheCommandInItsContainerAndRemovesIt
@@ -1024,16 +1015,22 @@ jobs:
           # job's are named.
           TESTS: ${{ needs.plan.outputs.macos_packages }}
           # The install's and uninstall's tests, which run on Linux and wait
-          # here on the macOS installer, layer 8m, skipped by name beside
+          # here on the macOS installer, layer 8m, and the tests that list
+          # processes or read a process's command line, which run on Linux and
+          # wait here on those readings, skipped by name beside
           # PORT_LAYER_SKIPS.
           MACOS_SKIP: |
             TestInstallFromACheckoutAndFromTheDesktopInstallerMakeTheSameHome
             TestInstallKeepsTheAnswerToTheDevDriveOffer
             TestInstallSetsUpTheCrawlerAndGoesOnWithoutIt
             TestInstallStopsACrawlerSetupThatStallsAndGoesOnWithoutIt
+            TestNotifyDoneNamesWhatTheGoblinLeftRunning
+            TestServeDispatchReadsWhichGoblinsHoldATurn
             TestUninstallChangesNothingUnlessThePersonSaysYes
             TestUninstallRefusesToRunInACodeGoblinsTerminal
             TestUninstallRemovesTheHomeAndKeepsTheFleetData
+            TestVerifyNamesWhatACommandLeftRunning
+            TestVerifyRecordsEachCommandAsAMeasuredExecution
           GOBLINS_HOME: ${{ runner.temp }}/ceo-go-tests
           GOBLINS_STATE_OVERRIDE: ${{ runner.temp }}/ceo-go-tests/state
       - name: Keep the record of each test that failed once
