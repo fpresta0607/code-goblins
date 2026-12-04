@@ -157,6 +157,9 @@ type Tree struct {
 	// run that waits nearest its turn, a child's or one of its own
 	// commands', 1 for the next to take one, and zero while none waits.
 	LinePlace int `json:"line_place,omitempty"`
+	// Verify is the goblin's newest tier of goblins verify, absent while it
+	// ran none, or none that still runs or saved how it ended.
+	Verify *VerifyRun `json:"verify,omitempty"`
 	// Unread names evidence that could not be read, so a tree that shows
 	// nothing is never mistaken for a goblin running nothing.
 	Unread          []string  `json:"unread,omitempty"`

@@ -19,7 +19,7 @@ func hostedRollup(review string, checks ...string) string {
 }
 
 const (
-	testRunning   = `{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":"","detailsUrl":"https://github.com/o/r/actions/runs/5/job/50"}`
+	testRunning   = `{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"2026-09-30T12:01:00Z","detailsUrl":"https://github.com/o/r/actions/runs/5/job/50"}`
 	testFailed    = `{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"FAILURE","completedAt":"2026-09-30T12:30:00Z","detailsUrl":"https://github.com/o/r/actions/runs/5/job/50"}`
 	testCancelled = `{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"CANCELLED","completedAt":"2026-09-30T12:30:00Z","detailsUrl":"https://github.com/o/r/actions/runs/5/job/50"}`
 	testPassed    = `{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS","completedAt":"2026-09-30T12:30:00Z","detailsUrl":"https://github.com/o/r/actions/runs/5/job/50"}`
@@ -75,15 +75,15 @@ func TestHostedChecksReachTheCardOfTheGoblinWhosePullRequestTheyAreOn(t *testing
 		checks []string
 		want   map[string]any
 	}{
-		{"one still running", "", []string{testRunning, lintPassed}, map[string]any{"state": "pending", "head": "3d7072f8aa", "checks": float64(2), "link": "https://github.com/o/r/actions/runs/5/job/50"}},
-		{"one still running after one was cancelled", "", []string{testCancelled, lintRunning}, map[string]any{"state": "pending", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/51"}},
-		{"one failed while another runs", "REVIEW_REQUIRED", []string{testFailed, lintRunning}, map[string]any{"state": "failed", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
-		{"a status context failed", "", []string{testPassed, scanFailed}, map[string]any{"state": "failed", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"GitGuardian Security Checks"}, "link": "https://dashboard.gitguardian.com/workspace/1/incidents"}},
-		{"one was cancelled", "", []string{testCancelled, lintPassed}, map[string]any{"state": "cancelled", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
-		{"all passed and approved", "APPROVED", []string{testPassed, lintPassed, scanPassed}, map[string]any{"state": "passed", "head": "3d7072f8aa", "checks": float64(3), "approved": true}},
-		{"a rate-limited deploy among passing checks", "", []string{testPassed, deployLimited}, map[string]any{"state": "passed", "head": "3d7072f8aa", "checks": float64(1), "rate_limited": []any{"Vercel"}}},
-		{"a rate-limited deploy beside a real failure", "", []string{testFailed, deployLimited}, map[string]any{"state": "failed", "head": "3d7072f8aa", "checks": float64(1), "failed": []any{"test"}, "rate_limited": []any{"Vercel"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
-		{"a deploy that failed for another reason", "", []string{testPassed, deployFailed}, map[string]any{"state": "failed", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"Vercel"}, "link": "https://vercel.com/acme-projects/app/9xYzBuildFailed"}},
+		{"one still running", "", []string{testRunning, lintPassed}, map[string]any{"state": "pending", "head": "3d7072f8aa", "checks": float64(2), "done": float64(1), "started": "2026-09-30T12:01:00Z", "link": "https://github.com/o/r/actions/runs/5/job/50"}},
+		{"one still running after one was cancelled", "", []string{testCancelled, lintRunning}, map[string]any{"state": "pending", "head": "3d7072f8aa", "checks": float64(2), "done": float64(1), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/51"}},
+		{"one failed while another runs", "REVIEW_REQUIRED", []string{testFailed, lintRunning}, map[string]any{"state": "failed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
+		{"a status context failed", "", []string{testPassed, scanFailed}, map[string]any{"state": "failed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"GitGuardian Security Checks"}, "link": "https://dashboard.gitguardian.com/workspace/1/incidents"}},
+		{"one was cancelled", "", []string{testCancelled, lintPassed}, map[string]any{"state": "cancelled", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"test"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
+		{"all passed and approved", "APPROVED", []string{testPassed, lintPassed, scanPassed}, map[string]any{"state": "passed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(3), "approved": true}},
+		{"a rate-limited deploy among passing checks", "", []string{testPassed, deployLimited}, map[string]any{"state": "passed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(1), "rate_limited": []any{"Vercel"}}},
+		{"a rate-limited deploy beside a real failure", "", []string{testFailed, deployLimited}, map[string]any{"state": "failed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(1), "failed": []any{"test"}, "rate_limited": []any{"Vercel"}, "link": "https://github.com/o/r/actions/runs/5/job/50"}},
+		{"a deploy that failed for another reason", "", []string{testPassed, deployFailed}, map[string]any{"state": "failed", "ended": "2026-09-30T12:30:00Z", "head": "3d7072f8aa", "checks": float64(2), "failed": []any{"Vercel"}, "link": "https://vercel.com/acme-projects/app/9xYzBuildFailed"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange

@@ -1,8 +1,10 @@
 package supervisor
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,4 +106,44 @@ func shorten(t *testing.T, wait *time.Duration, length time.Duration) {
 	previous := *wait
 	*wait = length
 	t.Cleanup(func() { *wait = previous })
+}
+
+// pipeConn is a client's end of a connection to the supervisor, which
+// answers with answer and keeps what it was sent.
+type pipeConn struct {
+	answer *strings.Reader
+	sent   bytes.Buffer
+}
+
+func (c *pipeConn) Read(p []byte) (int, error)  { return c.answer.Read(p) }
+func (c *pipeConn) Write(p []byte) (int, error) { return c.sent.Write(p) }
+func (c *pipeConn) SetDeadline(time.Time) error { return nil }
+
+// #3314: goblins restart ends a supervisor by its pid only when it is stuck,
+// so a client tells a refusal the supervisor answered from a pipe that gave
+// no answer, with the same words as before.
+func TestARefusalOverThePipeIsToldFromAPipeThatGaveNoAnswer(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		answer    string
+		isRefusal bool
+		want      string
+	}{
+		{"a refusal", `{"error":"Code Goblins is quitting already"}` + "\n", true, "Code Goblins is quitting already"},
+		{"no answer", "", false, "the supervisor gave no answer to the run request"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Arrange
+			conn := &pipeConn{answer: strings.NewReader(test.answer)}
+
+			// Act
+			_, err := exchangeRunRequest(conn, runPipeRequest{Kind: "quit"})
+
+			// Assert
+			var refusal Refusal
+			if err == nil || err.Error() != test.want || errors.As(err, &refusal) != test.isRefusal {
+				t.Errorf("exchangeRunRequest = %v, a refusal %t; want %q, a refusal %t", err, errors.As(err, &refusal), test.want, test.isRefusal)
+			}
+		})
+	}
 }

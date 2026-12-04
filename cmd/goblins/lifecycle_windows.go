@@ -267,6 +267,9 @@ func resumeTask(ctx context.Context, h home.Home, runtime commandRuntime, comman
 		if !retained.IsTerminal() {
 			told = "Your validation run " + retained.ID + " is still running; inspect its status and carry on from that original run, and start no other run beside it."
 		}
+		if retained.WorktreeEdits != "" {
+			told += " Its fixer's unfinished edits are kept at " + retained.WorktreeEdits + " under " + pipeline.WorktreeRef(retained.ID) + "; restore them with git cherry-pick -n " + retained.WorktreeEdits + "."
+		}
 		request.ResumeNote = strings.TrimPrefix(request.ResumeNote+"\n"+told, "\n")
 	}
 	if hasChoice {
@@ -346,7 +349,8 @@ func endLeftProcesses(ctx context.Context, h home.Home, meta state.TaskMeta) ([]
 // start a newer run there: the worktree's while the folder is still a Git
 // worktree, and else the saved run's, as lifecycle.SavedGate reads it for the
 // kill (#2246); a folder gone or no longer one with no saved run retires
-// unread. Either run still open names it.
+// unread. Either run still open names it. A lifecycle record that is no valid
+// record is refused, naming the kill that writes a fresh one (#2263).
 func openGateRun(h home.Home) func(context.Context, state.TaskMeta) (string, error) {
 	return func(ctx context.Context, meta state.TaskMeta) (string, error) {
 		root, err := pipeline.DefaultRoot()
@@ -355,6 +359,9 @@ func openGateRun(h home.Home) func(context.Context, state.TaskMeta) (string, err
 		}
 		gate := pipeline.Reader{Root: root, Commands: gatedb.Runner{Next: execx.OSRunner{}}}
 		record, err := state.ReadLifecycle(h.State, meta.ID)
+		if errors.Is(err, state.ErrInvalidLifecycle) {
+			return "", fmt.Errorf("its lifecycle record %s, where a pause saves its gate run, cannot be read; goblins kill %s writes a fresh record over it, reads the gate run of the task's branch instead while its worktree names one, aborts an open one after keeping its commits and retires the task: %w", state.LifecyclePath(h.State, meta.ID), meta.ID, err)
+		}
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}

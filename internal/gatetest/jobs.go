@@ -106,6 +106,16 @@ const workflowFolder = ".github/"
 // differs from Linux's, and tests those outside its exceptions. The frontend
 // and browser jobs run when a file their rule names changed or the change
 // reaches a package their rule names.
+//
+// A change whose Go files Windows builds as Linux does, none asking
+// runtime.GOOS, leaves Windows to Linux on every package Linux tests, the
+// Windows-only tests in them included, which the merge train's run tests
+// before anything lands: a Windows job then runs only for a reached package
+// Linux builds no file of, or leaves out, and tests only those. Likewise the
+// macOS job runs only for a change with a Go file macOS builds otherwise than
+// Linux. A changed Go file the rule cannot read counts as built otherwise on
+// both, and a reached package it cannot read is tested on both whatever the
+// change.
 func ChooseJobs(plan Plan, table JobTable, ports Ports, planner string) Jobs {
 	reached := map[string]bool{}
 	for _, choice := range plan.Choices {
@@ -135,9 +145,14 @@ func ChooseJobs(plan Plan, table JobTable, ports Ports, planner string) Jobs {
 	for _, dir := range dirs {
 		builds[dir] = readSystems(plan.Root, dir, ports.LinuxSkips)
 	}
+	isWindowsChange, isMacOSChange := readChange(plan.Root, plan.Changed)
+	isForWindows := func(dir string) bool {
+		isLinuxTested := builds[dir].isLinux && !slices.Contains(ports.LinuxExcept, dir)
+		return builds[dir].isWindowsApart && (isWindowsChange || builds[dir].isUnread || !isLinuxTested) || slices.Contains(ports.LinuxExcept, dir)
+	}
 	for _, shard := range table.Go {
 		if shard.Except == "" {
-			if slices.ContainsFunc(strings.Fields(shard.Packages), func(dir string) bool { return reached[dir] }) {
+			if slices.ContainsFunc(strings.Fields(shard.Packages), func(dir string) bool { return reached[dir] && (isWindowsChange || isForWindows(dir)) }) {
 				jobs.Go = append(jobs.Go, shard)
 			}
 			continue
@@ -145,7 +160,7 @@ func ChooseJobs(plan Plan, table JobTable, ports Ports, planner string) Jobs {
 		others := strings.Fields(shard.Except)
 		var windows []string
 		for _, dir := range dirs {
-			if !slices.Contains(others, dir) && (builds[dir].isWindowsApart || slices.Contains(ports.LinuxExcept, dir)) {
+			if !slices.Contains(others, dir) && isForWindows(dir) {
 				windows = append(windows, dir)
 			}
 		}
@@ -160,7 +175,7 @@ func ChooseJobs(plan Plan, table JobTable, ports Ports, planner string) Jobs {
 		if builds[dir].isLinux && !slices.Contains(ports.LinuxExcept, dir) {
 			jobs.LinuxPackages = append(jobs.LinuxPackages, dir)
 		}
-		if builds[dir].isMacOSApart {
+		if (isMacOSChange || builds[dir].isUnread) && builds[dir].isMacOSApart {
 			jobs.MacOS = true
 			if builds[dir].isMacOS && !slices.Contains(ports.MacOSExcept, dir) {
 				jobs.MacOSPackages = append(jobs.MacOSPackages, dir)

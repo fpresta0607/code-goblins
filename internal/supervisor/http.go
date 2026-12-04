@@ -330,6 +330,10 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.linkedMachines(w, r)
 	case r.URL.Path == "/api/link/add" && r.Method == "POST":
 		h.addMachine(w, r)
+	case r.URL.Path == "/api/link/leave" && r.Method == "POST":
+		h.runOnMachine(w, r, "leave")
+	case r.URL.Path == "/api/link/restart" && r.Method == "POST":
+		h.runOnMachine(w, r, "restart")
 	case r.URL.Path == "/api/push" && (r.Method == "GET" || r.Method == "POST"):
 		h.push(w, r)
 	case r.URL.Path == "/api/remote" && (r.Method == "GET" || r.Method == "POST"):
@@ -573,6 +577,7 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 		QuestionID string `json:"question_id"`
 		ReviewID   string `json:"review_id"`
 		RunID      string `json:"run_id"`
+		ShippedID  string `json:"shipped_id"`
 		AnswerKind string `json:"answer_kind"`
 		Target     string `json:"target"`
 		// With names, on the one Send now of his queued messages together,
@@ -613,7 +618,7 @@ func (h *HTTP) action(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "Only a Send now names messages to send with it.")
 		return
 	}
-	a := Action{ID: input.ID, Kind: input.Kind, TaskID: input.TaskID, Generation: input.Generation, Text: input.Text, File: input.File, Line: input.Line, EndLine: input.EndLine, Side: input.Side, Head: input.Head, Revision: input.Revision, DiffID: input.DiffID, QuestionID: input.QuestionID, ReviewID: input.ReviewID, RunID: input.RunID, AnswerKind: input.AnswerKind, Target: input.Target}
+	a := Action{ID: input.ID, Kind: input.Kind, TaskID: input.TaskID, Generation: input.Generation, Text: input.Text, File: input.File, Line: input.Line, EndLine: input.EndLine, Side: input.Side, Head: input.Head, Revision: input.Revision, DiffID: input.DiffID, QuestionID: input.QuestionID, ReviewID: input.ReviewID, RunID: input.RunID, ShippedID: input.ShippedID, AnswerKind: input.AnswerKind, Target: input.Target}
 	// An update is the Overlord's alone: Update runs only for a board of
 	// his own, proven as AFK mode's switch proves one.
 	if a.Kind == "run" && slices.ContainsFunc(h.Service.Store.Snapshot().Runs, func(run Run) bool { return run.ID == a.RunID && run.Update != nil }) {
