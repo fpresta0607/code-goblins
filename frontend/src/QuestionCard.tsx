@@ -23,20 +23,20 @@ import { pathLinks } from "./path-link";
 export interface Draft { selection: string; written: string; submission: Submission | null; sending: boolean; error: string; receipt?: Action; sentAt?: string; unsent?: boolean; attached?: string[]; adding?: number }
 export const EMPTY_DRAFT: Draft = { selection: "", written: "", submission: null, sending: false, error: "" };
 
-// Keys 1 to 4 answer with the first four choices (#3042).
+// Keys 1 to 4 pick the first four choices.
 const KEYED = 4;
 
 // One question: who asks and how long they have waited, its text with each
 // local path it names a link that opens it, a message he sends himself with
-// Copy, the choices with the recommendation first as the lantern button, each
-// sent by one press or its number key (#3042), Other for a written answer
-// with its own Send, and Skip beside it for one he answered elsewhere or no
+// Copy, the choices with the recommendation first, each a radio he picks by a
+// press or its number key and changes until he sends it (#3345), Other for a
+// written answer, Send decision, and Skip beside it for one he answered elsewhere or no
 // longer needs, which tells a goblin that asked to go on without it. Other's
 // box takes pictures and files, which the asker reads where the board kept
 // them.
 export function QuestionCard({ question, snapshot, connected, now, draft, review, onDraft, onSend, onDismiss, onImage, pager }: {
   question: Question; snapshot: Snapshot; connected: boolean; now: number; draft: Draft; review?: BoardActivity;
-  onDraft: (changes: Partial<Draft> | ((draft: Draft) => Partial<Draft>)) => void; onSend: (pressed?: string) => void; onDismiss: () => void; onImage: (index: number) => void; pager?: ReactNode;
+  onDraft: (changes: Partial<Draft> | ((draft: Draft) => Partial<Draft>)) => void; onSend: () => void; onDismiss: () => void; onImage: (index: number) => void; pager?: ReactNode;
 }) {
   const [feedback, showFeedback] = useClickFeedback();
   useEffect(() => { if (draft.error) showFeedback(draft.error); }, [draft.error, showFeedback]);
@@ -61,22 +61,21 @@ export function QuestionCard({ question, snapshot, connected, now, draft, review
   const mark = outcome ? deliveryMark(outcome, question.task || undefined) : undefined;
   // An image can vanish with its goblin's worktree; show that, not a broken image.
   const [missing, setMissing] = useState<Set<string>>(new Set());
-  const isWriting = displayed.selection === "other";
-  // One press of a choice sends it, as does its number key anywhere in the
-  // card but a box he types in.
-  const press = (value: string) => {
-    if (!pending || !connected || draft.sending || draft.adding) return;
-    onDraft({ selection: "option:" + value, error: "", receipt: undefined });
-    onSend("option:" + value);
-  };
-  const pressKey = (event: KeyboardEvent<HTMLFormElement>) => {
+  // The owner, 2026-12-03, of one-press answers: "i liked the radio look
+  // before now we dont even ahve skip or edit...bring back the preivosu
+  // cards" (#3345). A choice is a radio again: a press or its number key,
+  // anywhere in the card but a box he types in, picks it, and nothing goes
+  // until Send decision, so he can change his pick first. A file still being
+  // kept for Other holds the pick there, so it is never dropped unseen.
+  const pick = (selection: string) => onDraft({ selection, error: "", receipt: undefined });
+  const pickKey = (event: KeyboardEvent<HTMLFormElement>) => {
     const at = Number(event.key) - 1;
-    if (event.ctrlKey || event.altKey || event.metaKey || !Number.isInteger(at) || at < 0 || at >= Math.min(KEYED, choices.length) || closed) return;
-    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]")) return;
+    if (event.ctrlKey || event.altKey || event.metaKey || !Number.isInteger(at) || at < 0 || at >= Math.min(KEYED, choices.length) || !pending || draft.sending || draft.adding) return;
+    if (event.target instanceof HTMLElement && event.target.closest("textarea, [contenteditable], input:not([type=radio])")) return;
     event.preventDefault();
-    press(choices[at].value);
+    pick("option:" + choices[at].value);
   };
-  return <form className="question-card" aria-labelledby={"question-" + question.id} onKeyDown={pressKey} onSubmit={(event) => { event.preventDefault(); onSend(); }}>
+  return <form className="question-card" aria-labelledby={"question-" + question.id} onKeyDown={pickKey} onSubmit={(event) => { event.preventDefault(); onSend(); }}>
     <p className="asker"><Avatar persona={question.task ? personaFor(task) : "ceo"} small /><span><strong>{asker}</strong> asks · {question.status !== "pending" ? "asked " + age(question.created_at, now) : "waiting " + age(question.created_at, now).replace(/ ago$/, "")}</span></p>
     {/* The question reads as body text: only what its asker marked is bold. */}
     <QuestionText id={"question-" + question.id} text={question.text} path={pathLinks({ kind: "question", id: question.id, instance: snapshot.instance })} />
@@ -93,13 +92,12 @@ export function QuestionCard({ question, snapshot, connected, now, draft, review
           <span className="choice-mark">{chosen === option.value && <Icon name="check" />}</span>
           <span className="question-option"><span>{inlineElements(option.text)}</span>{option.recommended && <span className="recommendation">Recommended</span>}</span>
         </label>
-        : <button type="button" key={option.value} disabled={!connected || !!draft.adding} aria-keyshortcuts={at < KEYED ? String(at + 1) : undefined} onClick={() => press(option.value)}
-          className={"question-choice" + (option.recommended && !isWriting && !draft.error ? " primary" : "") + (displayed.selection === "option:" + option.value ? " chosen" : "")}>
-          <span className="choice-mark choice-key" aria-hidden="true" data-key={at < KEYED ? at + 1 : undefined} />
+        : <label className="question-choice" key={option.value}>
+          <input type="radio" name={"answer-" + question.id} disabled={!!draft.adding} aria-keyshortcuts={at < KEYED ? String(at + 1) : undefined} checked={displayed.selection === "option:" + option.value} onChange={() => pick("option:" + option.value)} />
           <span className="question-option"><span>{inlineElements(option.text)}</span>{option.recommended && <span className="recommendation">Recommended</span>}</span>
-        </button>)}
+        </label>)}
       {closed ? question.answer_kind === "other" && <label className="question-choice chosen"><span className="choice-mark"><Icon name="check" /></span><span className="question-option"><span>Other</span><small>{linkedText(question.answer)}</small></span></label>
-        : <button type="button" className={"question-choice" + (isWriting ? " chosen" : "")} aria-expanded={isWriting} onClick={() => onDraft({ selection: "other", error: "", receipt: undefined })}><span className="choice-mark" /><span className="question-option"><span>Other</span><small>Write your own answer.</small></span></button>}
+        : <label className="question-choice"><input type="radio" name={"answer-" + question.id} checked={displayed.selection === "other"} onChange={() => pick("other")} /><span className="question-option"><span>Other</span><small>Write your own answer.</small></span></label>}
       {displayed.selection === "other" && <DictatedAnswer maxLength={4000} label="Your written answer" placeholder={"Tell " + (question.task ? asker : "the CEO") + " what you prefer..."} value={displayed.written} instance={snapshot.instance} files={files} onText={(written) => onDraft({ written, error: "", receipt: undefined })} onSubmit={() => { if (canSend) onSend(); }} />}
     </fieldset>
     {mark ? <p className={"question-outcome delivery " + outcome?.status} role="status"><Icon name={mark.icon} />{mark.label}</p>
@@ -111,7 +109,7 @@ export function QuestionCard({ question, snapshot, connected, now, draft, review
       <ClickFeedback text={feedback} />
       {pager}
       {pending && <button type="button" className="icon-button raised" disabled={!connected || draft.sending} aria-label="Skip this card" onClick={onDismiss}><Icon name="close" /></button>}
-      {pending && (isWriting || !!draft.error) && <button className="primary send-decision" type="submit" disabled={!canSend}><Icon name={draft.sending ? "clock" : "send"} />{draft.sending ? "Sending" : draft.error ? "Retry" : "Send decision"}</button>}
+      {pending && <button className="primary send-decision" type="submit" disabled={!canSend}><Icon name={draft.sending ? "clock" : "send"} />{draft.sending ? "Sending" : draft.error ? "Retry" : "Send decision"}</button>}
     </div>
   </form>;
 }
