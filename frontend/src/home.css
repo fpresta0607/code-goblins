@@ -12,6 +12,11 @@
 @property --home-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @keyframes home-fade { to { --home-fade: 56px; } }
 .context-pane.home .conversation { mask-image: linear-gradient(to bottom, transparent, #000 var(--home-fade)); animation: home-fade linear both; animation-timeline: scroll(self); animation-range: 0 56px; }
+/* Under 50rem the board's panes stack, and Home has no board above its pane,
+   so the pane takes the screen's height below the top bar rather than only
+   its least, and the box sits at the screen's foot with the conversation
+   above it rather than empty room under it. */
+@media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
 
 .home-crew { flex: none; padding: 0 16px; }
 .home-side { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }

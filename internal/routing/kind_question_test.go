@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -41,6 +42,7 @@ func TestLoadReadsTheDecideBlockAndKeepsTheRulesWhenNoQuestionCouldBeAskedWithIt
 	}{
 		{name: "no block is off"},
 		{name: "a model and its key variable", block: `{"model":"anthropic/claude-haiku-5.5","key_env":"OPENROUTER_API_KEY","floor":0.8}`, want: decide.Settings{Model: "anthropic/claude-haiku-5.5", KeyEnv: "OPENROUTER_API_KEY", Floor: 0.8}},
+		{name: "a key project and the kind switch", block: `{"model":"typesafe/jev-1.14","api":"system-one","key_env":"OPENROUTER_API_KEY","key_project":"home","uses":{"kind":true},"projects":["home"]}`, want: decide.Settings{Model: "typesafe/jev-1.14", API: "system-one", KeyEnv: "OPENROUTER_API_KEY", KeyProject: "home", Uses: decide.Uses{Kind: true}, Projects: []string{"home"}}},
 		{name: "a model with no key variable", block: `{"model":"m"}`, want: decide.Settings{Model: "m"}, wantError: "no key_env"},
 		{name: "a percent floor", block: `{"model":"m","key_env":"K","floor":60}`, want: decide.Settings{Model: "m", KeyEnv: "K", Floor: 60}, wantError: "floor"},
 		{name: "an api it does not speak", block: `{"model":"m","key_env":"K","api":"systemone"}`, want: decide.Settings{Model: "m", KeyEnv: "K", API: "systemone"}, wantError: "api"},
@@ -60,7 +62,7 @@ func TestLoadReadsTheDecideBlockAndKeepsTheRulesWhenNoQuestionCouldBeAskedWithIt
 			checkErr := loaded.Decide.Check()
 
 			// Assert
-			if err != nil || len(loaded.Rules) != 1 || loaded.Decide != test.want {
+			if err != nil || len(loaded.Rules) != 1 || !reflect.DeepEqual(loaded.Decide, test.want) {
 				t.Errorf("Load = %d rules, decide %+v, %v; want the rule kept and decide %+v", len(loaded.Rules), loaded.Decide, err, test.want)
 			}
 			if test.wantError == "" && checkErr != nil || test.wantError != "" && (checkErr == nil || !strings.Contains(checkErr.Error(), test.wantError)) {
