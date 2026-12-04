@@ -99,7 +99,7 @@ The CEO picks each task's place, by rule unless he names one by hand.
 
 **The rule**, for a project set to `cloud`, in order:
 
-1. A task stays on this PC when it cannot leave: its project's record says it needs Windows, a device, local services ([services](../contract/services.md)) or the home; its brief names an MCP server or a credential its place's environment does not hold ([Credentials](#credentials)); its delivery mode is `local-only`; it claims no GitHub issue, since the issue is the only ask a cloud place is sent; or its repository's default branch is not protected ([Credentials](#credentials)).
+1. A task stays on this PC when it cannot leave: its project runs local services ([services](../contract/services.md)); its brief names an MCP server or a credential its place's environment does not hold ([Credentials](#credentials)); its delivery mode is `local-only`; it claims no GitHub issue, since the issue is the only ask a cloud place is sent; or its repository's default branch is not protected ([Credentials](#credentials)).
 2. A public repository tries `github-runner`, while its workflow and secret are installed and the runner budget has room, then `claude-cloud`, then `codex-cloud`.
 3. A private repository tries `claude-cloud`, then `codex-cloud`.
    A place is tried only while its budget has room and, for Codex, once Codex is confirmed.
@@ -108,7 +108,7 @@ The CEO picks each task's place, by rule unless he names one by hand.
 **Refusals.** A start at a place is refused, naming why, for a private repository at `github-runner`, for `codex-cloud` before Codex is confirmed, and for any reason of rule 1.
 A refused hand choice is never moved elsewhere silently: the start waits and says why.
 
-**The preview.** `goblins route` prints the place it would pick and why, such as `place: claude-cloud (private repository; issue #N; account with the most week left N%)` or `place: this-pc (the project needs Windows)`, and the CEO reads it before a start, as it reads the lane today.
+**The preview.** `goblins route` prints the place it would pick and why, such as `place: claude-cloud (private repository; issue #N; account with the most week left N%)` or `place: this-pc (its project runs local services)`, and the CEO reads it before a start, as it reads the lane today.
 
 ## Balancing
 
@@ -256,10 +256,11 @@ The CEO is told of each of these as it lands, so the two lines of work never fig
 In this order, each under the 2,000-line review, each test seen failing first:
 
 1. This design.
-2. **Places and choosing**: `internal/cloudplace` with the place words, the records, the start packet and its screen, the budgets, the default branch's protection read, `cloudplace.Choose` before every caller of `Board.Where`, `goblins link runs-on` taking the reserved words through `fleetlink` and pairing refusing them, and `goblins route` naming the place.
+2. **Places and choosing**: `internal/cloudplace` with `cloudplace.Choose`, the repository and default branch protection read, the runner's room and the issue a brief claims, `goblins link runs-on` taking the reserved words through `fleetlink` and pairing refusing them, and `goblins route` naming the place.
    Nothing starts at a cloud place yet.
+   A project needing Windows, a device or the home has no flag of its own, since a project reaches a cloud place only once the CEO sets its Runs on to one.
 3. **Monitoring**: the supervisor's reads, its four wakes and the stop at the limit, the board's place, status, run time and pull request on the rows `placedTasks` builds, and **Stop**, all against a place whose provider is a test double.
-4. **Claude cloud**: the start in a hidden pseudo console under the chosen account, the session's record, the stop message, the archive card, and the card that connects an account to GitHub.
+4. **Claude cloud**: the records, the start packet and its screen, the budgets, `cloudplace.Choose` before every caller of `Board.Where`, the start in a hidden pseudo console under the chosen account, the session's record, the stop message, the archive card, and the card that connects an account to GitHub.
 5. **GitHub runner**: the workflow, the pull request that installs it in a public repository, the secret card and setting the secret from the vault, the start, read and cancel, and the PC opening the pull request.
 6. **Codex cloud**: the sign-in card, the three confirmations, the start, read and apply, and the PC opening the pull request.
    It says `Fixes #3400`.
