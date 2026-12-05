@@ -22,6 +22,7 @@ import (
 	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/ceojob"
 	"github.com/fpresta0607/code-goblins/internal/cirunner"
+	"github.com/fpresta0607/code-goblins/internal/cloudplace"
 	"github.com/fpresta0607/code-goblins/internal/cutover"
 	"github.com/fpresta0607/code-goblins/internal/defender"
 	"github.com/fpresta0607/code-goblins/internal/devdrive"
@@ -218,9 +219,10 @@ type commandRuntime struct {
 	leftRunning func(home.Home, string) ([]fleettree.Placed, error)
 	// measureRun records what each role of a task's run spent, for its done
 	// or failed report; nil records nothing.
-	measureRun func(context.Context, home.Home, state.TaskMeta, string, string) (measure.Record, error)
-	speedHint  func(context.Context, string) string
-	quota      func(context.Context) (quota.Report, string)
+	measureRun        func(context.Context, home.Home, state.TaskMeta, string, string) (measure.Record, error)
+	speedHint         func(context.Context, string) string
+	quota             func(context.Context) (quota.Report, string)
+	claudeCloudAccess cloudplace.ReadClaudeAccess
 	// publishRun raises a run card on the Command Center over the
 	// supervisor's pipe.
 	publishRun func(home.Home, supervisor.RunRequest) error

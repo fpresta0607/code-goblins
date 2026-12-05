@@ -30,6 +30,7 @@ type Report struct {
 // Provider is one subscription's headroom by scope.
 type Provider struct {
 	Name        string
+	Plan        string
 	Source      string
 	Status      string
 	RefreshedAt time.Time
@@ -244,6 +245,7 @@ type payload struct {
 	GeneratedAt string `json:"generatedAt"`
 	Providers   []struct {
 		Provider string `json:"provider"`
+		Plan     string `json:"plan"`
 		Source   string `json:"source"`
 		Windows  []struct {
 			ID            string          `json:"id"`
@@ -310,7 +312,7 @@ func Parse(data []byte, now time.Time) (Report, error) {
 		if p.State.RefreshedAt.isPresent {
 			refreshed, _ = time.Parse(time.RFC3339Nano, p.State.RefreshedAt.value)
 		}
-		provider := Provider{Name: p.Provider, Source: p.Source, Status: p.State.Status, RefreshedAt: refreshed, Stale: p.State.Stale || isStale, Known: p.QuotaSemantics.Status == "known", Scopes: map[string]Scope{}, Resets: map[string]time.Time{}}
+		provider := Provider{Name: p.Provider, Plan: p.Plan, Source: p.Source, Status: p.State.Status, RefreshedAt: refreshed, Stale: p.State.Stale || isStale, Known: p.QuotaSemantics.Status == "known", Scopes: map[string]Scope{}, Resets: map[string]time.Time{}}
 		for _, w := range p.Windows {
 			at, err := time.Parse(time.RFC3339Nano, w.ResetsAt)
 			if err == nil {
