@@ -66,28 +66,61 @@ func placeOf(h home.Home, checkout, brief string, runtime commandRuntime, report
 		}
 	}
 	task.Issue = cloudplace.IssueIn(brief, cmp.Or(manifest.IssueRepository, task.Repository.Name))
-	rooms := map[string]cloudplace.Room{
-		fleetlink.ClaudeCloud: claudeRoom(report, skipped, settings, quotaClock(runtime)),
-		fleetlink.CodexCloud:  {Why: "Codex cloud tasks start once the Codex place lands"},
-	}
-	if task.Repository.IsPublic {
-		rooms[fleetlink.GitHubRunner] = cloudplace.RunnerRoom(ctx, runtime.githubAPI, task.Repository)
+	var rooms map[string]cloudplace.Room
+	if records, err := cloudplace.Records(h.State); err != nil {
+		// A start never takes a place past its budget, and a record that cannot
+		// be read leaves the count unknown.
+		uncounted := cloudplace.Room{Why: "its running tasks cannot be counted: " + strings.ReplaceAll(err.Error(), "\n", "; ")}
+		rooms = map[string]cloudplace.Room{fleetlink.ClaudeCloud: uncounted, fleetlink.CodexCloud: uncounted, fleetlink.GitHubRunner: uncounted}
+	} else {
+		rooms = map[string]cloudplace.Room{
+			fleetlink.ClaudeCloud: claudeRoom(report, skipped, settings, quotaClock(runtime), records),
+			fleetlink.CodexCloud:  {Why: "Codex cloud tasks start once the Codex place lands"},
+		}
+		if task.Repository.IsPublic {
+			rooms[fleetlink.GitHubRunner] = runnerRoom(ctx, runtime, task.Repository, settings, records)
+		}
 	}
 	choice := cloudplace.Choose(task, rooms)
 	place["place"], place["why"], place["waiting"] = choice.Place, choice.Why, choice.IsWaiting
 	return place, nil
 }
 
+// runnerRoom is whether a GitHub-hosted runner can take a task of repository
+// now: its workflow and secret are installed, and the runs of the whole
+// home, since GitHub Free's concurrent jobs are shared by every repository,
+// are under the budget.
+func runnerRoom(ctx context.Context, runtime commandRuntime, repository cloudplace.Repository, settings fleetconfig.Settings, records []cloudplace.Record) cloudplace.Room {
+	room := cloudplace.RunnerRoom(ctx, runtime.githubAPI, repository)
+	running, most := cloudplace.Running(records, fleetlink.GitHubRunner, ""), settings.CloudPlaces.GitHubRunner.MostRunning
+	if room.IsOpen && running >= most {
+		return cloudplace.Room{Why: fmt.Sprintf("%d of its %d runs are running across the home", running, most)}
+	}
+	return room
+}
+
 // claudeRoom is whether a Claude cloud session can start now: on the
 // account a Claude goblin would start on, the one with the most week left
-// above its floor, since a cloud session shares its account's week.
-func claudeRoom(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time) cloudplace.Room {
+// above its floor, since a cloud session shares its account's week, and
+// which runs fewer than its most sessions.
+func claudeRoom(report quota.Report, skipped string, settings fleetconfig.Settings, now time.Time, records []cloudplace.Record) cloudplace.Room {
 	if skipped != "" {
 		return cloudplace.Room{Why: "its allowance cannot be read: " + skipped}
 	}
+	most := settings.CloudPlaces.Claude.MostRunning
 	usable := func(allowance string) (bool, string) {
-		isLow, note := atWeeklyFloor(report, settings, allowance, "", now)
-		return !isLow, note
+		if isLow, note := atWeeklyFloor(report, settings, allowance, "", now); isLow {
+			return false, note
+		}
+		// With no account named, every account's sessions count.
+		account := ""
+		if name, isAccount := strings.CutPrefix(allowance, string(harness.Claude)+":"); isAccount {
+			account = name
+		}
+		if running := cloudplace.Running(records, fleetlink.ClaudeCloud, account); running >= most {
+			return false, fmt.Sprintf("%s runs %d of its %d Claude cloud sessions", allowance, running, most)
+		}
+		return true, ""
 	}
 	allowance := string(harness.Claude)
 	if len(settings.ClaudeAccounts) > 0 {

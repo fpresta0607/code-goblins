@@ -119,6 +119,22 @@ type CloudPlaces struct {
 	// StallMinutes is how long a cloud task may stay queued, or its pull
 	// request's failed checks stand unmoved, before the CEO is woken.
 	StallMinutes int `json:"stall_minutes"`
+	// Claude is the budget of Claude Code cloud sessions per Claude account,
+	// since a session shares its account's week with that account's goblins.
+	Claude PlaceBudget `json:"claude"`
+	// Codex is the budget of Codex cloud tasks.
+	Codex PlaceBudget `json:"codex"`
+	// GitHubRunner is the budget of runner runs across every repository of
+	// the home, since GitHub Free's 20 concurrent jobs are shared by all of
+	// them and by CI.
+	GitHubRunner PlaceBudget `json:"github_runner"`
+}
+
+// PlaceBudget is how much one cloud place takes at once.
+type PlaceBudget struct {
+	// MostRunning is how many tasks may be starting or working at the place
+	// together, and a start never takes it past that.
+	MostRunning int `json:"most_running"`
 }
 
 // ResourceLines are the lines of the supervisor's watch of the machine: a
@@ -241,7 +257,7 @@ func Defaults() Settings {
 		// goblin's own turn first after 20 minutes; and memory_free_gb sits 2 GB
 		// over the memory floor, room for a start and its settling.
 		ResourceLines: ResourceLines{ProcessorBusyPercent: 90, MemoryFreeGB: 6, FileAccessMS: 1000, GateWaitMinutes: 30, GateReplyMS: 1000},
-		CloudPlaces:   CloudPlaces{StallMinutes: 45},
+		CloudPlaces:   CloudPlaces{StallMinutes: 45, Claude: PlaceBudget{MostRunning: 2}, Codex: PlaceBudget{MostRunning: 2}, GitHubRunner: PlaceBudget{MostRunning: 4}},
 	}
 }
 
@@ -358,6 +374,14 @@ func parse(data []byte) (Settings, error) {
 	}
 	if settings.CloudPlaces.StallMinutes < 1 {
 		return Settings{}, errors.New("cloud_places: stall_minutes must be at least 1")
+	}
+	for _, budget := range []struct {
+		name  string
+		place PlaceBudget
+	}{{"claude", settings.CloudPlaces.Claude}, {"codex", settings.CloudPlaces.Codex}, {"github_runner", settings.CloudPlaces.GitHubRunner}} {
+		if budget.place.MostRunning < 1 {
+			return Settings{}, fmt.Errorf("cloud_places: %s: most_running must be at least 1", budget.name)
+		}
 	}
 	for _, pattern := range settings.TempPatterns {
 		if _, err := filepath.Match(pattern, ""); err != nil || pattern == "" || pattern == "*" || filepath.Base(pattern) != pattern {
