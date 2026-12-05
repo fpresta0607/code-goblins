@@ -77,15 +77,17 @@ func queueWake(t *testing.T, stateDir, kind, key, detail string) {
 
 func TestCodexWarningFooterWakesPendingBatchOnFirstEligibleScan(t *testing.T) {
 	const model = "  GPT-6.2 Sol medium · example-project · Inspect the"
-	const hints = "  ← for agents             ⚠ 3 warnings · f2 to view"
+	const narrowHints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+	const shortModel = "  GPT-6.2 Sol medium · example-project"
 	for _, test := range []struct {
 		name   string
 		footer []string
 	}{
-		{"wide", []string{model + " queue", "  ← for agents                             ⚠ 3 warnings · f2 to view"}},
-		{"warning only", []string{model + " queue", "  ⚠ 1 warning · f2 to view"}},
-		{"wrapped", []string{model, "  next queue", hints}},
-		{"wrapped without agent shortcut", []string{model, "  next queue", strings.Repeat(" ", 27) + "⚠ 3 warnings · f2 to view"}},
+		{"wide", []string{model + " queue", "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"}},
+		{"wide without agent shortcut", []string{model + " queue", "  ? for shortcuts                         ⚠ 1 warning · f2 to view"}},
+		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
+		{"wrapped before the next status item", []string{shortModel, "  · Inspect the queue", "  ← for agents                ⚠ 3 · f2"}},
+		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			screen := append([]string{"› Ask Codex to do anything", ""}, test.footer...)
@@ -137,17 +139,19 @@ func TestCodexWarningFooterWakesPendingBatchOnFirstEligibleScan(t *testing.T) {
 }
 
 func TestCodexWarningFooterWakeWaitsForAProvenEmptyComposer(t *testing.T) {
-	model := "  GPT-6.2 Sol medium · example-project"
-	hints := "  ← for agents                             ⚠ 3 warnings · f2 to view"
-	idle := []string{"› Ask Codex to do anything", "", model, hints}
+	const model = "  GPT-6.2 Sol medium · example-project · Inspect this"
+	const hints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+	idle := []string{"› Ask Codex to do anything", "", model, "  queue", hints}
 	for _, test := range []struct {
 		name   string
 		screen []string
 	}{
-		{"draft", []string{idle[0], "", "continued draft", "", model, hints}},
+		{"draft", []string{idle[0], "", "continued draft", "", model, "  queue", hints}},
 		{"picker", []string{idle[0], "", "Select an agent", "› 1. Main", hints}},
+		{"picker in the continuation row", []string{idle[0], "", model, "  › 1. Main", hints}},
 		{"active turn", append([]string{"• Working (5s • esc to interrupt)"}, idle...)},
 		{"torn without model", []string{idle[0], "", hints}},
+		{"torn without separator", []string{idle[0], model, "  queue", hints}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			service, stateDir, typed, _ := typedWakeCEO(t, "codex", idle, test.screen, idle)

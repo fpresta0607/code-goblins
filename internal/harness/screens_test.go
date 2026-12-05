@@ -1000,21 +1000,26 @@ func TestCodexDisplayNameFooterDoesNotBecomeAnUnsentDraft(t *testing.T) {
 func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
 	screens, _ := NativeScreens(Codex)
 	const model = "  GPT-6.2 Sol medium · example-project · Inspect the"
-	const narrowHints = "  ← for agents             ⚠ 3 warnings · f2 to view"
-	const wideHints = "  ← for agents                             ⚠ 3 warnings · f2 to view"
+	const narrowHints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+	const compactHints = "  ← for agents                ⚠ 3 · f2"
+	const wideHints = "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"
 	for _, test := range []struct {
 		name   string
 		footer []string
 	}{
 		{"wide", []string{model + " queue", wideHints}},
-		{"warning only", []string{model + " queue", "  ⚠ 1 warning · f2 to view"}},
-		{"wrapped", []string{model, "  next queue", narrowHints}},
-		{"wrapped without agent shortcut", []string{model, "  next queue", strings.Repeat(" ", 27) + "⚠ 3 warnings · f2 to view"}},
+		{"wide without agent shortcut", []string{model + " queue", "  ? for shortcuts                         ⚠ 1 warning · f2 to view"}},
+		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
+		{"wrapped before the next status item", []string{"  GPT-6.2 Sol medium · example-project", "  · Inspect the queue", compactHints}},
+		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows := append([]string{"› Ask Codex to do anything", ""}, test.footer...)
 			if !screens.IsIdleAtEmptyComposer(rows) {
 				t.Fatal("the empty composer was refused")
+			}
+			if screens.IsOpen(rows) {
+				t.Fatal("the empty composer was mistaken for a picker or panel")
 			}
 
 			rows[0] = "› preserve this draft"
@@ -1031,11 +1036,11 @@ func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
 		{"missing model", []string{"", narrowHints}},
 		{"missing hints", []string{"", model, "  next queue"}},
 		{"short model and unknown row", []string{"", "  GPT-6.2 Sol medium · work · Status", "  extra text", narrowHints}},
-		{"multiline draft", []string{"", "continued draft", "", model, "  next queue", narrowHints}},
+		{"multiline draft", []string{"", "continued draft", "", model, "  queue", narrowHints}},
 		{"footer-shaped draft", []string{"", "  100% context left", model, wideHints}},
 		{"picker", []string{"", "Select an agent", "  1. Main", narrowHints}},
-		{"picker after a model row", []string{"", model, "  › 1. Main", narrowHints}},
-		{"active turn", []string{"• Working (5s • esc to interrupt)", "", model, "  next queue", narrowHints}},
+		{"picker after a model row", []string{"", "  GPT-6.2 Sol medium · example-project · Inspect this", "  › 1. Main", narrowHints}},
+		{"active turn", []string{"• Working (5s • esc to interrupt)", "", model, "  queue", narrowHints}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			rows := append([]string{"› Ask Codex to do anything"}, test.rows...)

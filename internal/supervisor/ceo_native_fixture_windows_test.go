@@ -268,12 +268,17 @@ func TestNativeCEOComposerProgram(t *testing.T) {
 			}
 		} else {
 			text := typedBefore + line
-			if text == "" {
+			isEmpty := text == ""
+			if isEmpty {
 				text = "Ask Codex to do anything"
 			}
 			rows = append(rows, "› "+text)
 			if hasDisplayModel {
-				rows = append(rows, "", "  GPT-6.2 Sol medium · example-project · Inspect the queue", "  ← for agents                             ⚠ 3 warnings · f2 to view")
+				hints := "                            ⚠ 3 warnings · f2 to view"
+				if isEmpty {
+					hints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+				}
+				rows = append(rows, "", "  GPT-6.2 Sol medium · example-project · Inspect the", "  queue", hints)
 			} else {
 				rows = append(rows, "100% context left")
 			}
