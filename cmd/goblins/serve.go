@@ -301,6 +301,12 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		remoteSetting = remote
 		link, worker = homeLink(h, remote.Self, spawnFromBoard, nil)
 	}
+	dispatch := serveDispatch(h)
+	if !*example {
+		dispatch.CloudPreflight = func(ctx context.Context, id, project, brief string) (bool, error) {
+			return cloudStartPreflight(ctx, h, id, project, brief, runtime)
+		}
+	}
 	s, err := runtime.startSupervisor(ctx, h, supervisor.Options{
 		HoldsWatchLock:   true,
 		LeaveFleet:       leaveFleet,
@@ -330,7 +336,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		OpenPage:         (axi.Lavish{Commands: execx.OSRunner{}}).Open,
 		BoardAssets:      assets,
 		FirstRun:         firstRun,
-		Dispatch:         serveDispatch(h),
+		Dispatch:         dispatch,
 		Watch:            serveWatch(*example),
 		CompactCEO:       compactNativeCEO,
 		// The CI wakes only read GitHub, as PullRequestState does, so an

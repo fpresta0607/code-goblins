@@ -298,6 +298,7 @@ goblins pipeline run <id> --intent-file intent.md --size-override "a vendored dr
 goblins pipeline respond <id> --action fix --findings finding-id --instructions "Concrete guidance"
 goblins pipeline respond <id> --action fix --findings bug-1 --accept ask-2
 goblins pipeline respond <id> --action fix --findings finding-id --scope-decision <answered-notify-sequence>
+goblins pipeline respond <id> --run <run-id> --action fix --findings scope-id,bug-1,bug-2 --scope-decision <answered-notify-sequence> --scope-finding scope-id
 goblins pipeline respond <id> --action approve
 goblins pipeline respond <id> --action approve --accept ask-1,bug-2 --reason "the only failure was the sandbox's missing compiler"
 goblins pipeline respond <id> --branch fix/connections --action approve
@@ -468,14 +469,20 @@ It is the registered primary CEO's reason alone, so a goblin is refused before a
 The native engine keeps a reason only for an approve of the Test step, so the driver refuses one for any other gate and for `fix`, and it refuses a blank reason or one that is not a single line of plain text: the engine would store a blank as none and the run would read as a Test exception nobody explained (issue 1422).
 An empty `--reason`, as `--reason "$WHY"` gives with `WHY` unset, is a reason given and refused like any blank one, never read as no reason (issue 1585).
 A reason never approves anything, so open findings still need the exact `--accept` and a clean gate still needs its own approve.
-The registered primary CEO alone may answer a pending Review finding with `respond <id> --action fix --findings <one-id> --scope-decision <answered-notify-sequence>`.
+The registered primary CEO alone may use `--scope-decision` on a parked Review fix, and the response must omit `--instructions`.
+When `--findings` lists multiple repairs, `--scope-finding` must name exactly one of those IDs.
+When `--findings` lists one repair and `--scope-finding` is omitted, the driver binds the decision to that repair's ID.
+The driver refuses `--scope-finding` if it is blank, names an unselected ID, or is supplied without `--scope-decision`.
+Native receives the full repair selection with one typed scope decision bound to the designated finding.
+Native still requires every open finding to be accounted for, and an accepted repair uses the existing Review budget and proceeds through independent verification.
 The reference is the task's own `notify-<task>-<sequence>` ID or its bare sequence, and it identifies the answered blocked notify the task asked in its current generation, whose exact answer is the accepted requirement correction; another task's notify is refused.
 The managed driver reads native typed `get_run` source identity and the latest persisted `axi rounds --step review --run <run> --json` round before writing the one private JSON scope file native consumes.
 It retains that request's bytes and hash with the exact native stdout, stderr and outcome in the task-private `review-scope-decisions.jsonl` journal, and reports the response only once native's own rounds evidence keeps that exact decision.
-An old native engine, wrong or unavailable acknowledgement, unreadable evidence, replay with any changed scope binding, or a non-primary caller refuses without an ordinary response fallback, automatic retry, changed repair budget or replacement run.
-It requires a native build carrying the typed accepted-Review-scope contract: `get_run` RunInfo naming the parked Review round, `--scope-decision-file`, and an `axi rounds --json` document whose round publishes `id`, `step_result_id`, `reviewed_head_sha` and `trusted_config_sha` and whose top level has the `scope_decisions` array; an earlier build cannot carry it: a round missing those fields is refused before the scope file is written or a response is sent, and any refusal or unkept `scope_decisions` acknowledgement is recorded with its exact native outcome in `review-scope-decisions.jsonl`, with no ordinary-response fallback, automatic retry or new run.
-A blank `--scope-decision`, as an unset variable gives, is a decision given and refused, never read as no decision.
-Unsupported or malformed evidence fails closed.
+The driver requires a native build with `get_run` RunInfo identifying the parked Review round, support for `--scope-decision-file`, and an `axi rounds --json` document with `id`, `step_result_id`, `reviewed_head_sha` and `trusted_config_sha` on the round and a top-level `scope_decisions` array for confirmation.
+Missing or unreadable round evidence is refused before the scope file is written or a response is sent.
+An explicitly blank `--scope-decision` or a replay with a changed scope binding is refused.
+A native refusal or missing or mismatched confirmation ends the response without an ordinary fix or replacement run.
+The daemon health check retry rule above applies only before a request reaches the daemon.
 The command returns exit 3 for unresolved work requiring a CEO decision, or on a spent review its own goblin's accept, which the refusal names, without advancing the gate.
 Other refusals return exit 1.
 This is a cooperative driver guard, not an operating-system sandbox around direct native commands.

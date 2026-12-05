@@ -110,7 +110,12 @@ func (s *Service) schedule(ctx context.Context, now time.Time, watched *fleetWak
 			roots = append(roots, id)
 			continue
 		}
-		if placing == "" && s.Options.Link != nil {
+		staysHere, err := s.Options.Dispatch.cloudPreflight(ctx, plan)
+		if err != nil {
+			record.Waiting = append(record.Waiting, WaitingWork{ID: id, Why: err.Error()})
+			continue
+		}
+		if !staysHere && placing == "" && s.Options.Link != nil {
 			// A task whose machine cannot be read starts no differently from
 			// any other, and its start says what could not be read.
 			if machine, err := s.Options.Link.Where(filepath.Base(filepath.Clean(plan.project)), memory.Available); err == nil && machine != "" {

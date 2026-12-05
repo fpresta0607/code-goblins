@@ -64,7 +64,11 @@ See [Repo layout](README.md#repo-layout) in the README.
 ## Tests
 
 Unit tests are deterministic: they inject fake subprocess runners and scripted clocks instead of requiring installed tools.
-The telemetry and pipeline database regressions are the exception - they build real SQLite fixtures through the `sqlite3` CLI and skip themselves when it is not on PATH, except the authored-recovery guards in `internal/pipeline`, which fail rather than pass untested without it, so install it locally to run them (CI puts the release pinned in `.github/workflows/go.yml` on PATH before the suite, from the Actions cache, and asks no package feed for it).
+Telemetry and pipeline database regressions that build fixtures through the `sqlite3` CLI skip when it is absent from PATH.
+The authored-recovery guards in `internal/pipeline` require the CLI and fail if it is absent.
+CI puts the release pinned in `.github/workflows/go.yml` on PATH before the suite using only the Actions cache.
+On Windows, `TestPipelineScopeDecisionNativeFixture` runs when `GOBLINS_REVIEW_SCOPE_NATIVE_FIXTURE` points to the compiled test binary built by overlaying [the native Review fixture](internal/pipeline/testdata/native-review-scope-journey_test.go) into the installed native CLI's source revision.
+The fixture supplies its own repository, database, and IPC endpoint, and the managed command reads it through the in-process SQLite runner.
 The real-container tests in `internal/sandbox/container_linux_test.go` are the other exception: they build only on Linux, skip unless `GOBLINS_REAL_DOCKER=1`, and then fail unless `docker info` reports an engine that runs Linux containers, so run them with `GOBLINS_REAL_DOCKER=1 go test -run RealContainer ./internal/sandbox` on a Linux machine with Docker.
 The [sandbox workflow](.github/workflows/sandbox.yml) runs them that way on `ubuntu-latest` once a pull request that changes the sandbox's paths is ready, and fails unless all three pass.
 A test in any package that reads a gate fixture through `pipeline.Reader` and the real `sqlite3` runs its commands through `pipelinetest.FixtureCommands`, which runs `sqlite3` without the gate's one-minute bound on a state read, since a loaded machine has taken that whole minute only to start `sqlite3` and failed a test before its assertions ran.
