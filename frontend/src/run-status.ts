@@ -46,6 +46,7 @@ export function isRunShown(task: Task): boolean {
 
 const ciRunning = (checks: HostedChecks, now: number): RunStatus => {
   if (checks.state === "waiting") return { text: "CI waiting for runners", phase: "pr-pending", run: { head: "CI waiting for runners", progress: "" } };
+  if (checks.state === "incomplete") return { text: "CI checks incomplete", phase: "pr-pending" };
   const done = checks.done + " of " + checks.checks + " checks";
   return { text: "CI running, " + done, phase: "pr-pending", run: { head: "CI running", progress: [done + " done", since(checks.started, now)].filter(Boolean).join(" · ") } };
 };
@@ -74,7 +75,7 @@ export function runStatus(task: Task, now: number): RunStatus | undefined {
   const gate = task.tree?.children.find((node) => node.kind === "gate");
   const verify = task.tree?.verify;
   const checks = task.pr ? task.hosted_checks : undefined;
-  const isCiRunning = checks?.state === "pending" || checks?.state === "waiting";
+  const isCiRunning = checks?.state === "pending" || checks?.state === "waiting" || checks?.state === "incomplete";
   if (gate?.state === "working") {
     const step = gate.label.replace(/^Gate: /, "");
     if (step === "ci" && checks && isCiRunning) return ciRunning(checks, now);

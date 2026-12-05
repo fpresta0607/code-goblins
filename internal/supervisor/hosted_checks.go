@@ -9,8 +9,9 @@ import (
 // the CI poll last read it, for its goblin's card. State is pending while a
 // check runs and none has failed, failed as soon as one has, cancelled when
 // they ended with one cancelled and none failed, passed when every one
-// passed, and waiting when only other apps' checks reported and a workflow run
-// of the head still waits for runners (recordWaitingForRunners). Failed names
+// passed, incomplete when the full rollup was not read, and waiting when only
+// other apps' checks reported and a workflow run of the head still waits for
+// runners (recordWaitingForRunners). Failed names
 // the checks that failed or were cancelled, and Link is the first one's page,
 // or while they are pending the first running one's, the run that tests the
 // pull request, or while waiting the run that waits. Approved says a reviewer approved the
@@ -39,6 +40,13 @@ type HostedChecks struct {
 // skipped or neutral are none: a draft's run skips its jobs, and they tested
 // nothing. So are those a deploy the host rate limited joins.
 func recordHostedChecks(w *fleetWakes, pr ghPullRequest, now time.Time) {
+	if pr.IsCheckRollupIncomplete {
+		if w.Hosted == nil {
+			w.Hosted = map[string]HostedChecks{}
+		}
+		w.Hosted[pr.URL] = HostedChecks{Head: pr.HeadRefOid, State: "incomplete", Approved: pr.ReviewDecision == "APPROVED", At: now}
+		return
+	}
 	if !slices.ContainsFunc(pr.Checks, func(check ghCheck) bool { return !check.concluded() || check.hasRun() }) {
 		delete(w.Hosted, pr.URL)
 		return

@@ -9,6 +9,7 @@ const checks = (overrides: Partial<HostedChecks>): HostedChecks => ({ head: "", 
 test("each state of a pull request's checks reads in plain words and opens its checks", () => {
   for (const [state, text, tip, tone] of [
     ["pending", "Testing", "9 checks, still running", "pending"],
+    ["incomplete", "Checks incomplete", "The complete check list could not be read", "pending"],
     ["passed", "Checks passed", "All 9 checks passed", "passed"],
   ] as const) {
     const look = hostedChecksLook(checks({ state }), pr);

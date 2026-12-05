@@ -660,6 +660,33 @@ func TestCIFinishedWakesOncePerCompletionOfAGoblinsPullRequest(t *testing.T) {
 	}
 }
 
+func TestCIFinishedReportsIncompleteCheckRollupAndThenTheCompleteResult(t *testing.T) {
+	s, h := fleetService(t)
+	project := t.TempDir()
+	liveGoblin(t, h, "cg-wakes", project)
+	forge := forgeFor(project, "cg-wakes")
+	forge.branch, forge.runs = "feat/wakes", "[]"
+	complete := rollupWith("3d7072f8aa", "MERGEABLE", testPassed)
+	forge.pulls = strings.Replace(complete, `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
+	s.Options.CI = forge
+	s.Options.GitHub = githubtest.Client(forge)
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+	unreadable := pollForge(t, s, h, &now)
+	if len(unreadable) != 1 || !strings.Contains(unreadable[0].Detail, "PR #209") || !strings.Contains(unreadable[0].Detail, "check rollup is incomplete") || strings.Contains(unreadable[0].Detail, "all 1 passed") {
+		t.Fatalf("incomplete checks = %+v, want one wake identifying the incomplete PR", unreadable)
+	}
+	if again := pollForge(t, s, h, &now); len(again) != 0 {
+		t.Fatalf("the same incomplete rollup woke the CEO again: %+v", again)
+	}
+	forge.pulls = complete
+	now = now.Add(ciWakeGap)
+	finished := pollForge(t, s, h, &now)
+	if len(finished) != 1 || !strings.Contains(finished[0].Detail, "all 1 passed") {
+		t.Fatalf("complete checks = %+v, want a fresh completion wake", finished)
+	}
+}
+
 // A draft's run is cancelled once the pull request is marked ready, and the
 // ready run on the same head passes every job, but the cancelled jobs stay in
 // the head's rollup: on 3 Dec 2026 ci_finished said #3268 had 7 of 34 failed,

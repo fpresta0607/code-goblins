@@ -1419,14 +1419,15 @@ type ghPullRequest struct {
 	// nothing (train.DraftStateCheck), whatever it concluded, and less each
 	// check a newer run of it superseded. Unfinished holds the workflow runs
 	// on the head that did not create every job, whose jobs all passed.
-	Checks            []ghCheck
-	Unfinished        []train.UnfinishedRun
-	Mergeable         string
-	IsDraft           bool
-	ReviewDecision    string
-	BaseRefName       string
-	IsCrossRepository bool
-	Author            struct {
+	Checks                  []ghCheck
+	Unfinished              []train.UnfinishedRun
+	Mergeable               string
+	IsDraft                 bool
+	IsCheckRollupIncomplete bool
+	ReviewDecision          string
+	BaseRefName             string
+	IsCrossRepository       bool
+	Author                  struct {
 		Login string
 	}
 }
@@ -1435,8 +1436,9 @@ type ghPullRequest struct {
 // checks are only each check's newest run (train.GraphPullRequest.NewestChecks),
 // so a cancelled draft run's jobs do not read as failed beside the ready
 // run that passed them on the same head.
-func ghPullRequestOf(pr train.GraphPullRequest) ghPullRequest {
+func ghPullRequestOf(pr train.GraphPullRequest, isCheckRollupIncomplete bool) ghPullRequest {
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
+	read.IsCheckRollupIncomplete = isCheckRollupIncomplete
 	read.Author.Login = pr.Author.Login
 	read.Unfinished = pr.UnfinishedRuns()
 	for _, entry := range pr.NewestChecks() {
@@ -1553,8 +1555,9 @@ func pollPullRequests(ctx context.Context, runner execx.Runner, github *githubap
 		if pr.Number <= 0 || pr.HeadRefOid == "" || !githubPullRequest.MatchString(pr.URL) {
 			return nil, fmt.Errorf("ci wakes: an invalid pull request was listed for %s", repo), nil
 		}
-		open = append(open, ghPullRequestOf(pr))
-		listed = append(listed, pr.PullRequest())
+		pullRequest := pr.PullRequest()
+		open = append(open, ghPullRequestOf(pr, pullRequest.IsCheckRollupIncomplete))
+		listed = append(listed, pullRequest)
 	}
 	carried := carriedByTrains(stateDir)
 	var errs error
@@ -1705,7 +1708,27 @@ func runsPullRequestWorkflows(repo string) bool {
 // names: it is asked only when a wake is raised, and nil reads none. readRuns
 // lists the workflow runs of the head, and nil lists none.
 func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullRequest, isRunningWorkflows bool, now time.Time, readRuns func() ([]ghRun, error), readOnce func() ([]string, error)) error {
-	if len(pr.Checks) == 0 || pr.Mergeable == "CONFLICTING" || pr.IsDraft {
+	if pr.Mergeable == "CONFLICTING" || pr.IsDraft {
+		return nil
+	}
+	if pr.IsCheckRollupIncomplete {
+		signature := "incomplete|" + pr.HeadRefOid
+		key := "ci:" + pr.URL
+		if w.Checks[pr.URL].Signature == signature || !w.due(key, ciWakeGap, now) {
+			return nil
+		}
+		detail := fmt.Sprintf("ci_unreadable: %s's PR #%d (%s) check rollup is incomplete at %s; next: read all checks before deciding whether to merge (%s)", goblin, pr.Number, pr.HeadRefName, pr.HeadRefOid, pr.URL)
+		if err := raiseFleetWake(stateDir, "ci", goblin, detail); err != nil {
+			return err
+		}
+		if w.Checks == nil {
+			w.Checks = map[string]reportedChecks{}
+		}
+		w.Checks[pr.URL] = reportedChecks{Signature: signature, At: now, ReportedAt: now}
+		w.woke(key, now)
+		return nil
+	}
+	if len(pr.Checks) == 0 {
 		return nil
 	}
 	var parts, failed, reported, limited []string
