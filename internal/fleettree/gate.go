@@ -41,10 +41,12 @@ type gateReading struct {
 	err      error
 }
 
-// GateStep is a goblin's gate run at a step: running it, or parked on an
-// answer there. Round is when the step's latest round started, since a fix
-// round runs the step again, and Usual how long nine in ten of its rounds
-// took on this machine, or UsualUnknown for a step with none on record.
+// GateStep identifies the goblin's running or parked step. Only Run is set
+// when the gate confirms that the run the goblin names is pending or running
+// with no current step. Round is the latest round's start, including a fix
+// round, or zero if no start was recorded. For a timed step, Usual is how
+// long nine in ten rounds took on this machine, or UsualUnknown for a step
+// with none on record.
 type GateStep struct {
 	Run    string
 	Step   string
@@ -77,8 +79,8 @@ var gateEnded = map[string]struct {
 	"ci_monitor_interrupted": {Failed, "Gate interrupted", "its watch of CI was interrupted"},
 }
 
-// gateNode is the goblin's gate run as a child: its active step, or how the
-// run ended. A run that ended, and whose steps started before the goblin's
+// gateNode represents the goblin's gate run as a child of its tree.
+// A run that ended, and whose steps started before the goblin's
 // generation, is an earlier goblin's, and ok is false for it, while a run
 // still going is the goblin's own, as after a switch started a new
 // generation.

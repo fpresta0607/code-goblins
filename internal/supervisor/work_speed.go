@@ -370,7 +370,7 @@ measuring:
 // reading of its family tree the latest write its own records show (its
 // conversation, or a sub-agent, shell, monitor or gate step under it) and the
 // latest moment a job of its own processes started or used the processor, its
-// gate run at a step it runs or is parked at, and what it waits on by design
+// gate evidence from [fleettree.Tree.Gate], and what it waits on by design
 // (fleettree.Tree.Waits). A helper hanging under it is a goblin of its own,
 // whose progress its parent takes only while it waits on it. Evidence that
 // could not be read is left empty and named in missing.

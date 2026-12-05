@@ -121,8 +121,7 @@ type Node struct {
 	// that line last moved while a run of the job waits in it.
 	heavyRun    bool
 	lineMovedAt time.Time
-	// gate is a gate run's step at work or parked, which the supervisor
-	// judges the goblin's wait on it by.
+	// gate holds the evidence the supervisor uses to judge the goblin's wait.
 	gate GateStep
 	// lines are the child's own output when the read itself holds it: what
 	// a job's processes run, or a gate run's steps.
@@ -197,8 +196,7 @@ func (n Node) isWork() bool {
 	return !n.outsideWork
 }
 
-// Gate returns the current step, or just the run ID when the goblin names
-// a pending or running gate that has no active step yet.
+// Gate returns the tree's [GateStep] evidence, if present.
 func (t Tree) Gate() (step GateStep, ok bool) {
 	for _, child := range t.Children {
 		if child.Kind == KindGate && child.gate.Run != "" {
