@@ -57,7 +57,8 @@ func TestWorkingDirectoryFindsADirectoryNoCommandLineNames(t *testing.T) {
 
 	var got string
 	var err error
-	for attempt := 0; attempt < 50; attempt++ {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		got, err = WorkingDirectory(command.Process.Pid)
 		if err == nil {
 			break
@@ -113,7 +114,8 @@ func TestArgumentsSplitsACommandLineTheWayTheProgramReadIt(t *testing.T) {
 	})
 
 	var args []string
-	for attempt := 0; attempt < 50; attempt++ {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if args, err = Arguments(command.Process.Pid); err == nil {
 			break
 		}
@@ -148,7 +150,8 @@ func TestParametersReadsTheDirectoryAndArgumentsTogether(t *testing.T) {
 
 	var directory string
 	var args []string
-	for attempt := 0; attempt < 50; attempt++ {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if directory, args, err = Parameters(command.Process.Pid); err == nil {
 			break
 		}

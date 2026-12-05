@@ -247,13 +247,14 @@ func TestAnEndingHostWaitsForItsViewersAcrossAPauseOfTheWholeMachine(t *testing.
 		ran <- Run(stateDir, Spec{ID: "g1", Args: []string{os.Args[0], "echo-child"}, Cols: 80, Rows: 25})
 	}()
 	var record Record
-	for tries := 0; ; tries++ {
+	deadline := time.Now().Add(time.Minute)
+	for {
 		var err error
 		if record, err = ReadRecord(stateDir, "g1"); err == nil {
 			break
 		}
-		if tries == 400 {
-			t.Fatalf("the host did not record itself within 10 s: %v", err)
+		if !time.Now().Before(deadline) {
+			t.Fatalf("the host did not record itself within a minute: %v", err)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -269,7 +270,8 @@ func TestAnEndingHostWaitsForItsViewersAcrossAPauseOfTheWholeMachine(t *testing.
 	defer closer.Close()
 	var isGreeted atomic.Bool
 	go func() {
-		for tries := 0; tries < 400; tries++ {
+		deadline := time.Now().Add(time.Minute)
+		for time.Now().Before(deadline) {
 			if _, err := ReadEnd(stateDir, "g1"); err == nil {
 				break
 			}
