@@ -1,11 +1,20 @@
 ## CI, pull request and supervisor wakes
 
 - **CI finishing wakes you.** `goblins serve` asks GitHub's API from its own process, as the account `gh` is signed in as, every two minutes, one PR list, one main-run list and one batched comparison of any open PRs per watched repository: the repositories live goblins work in, kept for six hours after the last one leaves.
-  When every check on a live goblin's open pull request (the one it recorded with `goblins pr check`, reported `done`, or opened from a branch its worktree has or had checked out) has concluded, it wakes you once as `ci_finished`, keyed by the goblin, with the result and the failing checks; a rerun that finishes with a new result wakes again.
-  In a repository whose checkout has a workflow its pull requests trigger, it also waits for a workflow's check: a head none reports for within ten minutes of the rest wakes you saying no workflow ran, never that all its checks passed, unless a workflow run of that head has not started yet, queued for runners or its concurrency group, and every check that reported passed, which wakes nobody and shows Waiting for runners on its card, and a pull request that conflicts with its base raises no `ci_finished` at all, since GitHub runs none of its workflows; its `pr_health` conflict wake says so.
+  For a live goblin's open pull request (the one it recorded with `goblins pr check`, reported `done`, or opened from a branch its worktree has or had checked out), the supervisor needs the full list of checks before it can report completion.
+  If pages remain unread or GitHub omits the pagination details, a non-draft PR without a merge conflict wakes you as `ci_unreadable`, keyed by the goblin, to read all checks before deciding whether to merge.
+  Repeated incomplete polls of the same head share one wake.
+  Once a poll can read the full list, normal reporting resumes on that same head.
+  When every check has concluded, the `ci_finished` wake is keyed by the goblin and names the result and any failing checks.
+  A rerun that finishes with a new result wakes you again.
+  If the checkout has a workflow triggered by `pull_request` under `.github/workflows`, the supervisor also waits for a workflow check even if external checks such as GitGuardian have passed.
+  If no workflow check appears within ten minutes of the other checks, the wake says no workflow ran.
+  If all reported checks passed and a workflow run for the head is queued for a runner or its concurrency group, the card shows Waiting for runners and the supervisor withholds the wake.
+  A merge conflict suppresses `ci_finished` because GitHub runs none of the PR's workflows, as its `pr_health` conflict wake explains.
   When the newest push run of a workflow on a repository's default branch finishes red, it wakes you once for that run, keyed `main:<repository>`, naming the workflow, the failing jobs and the run id.
-  Each of these wakes, and the one for a paused goblin's awaited run, also names the tests that failed once and passed on their second try in the runs it reports, as their workflow named them in warnings titled Failed once ([What CI runs](delivery-ci.md#what-ci-runs)): such a test leaves its run green, so the wake is where you learn of it, and a test named there fails by chance and wants a fix before it fails twice.
-  They are read in one more call as the wake is raised, never on a poll that raises none, and a read that fails is said in the wake rather than passed over as none.
+  Each completion wake, including one for a paused goblin's awaited run, names tests that passed only on their second try from the workflow's [Failed once warnings](delivery-ci.md#what-ci-runs).
+  Such a test leaves the run green and needs a fix before it fails twice.
+  The supervisor reads those warnings in one additional call when it raises the wake and includes any read error in the wake.
   Runs are judged newest first by their ids, and GitHub sometimes answers with an older page of them, so a listing whose newest run is older than one a poll already read for that repository, before or since it was last watched, is passed over until the next poll.
   One pull request wakes at most once every five minutes, and one workflow on one repository's default branch wakes at most once every five minutes, so a push that turns two workflows red raises two wakes, each naming its own workflow and run; a result its gap holds waits for the gap.
   A repository with no `origin` remote is local, and one whose `origin` is a path, a `file://` URL or a host GitHub does not serve is hosted elsewhere: the fleet reads pull requests, tickets, trains and task evidence on github.com only, so all of them are unwatched - no `gh` call, no error, no wake, and never `gh`'s sign-in advice.
@@ -23,10 +32,12 @@ Git keeps every checkout in the worktree's own reflog, so a goblin that goes on 
   A branch the goblin only looked at makes nothing its own, since a PR another account opened is a goblin's only when the goblin said so or has its branch checked out.
   One rule decides a head that is behind, for every PR a live goblin holds: it asks for nothing until the PR is next to land with no merge train to test it on current main, because bringing main in replaces the head and the run on the head it replaced paid for nothing (in PrecisionDocs about $27 a month, at 3.3 runs per merge).
   A PR the account `gh` works as opened in this repository is never next to land, since a train takes it and tests it on the main it lands on: the supervisor starts one for two or more, and for one alone once it waited 10 minutes.
-  Any other goblin's PR is next once its goblin reported it `done` and its checks passed.
+  Any other goblin's PR is next once its goblin reported it `done` and a complete read shows its checks passed.
   That holds whichever of its branches the PR is on, and a held PR is never next to land, since no train takes it.
   A behind head whose checks failed, have not run or still run asks for nothing: a failure is `ci_finished`'s to tell, and is no reason to bring main in.
-  A conflict always wakes you, and so does a behind head no live goblin holds, a teammate's and the fleet's own from a branch no goblin holds, once its checks are no longer running, for three hours at most.
+  A conflict always wakes you.
+  A behind PR no live goblin holds, whether a teammate's or the fleet's own, can wake you with failed or absent checks.
+  A visible running check delays that wake until it concludes or three hours pass, even when later pages are unread.
   A draft that is only behind raises nothing, since it is not yet the head its author means to merge.
   One GraphQL request compares the watched head SHAs, fork heads included, without conditional ETags for POST reads.
   A poll raises at most one `pr_health` wake of kind `pr` per repository, keyed `health:<owner>/<name>`, naming each PR whose head fell into a condition you were not woken for.
@@ -34,7 +45,8 @@ Git keeps every checkout in the worktree's own reflog, so a goblin that goes on 
   A teammate's PR is one another account than the one `gh` works as opened: its wake names the author and link and reports only, and the fleet never pushes to that PR.
   A task handed off to a cloud session raises no `pr_health` wake for its own PR or for any PR into its branch: the supervisor records each PR from the same repository into that branch at its head instead, as a Cloud work ready item that waits on the Overlord, as [goblins handoff](../commands/handoff.md) says.
   A PR that account opened itself from a branch no live goblin holds, the Overlord's own or a finished task's, is called neither a goblin's nor a teammate's and is reported the same way, and while the account cannot be read the wake says only that no live goblin holds the PR.
-  Each condition wakes once per head across restarts and long-lived PRs, and a PR whose head and condition stay as they were is never named again; conflicts take priority, a behind head waits up to ten minutes for GitHub to work out whether it conflicts, a held wake waits out five minutes after the repository's last one, and failed or absent checks do not hold a behind wake.
+  Each condition wakes once per head across restarts and long-lived PRs.
+  Conflicts take priority, a behind head waits up to ten minutes for GitHub to work out whether it conflicts, and a held wake waits out five minutes after the repository's last one.
   Null or invalid comparisons and a listing at the 100-PR limit are explicit unread evidence, never proof that everything is current.
 - **The supervisor's own errors wake you once.** Each new line of what the supervisor meets, such as a store it cannot save or a setting it cannot read, wakes you once as a `check` wake keyed `supervisor`, starting `supervisor_error:`.
   A line that stays, or comes back with each cycle, does not wake again until it has gone unmet for an hour, and new lines wait out five minutes after the last such wake rather than being dropped.

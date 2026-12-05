@@ -156,9 +156,8 @@ type fleetWakes struct {
 	// DefenderSince is the time Microsoft Defender's records are read from:
 	// when the watch began, then an hour back of each reading.
 	DefenderSince time.Time `json:"defender_since,omitzero"`
-	// Checks holds each goblin pull request's finished checks the CEO was
-	// woken for, so each completion wakes once, and Hosted what each one's
-	// checks said at its last poll, for its goblin's card.
+	// Checks deduplicates CI wakes by PR or awaited run URL. Hosted holds
+	// the latest PR check status for the goblin's card.
 	Checks map[string]reportedChecks `json:"checks,omitempty"`
 	Hosted map[string]HostedChecks   `json:"hosted,omitempty"`
 	// KeptOff holds, by goblin pull request, why no merge train takes it as
@@ -228,8 +227,10 @@ type fleetWakes struct {
 	Scheduled map[string]ScheduledRun `json:"scheduled,omitempty"`
 }
 
-// reportedChecks is a pull request's checks as last reported: its head and
-// each check's conclusion, and when a live goblin last owned it open.
+// reportedChecks records the last CI result reported for a PR or awaited run.
+// Only completion signatures start with the head followed by "|", which
+// lets the scheduler distinguish a completion from an incomplete rollup.
+// For an open PR, At tracks when a live goblin last owned it.
 type reportedChecks struct {
 	Signature  string    `json:"signature"`
 	At         time.Time `json:"at"`
@@ -1417,8 +1418,10 @@ type ghPullRequest struct {
 	// Checks is the head's check rollup less the workflows' draft job's
 	// check, which reads whether the pull request is a draft and tests
 	// nothing (train.DraftStateCheck), whatever it concluded, and less each
-	// check a newer run of it superseded. Unfinished holds the workflow runs
-	// on the head that did not create every job, whose jobs all passed.
+	// check a newer run of it superseded. An incomplete rollup keeps only
+	// visible running checks so PR health can defer a behind-base wake.
+	// On a complete read, Unfinished holds the workflow runs on the head
+	// that did not create every job, whose jobs all passed.
 	Checks                  []ghCheck
 	Unfinished              []train.UnfinishedRun
 	Mergeable               string
