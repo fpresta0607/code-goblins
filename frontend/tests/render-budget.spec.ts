@@ -73,6 +73,7 @@ async function open(page: Page, snapshot: Record<string, unknown>) {
     Object.assign(window, {
       push: (next: unknown) => streams.forEach((stream) => stream.dispatchEvent(new MessageEvent("snapshot", { data: JSON.stringify(next) }))),
       read: (readings: unknown) => streams.forEach((stream) => stream.dispatchEvent(new MessageEvent("meters", { data: JSON.stringify(readings) }))),
+      beat: (meters: unknown) => streams.forEach((stream) => stream.dispatchEvent(new MessageEvent("live", { data: JSON.stringify(meters) }))),
     });
     class HeldStream extends EventTarget {
       onerror: (() => void) | null = null;
@@ -98,6 +99,7 @@ const reset = (page: Page) => page.evaluate(() => Object.assign((window as unkno
 const counted = (page: Page) => page.evaluate(() => (window as unknown as { counts: Counts }).counts);
 const push = (page: Page, snapshot: unknown) => page.evaluate((next) => (window as unknown as { push: (next: unknown) => void }).push(next), snapshot);
 const read = (page: Page, readings: unknown) => page.evaluate((next) => (window as unknown as { read: (next: unknown) => void }).read(next), readings);
+const beat = (page: Page, meters: unknown) => page.evaluate((next) => (window as unknown as { beat: (next: unknown) => void }).beat(next), meters);
 const total = (counts: Counts) => Object.values(counts.rendered).reduce((sum, count) => sum + count, 0);
 
 test("orchestration helper content redraws only when its rendered values change", async ({ page }) => {
@@ -365,6 +367,50 @@ test("a meter reading of its own moves its meter and draws no card", async ({ pa
   await expect(line).toHaveText("Memory free5.5 GB");
   const counts = await counted(page);
   expect(counts.rendered["task-card-shell"] ?? 0, JSON.stringify(counts.rendered)).toBe(0);
+});
+
+// While the board is open, the supervisor reads the machine every second and
+// sends what moved in a live event of its own, never waiting on a snapshot
+// build (#3395): it redraws the meter box alone, and never the board, App
+// included, each second.
+test("a beat's reading redraws the meter box alone", async ({ page }) => {
+  // Arrange: the board took its first beat, every meter whole.
+  await page.clock.install({ time: new Date("2026-10-27T12:00:05Z") });
+  await open(page, fleet([...WORKING, ...RESTING]));
+  const line = page.getByRole("group", { name: "Memory" }).locator(":scope > .memory-line");
+  await beat(page, { keys: { memory: { value: { ...memory, available: 5.5 * 2 ** 30 } } } });
+  await expect(line).toHaveText("Memory free5.5 GB");
+  await reset(page);
+
+  // Act
+  await beat(page, { keys: { memory: { keys: { available: { value: 5 * 2 ** 30 } } } } });
+
+  // Assert
+  await expect(line).toHaveText("Memory free5.0 GB");
+  const counts = await counted(page);
+  expect(Object.keys(counts.rendered).filter((drawn) => !["memory", "disk-meter"].includes(drawn)), JSON.stringify(counts.rendered)).toEqual([]);
+});
+
+// Memory moves by a few megabytes from one beat to the next, a second apart,
+// which a meter of tenths of a gigabyte cannot show: its number ran its
+// 600 ms glide for each, about 36 frames a second while the board was open.
+test("a beat too small to see runs no animation frame", async ({ page }) => {
+  // Arrange: a board with no goblin at work, its first beat shown.
+  await open(page, fleet(RESTING));
+  const line = page.getByRole("group", { name: "Memory" }).locator(":scope > .memory-line");
+  await beat(page, { keys: { memory: { value: { ...memory, available: 5.55 * 2 ** 30 } } } });
+  await expect(line).toHaveText("Memory free5.5 GB");
+  await page.waitForTimeout(1500);
+  await reset(page);
+
+  // Act: memory moves by 10 MB.
+  await beat(page, { keys: { memory: { keys: { available: { value: 5.55 * 2 ** 30 - 10 * 2 ** 20 } } } } });
+  await page.waitForTimeout(1000);
+
+  // Assert
+  const counts = await counted(page);
+  expect(counts.frames, JSON.stringify(counts.rendered)).toBe(0);
+  await expect(line).toHaveText("Memory free5.5 GB");
 });
 
 // The disk meter shows a line for each drive the fleet writes to (#2196): a

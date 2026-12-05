@@ -3,6 +3,7 @@
 package supervisor
 
 import (
+	"errors"
 	"sync"
 	"time"
 
@@ -41,6 +42,60 @@ var machineProcessors processorMeter
 // 64 threads, and on Linux every core online.
 func MachineProcessors() (Processors, error) {
 	return machineProcessors.read()
+}
+
+// MachineProcessorsNow reads how free the processors were since its last
+// reading, from their times alone, for the meter beat (#3395): reading the
+// times took a third of a millisecond on 2026-12-04, where naming the busiest
+// apps reads every process, 6 ms, so the beat leaves those to
+// MachineProcessors. The first reading,
+// and one after a quiet stretch past processorStale, has nothing to measure
+// from and is errNoEarlierBeat.
+func MachineProcessorsNow() (Processors, error) {
+	return machineProcessorBeat.now()
+}
+
+var errNoEarlierBeat = errors.New("no earlier beat to measure the processors from")
+
+// processorBeat is the meter beat's own reading of the processors' times,
+// apart from processorMeter's, so a beat never shortens the window the
+// scheduler's next reading measures nor waits on the moment that reading
+// can sleep through.
+type processorBeat struct {
+	mu    sync.Mutex
+	cores []processor.Core
+	times []processorTime
+	at    time.Time
+}
+
+var machineProcessorBeat processorBeat
+
+func (b *processorBeat) now() (Processors, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cores == nil {
+		cores, err := processor.MachineCores()
+		if err != nil {
+			return Processors{}, err
+		}
+		b.cores = cores
+	}
+	times, err := machineProcessorTimes()
+	if err != nil {
+		return Processors{}, err
+	}
+	before, age := b.times, time.Since(b.at)
+	b.times, b.at = times, time.Now()
+	if before == nil || age > processorStale {
+		return Processors{}, errNoEarlierBeat
+	}
+	processors, err := readProcessors(b.cores, before, times)
+	if err != nil {
+		// The cores may have changed, as processorMeter.read says: the next
+		// beat reads them again and measures from its own times.
+		b.cores, b.times = nil, nil
+	}
+	return processors, err
 }
 
 func (m *processorMeter) read() (Processors, error) {

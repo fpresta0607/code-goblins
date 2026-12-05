@@ -6,10 +6,11 @@
 // After its first snapshot the supervisor sends only changes to it, the
 // Command Center's items the moment one changes among them, which the board
 // applies to the snapshot it holds, and each build's time, revision and meters
-// apart.
+// apart, and the meters the beat reads every second apart from the snapshot.
 import { useEffect, useState } from "react";
 import { object, parseReadings, parseSnapshot, type Snapshot } from "./types";
 import { knowInstance, message, reportToCeo } from "./api";
+import { setLiveMeters } from "./live-meters";
 import { applyChange } from "./snapshot-change";
 import { shared } from "./shared";
 
@@ -42,8 +43,10 @@ export function useRuntimeStream() {
     const connect = () => {
       if (cancelled) return;
       // held is this connection's snapshot as the supervisor sent it, with
-      // each change since applied, which the next change goes on.
+      // each change since applied, which the next change goes on, and live
+      // its meters as the beat sent them, which start empty.
       let held: unknown;
+      let live: unknown = {};
       const take = (value: unknown) => {
         const next = parseSnapshot(value);
         knowInstance(next.instance);
@@ -61,6 +64,7 @@ export function useRuntimeStream() {
         try {
           held = JSON.parse(event.data);
           take(held);
+          setLiveMeters(null);
         } catch (error: unknown) {
           reportToCeo("the board's snapshot stream", message(error));
           setConnection("Invalid stream");
@@ -94,6 +98,20 @@ export function useRuntimeStream() {
           reconnect();
         }
       });
+      // The beat's reading of the machine, every second while the board is
+      // open, goes to the meter box alone, so the board is not redrawn each
+      // second (#3395).
+      source.addEventListener("live", (event: MessageEvent<string>) => {
+        if (cancelled) return;
+        try {
+          live = applyChange(live, JSON.parse(event.data));
+          const { memory, disk, processors, gpu } = parseReadings(object(live));
+          setLiveMeters({ memory, disk, processors, gpu });
+        } catch (error: unknown) {
+          reportToCeo("the board's snapshot stream", message(error));
+          reconnect();
+        }
+      });
       source.onerror = reconnect;
     };
     connect();
@@ -101,6 +119,7 @@ export function useRuntimeStream() {
       cancelled = true;
       source?.close();
       clearTimeout(timer);
+      setLiveMeters(null);
     };
   }, []);
   return { snapshot, connection, receivedAt };

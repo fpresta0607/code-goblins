@@ -58,6 +58,10 @@ type Dispatch struct {
 	// Processors reads how free the machine's performance cores are; nil
 	// reads none, and nothing waits on them.
 	Processors func() (Processors, error)
+	// ProcessorsNow reads how free the performance cores were since its last
+	// reading, without naming the busiest apps, for the meter beat; nil
+	// leaves the beat the processors the snapshot last read.
+	ProcessorsNow func() (Processors, error)
 	// GPU reads the machine's graphics adapters and how much of each one's
 	// own memory is in use; nil reads none.
 	GPU func() (GPU, error)

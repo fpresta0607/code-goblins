@@ -434,6 +434,8 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	ch, unsubscribe := h.Service.subscribe()
 	defer unsubscribe()
+	beats, unwatch := h.Service.watchMeters()
+	defer unwatch()
 	send := func(format string, args ...any) error {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if _, err := fmt.Fprintf(w, format, args...); err != nil {
@@ -469,7 +471,9 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 	// items the board has, as they were last sent to it. readings are the
 	// snapshot's time, revision and meters as the board was last sent them,
 	// which go after each change in an event of their own (see takeReadings).
-	var view, readings map[string]json.RawMessage
+	// live is the meters as the beat last sent them, in the live event, which
+	// the board lays over its meter box alone (#3395).
+	var view, readings, live map[string]json.RawMessage
 	var sent []byte
 	sendChange := func(event string, held *map[string]json.RawMessage, next map[string]json.RawMessage) error {
 		changed, isChanged := changeOfKeys(*held, next)
@@ -533,6 +537,14 @@ func (h *HTTP) stream(w http.ResponseWriter, r *http.Request) {
 			}
 			if stale {
 				begin(revision)
+			}
+		case <-beats:
+			if view == nil {
+				continue
+			}
+			next, err := h.Service.meterKeys()
+			if err != nil || sendChange("live", &live, next) != nil {
+				return
 			}
 		case <-ch:
 			items, revision := h.Service.Items()

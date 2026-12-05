@@ -127,8 +127,8 @@ func TestSnapshotShowsEachDriveAndAnUnreadableOneAsItsError(t *testing.T) {
 // (#3393). A snapshot is built on every change, as often as several a second
 // while the fleet works, and memory and disk were read at every build, so
 // their readings reached the board at the builds' uneven pace. They now keep
-// one reading for the window the processor and GPU meters already keep
-// theirs, so every meter in the box reads on one steady beat.
+// one reading a beat, the one the meter beat shows (#3395), so every meter
+// in the box reads on a steady beat.
 func TestSnapshotsBuiltWithinOneBeatShowOneMemoryAndDiskReading(t *testing.T) {
 	// Arrange
 	handler, _ := startBoard(t, 9*gigabyte, &spawnRecorder{})
@@ -143,6 +143,7 @@ func TestSnapshotsBuiltWithinOneBeatShowOneMemoryAndDiskReading(t *testing.T) {
 	}
 
 	// Act
+	began := time.Now()
 	first, firstErr := handler.Service.Snapshot()
 	second, secondErr := handler.Service.Snapshot()
 
@@ -150,15 +151,48 @@ func TestSnapshotsBuiltWithinOneBeatShowOneMemoryAndDiskReading(t *testing.T) {
 	if firstErr != nil || secondErr != nil {
 		t.Fatal(firstErr, secondErr)
 	}
+	if took := time.Since(began); took >= liveBeat {
+		t.Skipf("the two builds took %s, a beat or more, so each rightly read memory of its own", took)
+	}
 	if first.Memory.Available != second.Memory.Available || first.Disk.Drives[0].Free != second.Disk.Drives[0].Free {
 		t.Fatalf("two builds a moment apart read memory %d then %d and disk %d then %d, want one reading of each", first.Memory.Available, second.Memory.Available, first.Disk.Drives[0].Free, second.Disk.Drives[0].Free)
 	}
 }
 
-// A reading is taken again once its beat has passed, at the next build after
-// one that failed, as before #3393 kept a reading for its beat, and once the
-// clock is set back, which would otherwise hold the reading until the clock
-// caught up.
+// A build reads the fleet from disk before its meters, which took 5 to 55
+// seconds on 2026-12-02, and a beat that read disk meanwhile holds the newer
+// reading: the build shows it rather than reading the drives again (#3395).
+func TestABuildSharesTheDiskReadingABeatTookWhileItRan(t *testing.T) {
+	// Arrange: the beat reads disk while the build weighs memory.
+	handler, _ := startBoard(t, 9*gigabyte, &spawnRecorder{})
+	service := handler.Service
+	dispatch := service.Options.Dispatch
+	reads := 0
+	dispatch.Disk = func() (Disk, error) {
+		reads++
+		return Disk{Floor: 15 * gigabyte, Wake: 10 * gigabyte, Drives: []disk.Drive{{Reading: disk.Reading{Drive: "C:", Free: uint64(300+reads) * gigabyte, Total: 900 * gigabyte}}}}, nil
+	}
+	dispatch.TopHandleHolder = func() (HandleHolder, error) {
+		_, _ = service.steadyDisk.read(time.Now().UTC(), processorWindow, dispatch.Disk)
+		return HandleHolder{}, errors.New("no handles counted in this test")
+	}
+
+	// Act
+	built, err := service.Snapshot()
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 || built.Disk == nil || built.Disk.Drives[0].Free != 301*gigabyte {
+		t.Fatalf("the build read the drives %d times beside the beat and shows %+v, want the beat's one reading of 301 GB free", reads, built.Disk)
+	}
+}
+
+// A reading is taken again once its beat has passed, a failed one too, since
+// the meter beat would otherwise retry a failed reading every second (#3395),
+// and once the clock is set back, which would otherwise hold the reading until
+// the clock caught up.
 func TestASteadyReadingIsTakenAgainAfterItsBeatAFailureOrAClockSetBack(t *testing.T) {
 	// Arrange
 	var reading steadyReading[int]
@@ -175,12 +209,12 @@ func TestASteadyReadingIsTakenAgainAfterItsBeatAFailureOrAClockSetBack(t *testin
 	// Act
 	got := []string{}
 	for _, at := range []time.Duration{0, processorWindow - time.Millisecond, processorWindow, processorWindow + time.Second, 2 * processorWindow, -time.Hour} {
-		value, err := reading.read(began.Add(at), read)
+		value, err := reading.read(began.Add(at), processorWindow, read)
 		got = append(got, fmt.Sprint(value, err))
 	}
 
 	// Assert
-	want := []string{"1 <nil>", "1 <nil>", "0 no reading", "3 <nil>", "3 <nil>", "4 <nil>"}
+	want := []string{"1 <nil>", "1 <nil>", "0 no reading", "0 no reading", "3 <nil>", "4 <nil>"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("readings = %v, want %v", got, want)
 	}

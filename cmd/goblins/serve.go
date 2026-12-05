@@ -498,7 +498,7 @@ func boardStartAtLogin(h home.Home) install.Service {
 
 // serveDispatch reads the machine for the supervisor's starts and wakes.
 func serveDispatch(h home.Home) *supervisor.Dispatch {
-	return &supervisor.Dispatch{Memory: supervisor.MachineMemory, Disk: func() (supervisor.Disk, error) { return supervisor.MachineDisk(h) }, CommitHolders: supervisor.CommitHolders, TopHandleHolder: supervisor.TopHandleHolder, Processors: supervisor.MachineProcessors, GPU: supervisor.MachineGPU, Processes: fleettree.Processes, HeavyLine: supervisor.MachineHeavyLine, LineStall: supervisor.MachineLineStall, LongTurnWaits: supervisor.MachineLongTurnWaits, TurnHolders: supervisor.MachineTurnHolders, PoolTags: supervisor.PoolTags, Spawn: spawnFromBoard}
+	return &supervisor.Dispatch{Memory: supervisor.MachineMemory, Disk: func() (supervisor.Disk, error) { return supervisor.MachineDisk(h) }, CommitHolders: supervisor.CommitHolders, TopHandleHolder: supervisor.TopHandleHolder, Processors: supervisor.MachineProcessors, ProcessorsNow: supervisor.MachineProcessorsNow, GPU: supervisor.MachineGPU, Processes: fleettree.Processes, HeavyLine: supervisor.MachineHeavyLine, LineStall: supervisor.MachineLineStall, LongTurnWaits: supervisor.MachineLongTurnWaits, TurnHolders: supervisor.MachineTurnHolders, PoolTags: supervisor.PoolTags, Spawn: spawnFromBoard}
 }
 
 // serveWatch is what the supervisor's watch of the machine reads beside

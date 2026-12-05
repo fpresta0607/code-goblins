@@ -9,7 +9,10 @@ const EASE_MS = 600;
 // easing out as the bar does, so a meter's number moves to a new reading
 // rather than jumping (#3393). It writes the text itself, frame by frame and
 // outside React, so a reading costs its meter one render (#1716), and only a
-// text that changed, so a change too small to show redraws nothing. A value of
+// text that changed, so a change too small to show redraws nothing. A reading
+// whose text is the one shown, as the few megabytes memory moves between two
+// beats a second apart on a meter of tenths of a gigabyte, runs no frame at
+// all (#3395). A value of
 // another quantity, such as commit in place of memory, shows at once, since no
 // reading lies between the two, as does a new one with reduced motion.
 export function useEasedText<Target extends HTMLElement>(value: number, show: (value: number) => string, quantity = ""): RefObject<Target | null> {
@@ -25,7 +28,7 @@ export function useEasedText<Target extends HTMLElement>(value: number, show: (v
       if (node.textContent !== text) node.textContent = text;
     };
     const from = !isReduced && last.current?.quantity === quantity ? last.current.value : value;
-    if (from === value) {
+    if (from === value || show(from) === show(value)) {
       write(value);
       return;
     }
