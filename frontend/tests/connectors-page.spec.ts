@@ -641,7 +641,7 @@ for (const width of [320, 360]) {
 
     // Assert
     const items = page.getByRole("menu", { name: "Menu", exact: true });
-    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "What's new", "Settings"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "the board does not scroll sideways").toBe(true);
     for (const part of [views, items]) await expect(part).toBeInViewport({ ratio: 1 });
     const cut = await items.evaluate((list) => [...list.querySelectorAll("[role=menuitem]")].filter((item) => {

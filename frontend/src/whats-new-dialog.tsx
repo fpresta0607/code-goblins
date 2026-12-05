@@ -51,10 +51,17 @@ export function WhatsNewDialog({ releases, offer, onClose }: { releases: WhatsNe
   return <dialog ref={dialog} className="whats-new" aria-labelledby={title}
     onKeyDown={(event) => {
       if (event.key === "Escape") event.stopPropagation();
+      if (event.key === "Tab") {
+        const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'));
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
       if (event.key === "ArrowRight") { event.preventDefault(); go(at + 1); }
       if (event.key === "ArrowLeft") { event.preventDefault(); go(at - 1); }
     }}
-    onCancel={(event) => { event.preventDefault(); onClose(); }}>
+    onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}>
     <div className="dialogue whats-new-frame">
       <h2 id={title} className="dialogue-tab">What's new in {card.version}</h2>
       <div className="dialogue-box whats-new-box">

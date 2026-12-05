@@ -89,7 +89,7 @@ for (const width of [375, 768, 1440]) {
   });
 }
 
-test("a board that names no release version opens nothing by itself", async ({ page }) => {
+test("a board built from a clone opens nothing by itself, and Settings shows every release", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -100,6 +100,13 @@ test("a board that names no release version opens nothing by itself", async ({ p
   await drawn(page);
   await expect(whatsNew(page)).toHaveCount(0);
   expect(await recorded(page)).toBeNull();
+
+  // Act
+  await (await openSettings(page)).getByRole("button", { name: "What's new", exact: true }).click();
+
+  // Assert
+  await expect(whatsNew(page).getByRole("heading", { name: "What's new in " + NEWEST.version })).toBeVisible();
+  await expect(slide(page)).toHaveAccessibleName(`1 of ${RELEASES.flatMap((release) => release.features).length}: ${FEATURES[0].title}`);
 });
 
 for (const width of [768, 1440]) {

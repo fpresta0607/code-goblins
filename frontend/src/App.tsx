@@ -51,6 +51,9 @@ import { startOutcome, type AcceptedStart } from "./start";
 import { useStart } from "./useStart";
 import { watchTips } from "./tips";
 import { QuickTourDialog } from "./quick-tour-dialog";
+import { releasesDue, releasesShown, versionToRecord, type WhatsNewRelease } from "./whats-new";
+import { WhatsNewDialog } from "./whats-new-dialog";
+import { RELEASES } from "./whats-new-releases";
 import { VOICE_HINT_KEY } from "./voice";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { TrainPanel } from "./train-panel";
@@ -105,6 +108,9 @@ const FIRST_OPEN_KEY = "ceo-first-open";
 // "due" from this browser's first open until its quick tour shows, then
 // "seen", so the tour shows once whatever becomes of the layout's own record.
 const TOUR_KEY = "ceo-tour";
+// The last release version the What's New window showed in this browser,
+// so it opens once after each update.
+const WHATS_NEW_KEY = "ceo-whats-new";
 
 // The board build this page was loaded with, which the supervisor names in
 // the page; a tab left open across an install keeps the older one.
@@ -123,6 +129,11 @@ function stored(key: string): string | null {
 // still applies to this view.
 function store(key: string, value: string): boolean {
   try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+// keepsStorage says whether this browser lets the board keep anything, which
+// a browser that blocks storage refuses as soon as it is reached.
+function keepsStorage(): boolean {
+  try { return !!localStorage; } catch { return false; }
 }
 
 // The board's layout, kept in this browser: kanban unless stacked was chosen.
@@ -221,6 +232,10 @@ export function App() {
     if (tourDue) store(VOICE_HINT_KEY, "dismissed");
   }, [tourDue]);
   const [touring, setTouring] = useState(false);
+  // The releases the What's New window shows while it is open.
+  const [whatsNew, setWhatsNew] = useState<WhatsNewRelease[] | null>(null);
+  // The version the What's New window last checked this browser against.
+  const [whatsNewChecked, setWhatsNewChecked] = useState<string | null>(null);
   // The Settings tab shown, from the cog or a goblin's Connectors link, while
   // Settings is open.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
@@ -440,6 +455,25 @@ export function App() {
   // The tour begins at the CEO's terminal, so a tour owed waits for a CEO
   // that runs, such as one the first-run page started.
   if (tourDue && snapshot?.ceo_runs && !firstRun) { setTourDue(false); startTour(); }
+  // After an update the What's New window opens once in this browser, with
+  // every release since the version it showed last, once first run and a
+  // tour owed are done. A browser that keeps nothing is owed none, as with
+  // the tour, since it could not keep the window to once. The render only
+  // reads what the browser recorded, and the version is recorded once the
+  // check is drawn, so a render React repeats reads the same.
+  const runningVersion = snapshot?.version;
+  if (runningVersion !== undefined && runningVersion !== whatsNewChecked && !firstRun && !tourDue && !touring) {
+    setWhatsNewChecked(runningVersion);
+    const recorded = stored(WHATS_NEW_KEY);
+    const due = versionToRecord(runningVersion, recorded) && keepsStorage() ? releasesDue(RELEASES, runningVersion, recorded) : [];
+    if (due.length) setWhatsNew(due);
+  }
+  useEffect(() => {
+    if (whatsNewChecked === null) return;
+    const record = versionToRecord(whatsNewChecked, stored(WHATS_NEW_KEY));
+    if (record) store(WHATS_NEW_KEY, record);
+  }, [whatsNewChecked]);
+  const openWhatsNew = () => setWhatsNew(releasesShown(RELEASES, snapshot?.version ?? ""));
   useEffect(() => {
     if (!canvas.current) return;
     const observer = new ResizeObserver(([entry]) => setBoardNarrow(entry.contentRect.width > 0 && entry.contentRect.width <= KANBAN_NEEDS_OVER));
@@ -775,6 +809,7 @@ export function App() {
     ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
     ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: tileIcon(each.tile) }))] : [])
       .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
+    { id: "whats-new", name: "What's new", label: "What's new", icon: "sparkle", importance: 0, onPress: openWhatsNew },
     { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
@@ -913,10 +948,11 @@ export function App() {
       {VIEWS.map((name) => <button key={name} aria-label={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}><Icon name={VIEW_ICONS[name]} /></button>)}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
+    {whatsNew && <WhatsNewDialog releases={whatsNew} onClose={() => setWhatsNew(null)} />}
     {/* A repair that starts a run shows its card in the Command Center,
         which Settings would cover, so Settings closes for it. */}
     {settingsTab && snapshot && <Suspense fallback={null}><SettingsPanel snapshot={snapshot} connected={connected} canTour={!compact && !firstRun} tab={settingsTab} connectorsStart={connectorsStart} onTab={setSettingsTab}
-      onClose={closeSettings} onTour={() => { closeSettings(); startTour(); }} onRepair={(key) => { closeSettings(); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
+      onClose={closeSettings} onTour={() => { closeSettings(); startTour(); }} onWhatsNew={openWhatsNew} onRepair={(key) => { closeSettings(); setCommandFocus({ key, at: Date.now() }); }} /></Suspense>}
     {afkToggle.isAsking && <AfkOnDialog pending={afkToggle.pending} problem={afkToggle.problem} onTurnOn={afkToggle.turnOn} onClose={afkToggle.closeQuestion} />}
   </div></AfkBoard>;
 }
