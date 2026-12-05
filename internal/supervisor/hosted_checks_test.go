@@ -62,6 +62,26 @@ func cardChecks(t *testing.T, s *Service, id string, now time.Time) map[string]a
 	return checks
 }
 
+func TestHostedChecksDoNotReportAnIncompleteRollupAsPassed(t *testing.T) {
+	s, h := fleetService(t)
+	project := t.TempDir()
+	liveGoblin(t, h, "cg-wakes", project)
+	if err := state.AppendStatus(h.State, "cg-wakes", "done: PR https://github.com/o/r/pull/209"); err != nil {
+		t.Fatal(err)
+	}
+	forge := forgeFor(project, "cg-wakes")
+	forge.branch, forge.runs = "feat/wakes", "[]"
+	forge.pulls = strings.Replace(hostedRollup("", testPassed), `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
+	s.Options.CI = forge
+	s.Options.GitHub = githubtest.Client(forge)
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+	card := cardChecks(t, s, "cg-wakes", now)
+	if card["state"] != "incomplete" {
+		t.Fatalf("hosted checks = %v, want incomplete", card)
+	}
+}
+
 func TestHostedChecksRecoverFromAnIncompleteRollupWhileWaitingForRunners(t *testing.T) {
 	s, h := fleetService(t)
 	project := t.TempDir()
