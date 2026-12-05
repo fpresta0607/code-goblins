@@ -27,18 +27,19 @@ export function crewLoop(task: Task, phase: string, isDemonTime: boolean): strin
 // CEO's bar counts, centred under the CEO in the top bar (#3391) as their
 // pictures with their first names. One whose wait is in his Command
 // Center has its name in amber, as its card reads Waiting on you, and a click
-// on any opens its panel on the Board. Its card's status is a light in the
-// corner of its picture, with no words under its name (#3335), amber while it
-// waits on him, and its description says it (#3203): Working with how long it
-// has worked, by its card's own clock, counting by the minute, or whatever
-// else its card reads. A wait on him has no time, since that clock counts
-// from the goblin's start and would read a wait begun a minute ago as an
-// hour's. Each goblin is its short loop (#3354): its kind's working loop
-// while it works, as its light breathes, and its still otherwise. While AFK
-// mode is on the crew is in demon time: each goblin shows its demon time
-// loop, whose sheet carries its red glow and embers, held at rest while it
-// does not work.
-export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: number; onOpen: (task: Task, source: HTMLElement) => void }) {
+// on any opens its conversation in Home's column (#3123), marked as picked
+// until the CEO in the top bar's drop-down brings its own back. Its card's
+// status is a light in the corner of its picture, with no words under its
+// name (#3335), amber while it waits on him, and its description says it
+// (#3203): Working with how long it has worked, by its card's own clock,
+// counting by the minute, or whatever else its card reads. A wait on him has
+// no time, since that clock counts from the goblin's start and would read a
+// wait begun a minute ago as an hour's. Each goblin is its short loop
+// (#3354): its kind's working loop while it works, as its light breathes, and
+// its still otherwise. While AFK mode is on the crew is in demon time: each
+// goblin shows its demon time loop, whose sheet carries its red glow and
+// embers, held at rest while it does not work.
+export function HomeCrew({ snapshot, now, picked, onOpen }: { snapshot: Snapshot; now: number; picked: string; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
   if (!crew.length) return null;
   const isDemonTime = snapshot.afk.state === "on";
@@ -48,7 +49,7 @@ export function HomeCrew({ snapshot, now, onOpen }: { snapshot: Snapshot; now: n
     const clock = clockText(task.since, now, "running");
     const state = status.text === statusText("working") && clock && clock !== "just started" ? status.text + " " + clock : status.text;
     return <li key={task.id}>
-      <button className={"home-goblin" + (isWaiting ? " waiting" : "")} aria-label={"Open " + goblinName(task) + (isWaiting ? ", waiting on you" : "")} aria-description={isWaiting ? undefined : state} data-tip={goblinName(task)} onClick={(event) => onOpen(task, event.currentTarget)}>
+      <button className={"home-goblin" + (isWaiting ? " waiting" : "")} aria-label={"Open " + goblinName(task) + (isWaiting ? ", waiting on you" : "")} aria-description={isWaiting ? undefined : state} aria-pressed={picked === task.id} data-tip={goblinName(task)} onClick={(event) => onOpen(task, event.currentTarget)}>
         <span className={"home-goblin-picture phase-" + status.phase}><span className={crewLoop(task, status.phase, isDemonTime)} aria-hidden="true" /><span className="status-dot" /></span>
         <span>{task.goblin_name || goblinName(task)}</span>
       </button>

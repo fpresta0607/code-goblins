@@ -2,11 +2,12 @@ package supervisor
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"strconv"
+
+	"github.com/fpresta0607/code-goblins/internal/proc"
 )
 
 // MachineMemory reads the machine's memory from /proc (readMachineMemory).
@@ -64,8 +65,26 @@ func readMachineMemory(procfs fs.FS) (Memory, error) {
 	return memory, nil
 }
 
-// machineProcessList is not ported to Linux yet, so the commit holders and
-// the busiest apps, which only name who holds the machine, name nobody there.
+// machineProcessList reads every running process from /proc: its commit,
+// the memory the kernel's commit counts for it, and the processor time it
+// used itself. It names a process's start by the kernel's ticks, which no
+// step of the clock moves, so two lists a minute apart know a process as
+// the same one.
 func machineProcessList() ([]processCommit, error) {
-	return nil, fmt.Errorf("the process list is not ported to Linux yet: %w", errors.ErrUnsupported)
+	samples, err := proc.Samples()
+	if err != nil {
+		return nil, err
+	}
+	processes := make([]processCommit, len(samples))
+	for index, sample := range samples {
+		processes[index] = processCommit{
+			pid:     uint32(sample.PID),
+			parent:  uint32(sample.ParentPID),
+			name:    sample.Name,
+			created: int64(sample.StartTicks),
+			commit:  sample.CommittedBytes,
+			cpu:     uint64(sample.CPU / 100),
+		}
+	}
+	return processes, nil
 }

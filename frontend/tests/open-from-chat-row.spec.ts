@@ -17,7 +17,7 @@ const REPLY = { id: "reply-1", seq: 1, at, kind: "reply", blocks: [
 ] };
 const ROWS = { conversation: "fixture-conversation", more: false, messages: [{ id: "prompt-0", seq: 0, at, kind: "prompt", source: "overlord", text: "Check the sign-in page" }, REPLY] };
 const BROWSING = snapshot({}, { browser: true });
-const STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false };
+const STATE = { type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true, can_go_back: false, steps: [], is_stepping: false };
 
 const messages = (page: Page) => page.getByRole("log", { name: "Messages of " + NAME });
 const messagesRegion = (page: Page) => page.getByRole("region", { name: "Messages", exact: true });
@@ -112,6 +112,24 @@ test("while the goblin's browser runs, a command that does not drive it offers n
   // Assert
   await expect(body.getByText("12 passing")).toBeVisible();
   await expect(body.getByRole("button", { name: /^Open (in terminal|screen)$/ })).toHaveCount(0);
+});
+
+test("a browser row's Open screen in a goblin's panel opened on Orchestration shows its Screen view there, with the keyboard in it", async ({ page }) => {
+  // Arrange
+  await relayScreen(page);
+  await open(page, BROWSING, undefined, ROWS);
+  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await page.locator(".flow-node").filter({ hasText: NAME }).locator(".task-card").click();
+  await expect(page.locator("#panel-title")).toHaveText(NAME);
+  await expect(messagesRegion(page)).toBeVisible();
+
+  // Act
+  await openScreenFromRow(page);
+
+  // Assert
+  await expect(page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Orchestration", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(viewButton(page, "Screen")).toHaveAttribute("aria-pressed", "true");
+  await expect(screen(page)).toBeFocused();
 });
 
 test("a row's Open screen hands the keyboard to the Screen view once, so the panel's Screen tab later leaves it on the tab", async ({ page }) => {
