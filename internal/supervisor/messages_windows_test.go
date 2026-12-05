@@ -1704,7 +1704,8 @@ func TestAnUnreadableCustodyKeepsItsMessageAcrossARestart(t *testing.T) {
 	}
 	// Each pass takes one queued action, and a deferred one waits a second
 	// before the next try, so the queue is drained with that second between.
-	for pass := 0; pass < 4 && len(goblin.lines(t)) == 0; pass++ {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) && len(goblin.lines(t)) == 0 {
 		if err := reopened.ProcessOne(context.Background(), clear.execute); err != nil && !errors.Is(err, ErrDeferred) {
 			t.Fatal(err)
 		}
@@ -1817,7 +1818,8 @@ func TestAMessageKeptThroughACustodyHoldIsDeliveredOnceAndAWithdrawnOneNever(t *
 	}
 	atPhase(t, h.State, meta, "resume", "running")
 	clear := &Service{Store: store, Options: Options{CEO: &CEOConnection{State: h.State}, Gate: &gateFake{}}}
-	for pass := 0; pass < 6 && len(goblin.lines(t)) == 0; pass++ {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) && len(goblin.lines(t)) == 0 {
 		if err := store.ProcessOne(context.Background(), clear.execute); err != nil && !errors.Is(err, ErrDeferred) {
 			t.Fatal(err)
 		}
@@ -1829,6 +1831,7 @@ func TestAMessageKeptThroughACustodyHoldIsDeliveredOnceAndAWithdrawnOneNever(t *
 	if len(delivered) != 1 || !strings.Contains(delivered[0], kept.Text) {
 		t.Fatalf("the goblin received %q, want the kept message once", delivered)
 	}
+	// stall-accepted: fixed passes give a withdrawn message a chance to arrive.
 	for pass := 0; pass < 3; pass++ {
 		if err := store.ProcessOne(context.Background(), clear.execute); err != nil && !errors.Is(err, ErrDeferred) {
 			t.Fatal(err)

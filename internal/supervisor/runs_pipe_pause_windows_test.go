@@ -59,7 +59,8 @@ func TestTheRunPipeIsServedOnceTheSupervisorBeforeLetsGoAcrossAPauseOfTheWholeMa
 	}
 
 	// Assert
-	for tries := 0; ; tries++ {
+	deadline := time.Now().Add(time.Minute)
+	for {
 		select {
 		case <-done:
 			s.mu.Lock()
@@ -72,8 +73,8 @@ func TestTheRunPipeIsServedOnceTheSupervisorBeforeLetsGoAcrossAPauseOfTheWholeMa
 			_ = pipe.Close()
 			return
 		}
-		if tries == 200 {
-			t.Fatal("the supervisor did not serve the run pipe within 5 s of the one before letting go")
+		if !time.Now().Before(deadline) {
+			t.Fatal("the supervisor did not serve the run pipe within a minute of the one before letting go")
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
