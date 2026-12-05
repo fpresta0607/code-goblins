@@ -812,7 +812,7 @@ func (s Screens) unruledComposer(screen []string) (start, footer int, isRead, is
 		if end >= 6 && isCodexPrompt(screen[end-6]) &&
 			strings.TrimSpace(screen[end-5]) == "" && strings.TrimSpace(screen[end-3]) == "" &&
 			codexStatusWrap.MatchString(screen[end-2]) &&
-			codexModelStatus.MatchString(strings.TrimSpace(screen[end-4])+" "+strings.TrimSpace(screen[end-2])) {
+			codexModelPrefix.MatchString(screen[end-4]) {
 			return 0, 0, false, true
 		}
 		footer = codexWarningFooterStart(screen[:end])
@@ -841,9 +841,12 @@ func isCodexPrompt(row string) bool {
 	return row == "›" || strings.HasPrefix(row, "› ")
 }
 
+const codexModelPrefixPattern = `(?i)^\s*gpt-\S+`
+
 var (
 	codexWarningFooter = regexp.MustCompile(`^\s*(?:(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts) +)?⚠\x{FE0F}? \d+(?: warnings? · f2 to view| · f2)\s*$`)
-	codexModelStatus   = regexp.MustCompile(`(?i)^\s*gpt-\S+(?: \S+)* · \S`)
+	codexModelPrefix   = regexp.MustCompile(codexModelPrefixPattern)
+	codexModelStatus   = regexp.MustCompile(codexModelPrefixPattern + `(?: \S+)* · \S`)
 	codexStatusWrap    = regexp.MustCompile(`^  ([^\s›]\S*)`)
 )
 

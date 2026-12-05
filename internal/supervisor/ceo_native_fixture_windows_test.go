@@ -285,6 +285,8 @@ func TestNativeCEOComposerProgram(t *testing.T) {
 					hints = "  ? for shortcuts  ⚠ 3 warnings · f2 to view"
 				}
 				rows = append(rows, "", "  GPT-6.2 Sol medium · example-project ·", "  averylongprojectname · Inspect the current", "  queue", hints)
+			case "display-model-narrow":
+				rows = append(rows, "", "  GPT-6.2 Sol medium", "  · project · Inspect", "  the queue", "            ⚠ 3 · f2")
 			default:
 				rows = append(rows, "100% context left")
 			}
@@ -564,7 +566,8 @@ func tornOnce(read func(host.Record) ([]string, error), tear func([]string) ([]s
 // blankMiddleCodexStatus simulates a redraw partway through the fixture's three status rows.
 func blankMiddleCodexStatus(screen []string, prompt string) ([]string, bool) {
 	for row := 3; row < len(screen); row++ {
-		if strings.HasPrefix(strings.TrimSpace(screen[row]), "averylongprojectname · Inspect") {
+		status := strings.TrimSpace(screen[row])
+		if strings.HasPrefix(status, "averylongprojectname · Inspect") || status == "· project · Inspect" {
 			screen[row-3] = prompt
 			screen[row] = ""
 			return screen, true

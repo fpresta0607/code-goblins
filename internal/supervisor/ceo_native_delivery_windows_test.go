@@ -2225,35 +2225,57 @@ func TestASlashCommandReachesTheCEOInItsTrueState(t *testing.T) {
 func TestCodexWarningFooterCommandWaitsThroughAnInterruptedRedraw(t *testing.T) {
 	useConversations(t)
 	store, home := testStore(t)
-	terminal := nativeCEOComposer(t, home.State, "display-model-shortcuts")
+	terminal := nativeCEOComposer(t, home.State, "display-model-narrow")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	var showedTorn, readAfterTorn bool
+	var showedTorn, readComplete bool
+	var competingPromptReport string
 	read := tornOnce(host.ReadScreen, func(screen []string) ([]string, bool) {
 		if !slices.ContainsFunc(screen, func(row string) bool {
 			return strings.TrimSpace(row) == "› Ask Codex to do anything"
 		}) {
 			return screen, false
 		}
-		torn, found := blankMiddleCodexStatus(screen, "› Ask Codex to do anything")
-		showedTorn = found
-		return torn, found
+		torn, found := blankMiddleCodexStatus(screen, "›")
+		if !found {
+			return screen, false
+		}
+		hookInput := fmt.Sprintf(`{"session_id":"session-1","cwd":%q,"hook_event_name":"UserPromptSubmit"}`, home.State)
+		event, err := nativehook.Normalize(strings.NewReader(hookInput), nativehook.Context{Harness: "codex", HostID: "ceo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := nativehook.Spool(home.State, event); err != nil {
+			t.Fatal(err)
+		}
+		competingPromptReport = filepath.Join(nativehook.SpoolDir(home.State), event.ID+".event.json")
+		showedTorn = true
+		return torn, true
 	}, func() bool {
 		return slices.Contains(terminal.lines(t), "accepted /status")
 	})
 	connection := &CEOConnection{State: home.State, ReadScreen: func(record host.Record) ([]string, error) {
-		if showedTorn {
-			readAfterTorn = true
+		if competingPromptReport != "" {
+			if err := os.Remove(competingPromptReport); err != nil {
+				return nil, err
+			}
+			competingPromptReport = ""
 		}
-		return read(record)
+		screen, err := read(record)
+		if showedTorn {
+			screenText := strings.Join(screen, "\n")
+			readComplete = readComplete || (strings.Contains(screenText, "› Ask Codex to do anything") &&
+				strings.Contains(screenText, "· project · Inspect") && strings.Contains(screenText, "⚠ 3"))
+		}
+		return screen, err
 	}}
 	service := &Service{Store: store, Options: Options{CEO: connection}}
 
 	result, err := service.deliverMessage(ctx, Action{ID: "command", Kind: "message", Text: "/status"})
 
-	if !showedTorn || !readAfterTorn {
-		t.Fatalf("showed torn = %v, read again = %v; want command to await a complete frame", showedTorn, readAfterTorn)
+	if !showedTorn || !readComplete {
+		t.Fatalf("showed torn = %v, read complete = %v; want command to await a complete frame", showedTorn, readComplete)
 	}
 	if err != nil || result.Awaiting != nil || !strings.Contains(result.Reason, "ran your command") {
 		t.Fatalf("deliverMessage = %+v, %v; want the command confirmed", result, err)

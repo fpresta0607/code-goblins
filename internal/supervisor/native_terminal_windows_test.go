@@ -1705,6 +1705,7 @@ func TestCodexWarningFooterRelayWaitsThroughATornRead(t *testing.T) {
 	}{
 		{"stale command", "display-model", "› /status"},
 		{"cleared command with shortcut hint", "display-model-shortcuts", "› Ask Codex to do anything"},
+		{"stale command with separators missing", "display-model-narrow", "› /status"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h, server := nativeBoard(t, "direct")
@@ -1731,7 +1732,8 @@ func TestCodexWarningFooterRelayWaitsThroughATornRead(t *testing.T) {
 				screen, err := host.ReadScreen(record)
 				screenText := strings.Join(screen, "\n")
 				if err == nil && strings.Contains(screenText, "› Ask Codex to do anything") &&
-					strings.Contains(screenText, "averylongprojectname · Inspect") && strings.Contains(screenText, "⚠ 3") {
+					(strings.Contains(screenText, "averylongprojectname · Inspect") || strings.Contains(screenText, "· project · Inspect")) &&
+					strings.Contains(screenText, "⚠ 3") {
 					showedComplete.Store(true)
 				}
 				return screen, err

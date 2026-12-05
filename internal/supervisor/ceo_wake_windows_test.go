@@ -158,6 +158,7 @@ func TestCodexWarningFooterWakeWaitsForAProvenEmptyComposer(t *testing.T) {
 		{"bare compact warning", []string{idle[0], "", "                       ⚠ 3 · f2"}},
 		{"torn without separator", []string{idle[0], model, "  queue", hints}},
 		{"interrupted status with stale command", []string{"› /status", "", "  GPT-6.2 Sol medium ·", "", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
+		{"interrupted status with separators missing", []string{idle[0], "", "  GPT-6.2 Sol medium", "", "  the queue", "            ⚠ 3 · f2"}},
 		{"interrupted status with shortcut hint", []string{idle[0], "", "  GPT-6.2 Sol medium · example-project ·", "", "  queue", "  ? for shortcuts  ⚠ 3 warnings · f2 to view"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

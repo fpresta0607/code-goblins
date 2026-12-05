@@ -1014,6 +1014,7 @@ func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
 		{"wrapped before the project name", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}},
 		{"wrapped at repeated spaces", []string{"  GPT-6.2 Sol medium · long", "  name", "  ← for agents         ⚠ 3 · f2"}},
 		{"three status rows", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
+		{"three status rows with separators in the middle", []string{"  GPT-6.2 Sol medium", "  · project · Inspect", "  the queue", "            ⚠ 3 · f2"}},
 		{"wrapped before the next status item", []string{"  GPT-6.2 Sol medium · example-project", "  · Inspect the queue", compactHints}},
 		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
 	} {
@@ -1067,19 +1068,21 @@ func TestCodexWarningFooterInterruptedStatusIsTorn(t *testing.T) {
 		{"shortcut hint", "  ? for shortcuts  ⚠ 3 warnings · f2 to view"},
 		{"agent and shortcut hints", "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"},
 	} {
-		for _, prompt := range []string{"› /status", "› Ask Codex to do anything"} {
-			t.Run(footer.name+"/"+prompt, func(t *testing.T) {
-				rows := []string{prompt, "", "  GPT-6.2 Sol medium ·", "", "  the queue", footer.row, ""}
-				if draft, isRead := screens.Draft(rows); isRead {
-					t.Errorf("the interrupted status was read as a draft: %q", draft)
-				}
-				if !screens.IsTorn(rows) || screens.IsOpen(rows) {
-					t.Error("the interrupted status must be torn")
-				}
-				if screens.IsIdleAtEmptyComposer(rows) || screens.TookCommand(rows, "/status") {
-					t.Error("the interrupted status must not prove an empty composer or a completed command")
-				}
-			})
+		for _, model := range []string{"  GPT-6.2 Sol medium ·", "  GPT-6.2 Sol medium"} {
+			for _, prompt := range []string{"› /status", "› Ask Codex to do anything", "›"} {
+				t.Run(footer.name+"/"+strings.TrimSpace(model)+"/"+prompt, func(t *testing.T) {
+					rows := []string{prompt, "", model, "", "  the queue", footer.row, ""}
+					if draft, isRead := screens.Draft(rows); isRead {
+						t.Errorf("the interrupted status was read as a draft: %q", draft)
+					}
+					if !screens.IsTorn(rows) || screens.IsOpen(rows) {
+						t.Error("the interrupted status must be torn")
+					}
+					if screens.IsIdleAtEmptyComposer(rows) || screens.TookCommand(rows, "/status") {
+						t.Error("the interrupted status must not prove an empty composer or a completed command")
+					}
+				})
+			}
 		}
 	}
 }
