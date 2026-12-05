@@ -29,7 +29,7 @@ const PICTURES: Record<string, CeoState> = {
 // amber or red picture, which says so. As on the Board's bar, a CEO that is
 // not running keeps the switch only while AFK is not off or a press of it is
 // still owed an answer.
-export function HomeCeo({ snapshot, afkToggle }: { snapshot: Snapshot; afkToggle: AfkToggleState }) {
+export function HomeCeo({ snapshot, afkToggle, onOpen }: { snapshot: Snapshot; afkToggle: AfkToggleState; onOpen: () => void }) {
   const { text, phase } = ceoStatus(snapshot);
   const isRunning = snapshot.ceo_runs && !snapshot.ceo_closed && !snapshot.ceo_opening;
   const shouldShowSwitch = isRunning || snapshot.afk.state !== "off" || afkToggle.pending || !!afkToggle.problem;
@@ -40,8 +40,10 @@ export function HomeCeo({ snapshot, afkToggle }: { snapshot: Snapshot; afkToggle
     : isWorking ? <span className="goblin-loop ceo-working" aria-hidden="true" />
     : <CeoStatePicture state={state} />;
   return <div className={"home-ceo phase-" + phase} role="group" aria-label={"CEO, " + text}>
-    <span className="home-ceo-picture">{picture}<span className="status-dot" /></span>
-    <p><strong>CEO</strong></p>
+    <button className="home-ceo-button" aria-label="Open CEO chat" onClick={onOpen}>
+      <span className="home-ceo-picture">{picture}<span className="status-dot" /></span>
+      <p><strong>CEO</strong></p>
+    </button>
     {shouldShowSwitch && <AfkToggle afk={snapshot.afk} toggle={afkToggle} />}
   </div>;
 }

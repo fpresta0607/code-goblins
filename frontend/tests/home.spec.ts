@@ -68,7 +68,7 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   expect(afk.y, "the AFK switch under the CEO").toBeGreaterThanOrEqual(picture.y + picture.height);
   expect(Math.abs(afk.x + afk.width / 2 - 720), "and centred under it").toBeLessThan(2);
   await expect(crew(page).locator(".home-embers")).toHaveCount(0);
-  await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
+  await expect(crew(page).locator(".home-goblin")).toHaveText(["Zeke", "Ivy", "Dex"]);
   const [zeke, dex, middle] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), centre].map(async (part) => (await part.boundingBox())!));
   expect(zeke.x + zeke.width).toBeLessThanOrEqual(middle.x);
   expect(dex.x).toBeGreaterThanOrEqual(middle.x + middle.width);
@@ -79,8 +79,8 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   const [column, field] = await Promise.all([home(page).locator(".conversation-items"), box(page, "CEO")].map(async (part) => (await part.boundingBox())!));
   expect(column.width).toBeLessThanOrEqual(720);
   expect(field.width).toBeLessThanOrEqual(720);
-  // The conversation keeps a scrollbar's gutter on its right, as in the
-  // CEO's panel, so its column sits that half gutter left of the box.
+  // The conversation draws no scroll bar (#3346), so its column sits over
+  // the box.
   expect(Math.abs(field.x + field.width / 2 - (column.x + column.width / 2)), "the box under the conversation's column").toBeLessThan(8);
   expect(await sidewaysScroll(page)).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
@@ -321,6 +321,25 @@ test("the switch keys on Home open the Board on the goblin they reach", async ({
   await expect(page.locator(".task-board")).toBeVisible();
 });
 
+test.describe("in Classic", () => {
+  test.use({ chatStyle: "classic" });
+
+  test("the switch keys on Home hand the keyboard to the terminal Classic draws for the goblin on the Board", async ({ page }) => {
+    // Arrange
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page, board());
+    await expect(field(page, "CEO")).toBeFocused();
+
+    // Act
+    await page.keyboard.press("Control+Alt+ArrowDown");
+
+    // Assert
+    await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#panel-title")).toHaveText(NAME);
+    await expect(page.getByRole("textbox", { name: "Terminal input", exact: true })).toBeFocused();
+  });
+});
+
 test("a panel he maximized before keeps Home's CEO centred with no column beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -370,7 +389,7 @@ test("on a phone Home hands out no keyboard, since it would cover the conversati
   await expect(field(page, "CEO")).not.toBeFocused();
 });
 
-test("a goblin waiting on him reads its name in amber on Home, a click opens its panel on the Board, Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
+test("a goblin waiting on him reads its name in amber on Home, a click opens its conversation in Home's column (#3123), Home brings the CEO's conversation back, and the Board then shows the CEO beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
@@ -382,9 +401,11 @@ test("a goblin waiting on him reads its name in amber on Home, a click opens its
   await ivy.click();
 
   // Assert
-  await expect(views(page).getByRole("button", { name: "Board", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#panel-title")).toHaveText(IVY);
-  await expect(page.locator(".task-board")).toBeVisible();
+  await expect(views(page).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(box(page, IVY)).toBeVisible();
+  await expect(box(page, "CEO")).toHaveCount(0);
+  await expect(page.locator("#panel-title")).toHaveCount(0);
+  await expect(page.locator(".task-board")).toBeHidden();
 
   // Act
   await views(page).getByRole("button", { name: "Home", exact: true }).click();
@@ -413,7 +434,7 @@ test("each goblin at work on Home shows its state as a light in its picture's co
   const zeke = crew(page).getByRole("button", { name: "Open " + NAME, exact: true });
   const ivy = crew(page).getByRole("button", { name: "Open " + IVY + ", waiting on you", exact: true });
   const dex = crew(page).getByRole("button", { name: "Open Dex - Test Taster", exact: true });
-  await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
+  await expect(crew(page).locator(".home-goblin")).toHaveText(["Zeke", "Ivy", "Dex"]);
   await expect(zeke).toHaveAccessibleDescription("Working");
   await expect(dex).toHaveAccessibleDescription("Waiting on the CEO");
   await expect(ivy.locator(".status-dot")).toHaveCSS("background-color", AMBER);
@@ -435,7 +456,7 @@ test("each goblin at work on Home shows its state as a light in its picture's co
 
   // Assert
   await expect(zeke).toHaveAccessibleDescription("Working 15m");
-  await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
+  await expect(crew(page).locator(".home-goblin")).toHaveText(["Zeke", "Ivy", "Dex"]);
 });
 
 // Demon time (#3335): while AFK mode is on, the CEO answers the goblins in
@@ -610,7 +631,7 @@ for (const [what, afk] of [["a refusal", AFK_ON], ["the words of a switch that c
   });
 }
 
-test("an empty Home chat says what the goblins should take on, a quick start under the box puts its words in the box with the keyboard after them and sends nothing, and a goblin's empty chat keeps No messages yet", async ({ page }) => {
+test("an empty Home chat says what the goblins should take on, a quick start under the box puts its words in the box with the keyboard after them and sends nothing, and the empty chat of a goblin picked there keeps No messages yet", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   const posts: string[] = [];
@@ -651,15 +672,24 @@ test("an empty Home chat says what the goblins should take on, a quick start und
   // Assert
   expect(await field(page, "CEO").inputValue()).toBe("Ship the fix");
 
-  // Act
+  // Act: the goblin picked there opens its own empty chat in Home's column
+  // (#3123).
   await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
 
   // Assert
-  await expect(page.locator("#panel-title")).toHaveText(NAME);
-  const chat = page.locator(".messages-view:not([hidden])");
-  await expect(chat.getByText("No messages yet", { exact: true })).toBeVisible();
-  await expect(chat.getByText("What should the goblins take on?", { exact: true })).toHaveCount(0);
+  await expect(box(page, NAME)).toBeVisible();
+  await expect(conversation(page).getByText("No messages yet", { exact: true })).toBeVisible();
+  await expect(conversation(page).getByText("What should the goblins take on?", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Quick starts" })).toHaveCount(0);
+});
+
+test("Home CEO returns to its chat after picking a goblin", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, board());
+  await crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).click();
+  await expect(box(page, NAME)).toBeVisible();
+  await crew(page).getByRole("button", { name: "Open CEO chat" }).click();
+  await expect(box(page, "CEO")).toBeVisible();
 });
 
 test("on a phone an empty Home chat has its quick starts under its line, above the box, they give way while the keyboard is in the box, and a tap on one fills the box", async ({ page }) => {

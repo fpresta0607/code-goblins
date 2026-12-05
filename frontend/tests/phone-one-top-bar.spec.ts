@@ -152,7 +152,7 @@ test.describe("on a phone", () => {
     await shows(page, "Home");
   });
 
-  test("on a phone the menu at the bar's start holds the views not showing and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
+  test("on a phone the menu at the bar's start holds the views not showing, then on Home its tiles, and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
@@ -168,7 +168,7 @@ test.describe("on a phone", () => {
 
     // Assert
     const items = page.getByRole("menu", { name: "Menu", exact: true });
-    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
     const shown = (await items.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
@@ -187,6 +187,14 @@ test.describe("on a phone", () => {
     // Assert
     await expect(settings).toHaveCount(0);
     await expect(menu).toBeFocused();
+
+    // Act
+    await choose(page, "Board");
+    await shows(page, "Board");
+    await menu.tap();
+
+    // Assert: Home's tiles are Home's alone.
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
   });
 
   test("on a phone the CEO's chat opened from the Board is Home's, not a full screen chat of the Board's own", async ({ page }) => {
@@ -221,7 +229,7 @@ test.describe("on a phone", () => {
         // Assert
         await shows(page, to);
         await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
-        await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText([...VIEWS.filter((view) => view !== to), "Settings"]);
+        await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText([...VIEWS.filter((view) => view !== to), ...(to === "Home" ? ["Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser"] : []), "Settings"]);
       });
     }
   }

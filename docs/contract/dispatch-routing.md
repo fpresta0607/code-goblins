@@ -11,7 +11,7 @@ Narrow or mechanical work uses `mechanical`, search and reading use `scout`, and
 A lane named for another class takes that class.
 High risk, architecture, migration, security, deep complexity and repeated attempts use `escalate_to`, even for a scout.
 Constraints, verification, credentials and delivery boilerplate are excluded from the classifier.
-The table's `decide` block names the small model [goblins decide](../commands/decide.md) asks which kind of task a brief asks for, and is off until it names a model and the environment variable of the user's own key.
+The table's `decide` block names the small model [goblins decide](../commands/decide.md) asks which kind of task a brief asks for, and is off until it names a model and the environment variable of the user's own key, which a `key_project` lets it read from that project's scope in the home's credential store, and its `uses.kind` switch is on; a `projects` list keeps every project it leaves out on the rules.
 While it is on, a routed spawn, `goblins route` and a resume's reroute ask it first, and its answer replaces the rules' class and the risk that goes with it, while the rules still read complexity and verification.
 The brief's Delivery kind decides as it does for the rules: a kind of scout is scout without asking, and a brief of any other kind takes no scout answer.
 An answer below its floor, or none, leaves the rules' class, and the route line's `class_by` ([goblins spawn](../commands/spawn.md)) says which chose it.

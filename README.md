@@ -70,7 +70,7 @@ See [installation, prerequisites and fresh-PC checks](docs/install.md).
 5. Inspect **Task → Changes** and the pull request, give feedback and tell the CEO when to merge.
    Closing a panel or the window leaves the work running.
 
-The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO in **Modern Chat**.
+The desktop opens with **Modern Chat**, or with **Classic**, the harness's native terminal, once you choose it; Home always shows the CEO, and a goblin you pick there, in **Modern Chat**.
 For Classic, click the session's picture in the panel header and choose **Terminal**; **Modern chat** in the same menu goes back to the conversation.
 You can also choose Classic under **Settings → General**, the cog in the top bar.
 The hero above shows Modern selected.
@@ -131,7 +131,7 @@ A decision card explains the question, offers named choices and accepts your own
 Press a choice, or its number key 1 to 4, to send it at once; a written answer under **Other** is sent with **Send decision**.
 
 <p align="center">
-  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with its title, a recommended answer and two other choices numbered 1 to 3, each sent with one press, and Other" width="560" />
+  <img src="docs/images/command-center.webp" alt="Example Command Center decision from the CEO with its title, a recommended answer and two other choices as radios, Other, Skip and Send decision" width="560" />
   <br />
   <sub>Example workspace: answer a concrete decision and let the CEO continue.</sub>
 </p>

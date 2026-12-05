@@ -115,6 +115,9 @@ type Options struct {
 	VerifyReports func(project string) ([]verify.Report, error)
 	// Runs opens run items' windows; without it no item can run.
 	Runs RunLauncher
+	// Machines opens the board's terminals on his other machines (#3208);
+	// without it none opens.
+	Machines MachineLauncher
 	// PollPage waits up to a timeout for the Overlord's feedback on a Lavish
 	// page; without it no page is polled.
 	PollPage func(ctx context.Context, file, reply string, timeout time.Duration) (axi.PagePoll, error)
@@ -283,6 +286,9 @@ type Service struct {
 	Started   time.Time
 	mu        sync.Mutex
 	lastError string
+	// machineTerminalLocks holds a lock for each of his other machines a
+	// terminal opens or ends on (machineLock).
+	machineTerminalLocks sync.Map
 	// sessionStreams holds each session's conversation stream as this
 	// supervisor has read it, so a board view renders what the fleet agrees
 	// on rather than reading the harness again for itself.
@@ -2405,13 +2411,15 @@ func (s *Service) Snapshot() (Snapshot, error) {
 			out.Tasks = append(out.Tasks, brief)
 		}
 	}
-	if placed, err := s.placedTasks(); err != nil {
-		out.Issues = append(slices.Clone(out.Issues), "The tasks placed on other machines cannot be read: "+err.Error())
-	} else {
-		for _, task := range placed {
-			if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
-				out.Tasks = append(out.Tasks, task)
-			}
+	// Every row that could be read shows, beside the issue naming what could
+	// not, so one unreadable cloud record takes no other task off the board.
+	placed, err := s.placedTasks(out.At)
+	if err != nil {
+		out.Issues = append(slices.Clone(out.Issues), "Some tasks placed on other machines or at cloud places cannot be read: "+strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	for _, task := range placed {
+		if len(out.Tasks) < maxSessions && !slices.ContainsFunc(out.Tasks, func(t Task) bool { return t.ID == task.ID }) {
+			out.Tasks = append(out.Tasks, task)
 		}
 	}
 	if err := s.nameQueued(out.Tasks); err != nil {

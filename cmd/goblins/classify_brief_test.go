@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fpresta0607/code-goblins/internal/auth"
 	"github.com/fpresta0607/code-goblins/internal/decide"
 	"github.com/fpresta0607/code-goblins/internal/home"
 	"github.com/fpresta0607/code-goblins/internal/routing"
@@ -19,7 +20,7 @@ const ordinaryBrief = "# Brief x\n\n## Task\n\nAdd a dark-mode toggle to the set
 func decideSettings(t *testing.T, baseURL string) decide.Settings {
 	t.Helper()
 	t.Setenv("GOBLINS_DECIDE_TEST_KEY", decideTestKey)
-	return decide.Settings{Model: "test/model", KeyEnv: "GOBLINS_DECIDE_TEST_KEY", BaseURL: baseURL}
+	return decide.Settings{Model: "test/model", KeyEnv: "GOBLINS_DECIDE_TEST_KEY", BaseURL: baseURL, Uses: decide.Uses{Kind: true}}
 }
 
 func decideNotices(t *testing.T, h home.Home) []wake.Record {
@@ -50,6 +51,70 @@ func TestClassifyBriefReadsTheRulesAndAsksNothingWhileDecideIsOff(t *testing.T) 
 	}
 	if _, err := os.Stat(filepath.Join(h.State, "decide")); !os.IsNotExist(err) {
 		t.Errorf("state/decide: %v, want nothing recorded while off", err)
+	}
+}
+
+func TestClassifyBriefReadsTheRulesAndAsksNothingWhileTheKindSwitchIsOff(t *testing.T) {
+	// Arrange
+	h := testHome(t)
+	server, calls := decideStub(t, "security", 0.9)
+	settings := decideSettings(t, server.URL)
+	settings.Uses.Kind = false
+
+	// Act
+	assessment, classBy := classifyBrief(h, settings, "g1", ordinaryBrief)
+
+	// Assert
+	if assessment != routing.Classify(ordinaryBrief) || classBy != "rules" || len(*calls) != 0 {
+		t.Errorf("assessment = %+v by %q after %d calls, want the rules' reading and no call", assessment, classBy, len(*calls))
+	}
+}
+
+func TestClassifyBriefReadsTheKeyFromTheHomesCredentialStoreWhenTheEnvironmentLacksIt(t *testing.T) {
+	// Arrange
+	h := testHome(t)
+	server, _ := decideStubKeyed(t, "security", 0.9)
+	settings := decideSettings(t, server.URL)
+	t.Setenv("GOBLINS_DECIDE_TEST_KEY", "")
+	settings.KeyProject = "home-project"
+	vault := t.TempDir()
+	t.Setenv(auth.StoreDirEnv, vault)
+	store, err := auth.OpenFileStore(vault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Set(auth.Scoped("home-project", "GOBLINS_DECIDE_TEST_KEY"), decideTestKey); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	assessment, classBy := classifyBrief(h, settings, "g1", ordinaryBrief)
+	record, readErr := os.ReadFile(filepath.Join(h.State, "decide", "calls.jsonl"))
+
+	// Assert
+	if assessment.Class != routing.Security || classBy != "test/model-served@0.90" {
+		t.Errorf("assessment = %+v by %q, want the model's answer with the stored key", assessment, classBy)
+	}
+	if readErr != nil || strings.Contains(string(record), decideTestKey) {
+		t.Errorf("record = %s, %v; want the call recorded without its key", record, readErr)
+	}
+}
+
+func TestClassifyBriefFallsBackToTheRulesWhenNeitherTheEnvironmentNorTheStoreHoldsTheKey(t *testing.T) {
+	// Arrange
+	h := testHome(t)
+	server, calls := decideStubKeyed(t, "security", 0.9)
+	settings := decideSettings(t, server.URL)
+	t.Setenv("GOBLINS_DECIDE_TEST_KEY", "")
+	settings.KeyProject = "home-project"
+	t.Setenv(auth.StoreDirEnv, t.TempDir())
+
+	// Act
+	assessment, classBy := classifyBrief(h, settings, "g1", ordinaryBrief)
+
+	// Assert
+	if assessment != routing.Classify(ordinaryBrief) || classBy != "rules decide=no-key" || len(*calls) != 0 {
+		t.Errorf("assessment = %+v by %q after %d calls, want the rules' reading for a missing key and no call", assessment, classBy, len(*calls))
 	}
 }
 
@@ -170,7 +235,7 @@ func routingWithDecide(t *testing.T, baseURL string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("GOBLINS_DECIDE_TEST_KEY", decideTestKey)
-	table["decide"] = map[string]string{"model": "test/model", "key_env": "GOBLINS_DECIDE_TEST_KEY", "base_url": baseURL}
+	table["decide"] = map[string]any{"model": "test/model", "key_env": "GOBLINS_DECIDE_TEST_KEY", "base_url": baseURL, "uses": map[string]bool{"kind": true}}
 	data, err := json.Marshal(table)
 	if err != nil {
 		t.Fatal(err)

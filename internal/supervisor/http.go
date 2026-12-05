@@ -196,6 +196,12 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.openTerminalWindow(w, r)
 	case r.URL.Path == "/api/terminal/native" && r.Method == "GET":
 		h.nativeTerminal(w, r)
+	case r.URL.Path == "/api/machine-terminals" && r.Method == "GET":
+		h.machineTerminals(w, r)
+	case r.URL.Path == "/api/machine-terminals/open" && r.Method == "POST":
+		h.openMachineTerminal(w, r)
+	case r.URL.Path == "/api/machine-terminals/close" && r.Method == "POST":
+		h.closeMachineTerminal(w, r)
 	case r.URL.Path == "/api/screen" && r.Method == "GET":
 		h.screen(w, r)
 	case r.URL.Path == "/api/browser/devtools" && r.Method == "GET":
@@ -204,6 +210,8 @@ func (h *HTTP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.pasteTerminalImage(w, r)
 	case r.URL.Path == "/api/messages" && r.Method == "GET":
 		h.messages(w, r)
+	case r.URL.Path == "/api/highlights" && r.Method == "GET":
+		h.highlights(w, r)
 	case r.URL.Path == "/api/code-run" && r.Method == "POST":
 		h.codeRun(w, r)
 	case r.URL.Path == "/api/workspace" && r.Method == "GET":
