@@ -430,8 +430,8 @@ func (scanner *stallScanner) scanFile(path string, file *ast.File) ([]clockBound
 			}
 			stack = append(stack, node)
 			switch expression := node.(type) {
-			case *ast.ForStmt:
-				if limit, duration := in.countedWait(expression); limit != nil {
+			case *ast.ForStmt, *ast.RangeStmt:
+				if limit, duration := in.countedWait(node); limit != nil {
 					bounds = append(bounds, scanner.bound(in, append(stack, limit), limit, "counted wait", function.Name.Name, duration))
 				}
 			case *ast.CallExpr:
@@ -465,9 +465,73 @@ func (scanner *stallScanner) scanFile(path string, file *ast.File) ([]clockBound
 	return bounds, helpers
 }
 
-// countedWait recognizes an incrementing counter bounded by the loop
-// condition or by an exit in the body, and totals the sleeps per iteration.
-func (in scope) countedWait(loop *ast.ForStmt) (ast.Node, ast.Expr) {
+// countedWait totals sleeps in counter-controlled loops and fixed integer
+// ranges with a conditional exit.
+func (in scope) countedWait(node ast.Node) (ast.Node, ast.Expr) {
+	var limit ast.Node
+	var attempts ast.Expr
+	var body *ast.BlockStmt
+	switch loop := node.(type) {
+	case *ast.ForStmt:
+		limit, attempts = countedWaitLimit(loop)
+		body = loop.Body
+	case *ast.RangeStmt:
+		if count, isKnown := in.evaluate(loop.X); !isKnown || count <= 0 {
+			return nil, nil
+		}
+		for _, statement := range loop.Body.List {
+			branch, ok := statement.(*ast.IfStmt)
+			if !ok || len(branch.Body.List) == 0 {
+				continue
+			}
+			switch exit := branch.Body.List[len(branch.Body.List)-1].(type) {
+			case *ast.BranchStmt:
+				if exit.Tok != token.BREAK || exit.Label != nil {
+					continue
+				}
+			case *ast.ReturnStmt:
+			default:
+				continue
+			}
+			limit, attempts, body = loop, loop.X, loop.Body
+			break
+		}
+	}
+	if limit == nil {
+		return nil, nil
+	}
+	var duration ast.Expr
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch statement := node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+			return false
+		case *ast.ExprStmt:
+			if in.isTimeCall(statement.X, "Sleep") {
+				call := statement.X.(*ast.CallExpr)
+				if len(call.Args) == 1 {
+					repetitions := attempts
+					if statement.Pos() < limit.Pos() {
+						// A sleep before a body exit also runs on the last pass.
+						repetitions = &ast.BinaryExpr{X: attempts, Op: token.ADD, Y: &ast.BasicLit{Kind: token.INT, Value: "1"}}
+					}
+					slept := &ast.BinaryExpr{X: repetitions, Op: token.MUL, Y: call.Args[0]}
+					if duration == nil {
+						duration = slept
+					} else {
+						duration = &ast.BinaryExpr{X: duration, Op: token.ADD, Y: slept}
+					}
+				}
+			}
+		}
+		return true
+	})
+	if duration == nil {
+		return nil, nil
+	}
+	return limit, duration
+}
+
+func countedWaitLimit(loop *ast.ForStmt) (ast.Node, ast.Expr) {
 	init, ok := loop.Init.(*ast.AssignStmt)
 	if !ok || (init.Tok != token.DEFINE && init.Tok != token.ASSIGN) || len(init.Lhs) != 1 || len(init.Rhs) != 1 {
 		return nil, nil
@@ -516,36 +580,7 @@ func (in scope) countedWait(loop *ast.ForStmt) (ast.Node, ast.Expr) {
 	if comparison == nil {
 		return nil, nil
 	}
-	var duration ast.Expr
-	attempts := &ast.BinaryExpr{X: count, Op: token.SUB, Y: init.Rhs[0]}
-	ast.Inspect(loop.Body, func(node ast.Node) bool {
-		switch statement := node.(type) {
-		case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
-			return false
-		case *ast.ExprStmt:
-			if in.isTimeCall(statement.X, "Sleep") {
-				call := statement.X.(*ast.CallExpr)
-				if len(call.Args) == 1 {
-					var repetitions ast.Expr = attempts
-					if statement.Pos() < limit.Pos() {
-						// A sleep before a body exit also runs on the last pass.
-						repetitions = &ast.BinaryExpr{X: attempts, Op: token.ADD, Y: &ast.BasicLit{Kind: token.INT, Value: "1"}}
-					}
-					slept := &ast.BinaryExpr{X: repetitions, Op: token.MUL, Y: call.Args[0]}
-					if duration == nil {
-						duration = slept
-					} else {
-						duration = &ast.BinaryExpr{X: duration, Op: token.ADD, Y: slept}
-					}
-				}
-			}
-		}
-		return true
-	})
-	if duration == nil {
-		return nil, nil
-	}
-	return limit, duration
+	return limit, &ast.BinaryExpr{X: count, Op: token.SUB, Y: init.Rhs[0]}
 }
 
 func sameCounter(expression ast.Expr, counter *ast.Ident) bool {
@@ -902,6 +937,18 @@ func TestCountedWaits(t *testing.T) {
 	for range 3 {
 		time.Sleep(interval)
 	}
+	for range 50 {
+		if ready() {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	for attempt := range attempts {
+		if attempt > 0 && ready() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 func waitFor(t *testing.T, within time.Duration) {
@@ -966,6 +1013,8 @@ func TestTheStallScanReportsEachShortBoundItReadsAndNothingElse(t *testing.T) {
 		fmt.Sprintf("wait/wait_test.go:%d: TestCountedWaits holds the clock to 1s, under the 30s floor, with a counted wait:", lineOf("for attempt := 0; attempt < attempts")),
 		fmt.Sprintf("wait/wait_test.go:%d: TestCountedWaits holds the clock to 1s, under the 30s floor, with a counted wait:", lineOf("if tries == 40")),
 		fmt.Sprintf("wait/wait_test.go:%d: TestCountedWaits holds the clock to 1s, under the 30s floor, with a counted wait:", lineOf("if tries == 3")),
+		fmt.Sprintf("wait/wait_test.go:%d: TestCountedWaits holds the clock to 5s, under the 30s floor, with a counted wait:", lineOf("for range 50")),
+		fmt.Sprintf("wait/wait_test.go:%d: TestCountedWaits holds the clock to 5s, under the 30s floor, with a counted wait:", lineOf("for attempt := range attempts")),
 	}
 
 	// Act
@@ -982,6 +1031,15 @@ func TestTheStallScanReportsEachShortBoundItReadsAndNothingElse(t *testing.T) {
 	}
 	if len(scan.findings) != len(want) {
 		t.Errorf("%d findings, want %d:\n%s", len(scan.findings), len(want), strings.Join(scan.findings, "\n"))
+	}
+	for _, loop := range []string{"for attempt := 1; 15 >= attempt", "for attempt := 0; attempt < 30"} {
+		line := lineOf(loop)
+		if !slices.ContainsFunc(scan.bounds, func(bound clockBound) bool {
+			return bound.function == "TestCountedWaits" && bound.position.Line == line &&
+				bound.shape == "counted wait" && bound.isKnown && bound.value == 30*time.Second
+		}) {
+			t.Errorf("no known 30s counted wait at the fixture's line %d", line)
+		}
 	}
 }
 

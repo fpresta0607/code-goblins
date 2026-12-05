@@ -668,7 +668,8 @@ func TestAnOpenChatViewKeepsAGoblinsRecordAsItsConversationSpeaks(t *testing.T) 
 	// boards are sent the snapshot that names it.
 	var recorded state.TaskMeta
 	var err error
-	for range 50 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if recorded, err = state.ReadTaskMeta(h.State, meta.ID); err == nil && recorded.Model == "claude-fable-5-2" && service.Revision() != sent {
 			break
 		}
@@ -720,7 +721,8 @@ func TestTheCEOsOpenChatViewKeepsItsEngineRecordAsItsConversationSpeaks(t *testi
 	want := CEOEngine{Harness: "claude", Model: "claude-fable-5-2", Effort: "max"}
 	var recorded CEOEngine
 	var err error
-	for range 50 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if recorded, err = ReadCEOEngine(h.State); err == nil && recorded == want {
 			return
 		}

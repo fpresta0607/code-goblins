@@ -52,14 +52,15 @@ func (f *fleet) pairedHome(t *testing.T, host string, reading Reading, fail erro
 	return h
 }
 
-// beat beats the board once and waits, at most five seconds, for the start
+// beat beats the board once and waits, at most a minute, for the start
 // it made to end.
 func (h *home) beat(t *testing.T) {
 	t.Helper()
 	if err := h.worker.Beat(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for range 500 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		h.worker.mu.Lock()
 		running := h.worker.running
 		h.worker.mu.Unlock()
