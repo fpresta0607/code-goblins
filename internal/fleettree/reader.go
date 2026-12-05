@@ -885,19 +885,28 @@ func (r *Reader) gateNode(ctx context.Context, meta state.TaskMeta, processes []
 		default:
 			reading.steps, reading.err = r.Gate.StepDetails(ctx, reading.progress.RunID)
 		}
-		if reading.err == nil && len(reading.steps) > 0 && now.Sub(r.usualAt) >= UsualEvery {
-			if usual, err := r.Gate.UsualStepTimes(ctx); err != nil {
-				reading.err = err
-			} else {
-				r.usual, r.usualAt = usual, now
-			}
-		}
 		r.gates[meta.ID] = reading
 	}
 	if reading.err != nil {
 		return Node{}, false
 	}
-	return gateNode(reading, generationStart(meta.SpawnGen), processes, r.usual)
+	node, ok := gateNode(reading, generationStart(meta.SpawnGen), processes)
+	if node.gate.Step == "" {
+		return node, ok
+	}
+	if !node.gate.Parked && !node.gate.Round.IsZero() && now.Sub(r.usualAt) >= UsualEvery {
+		usual, err := r.Gate.UsualStepTimes(ctx)
+		if err != nil {
+			reading.err = err
+			r.gates[meta.ID] = reading
+			return Node{}, false
+		}
+		r.usual, r.usualAt = usual, now
+	}
+	if took, isKnown := r.usual[node.gate.Step]; isKnown {
+		node.gate.Usual = took
+	}
+	return node, true
 }
 
 // generationStart is when a spawn generation began: goblins spawn names each

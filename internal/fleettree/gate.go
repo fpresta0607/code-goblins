@@ -82,7 +82,7 @@ var gateEnded = map[string]struct {
 // generation, is an earlier goblin's, and ok is false for it, while a run
 // still going is the goblin's own, as after a switch started a new
 // generation.
-func gateNode(reading gateReading, born time.Time, processes []Process, usual map[string]time.Duration) (Node, bool) {
+func gateNode(reading gateReading, born time.Time, processes []Process) (Node, bool) {
 	if reading.progress.RunID == "" {
 		return Node{}, false
 	}
@@ -120,9 +120,6 @@ func gateNode(reading gateReading, born time.Time, processes []Process, usual ma
 		node.gate = GateStep{Run: reading.progress.RunID, Step: step.Name, Parked: node.State == Waiting, Round: unix(step.RoundStartedAt), Usual: UsualUnknown}
 		if node.gate.Round.IsZero() {
 			node.gate.Round = unix(step.StartedAt)
-		}
-		if took, isKnown := usual[step.Name]; isKnown {
-			node.gate.Usual = took
 		}
 		return node, true
 	}
