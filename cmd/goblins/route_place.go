@@ -32,32 +32,67 @@ const placeReadTimeout = 30 * time.Second
 // the project's Runs on nor the brief's place: line names a cloud place, as
 // Runs on's own Where then decides it.
 func placeOf(h home.Home, checkout, brief string, runtime commandRuntime, report quota.Report, skipped string, settings fleetconfig.Settings) (map[string]any, error) {
-	project := filepath.Base(filepath.Clean(checkout))
-	runsOn, err := (&fleetlink.Board{Dir: linkDir(h)}).RunsOn(project)
+	task, err := cloudPlacementTask(h, checkout, brief)
 	if err != nil {
 		return nil, err
 	}
-	task := cloudplace.Task{RunsOn: runsOn, ByHand: fleet.BriefDelivery([]byte(brief))["place"]}
 	if !fleetlink.IsCloud(cmp.Or(task.ByHand, task.RunsOn)) {
 		return nil, nil
 	}
-	manifest, _, err := projectcfg.LoadForCheckout(h.Data, checkout)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	ctx, cancel := context.WithTimeout(context.Background(), placeReadTimeout)
+	defer cancel()
+	assessment, err := assessPlace(ctx, h, checkout, brief, "", task, runtime, report, skipped, settings)
+	if err != nil {
 		return nil, err
 	}
-	task.Mode = projectcfg.SelectDelivery(manifest, brief, "", "").Mode
+	choice := assessment.choice
+	assessment.details["place"], assessment.details["why"], assessment.details["waiting"] = choice.Place, choice.Why, choice.IsWaiting
+	return assessment.details, nil
+}
+
+func cloudPlacementTask(h home.Home, checkout, brief string) (cloudplace.Task, error) {
+	project := filepath.Base(filepath.Clean(checkout))
+	runsOn, err := (&fleetlink.Board{Dir: linkDir(h)}).RunsOn(project)
+	return cloudplace.Task{RunsOn: runsOn, ByHand: fleet.BriefDelivery([]byte(brief))["place"]}, err
+}
+
+type placeAssessment struct {
+	task         cloudplace.Task
+	choice       cloudplace.Choice
+	account      string
+	verification projectcfg.Verification
+	details      map[string]any
+}
+
+func assessPlace(ctx context.Context, h home.Home, checkout, brief, launchTaskID string, task cloudplace.Task, runtime commandRuntime, report quota.Report, skipped string, settings fleetconfig.Settings) (placeAssessment, error) {
+	project := filepath.Base(filepath.Clean(checkout))
+	manifest, _, err := projectcfg.LoadForCheckout(h.Data, checkout)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return placeAssessment{}, err
+	}
+	requested := fleet.BriefDelivery([]byte(brief))["mode"]
+	authority := ""
+	if launchTaskID != "" {
+		authority, err = projectcfg.ApprovedDeliveryException(h.Data, launchTaskID, requested, manifest)
+		if err != nil {
+			return placeAssessment{}, err
+		}
+	}
+	delivery := projectcfg.SelectDelivery(manifest, brief, requested, authority)
+	if launchTaskID != "" && requested != "" && delivery.Mode != requested {
+		return placeAssessment{}, fmt.Errorf("cloud start is waiting for delivery approval: %s", delivery.Reason)
+	}
+	task.Mode = delivery.Mode
 	if _, err := services.LoadManifest(h.Data, project); err == nil {
 		task.HasServices = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return placeAssessment{}, err
 	}
 	place := map[string]any{}
 	if task.Need, err = auth.NeedFromBrief(brief); err != nil {
 		task.Need = auth.Need{IsUnstated: true, IsMCPUnstated: true}
 		place["need_error"] = err.Error()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), placeReadTimeout)
-	defer cancel()
 	if runtime.repositoryOf != nil && runtime.githubAPI != nil {
 		if name, err := runtime.repositoryOf(ctx, checkout); err != nil {
 			place["repository_error"] = err.Error()
@@ -77,13 +112,14 @@ func placeOf(h home.Home, checkout, brief string, runtime commandRuntime, report
 			fleetlink.ClaudeCloud: claudeRoom(report, skipped, settings, quotaClock(runtime), records),
 			fleetlink.CodexCloud:  {Why: "Codex cloud tasks start once the Codex place lands"},
 		}
-		if task.Repository.IsPublic {
+		if task.Repository.IsPublic && launchTaskID == "" {
 			rooms[fleetlink.GitHubRunner] = runnerRoom(ctx, runtime, task.Repository, settings, records)
+		} else if task.Repository.IsPublic {
+			rooms[fleetlink.GitHubRunner] = cloudplace.Room{Why: "runner launches are not available yet"}
 		}
 	}
 	choice := cloudplace.Choose(task, rooms)
-	place["place"], place["why"], place["waiting"] = choice.Place, choice.Why, choice.IsWaiting
-	return place, nil
+	return placeAssessment{task: task, choice: choice, account: rooms[choice.Place].Account, verification: delivery.Verification, details: place}, nil
 }
 
 // runnerRoom is whether a GitHub-hosted runner can take a task of repository
@@ -122,9 +158,10 @@ func claudeRoom(report quota.Report, skipped string, settings fleetconfig.Settin
 		}
 		return true, ""
 	}
-	allowance := string(harness.Claude)
+	allowance, account := string(harness.Claude), ""
 	if len(settings.ClaudeAccounts) > 0 {
-		account, notes := claudeAccount(report, settings, now, usable)
+		var notes string
+		account, notes = claudeAccount(report, settings, now, usable)
 		if account == "" {
 			said := strings.Split(notes, "; ")
 			said = slices.DeleteFunc(said, func(note string) bool { return strings.TrimSpace(note) == "" })
@@ -140,5 +177,5 @@ func claudeRoom(report quota.Report, skipped string, settings fleetconfig.Settin
 	if week := report.Weekly(allowance, now); week.PercentRemaining != nil {
 		why = fmt.Sprintf("%s has %.0f%% of its week left", allowance, *week.PercentRemaining)
 	}
-	return cloudplace.Room{IsOpen: true, Why: why}
+	return cloudplace.Room{IsOpen: true, Why: why, Account: account}
 }

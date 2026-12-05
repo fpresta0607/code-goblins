@@ -264,7 +264,10 @@ In this order, each under the 2,000-line review, each test seen failing first:
    then the board's place, status, run time and pull request on the rows `placedTasks` builds, `goblins status` and the digest.
    **Stop** on a card comes with each place's own pull request, since a place without its provider has nothing to stop it with.
 4. **Claude cloud**: the start packet and its screen, the budgets, `cloudplace.Choose` before every caller of `Board.Where`, the start in a hidden pseudo console under the chosen account, the session's record, **Stop** on its card with the stop message and the archive card, and the card that connects an account to GitHub.
-   In two pull requests: first the start packet, screened by the handoff's screen, and the budgets, which `goblins route` reads; then the rest, which starts the first task.
+   The start packet and budget preview ship first.
+   The local preflight then checks the selected Claude account's fresh plan, the task's approval and the account's repository access, and screens the packet before the provider can receive it.
+   The preflight runs before machine placement and is tested with provider doubles.
+   A separate change wires the provider start and Stop controls.
 5. **GitHub runner**: the workflow, the pull request that installs it in a public repository, the secret card and setting the secret from the vault, the start, read and cancel, **Stop** on its card, and the PC opening the pull request.
 6. **Codex cloud**: the sign-in card, the three confirmations, the start, read and apply, **Stop** on its card with the task's link, and the PC opening the pull request.
    It says `Fixes #3400`.

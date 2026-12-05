@@ -83,6 +83,9 @@ type Dispatch struct {
 	// heavy line, as MachineTurnHolders reads them, which the memory floor
 	// pauses last; nil reads none, and the floor spares no goblin for a turn.
 	TurnHolders func() ([]string, error)
+	// CloudPreflight runs before automatic machine placement. It returns
+	// true for a task that must stay here, or an error while it must wait.
+	CloudPreflight func(ctx context.Context, id, project, brief string) (bool, error)
 	// Spawn runs goblins with args and returns what it printed.
 	Spawn func(ctx context.Context, args []string) (string, error)
 }
@@ -131,6 +134,7 @@ type GuardReading struct {
 // startPlan is the goblins spawn a Start runs.
 type startPlan struct {
 	id, project, brief, harness, model, effort, mode string
+	briefText                                        string
 	briefRevision                                    string
 	missingBrief                                     *fleet.QueuedTask
 	isOverlord                                       bool
@@ -300,9 +304,15 @@ func (s *Service) startQueued(id string, isOverlord bool, machine string) error 
 	// once, and goblins spawn is told, so a reading of free memory or reach
 	// that changed meanwhile never starts it here unchecked.
 	plan.machine = machine
-	if plan.machine == "" && s.Options.Link != nil {
-		if plan.machine, err = s.Options.Link.Where(filepath.Base(filepath.Clean(plan.project)), memory.Available); err != nil {
-			return StartRefusal{Reason: "Where the task's project runs cannot be read, so nothing starts: " + err.Error()}
+	if plan.machine == "" {
+		staysHere, err := dispatch.cloudPreflight(context.Background(), plan)
+		if err != nil {
+			return StartRefusal{Reason: err.Error(), Waits: true}
+		}
+		if !staysHere && s.Options.Link != nil {
+			if plan.machine, err = s.Options.Link.Where(filepath.Base(filepath.Clean(plan.project)), memory.Available); err != nil {
+				return StartRefusal{Reason: "Where the task's project runs cannot be read, so nothing starts: " + err.Error()}
+			}
 		}
 	}
 	if plan.machine == "" {
@@ -557,7 +567,15 @@ func planStart(h home.Home, id string, finished *finishedWork, reading rowReadin
 		}
 		return startPlan{}, StartRefusal{Reason: refusal}
 	}
+	plan.briefText = string(content)
 	return plan, nil
+}
+
+func (dispatch *Dispatch) cloudPreflight(ctx context.Context, plan startPlan) (bool, error) {
+	if dispatch.CloudPreflight == nil {
+		return false, nil
+	}
+	return dispatch.CloudPreflight(ctx, plan.id, plan.project, plan.briefText)
 }
 
 // deliveryWait is why the task's start waits on a delivery exception, or ""
