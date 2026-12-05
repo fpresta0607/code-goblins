@@ -1700,6 +1700,17 @@ func TestAGoblinWaitingOnItsGateIsWorkingUntilTheGateIsStuck(t *testing.T) {
 		wants []string
 	}{
 		{"a step running in its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, time.Hour, "", nil},
+		{"the named gate run is queued without steps", "feat/other", true, "pending", nil, time.Hour, "", nil},
+		{"the named gate run has unstarted steps", "feat/other", true, "pending", []pipeline.StepDetail{{Name: "review", Status: "pending"}}, time.Hour, "", nil},
+		{"the named gate run was admitted before its first step", "feat/other", true, "running", nil, time.Hour, "", nil},
+		{"the named gate run is between steps", "feat/other", true, "running", []pipeline.StepDetail{review}, time.Hour, "", nil},
+		{"a pending run without a report naming it", "feat/task", false, "pending", nil, time.Hour, "progress_stalled: ", nil},
+		{"a named run has ended", "feat/other", true, "completed", []pipeline.StepDetail{review}, time.Hour, "progress_stalled: ", nil},
+		{"a named run has failed", "feat/other", true, "failed", nil, time.Hour, "progress_stalled: ", nil},
+		{"a named run was cancelled", "feat/other", true, "cancelled", nil, time.Hour, "progress_stalled: ", nil},
+		{"a named run needs an answer", "feat/other", true, "running", []pipeline.StepDetail{started("review", "awaiting_approval")}, time.Hour, "gate_parked: ", []string{runID, "review step"}},
+		{"a named run is parked without its start time", "feat/other", true, "running", []pipeline.StepDetail{{Name: "review", Status: "awaiting_approval"}}, time.Hour, "gate_parked: ", []string{runID, "review step"}},
+		{"a named run is fixing without its start time", "feat/other", true, "running", []pipeline.StepDetail{{Name: "review", Status: "fixing"}}, time.Hour, "gate_stuck: ", []string{runID, "no recorded start"}},
 		{"a step of a run it names outside its worktree", "feat/other", true, "running", []pipeline.StepDetail{review, started("test", "running")}, time.Hour, "", nil},
 		{"a step running far past its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, 10 * time.Minute, "gate_stuck: ", []string{runID, "test step", "29 minutes", "10m0s"}},
 		{"a run parked on an answer", "feat/task", false, "running", []pipeline.StepDetail{started("review", "awaiting_approval")}, time.Hour, "gate_parked: ", []string{runID, "review step"}},

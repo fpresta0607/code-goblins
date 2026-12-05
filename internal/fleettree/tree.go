@@ -197,8 +197,8 @@ func (n Node) isWork() bool {
 	return !n.outsideWork
 }
 
-// Gate is the goblin's gate run at a step it runs or is parked at, and ok is
-// false while its run is at none.
+// Gate returns the current step, or just the run ID when the goblin names
+// a pending or running gate that has no active step yet.
 func (t Tree) Gate() (step GateStep, ok bool) {
 	for _, child := range t.Children {
 		if child.Kind == KindGate && child.gate.Run != "" {

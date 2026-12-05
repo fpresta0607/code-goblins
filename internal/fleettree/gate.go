@@ -83,7 +83,7 @@ var gateEnded = map[string]struct {
 // still going is the goblin's own, as after a switch started a new
 // generation.
 func gateNode(reading gateReading, born time.Time, processes []Process, usual map[string]time.Duration) (Node, bool) {
-	if reading.progress.RunID == "" || len(reading.steps) == 0 {
+	if reading.progress.RunID == "" {
 		return Node{}, false
 	}
 	var first, last time.Time
@@ -94,7 +94,8 @@ func gateNode(reading gateReading, born time.Time, processes []Process, usual ma
 		last = later(last, unix(step.LastActivityAt))
 	}
 	ended, isEnded := gateEnded[reading.progress.Status]
-	if first.IsZero() || isEnded && !born.IsZero() && first.Before(born) {
+	isAwaitedRun := reading.awaited == reading.progress.RunID && (reading.progress.Status == "pending" || reading.progress.Status == "running")
+	if first.IsZero() && !isAwaitedRun || isEnded && !born.IsZero() && first.Before(born) {
 		return Node{}, false
 	}
 	node := Node{ID: "gate:" + reading.progress.RunID, Kind: KindGate, Started: first, LastActivity: last, SourceUpdatedAt: last, lines: gateLines(reading.steps)}
@@ -127,6 +128,12 @@ func gateNode(reading gateReading, born time.Time, processes []Process, usual ma
 	}
 	if !isEnded {
 		node.Label, node.State, node.Detail = "Gate", Waiting, "between steps"
+		if isAwaitedRun {
+			node.gate.Run = reading.progress.RunID
+			if reading.progress.Status == "pending" {
+				node.Detail = "queued for a gate slot"
+			}
+		}
 		return node, true
 	}
 	node.Label, node.State, node.Detail, node.Finished = ended.label, ended.state, ended.detail, last
