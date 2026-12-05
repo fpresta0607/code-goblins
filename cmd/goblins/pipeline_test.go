@@ -1415,6 +1415,38 @@ func scopeStatusHas(h home.Home, prefix string) bool {
 	return slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, prefix) })
 }
 
+func TestPipelineScopeDecisionRefusesAnIncompleteScopeTarget(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "decision omitted", args: []string{"--scope-finding", "bug"}},
+		{name: "empty target", args: []string{"--scope-decision", "7", "--scope-finding", ""}},
+		{name: "whitespace target", args: []string{"--scope-decision", "7", "--scope-finding", "  "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, meta, nativeRoot, runner := scopeStage(t)
+			serveScopeRun(t, nativeRoot, scopeRunInfo())
+			args := append([]string{"respond", "task", "--action", "fix", "--findings", "bug"}, tc.args...)
+
+			err := pipelineCommand(t.Context(), h, nativeRoot, runner, args, &bytes.Buffer{})
+
+			if err == nil || !strings.Contains(err.Error(), "--scope-finding requires --scope-decision and one selected finding ID") {
+				t.Fatalf("scope target: got %v, want an argument refusal", err)
+			}
+			if len(runner.native) != 0 || runner.roundsReads != 0 {
+				t.Fatalf("native calls=%d, rounds reads=%d, want neither", len(runner.native), runner.roundsReads)
+			}
+			if _, err := os.Stat(scopeJournalPath(meta)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("scope journal: got %v, want no evidence written", err)
+			}
+		})
+	}
+}
+
 func TestPipelineScopeDecisionSelectsOrdinaryRepairsWithOneBoundFinding(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the primary CEO registration is verified on Windows only")
@@ -1502,16 +1534,19 @@ func TestPipelineScopeDecisionNativeFixture(t *testing.T) {
 	if err := state.WriteTaskMeta(h.State, meta); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("NM_HOME", binding.Root)
+	command := commandRuntime{resolveHome: func() (home.Home, error) { return h, nil }}
 	args := []string{"respond", "task", "--run", binding.Run, "--action", "fix", "--scope-decision", "7", "--findings"}
-	var out bytes.Buffer
-	err = pipelineCommand(ctx, h, binding.Root, execx.OSRunner{}, append(args, "bug"), &out)
-	if err == nil || !strings.Contains(out.String(), "scrollback,retry not addressed") || scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
-		t.Fatalf("incomplete selection: %v\n%s", err, out.String())
+	var stdout, stderr bytes.Buffer
+	exit := runPipeline(append(args, "bug"), &stdout, &stderr, command)
+	if exit != 1 || !strings.Contains(stdout.String(), "scrollback,retry not addressed") || scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
+		t.Fatalf("incomplete selection: exit=%d\n%s%s", exit, stdout.String(), stderr.String())
 	}
-	out.Reset()
-	err = pipelineCommand(ctx, h, binding.Root, execx.OSRunner{}, append(args, "scrollback,bug,retry", "--scope-finding", "bug"), &out)
-	if err != nil || !scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
-		t.Fatalf("complete selection: %v\n%s", err, out.String())
+	stdout.Reset()
+	stderr.Reset()
+	exit = runPipeline(append(args, "scrollback,bug,retry", "--scope-finding", "bug"), &stdout, &stderr, command)
+	if exit != 0 || !scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
+		t.Fatalf("complete selection: exit=%d\n%s%s", exit, stdout.String(), stderr.String())
 	}
 	if err := os.WriteFile(ready+".confirmed", nil, 0o600); err != nil {
 		t.Fatal(err)
