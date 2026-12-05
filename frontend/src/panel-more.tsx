@@ -9,7 +9,7 @@ import type { PanelControl } from "./panel-row";
 // the keyboard it held goes to the panel. name and icon are its button's:
 // More, unless a phone's top bar names it Menu for the views and Settings it
 // opens.
-export function PanelMore({ controls, name = "More", icon = "more" }: { controls: PanelControl[]; name?: string; icon?: IconName }) {
+export function PanelMore({ controls, name = "More", icon = "more", current }: { controls: PanelControl[]; name?: string; icon?: IconName; current?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -42,7 +42,7 @@ export function PanelMore({ controls, name = "More", icon = "more" }: { controls
   return <div ref={box} className="panel-more" onKeyDown={onKeyDown}>
     <button ref={button} className="icon-button" aria-label={name} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} /></button>
     {open && <div className="panel-more-menu" role="menu" aria-label={name}>
-      {controls.map((control) => <button key={control.id} className="labelled-button" role="menuitem" onClick={() => { setOpen(false); button.current?.focus(); control.onPress(); }}><Icon name={control.icon} /><span>{control.name}</span></button>)}
+      {controls.map((control) => <button key={control.id} className="labelled-button" role="menuitem" aria-current={control.id === current ? "page" : undefined} onClick={() => { setOpen(false); button.current?.focus(); control.onPress(); }}><Icon name={control.icon} /><span>{control.name}</span></button>)}
     </div>}
   </div>;
 }

@@ -41,9 +41,10 @@ export function crewLoop(task: Task, phase: string, isDemonTime: boolean): strin
 // its still otherwise. While AFK mode is on the crew is in demon time: each
 // goblin shows its demon time loop, whose sheet carries its red glow and
 // embers, held at rest while it does not work.
-export function HomeCrew({ snapshot, now, picked, afkToggle, onCeo, onOpen }: { snapshot: Snapshot; now: number; picked: string; afkToggle: AfkToggleState; onCeo: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
+export function HomeCrew({ snapshot, now, picked, isCompact, afkToggle, onCeo, onOpen }: { snapshot: Snapshot; now: number; picked: string; isCompact: boolean; afkToggle: AfkToggleState; onCeo: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
-  const half = Math.ceil(crew.length / 2);
+  const half = isCompact ? crew.length : Math.ceil(crew.length / 2);
+  if (isCompact && !crew.length) return null;
   const isDemonTime = snapshot.afk.state === "on";
   const goblin = (task: Task) => {
     const status = taskStatus(task, snapshot);
@@ -57,9 +58,9 @@ export function HomeCrew({ snapshot, now, picked, afkToggle, onCeo, onOpen }: { 
       </button>
     </li>;
   };
-  return <section className={"home-crew" + (isDemonTime ? " demon-time" : "")} aria-label="The CEO and the goblins at work">
+  return <section className={"home-crew" + (isCompact ? " compact" : "") + (isDemonTime ? " demon-time" : "")} aria-label={isCompact ? "The goblins at work" : "The CEO and the goblins at work"}>
     <ul className="home-side">{crew.slice(0, half).map(goblin)}</ul>
-    <HomeCeo snapshot={snapshot} afkToggle={afkToggle} onOpen={onCeo} />
-    <ul className="home-side">{crew.slice(half).map(goblin)}</ul>
+    {!isCompact && <><HomeCeo snapshot={snapshot} afkToggle={afkToggle} onOpen={onCeo} />
+      <ul className="home-side">{crew.slice(half).map(goblin)}</ul></>}
   </section>;
 }

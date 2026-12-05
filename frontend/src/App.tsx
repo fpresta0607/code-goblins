@@ -770,12 +770,12 @@ export function App() {
   // does not show.
   const openSettings = () => setSettingsTab("General");
   // A phone's menu at the bar's start, its one way between the views: the
-  // views not showing, then Settings (the Overlord, 2026-12-04: "settings cog
+  // views with the current one marked, then Settings (the Overlord, 2026-12-04: "settings cog
   // can be in hamburger menu on left on mobile"). Until the CEO is in the
   // bar, as in first run, no view shows, so it offers all three, and the cog
   // keeps Settings.
-  const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
-    ...VIEWS.filter((name) => !isCeoInBar || name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+  const phoneMenu = <PanelMore name="Menu" icon="menu" current={isCeoInBar ? view : undefined} controls={[
+    ...VIEWS.map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
     ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: tileIcon(each.tile) }))] : [])
       .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
     ...isCeoInBar ? [{ id: "settings", name: "Settings", label: "Settings", icon: "settings" as const, importance: 0, onPress: openSettings }] : [],
@@ -853,7 +853,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} afkToggle={afkToggle} onCeo={() => switchTo(CEO_KEY)} onOpen={pick} />}
+          <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} isCompact={compact} afkToggle={afkToggle} onCeo={() => switchTo(CEO_KEY)} onOpen={pick} />
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />

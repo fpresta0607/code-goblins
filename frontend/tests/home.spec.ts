@@ -22,7 +22,7 @@ const board = (dex: object = DEX) => snapshot({ ceo_session: CEO.id, sessions: [
 const AMBER = "rgb(243, 197, 120)";
 const views = (page: Page) => page.getByRole("group", { name: "Workspace view" });
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
-const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the goblins at work" });
+const crew = (page: Page) => page.getByRole("region", { name: /^(The CEO and the goblins|The goblins) at work$/ });
 // Wider than a phone the CEO is in Home's row, named with its state (the
 // Overlord, 2026-12-04: "on desktop and tablet width we dont need ceo in the
 // header"); on a phone it is in the top bar, with the drop-down of the
@@ -84,6 +84,45 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   expect(Math.abs(field.x + field.width / 2 - (column.x + column.width / 2)), "the box under the conversation's column").toBeLessThan(8);
   expect(await sidewaysScroll(page)).toBe(false);
   await page.screenshot({ path: testInfo.outputPath("home-1440.png") });
+});
+
+for (const width of [768, 1440]) {
+  test(`Home keeps a full roster compact and above the conversation at ${width} px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const tasks = Array.from({ length: 40 }, (_, index) => ({ ...GOBLIN, id: `crew-${index}`, goblin_name: `Goblin ${index}`, generation: `crew-${index}` }));
+    await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks }));
+
+    const row = crew(page);
+    await expect(row.locator(".home-goblin")).toHaveCount(40);
+    const [rowBox, conversationBox, ceoBox] = await Promise.all([row, conversation(page), ceo(page, "Working")].map(async (part) => (await part.boundingBox())!));
+    expect(rowBox.height).toBeLessThan(200);
+    expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(conversationBox.y);
+    expect(Math.abs(ceoBox.x + ceoBox.width / 2 - width / 2)).toBeLessThan(2);
+    expect(await sidewaysScroll(page)).toBe(false);
+    await page.screenshot({ path: testInfo.outputPath(`full-roster-${width}.png`) });
+    for (const side of await row.locator(".home-side").all()) {
+      await side.getByRole("button").last().focus();
+      await expect(side.getByRole("button").last()).toBeInViewport();
+    }
+  });
+}
+
+test("a phone keeps the crew above the conversation with a full roster", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const tasks = Array.from({ length: 40 }, (_, index) => ({ ...GOBLIN, id: `crew-${index}`, goblin_name: `Goblin ${index}`, generation: `crew-${index}` }));
+  await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks }));
+  const row = crew(page);
+  await expect(row.locator(".home-goblin")).toHaveCount(40);
+  const [rowBox, conversationBox] = await Promise.all([row, conversation(page)].map(async (part) => (await part.boundingBox())!));
+  expect(rowBox.height).toBeLessThan(100);
+  expect(rowBox.y + rowBox.height).toBeLessThanOrEqual(conversationBox.y);
+  expect(await sidewaysScroll(page)).toBe(false);
+  await page.screenshot({ path: testInfo.outputPath("full-roster-375.png") });
+  await row.locator(".home-goblin").first().click();
+  await expect(box(page, "Goblin 0 - Touch Wrangler")).toBeVisible();
+  await page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ }).click();
+  await goblins(page).getByRole("button", { name: /^CEO / }).click();
+  await expect(box(page, "CEO")).toBeVisible();
 });
 
 // #3188: while the CEO is away from its terminal, as between two of its
@@ -758,7 +797,7 @@ test("on a 390 px phone Home's top bar is one 56 px row, the menu, the CEO in th
   await expect(row.getByRole("button", { name: "Settings", exact: true }), "Settings is in the menu").toHaveCount(0);
   await expect(row.locator(".command-center-menu summary")).toHaveAccessibleName("Command Center, 1 waiting on you");
   await expect(row.getByRole("group", { name: "Workspace view", exact: true })).toHaveCount(0);
-  await expect(crew(page)).toHaveCount(0);
+  await expect(crew(page).locator(".home-goblin")).toHaveCount(3);
 
   // Assert: then the conversation and the box, 12 px in from each side, and
   // no views' navigation under them, since the menu holds the views (the
@@ -832,7 +871,7 @@ test("on a phone Connectors opens in Settings over Home, and closing Settings le
   await open(page, board());
   await expect(conversation(page)).toContainText("Read the brief");
   await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
-  await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Settings"]);
+  await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Dex's browser", "Settings"]);
   await page.keyboard.press("Escape");
 
   // Act

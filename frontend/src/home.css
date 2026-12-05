@@ -20,8 +20,11 @@
 @media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
 
 .home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
-.home-side { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
-.home-side:first-child { justify-content: flex-end; }
+.home-side { display: flex; align-items: flex-end; gap: 6px 14px; min-width: 0; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
+.home-crew.compact { display: block; padding: 4px 6px 6px; }
+.home-side > li { flex: none; }
+.home-crew:not(.compact) .home-side:first-child { justify-content: safe flex-end; }
+.home-crew.compact .home-side { justify-content: safe center; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
 .home-goblin > span:not(.home-goblin-picture) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

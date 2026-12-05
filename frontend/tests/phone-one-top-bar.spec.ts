@@ -17,8 +17,7 @@ const VIEWS = ["Home", "Board", "Orchestration"] as const;
 type View = typeof VIEWS[number];
 const navigation = (page: Page) => page.getByRole("group", { name: "Workspace view", exact: true });
 
-// choose picks a view from the menu at a phone's bar's start, which holds
-// the views not showing.
+// choose picks a view from the menu at a phone's bar's start.
 async function choose(page: Page, view: View) {
   await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
   await page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem", { name: view, exact: true }).click();
@@ -46,6 +45,29 @@ const barParts = (page: Page) => page.locator(".topbar").evaluate((bar) => [...b
 // does, so a view that scrolls keeps the width of one that does not.
 test.describe("on a phone", () => {
   test.use({ isMobile: true, hasTouch: true });
+
+  test("the phone menu marks the current view", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await open(page, board());
+    for (const view of VIEWS) {
+      if (view !== "Home") await choose(page, view);
+      await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+      await expect(page.getByRole("menu", { name: "Menu" }).getByRole("menuitem", { name: view, exact: true })).toHaveAttribute("aria-current", "page");
+      await page.keyboard.press("Escape");
+    }
+  });
+
+  test("the phone menu keeps Settings reachable with a full roster", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const tasks = Array.from({ length: 40 }, (_, index) => ({ ...GOBLIN, id: `crew-${index}`, goblin_name: `Goblin ${index}`, generation: `crew-${index}` }));
+    await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks }));
+    await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "Menu" });
+    const menuBox = (await menu.boundingBox())!;
+    expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(812);
+    await menu.getByRole("menuitem", { name: "Settings", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
 
   for (const width of [375, 320]) {
     test(`on a ${width} px phone the top bar keeps the same parts in the same places on Home, Board and Orchestration, no taller than 56 px`, async ({ page }, testInfo) => {
@@ -152,7 +174,7 @@ test.describe("on a phone", () => {
     await shows(page, "Home");
   });
 
-  test("on a phone the menu at the bar's start holds the views not showing, then on Home its tiles, and then Settings, which opens from it, and the bar holds no cog", async ({ page }, testInfo) => {
+  test("on a phone the menu holds the views, Home tiles and Settings, and the bar holds no cog", async ({ page }, testInfo) => {
     // Arrange
     await page.setViewportSize({ width: 375, height: 812 });
     await open(page, board());
@@ -168,7 +190,7 @@ test.describe("on a phone", () => {
 
     // Assert
     const items = page.getByRole("menu", { name: "Menu", exact: true });
-    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
     const shown = (await items.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
@@ -194,7 +216,7 @@ test.describe("on a phone", () => {
     await menu.tap();
 
     // Assert: Home's tiles are Home's alone.
-    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Settings"]);
   });
 
   test("on a phone the CEO's chat opened from the Board is Home's, not a full screen chat of the Board's own", async ({ page }) => {
@@ -229,7 +251,7 @@ test.describe("on a phone", () => {
         // Assert
         await shows(page, to);
         await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
-        await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText([...VIEWS.filter((view) => view !== to), ...(to === "Home" ? ["Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser"] : []), "Settings"]);
+        await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText([...VIEWS, ...(to === "Home" ? ["Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser"] : []), "Settings"]);
       });
     }
   }

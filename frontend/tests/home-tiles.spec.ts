@@ -467,7 +467,7 @@ test.describe("on a 390 px phone", () => {
     await top.getByRole("button", { name: "Menu", exact: true }).click();
 
     // Assert
-    await expect(phoneMenu(page).getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
+    await expect(phoneMenu(page).getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
     const shownMenu = await rect(phoneMenu(page));
     expect(shownMenu.x).toBeGreaterThanOrEqual(0);
     expect(shownMenu.x + shownMenu.width).toBeLessThanOrEqual(390);

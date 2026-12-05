@@ -100,7 +100,7 @@ for (const width of [1440, 390]) {
       for (const [index, name] of ["Home", "Board", "Orchestration"].entries()) await expect(views.nth(index)).toHaveAccessibleName(name);
     } else {
       await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
-      await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
+      await expect(page.getByRole("menu", { name: "Menu", exact: true }).getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Settings"]);
       await page.keyboard.press("Escape");
     }
     await pressCog(page);
