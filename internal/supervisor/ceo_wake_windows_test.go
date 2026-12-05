@@ -75,6 +75,98 @@ func queueWake(t *testing.T, stateDir, kind, key, detail string) {
 	}
 }
 
+func TestCodexWarningFooterWakesPendingBatchOnFirstEligibleScan(t *testing.T) {
+	const model = "  GPT-6.2 Sol medium · example-project · Inspect the"
+	const hints = "  ← for agents             ⚠ 3 warnings · f2 to view"
+	for _, test := range []struct {
+		name   string
+		footer []string
+	}{
+		{"wide", []string{model + " queue", "  ← for agents                             ⚠ 3 warnings · f2 to view"}},
+		{"warning only", []string{model + " queue", "  ⚠ 1 warning · f2 to view"}},
+		{"wrapped", []string{model, "  next queue", hints}},
+		{"wrapped without agent shortcut", []string{model, "  next queue", strings.Repeat(" ", 27) + "⚠ 3 warnings · f2 to view"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			screen := append([]string{"› Ask Codex to do anything", ""}, test.footer...)
+			service, stateDir, typed, _ := typedWakeCEO(t, "codex", screen)
+			for index := range 11 {
+				queueWake(t, stateDir, "notify", fmt.Sprintf("task-%d", index), "working")
+			}
+			pending, err := wake.Pending(stateDir)
+			if err != nil || len(pending) != 11 {
+				t.Fatalf("pending = %d, %v; want 11 queued wakes", len(pending), err)
+			}
+			ctx := context.Background()
+			eligible := pending[0].Time.Add(ceoWakeStuckAfter)
+			if err := writeCEOWoken(stateDir, 0, eligible.Add(-ceoWakeGap)); err != nil {
+				t.Fatal(err)
+			}
+
+			lastScan := eligible.Add(-time.Second)
+			if err := service.wakeCEO(ctx, lastScan); err != nil || len(*typed) != 0 {
+				t.Fatalf("during cooldown = %q, %v; want no input", *typed, err)
+			}
+			firstScan := lastScan.Add(ceoWakeEvery)
+			if err := service.wakeCEO(ctx, firstScan); err != nil || len(*typed) != 1 || !strings.Contains((*typed)[0], "11 queued wakes") {
+				t.Fatalf("first eligible scan = %q, %v; want one wake for all 11 records", *typed, err)
+			}
+			batchEnd := pending[len(pending)-1].Seq
+			covered, typedAt, err := readCEOWoken(stateDir)
+			if err != nil || covered != batchEnd || typedAt.Sub(eligible) > 30*time.Second {
+				t.Fatalf("covered = %d at %v, %v; want batch delivered within 30 seconds", covered, typedAt, err)
+			}
+			if err := service.wakeCEO(ctx, firstScan.Add(ceoWakeStuckAfter)); err != nil || len(*typed) != 1 {
+				t.Fatalf("later scan = %q, %v; want no duplicate wake", *typed, err)
+			}
+			pending, err = wake.Pending(stateDir)
+			if err != nil || len(pending) != 11 {
+				t.Fatalf("pending before acknowledgement = %d, %v; want all 11 records", len(pending), err)
+			}
+			if err := wake.AckThrough(stateDir, batchEnd); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := wake.Pending(stateDir); err != nil || len(pending) != 0 {
+				t.Fatalf("pending after acknowledgement = %d, %v; want no records", len(pending), err)
+			}
+			if items := service.Store.Snapshot().Runs; len(items) != 0 {
+				t.Fatalf("restart items = %+v; want none", items)
+			}
+		})
+	}
+}
+
+func TestCodexWarningFooterWakeWaitsForAProvenEmptyComposer(t *testing.T) {
+	model := "  GPT-6.2 Sol medium · example-project"
+	hints := "  ← for agents                             ⚠ 3 warnings · f2 to view"
+	idle := []string{"› Ask Codex to do anything", "", model, hints}
+	for _, test := range []struct {
+		name   string
+		screen []string
+	}{
+		{"draft", []string{idle[0], "", "continued draft", "", model, hints}},
+		{"picker", []string{idle[0], "", "Select an agent", "› 1. Main", hints}},
+		{"active turn", append([]string{"• Working (5s • esc to interrupt)"}, idle...)},
+		{"torn without model", []string{idle[0], "", hints}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service, stateDir, typed, _ := typedWakeCEO(t, "codex", idle, test.screen, idle)
+			queueWake(t, stateDir, "notify", "task", "working")
+			now := time.Now().UTC()
+			ctx := context.Background()
+			if err := service.wakeCEO(ctx, now); err != nil || len(*typed) != 0 {
+				t.Fatalf("unsafe second reading = %q, %v; want no input", *typed, err)
+			}
+			if covered, _, err := readCEOWoken(stateDir); err != nil || covered != 0 {
+				t.Fatalf("covered = %d, %v; want no records marked delivered", covered, err)
+			}
+			if err := service.wakeCEO(ctx, now.Add(ceoWakeEvery)); err != nil || len(*typed) != 1 {
+				t.Fatalf("next scan = %q, %v; want one wake after the composer clears", *typed, err)
+			}
+		})
+	}
+}
+
 func TestCapturedIdleCodexCEORecoversPendingWakesAfterRestart(t *testing.T) {
 	// Arrange
 	screen := []string{
@@ -343,7 +435,8 @@ func TestAnUnprovenWakeLineIsReportedAndNeverTypedTwice(t *testing.T) {
 // the skip is recorded with why, and the next look types them again.
 func TestAWakeLineTakenBackUnsentIsTypedAgain(t *testing.T) {
 	// Arrange
-	s, stateDir, typed, deliverErr := typedWakeCEO(t, "codex", idleCodexCEO)
+	screen := []string{"› Ask Codex to do anything", "", "  GPT-6.2 Sol medium · work", "  ← for agents                  ⚠ 3 warnings · f2 to view"}
+	s, stateDir, typed, deliverErr := typedWakeCEO(t, "codex", screen)
 	*deliverErr = fmt.Errorf("spawn: native terminal ceo never showed the instruction: %w", spawn.ErrTakenBack)
 	queueWake(t, stateDir, "notify", "cg-wakes", "blocked: merge or hold?")
 	now := time.Date(2026, 9, 30, 18, 0, 0, 0, time.UTC)
@@ -354,8 +447,11 @@ func TestAWakeLineTakenBackUnsentIsTypedAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if pending, err := wake.Pending(stateDir); err != nil || len(pending) != 1 {
+		t.Fatalf("pending after delivery failure = %d, %v; want the original wake", len(pending), err)
+	}
 	*deliverErr = nil
-	againErr := s.wakeCEO(context.Background(), now.Add(time.Minute))
+	againErr := s.wakeCEO(context.Background(), now.Add(ceoWakeEvery))
 
 	// Assert
 	if takenBackErr != nil || covered != 0 {

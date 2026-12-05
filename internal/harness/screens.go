@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/fpresta0607/code-goblins/internal/vtscreen"
 )
 
 // Screens is what a spawn into a native terminal recognizes on a harness's
@@ -800,8 +802,12 @@ func (s Screens) unruledComposer(screen []string) (int, int, bool) {
 	}
 	end := len(screen) - emptyRowsAtEnd(screen)
 	footer := end
-	for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
-		footer--
+	if end > 0 && codexWarningFooter.MatchString(screen[end-1]) {
+		footer = codexWarningFooterStart(screen[:end])
+	} else {
+		for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
+			footer--
+		}
 	}
 	if footer == end {
 		return 0, 0, false
@@ -813,6 +819,30 @@ func (s Screens) unruledComposer(screen []string) (int, int, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+var (
+	codexWarningFooter = regexp.MustCompile(`^\s*(?:← for agents\s+)?⚠\x{FE0F}? \d+ warnings? · f2 to view\s*$`)
+	codexModelStatus   = regexp.MustCompile(`(?i)^\s*gpt-\S+(?: \S+)* · \S`)
+	codexStatusWrap    = regexp.MustCompile(`^  [^\s›]`)
+)
+
+// Codex 0.174 puts the warning at the right edge. A model/status row that
+// reaches that edge can spill onto one indented row before the warning.
+// A warning without its model/status row cannot bound the composer.
+func codexWarningFooterStart(rows []string) int {
+	hints := len(rows) - 1
+	if hints > 0 && codexModelStatus.MatchString(rows[hints-1]) {
+		return hints - 1
+	}
+	model := hints - 2
+	if model > 0 && strings.TrimSpace(rows[model-1]) == "" &&
+		codexModelStatus.MatchString(rows[model]) && strings.Count(rows[model], " · ") >= 2 &&
+		codexStatusWrap.MatchString(rows[model+1]) &&
+		vtscreen.Width(strings.TrimRight(rows[model], " ")) == vtscreen.Width(strings.TrimRight(rows[hints], " ")) {
+		return model
+	}
+	return len(rows)
 }
 
 // aboveComposer returns screen's rows over its composer, and false when the
