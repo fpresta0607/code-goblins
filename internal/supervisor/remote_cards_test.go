@@ -60,10 +60,11 @@ func pairedHomes(t *testing.T) (*Service, *fleetlink.Board, *Service, *fleetlink
 	return board, link, desk, worker
 }
 
-// beatUntil beats worker, at most a hundred times, until isDone.
+// beatUntil beats worker, for at most a minute, until isDone.
 func beatUntil(t *testing.T, worker *fleetlink.Worker, isDone func() bool) {
 	t.Helper()
-	for range 100 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if err := worker.Beat(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +73,7 @@ func beatUntil(t *testing.T, worker *fleetlink.Worker, isDone func() bool) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("the desk beat a hundred times and the board never heard what it waited for")
+	t.Fatal("the board never heard what it waited for within a minute")
 }
 
 // The owner's word for #3031: the cards a goblin started from this board

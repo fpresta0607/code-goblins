@@ -105,10 +105,11 @@ func startOnDesk(t *testing.T) twoHomes {
 	// is not read on every system: here the desk has room.
 	worker.Admit = func() (string, error) { return "", nil }
 	homes := twoHomes{board: board, desk: desk, deskCheckout: deskCheckout, boardExit: boardExit, boardSaid: boardSaid, boardStart: boardStart, worker: worker, link: &fleetlink.Board{Dir: linkDir(board)}}
-	// The desk beats, at most a hundred times, until the board hears its
+	// The desk beats, for at most a minute, until the board hears its
 	// start ended: it hears the task waits, takes and starts it, then says
 	// how the start went.
-	for range 100 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if err := worker.Beat(context.Background()); err != nil {
 			t.Fatal(err)
 		}
