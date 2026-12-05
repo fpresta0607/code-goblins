@@ -524,6 +524,11 @@ func TestACommandOrAnInterruptLeavesNoTurnRunning(t *testing.T) {
 			if said.Turn != "u1" || said.State != "ended" {
 				t.Fatalf("the board was told turn %q is %q; want u1 ended", said.Turn, said.State)
 			}
+			// The session's own record says so too, so the snapshot agrees
+			// with the stream (#2298).
+			if node, _ := service.Store.nativeSession("claude", "talker-conversation"); node.Phase == "active" {
+				t.Fatalf("the stream says the turn ended, but the session's phase is still %q", node.Phase)
+			}
 		})
 	}
 }

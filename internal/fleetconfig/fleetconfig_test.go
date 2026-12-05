@@ -65,6 +65,7 @@ func TestReadRefusesAFileThatDoesNotMeanWhatItSays(t *testing.T) {
 		{name: "a cloud task stall of nothing", settings: `{"cloud_places":{"stall_minutes":0}}`},
 		{name: "a cloud task stall under 0", settings: `{"cloud_places":{"stall_minutes":-5}}`},
 		{name: "an unknown cloud places setting", settings: `{"cloud_places":{"stall":10}}`},
+		{name: "an unknown place budget setting", settings: `{"cloud_places":{"claude":{"most":2}}}`},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			// Arrange
@@ -626,5 +627,65 @@ func TestReadNamesCloudPlacesStallMinutesWhenItIsUnder1(t *testing.T) {
 	// Assert
 	if err == nil || !strings.Contains(err.Error(), "cloud_places: stall_minutes") {
 		t.Fatalf("err %v, want one naming cloud_places: stall_minutes", err)
+	}
+}
+
+// A place's budget is 2 Claude sessions per account, 2 Codex tasks and 4
+// runner runs for the whole home unless the file sets it, and a file that
+// sets one budget, or only stall_minutes, keeps the others' defaults.
+func TestCloudPlacesBudgetsAre2And2And4UnlessTheFileSetsThem(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		settings                                     string
+		wantClaude, wantCodex, wantRunner, wantStall int
+	}{
+		"no file":                             {wantClaude: 2, wantCodex: 2, wantRunner: 4, wantStall: 45},
+		"a file without cloud_places":         {settings: `{"disk_floor_gb":20}`, wantClaude: 2, wantCodex: 2, wantRunner: 4, wantStall: 45},
+		"cloud_places with only the stall":    {settings: `{"cloud_places":{"stall_minutes":20}}`, wantClaude: 2, wantCodex: 2, wantRunner: 4, wantStall: 20},
+		"cloud_places with only Claude's":     {settings: `{"cloud_places":{"claude":{"most_running":5}}}`, wantClaude: 5, wantCodex: 2, wantRunner: 4, wantStall: 45},
+		"cloud_places with only the runner's": {settings: `{"cloud_places":{"github_runner":{"most_running":10}}}`, wantClaude: 2, wantCodex: 2, wantRunner: 10, wantStall: 45},
+		"a budget object that sets nothing":   {settings: `{"cloud_places":{"codex":{}}}`, wantClaude: 2, wantCodex: 2, wantRunner: 4, wantStall: 45},
+		"every budget set":                    {settings: `{"cloud_places":{"stall_minutes":30,"claude":{"most_running":1},"codex":{"most_running":3},"github_runner":{"most_running":6}}}`, wantClaude: 1, wantCodex: 3, wantRunner: 6, wantStall: 30},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			root := t.TempDir()
+			if testCase.settings != "" {
+				root = writeSettings(t, testCase.settings)
+			}
+
+			// Act
+			settings, err := Read(root)
+
+			// Assert
+			places := settings.CloudPlaces
+			if err != nil || places.Claude.MostRunning != testCase.wantClaude || places.Codex.MostRunning != testCase.wantCodex || places.GitHubRunner.MostRunning != testCase.wantRunner || places.StallMinutes != testCase.wantStall {
+				t.Fatalf("budgets claude %d, codex %d, runner %d, stall %d, err %v, want %d, %d, %d, %d", places.Claude.MostRunning, places.Codex.MostRunning, places.GitHubRunner.MostRunning, places.StallMinutes, err, testCase.wantClaude, testCase.wantCodex, testCase.wantRunner, testCase.wantStall)
+			}
+		})
+	}
+}
+
+func TestReadNamesTheCloudPlaceWhoseBudgetIsUnder1(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		settings, want string
+	}{
+		"Claude's of nothing":     {`{"cloud_places":{"claude":{"most_running":0}}}`, "cloud_places: claude: most_running must be at least 1"},
+		"Claude's under 0":        {`{"cloud_places":{"claude":{"most_running":-1}}}`, "cloud_places: claude: most_running must be at least 1"},
+		"Codex's of nothing":      {`{"cloud_places":{"codex":{"most_running":0}}}`, "cloud_places: codex: most_running must be at least 1"},
+		"the runner's of nothing": {`{"cloud_places":{"github_runner":{"most_running":0}}}`, "cloud_places: github_runner: most_running must be at least 1"},
+		"the runner's under 0":    {`{"cloud_places":{"github_runner":{"most_running":-4}}}`, "cloud_places: github_runner: most_running must be at least 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			root := writeSettings(t, testCase.settings)
+
+			// Act
+			_, err := Read(root)
+
+			// Assert
+			if err == nil || !strings.Contains(err.Error(), testCase.want) {
+				t.Fatalf("err %v, want one naming %q", err, testCase.want)
+			}
+		})
 	}
 }

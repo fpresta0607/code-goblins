@@ -72,7 +72,7 @@ type Reader struct {
 	engines      map[string]*engineLog
 	records      map[string]childRecords
 	rolloutMetas map[string]rolloutMeta
-	commands     map[processKey]string
+	commands     map[processKey]commandReading
 	readings     map[processKey]cpuReading
 	gates        map[string]gateReading
 	agentOutputs map[string]agentOutput
@@ -106,6 +106,11 @@ const startSlack = time.Second
 type processKey struct {
 	pid     int
 	created int64
+}
+
+// commandReading is a process's command line as read while it ran program.
+type commandReading struct {
+	program, line string
 }
 
 // cpuReading is a job's processor time when last judged, when it was last
@@ -590,15 +595,18 @@ func (r *Reader) jobNodes(harness harnessProcesses, commands map[string]string, 
 	return nodes, err
 }
 
-// command is a process's command line, read once in its life, and isRead
-// is false while it cannot be read, which is tried again at the next read.
+// command is a process's command line, read once for each program it runs,
+// and isRead is false while it cannot be read, which is tried again at the
+// next read. A process keeps its pid and start through an exec, and on Linux
+// one read between its fork and its exec shows the command line of the
+// program it was forked from.
 func (r *Reader) command(process Process) (command string, isRead bool) {
 	if r.commands == nil {
-		r.commands, r.readings = map[processKey]string{}, map[processKey]cpuReading{}
+		r.commands, r.readings = map[processKey]commandReading{}, map[processKey]cpuReading{}
 	}
 	key := processKey{process.PID, process.Created}
-	if command, isRead = r.commands[key]; isRead {
-		return command, true
+	if reading, isCached := r.commands[key]; isCached && reading.program == process.Exe {
+		return reading.line, true
 	}
 	commandLine := r.CommandLine
 	if commandLine == nil {
@@ -608,7 +616,7 @@ func (r *Reader) command(process Process) (command string, isRead bool) {
 	if err != nil {
 		return "", false
 	}
-	r.commands[key] = command
+	r.commands[key] = commandReading{program: process.Exe, line: command}
 	return command, true
 }
 

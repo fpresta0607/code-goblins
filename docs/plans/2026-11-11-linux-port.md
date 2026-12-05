@@ -173,7 +173,7 @@ The host's protocol (a token handshake, then typed frames) is the same on every 
 - **Windows:** `internal/watch` waits on folders with `ReadDirectoryChangesW`.
   The supervisor reads free memory and the commit charge (`GlobalMemoryStatusEx`, `NtQuerySystemInformation`), each processor's use, GPU counters and the kernel's pool tags, the sign-in time from the logon session, and a file's creation time.
   `internal/priority` raises the supervisor above the work.
-- **Linux:** `inotify`; `/proc/meminfo` (`MemAvailable`, `Committed_AS`, `CommitLimit`), `/proc/stat`, and each process's `VmRSS` and `VmSwap`; the creation time from `statx`; the sign-in time from the login session; `setpriority` and `ioprio_set`.
+- **Linux:** `inotify`; `/proc/meminfo` (`MemAvailable`, `Committed_AS`, `CommitLimit`), `/proc/stat`, and each process's `RssAnon` for its private bytes and `VmData` and `VmStk` for its commit; the creation time from `statx`; the sign-in time from the login session; `setpriority` and `ioprio_set`.
 - **Not needed:** pool tags, which watch a Windows kernel leak.
 - **Left out at first:** GPU readings, which have no vendor-neutral source on Linux.
 - **Layer:** 6.
