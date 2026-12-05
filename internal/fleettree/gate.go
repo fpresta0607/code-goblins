@@ -41,10 +41,12 @@ type gateReading struct {
 	err      error
 }
 
-// GateStep is a goblin's gate run at a step: running it, or parked on an
-// answer there. Round is when the step's latest round started, since a fix
-// round runs the step again, and Usual how long nine in ten of its rounds
-// took on this machine, or UsualUnknown for a step with none on record.
+// GateStep identifies the goblin's running or parked step. Only Run is set
+// when the gate confirms that the run the goblin names is pending or running
+// with no current step. Round is the latest round's start, including a fix
+// round, or zero if no start was recorded. For a timed step, Usual is how
+// long nine in ten rounds took on this machine, or UsualUnknown for a step
+// with none on record.
 type GateStep struct {
 	Run    string
 	Step   string
@@ -77,13 +79,13 @@ var gateEnded = map[string]struct {
 	"ci_monitor_interrupted": {Failed, "Gate interrupted", "its watch of CI was interrupted"},
 }
 
-// gateNode is the goblin's gate run as a child: its active step, or how the
-// run ended. A run that ended, and whose steps started before the goblin's
+// gateNode represents the goblin's gate run as a child of its tree.
+// A run that ended, and whose steps started before the goblin's
 // generation, is an earlier goblin's, and ok is false for it, while a run
 // still going is the goblin's own, as after a switch started a new
 // generation.
-func gateNode(reading gateReading, born time.Time, processes []Process, usual map[string]time.Duration) (Node, bool) {
-	if reading.progress.RunID == "" || len(reading.steps) == 0 {
+func gateNode(reading gateReading, born time.Time, processes []Process) (Node, bool) {
+	if reading.progress.RunID == "" {
 		return Node{}, false
 	}
 	var first, last time.Time
@@ -94,7 +96,8 @@ func gateNode(reading gateReading, born time.Time, processes []Process, usual ma
 		last = later(last, unix(step.LastActivityAt))
 	}
 	ended, isEnded := gateEnded[reading.progress.Status]
-	if first.IsZero() || isEnded && !born.IsZero() && first.Before(born) {
+	isAwaitedRun := reading.awaited == reading.progress.RunID && (reading.progress.Status == "pending" || reading.progress.Status == "running")
+	if first.IsZero() && !isAwaitedRun || isEnded && !born.IsZero() && first.Before(born) {
 		return Node{}, false
 	}
 	node := Node{ID: "gate:" + reading.progress.RunID, Kind: KindGate, Started: first, LastActivity: last, SourceUpdatedAt: last, lines: gateLines(reading.steps)}
@@ -120,13 +123,16 @@ func gateNode(reading gateReading, born time.Time, processes []Process, usual ma
 		if node.gate.Round.IsZero() {
 			node.gate.Round = unix(step.StartedAt)
 		}
-		if took, isKnown := usual[step.Name]; isKnown {
-			node.gate.Usual = took
-		}
 		return node, true
 	}
 	if !isEnded {
 		node.Label, node.State, node.Detail = "Gate", Waiting, "between steps"
+		if isAwaitedRun {
+			node.gate.Run = reading.progress.RunID
+			if reading.progress.Status == "pending" {
+				node.Detail = "queued for a gate slot"
+			}
+		}
 		return node, true
 	}
 	node.Label, node.State, node.Detail, node.Finished = ended.label, ended.state, ended.detail, last

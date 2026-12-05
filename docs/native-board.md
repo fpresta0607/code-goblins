@@ -915,6 +915,7 @@ Narrow screens use a collapsible nested list whose branches carry no words (the 
 
 Under each live goblin the board shows what it has running: its sub-agents, the shells and monitors it left running in the background, the jobs of processes its harness started, and its gate run.
 Its gate run is the no-mistakes run it names as its wait, or else its branch's newest run, and an ended run that started before the goblin's current generation is left out as an earlier goblin's.
+When the named run has no current step, its detail reads `queued for a gate slot` while pending and `between steps` once admitted, even before its first step starts.
 The supervisor reads it every 15 seconds from what the harness and the machine already keep, and writes nothing to either (`internal/fleettree`), and serves it on the goblin's task in `GET /api/snapshot` as `tree`.
 Claude Code's sub-agents, background shells and monitors come from the goblin's own conversation, with each sub-agent's transcript and each shell's output for its last activity and last line.
 That conversation is the one the board recorded for the goblin's generation, or the one the running Claude Code process records for itself in `~/.claude/sessions/<pid>.json` with its own creation time, never the newest file in the worktree's folder, where another session can work.

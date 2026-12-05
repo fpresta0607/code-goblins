@@ -207,6 +207,8 @@ measuring:
 			source = "transcript"
 		} else if !prior.Busy.IsZero() && busy.After(prior.Busy) {
 			source = "its own processes"
+		} else if gateStep.Run != "" && gateStep.Step == "" && strings.HasPrefix(report, "waiting on "+gateStep.Run+": ") {
+			source = "waiting on gate run " + gateStep.Run
 		} else if gateStep.Run != "" && !gateStep.Parked && now.Sub(gateStep.Round) < gateStep.Usual {
 			// The step runs in the no-mistakes daemon, not in the goblin's
 			// own processes, and its agent may write nothing for half an
@@ -338,9 +340,11 @@ measuring:
 			}
 			// A goblin waiting on a gate run that is itself stuck is told as
 			// that, with the run and its step.
-			if gateStep := gateSteps[id]; gateStep.Run != "" {
+			if gateStep := gateSteps[id]; gateStep.Step != "" {
 				if gateStep.Parked {
 					detail = fmt.Sprintf("gate_parked: %s waits on gate run %s, parked at its %s step on an answer, and the goblin has shown nothing new for %d minutes. Next: see what the step asks with goblins pipeline status %s --run %s, then answer it or tell %s to", id, gateStep.Run, gateStep.Step, prior.Seconds/60, id, gateStep.Run, id)
+				} else if gateStep.Round.IsZero() {
+					detail = fmt.Sprintf("gate_stuck: %s waits on gate run %s, whose %s step has no recorded start and has shown no progress for %d minutes. Check it with goblins pipeline status %s --run %s", id, gateStep.Run, gateStep.Step, prior.Seconds/60, id, gateStep.Run)
 				} else {
 					detail = fmt.Sprintf("gate_stuck: %s waits on gate run %s, whose %s step has run for %d minutes, past the %s nine in ten of its rounds take on this machine, and neither the step nor the goblin has shown anything new for %d minutes. Next: see what the step is doing with goblins pipeline status %s --run %s and decide whether the run is still at work", id, gateStep.Run, gateStep.Step, int(now.Sub(gateStep.Round)/time.Minute), gateStep.Usual, prior.Seconds/60, id, gateStep.Run)
 				}
@@ -366,7 +370,7 @@ measuring:
 // reading of its family tree the latest write its own records show (its
 // conversation, or a sub-agent, shell, monitor or gate step under it) and the
 // latest moment a job of its own processes started or used the processor, its
-// gate run at a step it runs or is parked at, and what it waits on by design
+// gate evidence from [fleettree.Tree.Gate], and what it waits on by design
 // (fleettree.Tree.Waits). A helper hanging under it is a goblin of its own,
 // whose progress its parent takes only while it waits on it. Evidence that
 // could not be read is left empty and named in missing.

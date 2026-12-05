@@ -159,7 +159,7 @@ func TestGateNodeSaysWhereTheRunStands(t *testing.T) {
 		"an interrupted CI watch": {"ci_monitor_interrupted", []pipeline.StepDetail{{Name: "review", Status: "completed", StartedAt: started}, {Name: "ci", Status: "running", StartedAt: started}}, Failed, "Gate interrupted"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			node, ok := gateNode(gateReading{progress: pipeline.Progress{RunID: "r", Status: test.status}, steps: test.steps}, born, nil, nil)
+			node, ok := gateNode(gateReading{progress: pipeline.Progress{RunID: "r", Status: test.status}, steps: test.steps}, born, nil)
 			if !ok || node.State != test.state || node.Label != test.label {
 				t.Errorf("gateNode = %+v, %v; want %s %q", node, ok, test.state, test.label)
 			}

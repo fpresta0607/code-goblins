@@ -1615,10 +1615,11 @@ func TestAGoblinWhoseTurnEndedOnAnAPIErrorIsNotCalledStalled(t *testing.T) {
 // it: the newest run of the branch it is on, or the run with its ID, and the
 // time nine in ten rounds of each step take on the machine.
 type waitedGate struct {
-	branch string
-	run    pipeline.Progress
-	steps  []pipeline.StepDetail
-	usual  map[string]time.Duration
+	branch     string
+	run        pipeline.Progress
+	steps      []pipeline.StepDetail
+	usual      map[string]time.Duration
+	usualReads int
 }
 
 func (g *waitedGate) Progress(_ context.Context, _, branch string) (pipeline.Progress, error) {
@@ -1640,6 +1641,10 @@ func (g *waitedGate) StepDetails(context.Context, string) ([]pipeline.StepDetail
 }
 
 func (g *waitedGate) UsualStepTimes(context.Context) (map[string]time.Duration, error) {
+	g.usualReads++
+	if g.usual == nil {
+		return nil, context.DeadlineExceeded
+	}
 	return g.usual, nil
 }
 
@@ -1685,6 +1690,7 @@ func TestAGoblinWaitingOnItsGateIsWorkingUntilTheGateIsStuck(t *testing.T) {
 	}
 	review := pipeline.StepDetail{Name: "review", Status: "completed", StartedAt: now.Add(-time.Hour).Unix(), LastActivityAt: now.Unix()}
 	passed := pipeline.StepDetail{Name: "test", Status: "completed", StartedAt: now.Unix(), LastActivityAt: now.Unix()}
+	usual := map[string]time.Duration{"test": time.Hour}
 	for _, test := range []struct {
 		name string
 		// branch is the branch the run is on, and isNamed says the goblin
@@ -1693,22 +1699,33 @@ func TestAGoblinWaitingOnItsGateIsWorkingUntilTheGateIsStuck(t *testing.T) {
 		isNamed bool
 		status  string
 		steps   []pipeline.StepDetail
-		usual   time.Duration
+		usual   map[string]time.Duration
 		// wake starts the one wake 45 still minutes draw, empty for none,
 		// and wants is what it names.
 		wake  string
 		wants []string
 	}{
-		{"a step running in its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, time.Hour, "", nil},
-		{"a step of a run it names outside its worktree", "feat/other", true, "running", []pipeline.StepDetail{review, started("test", "running")}, time.Hour, "", nil},
-		{"a step running far past its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, 10 * time.Minute, "gate_stuck: ", []string{runID, "test step", "29 minutes", "10m0s"}},
-		{"a run parked on an answer", "feat/task", false, "running", []pipeline.StepDetail{started("review", "awaiting_approval")}, time.Hour, "gate_parked: ", []string{runID, "review step"}},
-		{"a goblin truly idle with no gate run", "feat/other", false, "running", []pipeline.StepDetail{review, started("test", "running")}, time.Hour, "progress_stalled: ", nil},
-		{"a goblin truly idle after its gate passed", "feat/task", false, "completed", []pipeline.StepDetail{review, passed}, time.Hour, "progress_stalled: ", nil},
+		{"a step running in its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, usual, "", nil},
+		{"the named gate run is queued without steps", "feat/other", true, "pending", nil, nil, "", nil},
+		{"the named gate run has unstarted steps", "feat/other", true, "pending", []pipeline.StepDetail{{Name: "review", Status: "pending"}}, nil, "", nil},
+		{"the named gate run was admitted before its first step", "feat/other", true, "running", nil, nil, "", nil},
+		{"the named gate run is between steps", "feat/other", true, "running", []pipeline.StepDetail{review}, nil, "", nil},
+		{"a pending run without a report naming it", "feat/task", false, "pending", nil, nil, "progress_stalled: ", nil},
+		{"a named run has ended", "feat/other", true, "completed", []pipeline.StepDetail{review}, nil, "progress_stalled: ", nil},
+		{"a named run has failed", "feat/other", true, "failed", nil, nil, "progress_stalled: ", nil},
+		{"a named run was cancelled", "feat/other", true, "cancelled", nil, nil, "progress_stalled: ", nil},
+		{"a named run needs an answer", "feat/other", true, "running", []pipeline.StepDetail{started("review", "awaiting_approval")}, nil, "gate_parked: ", []string{runID, "review step"}},
+		{"a named run is parked without its start time", "feat/other", true, "running", []pipeline.StepDetail{{Name: "review", Status: "awaiting_approval"}}, nil, "gate_parked: ", []string{runID, "review step"}},
+		{"a named run is fixing without its start time", "feat/other", true, "running", []pipeline.StepDetail{{Name: "review", Status: "fixing"}}, nil, "gate_stuck: ", []string{runID, "no recorded start"}},
+		{"a step of a run it names outside its worktree", "feat/other", true, "running", []pipeline.StepDetail{review, started("test", "running")}, usual, "", nil},
+		{"a step running far past its usual time", "feat/task", false, "running", []pipeline.StepDetail{review, started("test", "running")}, map[string]time.Duration{"test": 10 * time.Minute}, "gate_stuck: ", []string{runID, "test step", "29 minutes", "10m0s"}},
+		{"a run parked on an answer", "feat/task", false, "running", []pipeline.StepDetail{started("review", "awaiting_approval")}, nil, "gate_parked: ", []string{runID, "review step"}},
+		{"a goblin truly idle with no gate run", "feat/other", false, "running", []pipeline.StepDetail{review, started("test", "running")}, nil, "progress_stalled: ", nil},
+		{"a goblin truly idle after its gate passed", "feat/task", false, "completed", []pipeline.StepDetail{review, passed}, nil, "progress_stalled: ", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Arrange
-			gate := &waitedGate{branch: test.branch, run: pipeline.Progress{RunID: runID, Status: test.status}, steps: test.steps, usual: map[string]time.Duration{"review": test.usual, "test": test.usual}}
+			gate := &waitedGate{branch: test.branch, run: pipeline.Progress{RunID: runID, Status: test.status}, steps: test.steps, usual: test.usual}
 			goblin := newGateGoblin(t, now, gate)
 			if test.isNamed {
 				writeFile(t, filepath.Join(goblin.home.State, "slow-task.status"), now.Format(time.RFC3339)+" waiting on "+runID+": its gate run in the shared checkout\n")
@@ -1722,6 +1739,9 @@ func TestAGoblinWaitingOnItsGateIsWorkingUntilTheGateIsStuck(t *testing.T) {
 
 			// Assert
 			wakes := checkWakes(t, goblin)
+			if test.usual == nil && gate.usualReads != 0 {
+				t.Errorf("read historical times %d times for a gate without a round to time", gate.usualReads)
+			}
 			if test.wake == "" {
 				if len(wakes) != 0 {
 					t.Fatalf("wakes = %q, want none while the step runs", wakes)
@@ -1747,6 +1767,59 @@ func TestAGoblinWaitingOnItsGateIsWorkingUntilTheGateIsStuck(t *testing.T) {
 				t.Errorf("wake %q holds a semicolon or an em dash", wakes[0])
 			}
 		})
+	}
+}
+
+func TestQueuedGateProgressRequiresTheCurrentlyReportedRun(t *testing.T) {
+	const runID = "01M4FDZXNS0HTVPE22RFTY8RA5"
+	now := time.Date(2026, 10, 9, 5, 51, 0, 0, time.UTC)
+	gate := &waitedGate{branch: "feat/task", run: pipeline.Progress{RunID: runID, Status: "pending"}}
+	goblin := newGateGoblin(t, now, gate)
+	reportPath := state.StatusPath(goblin.home.State, "slow-task")
+	report := now.Format(time.RFC3339) + " waiting on " + runID + ": queued\n"
+	writeFile(t, reportPath, report)
+	goblin.read(t, now)
+	goblin.read(t, now.Add(time.Minute))
+	if step, ok := goblin.service.trees["slow-task"].Gate(); !ok || step != (fleettree.GateStep{Run: runID}) {
+		t.Fatalf("cached gate = %+v, %v, want queued run %s", step, ok, runID)
+	}
+
+	changedAt := now.Add(90 * time.Second)
+	writeFile(t, reportPath, report+changedAt.Format(time.RFC3339)+" waiting on 01M4FDZXNS0HTVPE22RFTY8RA6: new run\n")
+	for _, at := range []time.Time{changedAt, changedAt.Add(30 * time.Second)} {
+		if err := goblin.service.checkFleet(t.Context(), at); err != nil {
+			t.Fatal(err)
+		}
+		watched, err := readFleetWakes(goblin.home.State)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if progress := watched.Progress["slow-task"]; !progress.At.Equal(changedAt) || progress.Source != "status report" {
+			t.Fatalf("progress at %v = %+v, want only the new report at %v", at, progress, changedAt)
+		}
+	}
+
+	goblin.read(t, now.Add(3*time.Minute))
+	tree := goblin.service.trees["slow-task"]
+	if slices.ContainsFunc(tree.Children, func(child fleettree.Node) bool { return child.Kind == fleettree.KindGate }) {
+		t.Fatalf("tree includes the unstarted branch gate after the wait changed: %+v", tree.Children)
+	}
+	gate.run.Status = "running"
+	gate.steps = []pipeline.StepDetail{{Name: "review", Status: "completed", StartedAt: now.Unix()}}
+	goblin.read(t, changedAt.Add(20*time.Minute-time.Second))
+	tree = goblin.service.trees["slow-task"]
+	if !slices.ContainsFunc(tree.Children, func(child fleettree.Node) bool { return child.ID == "gate:"+runID }) {
+		t.Fatalf("tree omitted the branch run between steps: %+v", tree.Children)
+	}
+	if step, ok := tree.Gate(); ok {
+		t.Fatalf("tree credited %+v while the report named a missing run", step)
+	}
+	if wakes := checkWakes(t, goblin); len(wakes) != 0 {
+		t.Fatalf("wakes before twenty quiet minutes = %q, want none", wakes)
+	}
+	goblin.read(t, changedAt.Add(20*time.Minute))
+	if wakes := checkWakes(t, goblin); len(wakes) != 1 || !strings.HasPrefix(wakes[0], "progress_stalled: ") {
+		t.Fatalf("wakes after twenty quiet minutes = %q, want one progress_stalled", wakes)
 	}
 }
 
