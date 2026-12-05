@@ -51,6 +51,22 @@ type Command struct {
 	NeedsGoblins  bool
 }
 
+// Line is command as a packet lists it, with what keeps a cloud session
+// from running it.
+func (command Command) Line() string {
+	var notes []string
+	if command.IsWindowsOnly {
+		notes = append(notes, "Windows only: its packages are on the Linux CI job's EXCEPT list")
+	}
+	if command.NeedsGoblins {
+		notes = append(notes, "needs goblins, which a cloud session does not have")
+	}
+	if len(notes) == 0 {
+		return "- `" + command.Text + "`"
+	}
+	return "- `" + command.Text + "` (" + strings.Join(notes, "; ") + ")"
+}
+
 // VerificationCommands are the delivery receipt's fast and full commands,
 // each marked Windows-only when it names a package the Linux CI job leaves
 // out (except) or every package, and marked when it runs goblins, which a
@@ -143,18 +159,7 @@ func (packet Packet) Text() string {
 	line("Delivery mode: `%s`. The goblin validates the whole branch through it once its work comes back.", packet.Mode)
 	line("")
 	for _, command := range packet.Commands {
-		var notes []string
-		if command.IsWindowsOnly {
-			notes = append(notes, "Windows only: its packages are on the Linux CI job's EXCEPT list")
-		}
-		if command.NeedsGoblins {
-			notes = append(notes, "needs goblins, which a cloud session does not have")
-		}
-		if len(notes) == 0 {
-			line("- `%s`", command.Text)
-			continue
-		}
-		line("- `%s` (%s)", command.Text, strings.Join(notes, "; "))
+		line("%s", command.Line())
 	}
 	if len(packet.Commands) == 0 {
 		line("- none frozen")
