@@ -2222,6 +2222,69 @@ func TestASlashCommandReachesTheCEOInItsTrueState(t *testing.T) {
 	}
 }
 
+func TestCodexWarningFooterCommandWaitsThroughAnInterruptedRedraw(t *testing.T) {
+	useConversations(t)
+	store, home := testStore(t)
+	terminal := nativeCEOComposer(t, home.State, "display-model-narrow")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	var showedTorn, readComplete bool
+	var competingPromptReport string
+	read := tornOnce(host.ReadScreen, func(screen []string) ([]string, bool) {
+		if !slices.ContainsFunc(screen, func(row string) bool {
+			return strings.TrimSpace(row) == "› Ask Codex to do anything"
+		}) {
+			return screen, false
+		}
+		torn, found := blankMiddleCodexStatus(screen, "›")
+		if !found {
+			return screen, false
+		}
+		hookInput := fmt.Sprintf(`{"session_id":"session-1","cwd":%q,"hook_event_name":"UserPromptSubmit"}`, home.State)
+		event, err := nativehook.Normalize(strings.NewReader(hookInput), nativehook.Context{Harness: "codex", HostID: "ceo"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := nativehook.Spool(home.State, event); err != nil {
+			t.Fatal(err)
+		}
+		competingPromptReport = filepath.Join(nativehook.SpoolDir(home.State), event.ID+".event.json")
+		showedTorn = true
+		return torn, true
+	}, func() bool {
+		return slices.Contains(terminal.lines(t), "accepted /status")
+	})
+	connection := &CEOConnection{State: home.State, ReadScreen: func(record host.Record) ([]string, error) {
+		if competingPromptReport != "" {
+			if err := os.Remove(competingPromptReport); err != nil {
+				return nil, err
+			}
+			competingPromptReport = ""
+		}
+		screen, err := read(record)
+		if showedTorn {
+			screenText := strings.Join(screen, "\n")
+			readComplete = readComplete || (strings.Contains(screenText, "› Ask Codex to do anything") &&
+				strings.Contains(screenText, "· project · Inspect") && strings.Contains(screenText, "⚠ 3"))
+		}
+		return screen, err
+	}}
+	service := &Service{Store: store, Options: Options{CEO: connection}}
+
+	result, err := service.deliverMessage(ctx, Action{ID: "command", Kind: "message", Text: "/status"})
+
+	if !showedTorn || !readComplete {
+		t.Fatalf("showed torn = %v, read complete = %v; want command to await a complete frame", showedTorn, readComplete)
+	}
+	if err != nil || result.Awaiting != nil || !strings.Contains(result.Reason, "ran your command") {
+		t.Fatalf("deliverMessage = %+v, %v; want the command confirmed", result, err)
+	}
+	if lines := terminal.waitForLines(t, 2); len(lines) != 2 || lines[1] != "accepted /status" {
+		t.Fatalf("terminal input = %q; want one accepted command", lines)
+	}
+}
+
 // His words queued in the CEO's Claude Code turn leave its prompt line
 // offering its queue, and it offers that queue still once a command typed
 // after them ran beside the turn. The offer was there before the command, so

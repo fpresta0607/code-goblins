@@ -997,6 +997,96 @@ func TestCodexDisplayNameFooterDoesNotBecomeAnUnsentDraft(t *testing.T) {
 	}
 }
 
+func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
+	screens, _ := NativeScreens(Codex)
+	const model = "  GPT-6.2 Sol medium · example-project · Inspect the"
+	const narrowHints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+	const compactHints = "  ← for agents                ⚠ 3 · f2"
+	const wideHints = "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"
+	for _, test := range []struct {
+		name   string
+		footer []string
+	}{
+		{"wide", []string{model + " queue", wideHints}},
+		{"wide without agent shortcut", []string{model + " queue", "  ? for shortcuts                         ⚠ 1 warning · f2 to view"}},
+		{"status line disabled", []string{"  ? for shortcuts                         ⚠ 3 warnings · f2 to view"}},
+		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
+		{"wrapped before the project name", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}},
+		{"wrapped at repeated spaces", []string{"  GPT-6.2 Sol medium · long", "  name", "  ← for agents         ⚠ 3 · f2"}},
+		{"three status rows", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
+		{"three status rows with separators in the middle", []string{"  GPT-6.2 Sol medium", "  · project · Inspect", "  the queue", "            ⚠ 3 · f2"}},
+		{"wrapped before the next status item", []string{"  GPT-6.2 Sol medium · example-project", "  · Inspect the queue", compactHints}},
+		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rows := append([]string{"› Ask Codex to do anything", ""}, test.footer...)
+			if !screens.IsIdleAtEmptyComposer(rows) {
+				t.Fatal("the empty composer was refused")
+			}
+			if screens.IsOpen(rows) {
+				t.Fatal("the empty composer was mistaken for a picker or panel")
+			}
+
+			rows[0] = "› preserve this draft"
+			if screens.ComposerEmpty(rows) || !screens.ComposerMatches(rows, "preserve this draft") {
+				t.Fatal("the draft was lost or the footer was read as part of it")
+			}
+		})
+	}
+
+	for _, test := range []struct {
+		name string
+		rows []string
+	}{
+		{"missing model", []string{"", narrowHints}},
+		{"missing hints", []string{"", model, "  next queue"}},
+		{"short model and unknown row", []string{"", "  GPT-6.2 Sol medium · work · Status", "  extra text", narrowHints}},
+		{"three rows with an invalid break", []string{"", "  GPT-6.2 Sol medium ·", "  averylongprojectname", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
+		{"multiline draft", []string{"", "continued draft", "", model, "  queue", narrowHints}},
+		{"footer-shaped draft", []string{"", "  100% context left", model, wideHints}},
+		{"picker", []string{"", "Select an agent", "  1. Main", narrowHints}},
+		{"picker after a model row", []string{"", "  GPT-6.2 Sol medium · example-project · Inspect this", "  › 1. Main", narrowHints}},
+		{"active turn", []string{"• Working (5s • esc to interrupt)", "", model, "  queue", narrowHints}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rows := append([]string{"› Ask Codex to do anything"}, test.rows...)
+			if screens.IsIdleAtEmptyComposer(rows) {
+				t.Fatal("the screen was accepted without proof of an idle empty composer")
+			}
+		})
+	}
+}
+
+func TestCodexWarningFooterInterruptedStatusIsTorn(t *testing.T) {
+	screens, _ := NativeScreens(Codex)
+	for _, footer := range []struct {
+		name string
+		row  string
+	}{
+		{"bare warning", "                       ⚠ 3 · f2"},
+		{"agent hint", "  ← for agents         ⚠ 3 · f2"},
+		{"shortcut hint", "  ? for shortcuts  ⚠ 3 warnings · f2 to view"},
+		{"agent and shortcut hints", "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"},
+	} {
+		for _, model := range []string{"  GPT-6.2 Sol medium ·", "  GPT-6.2 Sol medium"} {
+			for _, prompt := range []string{"› /status", "› Ask Codex to do anything", "›"} {
+				t.Run(footer.name+"/"+strings.TrimSpace(model)+"/"+prompt, func(t *testing.T) {
+					rows := []string{prompt, "", model, "", "  the queue", footer.row, ""}
+					if draft, isRead := screens.Draft(rows); isRead {
+						t.Errorf("the interrupted status was read as a draft: %q", draft)
+					}
+					if !screens.IsTorn(rows) || screens.IsOpen(rows) {
+						t.Error("the interrupted status must be torn")
+					}
+					if screens.IsIdleAtEmptyComposer(rows) || screens.TookCommand(rows, "/status") {
+						t.Error("the interrupted status must not prove an empty composer or a completed command")
+					}
+				})
+			}
+		}
+	}
+}
+
 // A composer that cannot be read, or one a startup dialog covers, proves no
 // draft: only a readable composer showing text is refused, so a recoverable
 // dialog or an unreadable footer is left to the delivery that answers it.
@@ -1600,15 +1690,17 @@ func TestASubmittedCommandIsTakenOnceItLeavesTheInputLine(t *testing.T) {
 		screen  []string
 		took    bool
 	}{
-		"claude back at an empty composer":  {Claude, "/remote-control", append([]string{"● Done.", "", "/remote-control is active · Continue here, on your phone"}, rule, "❯ ", rule, footer), true},
-		"claude with the command's picker":  {Claude, "/model", picker, true},
-		"claude with the command unsent":    {Claude, "/remote-control", append([]string{"● Done."}, rule, "❯ /remote-control", rule, footer), false},
-		"codex back at its placeholder":     {Codex, "/status", []string{"• ok", "› Ask Codex to do anything", "  gpt-6-astra low · work"}, true},
-		"codex with the command unsent":     {Codex, "/status", []string{"• ok", "› /status", "  gpt-6-astra low · work"}, false},
-		"codex under its folder trust":      {Codex, "/status", []string{"> You are in this folder", "  Do you trust the contents of this directory?", "› 1. Yes, continue", "  2. No, quit", "  Press enter to continue"}, false},
-		"pi back at an empty editor":        {Pi, "/session", []string{"Session info", rule, "  ", rule, piFooter}, true},
-		"pi with the command unsent":        {Pi, "/session", []string{"Done.", rule, " /session ", rule, piFooter}, false},
-		"a harness whose screens it cannot": {Kind("other"), "/status", []string{"› "}, false},
+		"claude back at an empty composer":     {Claude, "/remote-control", append([]string{"● Done.", "", "/remote-control is active · Continue here, on your phone"}, rule, "❯ ", rule, footer), true},
+		"claude with the command's picker":     {Claude, "/model", picker, true},
+		"claude with the command unsent":       {Claude, "/remote-control", append([]string{"● Done."}, rule, "❯ /remote-control", rule, footer), false},
+		"codex back at its placeholder":        {Codex, "/status", []string{"• ok", "› Ask Codex to do anything", "  gpt-6-astra low · work"}, true},
+		"codex with a torn warning footer":     {Codex, "/status", []string{"› Ask Codex to do anything", "", "  ← for agents         ⚠ 3 · f2"}, false},
+		"codex with a complete warning footer": {Codex, "/status", []string{"› Ask Codex to do anything", "", "  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}, true},
+		"codex with the command unsent":        {Codex, "/status", []string{"• ok", "› /status", "  gpt-6-astra low · work"}, false},
+		"codex under its folder trust":         {Codex, "/status", []string{"> You are in this folder", "  Do you trust the contents of this directory?", "› 1. Yes, continue", "  2. No, quit", "  Press enter to continue"}, false},
+		"pi back at an empty editor":           {Pi, "/session", []string{"Session info", rule, "  ", rule, piFooter}, true},
+		"pi with the command unsent":           {Pi, "/session", []string{"Done.", rule, " /session ", rule, piFooter}, false},
+		"a harness whose screens it cannot":    {Kind("other"), "/status", []string{"› "}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Arrange

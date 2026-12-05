@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/fpresta0607/code-goblins/internal/vtscreen"
 )
 
 // Screens is what a spawn into a native terminal recognizes on a harness's
@@ -549,6 +551,12 @@ func (s Screens) IsOpen(screen []string) bool {
 			last = append(last, screen[i])
 		}
 	}
+	if s.Footer != nil && len(last) > 0 && codexWarningFooter.MatchString(last[0]) {
+		start, _, isRead, isInterrupted := s.unruledComposer(screen)
+		if isInterrupted || isRead && s.Ready.MatchString(screen[start]) {
+			return false
+		}
+	}
 	return len(last) > 0 && !anyRow(last, s.Ready)
 }
 
@@ -783,7 +791,7 @@ func (s Screens) composer(screen []string) ([]string, bool) {
 	if s.RuledComposer {
 		return s.ruledComposer(screen)
 	}
-	start, footer, isRead := s.unruledComposer(screen)
+	start, footer, isRead, _ := s.unruledComposer(screen)
 	if !isRead {
 		return nil, false
 	}
@@ -793,26 +801,86 @@ func (s Screens) composer(screen []string) ([]string, bool) {
 
 // unruledComposer returns the row of screen's last prompt row over its
 // footer, where an unruled composer starts, and the row its footer starts at,
-// and false when the screen shows no footer or no prompt row over it.
-func (s Screens) unruledComposer(screen []string) (int, int, bool) {
+// and whether the composer can be read or its status is interrupted.
+func (s Screens) unruledComposer(screen []string) (start, footer int, isRead, isInterrupted bool) {
 	if s.Footer == nil {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	end := len(screen) - emptyRowsAtEnd(screen)
-	footer := end
-	for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
-		footer--
-	}
-	if footer == end {
-		return 0, 0, false
-	}
-	for start := footer - 1; start >= 0; start-- {
-		row := strings.TrimSpace(screen[start])
-		if row == "›" || strings.HasPrefix(row, "› ") {
-			return start, footer, true
+	footer = end
+	if end > 0 && codexWarningFooter.MatchString(screen[end-1]) {
+		if end >= 6 && isCodexPrompt(screen[end-6]) &&
+			strings.TrimSpace(screen[end-5]) == "" && strings.TrimSpace(screen[end-3]) == "" &&
+			codexStatusWrap.MatchString(screen[end-2]) &&
+			codexModelPrefix.MatchString(screen[end-4]) {
+			return 0, 0, false, true
+		}
+		footer = codexWarningFooterStart(screen[:end])
+		if footer == end && !strings.HasPrefix(strings.TrimSpace(screen[end-1]), "? for shortcuts") {
+			return 0, 0, false, false
 		}
 	}
-	return 0, 0, false
+	if footer == end {
+		for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
+			footer--
+		}
+	}
+	if footer == end {
+		return 0, 0, false, false
+	}
+	for start := footer - 1; start >= 0; start-- {
+		if isCodexPrompt(screen[start]) {
+			return start, footer, true, false
+		}
+	}
+	return 0, 0, false, false
+}
+
+func isCodexPrompt(row string) bool {
+	row = strings.TrimSpace(row)
+	return row == "›" || strings.HasPrefix(row, "› ")
+}
+
+const codexModelPrefixPattern = `(?i)^\s*gpt-\S+`
+
+var (
+	codexWarningFooter = regexp.MustCompile(`^\s*(?:(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts) +)?⚠\x{FE0F}? \d+(?: warnings? · f2 to view| · f2)\s*$`)
+	codexModelPrefix   = regexp.MustCompile(codexModelPrefixPattern)
+	codexModelStatus   = regexp.MustCompile(codexModelPrefixPattern + `(?: \S+)* · \S`)
+	codexStatusWrap    = regexp.MustCompile(`^  ([^\s›]\S*)`)
+)
+
+func codexWarningFooterStart(rows []string) int {
+	hints := len(rows) - 1
+	if hints > 0 && codexModelStatus.MatchString(rows[hints-1]) {
+		return hints - 1
+	}
+	if hints < 2 {
+		return len(rows)
+	}
+	statusRightEdge := vtscreen.Width(strings.TrimRight(rows[hints], " ")) + 1
+	continuation := strings.TrimRight(rows[hints-1], " ")
+	if vtscreen.Width(continuation) > statusRightEdge {
+		return len(rows)
+	}
+	status := strings.TrimSpace(continuation)
+	for model := hints - 2; model >= max(1, hints-3); model-- {
+		firstWord := codexStatusWrap.FindStringSubmatch(continuation)
+		row := strings.TrimRight(rows[model], " ")
+		rowRightEdge := vtscreen.Width(row)
+		// At the right edge the renderer can discard repeated spaces,
+		// so a word that just fits with one space can still wrap.
+		if firstWord == nil || rowRightEdge > statusRightEdge ||
+			rowRightEdge+1+vtscreen.Width(firstWord[1]) < statusRightEdge {
+			break
+		}
+		status = strings.TrimSpace(row) + " " + status
+		if strings.TrimSpace(rows[model-1]) == "" && codexModelStatus.MatchString(status) {
+			return model
+		}
+		continuation = row
+	}
+	return len(rows)
 }
 
 // aboveComposer returns screen's rows over its composer, and false when the
@@ -822,7 +890,7 @@ func (s Screens) aboveComposer(screen []string) ([]string, bool) {
 		top, _, isRuled := s.composerRules(screen)
 		return screen[:top], isRuled
 	}
-	start, _, isRead := s.unruledComposer(screen)
+	start, _, isRead, _ := s.unruledComposer(screen)
 	return screen[:start], isRead
 }
 

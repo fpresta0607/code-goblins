@@ -1697,6 +1697,65 @@ func TestTheRelayAnswersATypedMessagesEnterWhoseWordsStayOnThePromptLineOnceItsB
 	}
 }
 
+func TestCodexWarningFooterRelayWaitsThroughATornRead(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mode   string
+		prompt string
+	}{
+		{"stale command", "display-model", "› /status"},
+		{"cleared command with shortcut hint", "display-model-shortcuts", "› Ask Codex to do anything"},
+		{"stale command with separators missing", "display-model-narrow", "› /status"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h, server := nativeBoard(t, "direct")
+			stateDir := h.Service.Store.Home.State
+			h.Service.Options.CEO = &CEOConnection{State: stateDir}
+			terminal := nativeCEOComposer(t, stateDir, test.mode)
+			record, err := host.ReadRecord(stateDir, "ceo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			initial, err := host.ReadScreen(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			torn, found := blankMiddleCodexStatus(initial, test.prompt)
+			if !found {
+				t.Fatal("fixture did not draw its three status rows")
+			}
+			var showedTorn, showedComplete atomic.Bool
+			h.Service.Options.ReadScreen = func(record host.Record) ([]string, error) {
+				if showedTorn.CompareAndSwap(false, true) {
+					return torn, nil
+				}
+				screen, err := host.ReadScreen(record)
+				screenText := strings.Join(screen, "\n")
+				if err == nil && strings.Contains(screenText, "› Ask Codex to do anything") &&
+					(strings.Contains(screenText, "averylongprojectname · Inspect") || strings.Contains(screenText, "· project · Inspect")) &&
+					strings.Contains(screenText, "⚠ 3") {
+					showedComplete.Store(true)
+				}
+				return screen, err
+			}
+			view := openNativeView(t, server, ceoQuery)
+			view.waitFor(t, "Ask Codex to do anything")
+			view.send(t, websocket.MessageText, `{"type":"submit","submission":"words"}`)
+			view.send(t, websocket.MessageBinary, "/status")
+
+			view.send(t, websocket.MessageText, `{"type":"enter","submission":"words","text":"/status"}`)
+
+			view.waitFor(t, `{"type":"entered","submission":"words","pressed":true,"typed":true}`)
+			if !showedComplete.Load() {
+				t.Fatal("the relay acknowledged Enter before the complete redraw")
+			}
+			if lines := terminal.waitForLines(t, 2); len(lines) != 2 || lines[1] != "accepted /status" {
+				t.Fatalf("terminal input = %q; want one accepted command", lines)
+			}
+		})
+	}
+}
+
 // A gate that takes the task while a typed message's Enter waits for its
 // words holds that Enter at once, though the words show on the prompt line
 // later, so no Enter goes into a branch the gate owns. The relay answers only
