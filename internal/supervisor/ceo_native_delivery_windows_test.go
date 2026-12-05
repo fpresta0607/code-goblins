@@ -2225,7 +2225,7 @@ func TestASlashCommandReachesTheCEOInItsTrueState(t *testing.T) {
 func TestCodexWarningFooterCommandWaitsThroughAnInterruptedRedraw(t *testing.T) {
 	useConversations(t)
 	store, home := testStore(t)
-	terminal := nativeCEOComposer(t, home.State, "display-model")
+	terminal := nativeCEOComposer(t, home.State, "display-model-shortcuts")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
@@ -2236,7 +2236,7 @@ func TestCodexWarningFooterCommandWaitsThroughAnInterruptedRedraw(t *testing.T) 
 		}) {
 			return screen, false
 		}
-		torn, found := blankMiddleCodexStatus(screen)
+		torn, found := blankMiddleCodexStatus(screen, "› Ask Codex to do anything")
 		showedTorn = found
 		return torn, found
 	}, func() bool {

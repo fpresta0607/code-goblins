@@ -552,17 +552,8 @@ func (s Screens) IsOpen(screen []string) bool {
 		}
 	}
 	if s.Footer != nil && len(last) > 0 && codexWarningFooter.MatchString(last[0]) {
-		start, _, isRead := s.unruledComposer(screen)
-		if isRead && s.Ready.MatchString(screen[start]) {
-			return false
-		}
-		// A read can catch the middle row of a three-row status while it
-		// is blank. Its remaining fragments still belong to the composer.
-		end := len(screen) - emptyRowsAtEnd(screen)
-		if !isRead && end >= 6 && s.Empty != nil && s.Empty.MatchString(strings.TrimSpace(screen[end-6])) &&
-			strings.TrimSpace(screen[end-5]) == "" && strings.TrimSpace(screen[end-3]) == "" &&
-			codexStatusWrap.MatchString(screen[end-2]) &&
-			codexModelStatus.MatchString(strings.TrimSpace(screen[end-4])+" "+strings.TrimSpace(screen[end-2])) {
+		start, _, isRead, isInterrupted := s.unruledComposer(screen)
+		if isInterrupted || isRead && s.Ready.MatchString(screen[start]) {
 			return false
 		}
 	}
@@ -800,7 +791,7 @@ func (s Screens) composer(screen []string) ([]string, bool) {
 	if s.RuledComposer {
 		return s.ruledComposer(screen)
 	}
-	start, footer, isRead := s.unruledComposer(screen)
+	start, footer, isRead, _ := s.unruledComposer(screen)
 	if !isRead {
 		return nil, false
 	}
@@ -810,17 +801,23 @@ func (s Screens) composer(screen []string) ([]string, bool) {
 
 // unruledComposer returns the row of screen's last prompt row over its
 // footer, where an unruled composer starts, and the row its footer starts at,
-// and false when the screen shows no footer or no prompt row over it.
-func (s Screens) unruledComposer(screen []string) (int, int, bool) {
+// and whether the composer can be read or its status is interrupted.
+func (s Screens) unruledComposer(screen []string) (start, footer int, isRead, isInterrupted bool) {
 	if s.Footer == nil {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	end := len(screen) - emptyRowsAtEnd(screen)
-	footer := end
+	footer = end
 	if end > 0 && codexWarningFooter.MatchString(screen[end-1]) {
+		if end >= 6 && isCodexPrompt(screen[end-6]) &&
+			strings.TrimSpace(screen[end-5]) == "" && strings.TrimSpace(screen[end-3]) == "" &&
+			codexStatusWrap.MatchString(screen[end-2]) &&
+			codexModelStatus.MatchString(strings.TrimSpace(screen[end-4])+" "+strings.TrimSpace(screen[end-2])) {
+			return 0, 0, false, true
+		}
 		footer = codexWarningFooterStart(screen[:end])
 		if footer == end && !strings.HasPrefix(strings.TrimSpace(screen[end-1]), "? for shortcuts") {
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 	}
 	if footer == end {
@@ -829,15 +826,19 @@ func (s Screens) unruledComposer(screen []string) (int, int, bool) {
 		}
 	}
 	if footer == end {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	for start := footer - 1; start >= 0; start-- {
-		row := strings.TrimSpace(screen[start])
-		if row == "›" || strings.HasPrefix(row, "› ") {
-			return start, footer, true
+		if isCodexPrompt(screen[start]) {
+			return start, footer, true, false
 		}
 	}
-	return 0, 0, false
+	return 0, 0, false, false
+}
+
+func isCodexPrompt(row string) bool {
+	row = strings.TrimSpace(row)
+	return row == "›" || strings.HasPrefix(row, "› ")
 }
 
 var (
@@ -886,7 +887,7 @@ func (s Screens) aboveComposer(screen []string) ([]string, bool) {
 		top, _, isRuled := s.composerRules(screen)
 		return screen[:top], isRuled
 	}
-	start, _, isRead := s.unruledComposer(screen)
+	start, _, isRead, _ := s.unruledComposer(screen)
 	return screen[:start], isRead
 }
 

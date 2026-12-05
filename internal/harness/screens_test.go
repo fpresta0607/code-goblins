@@ -1056,6 +1056,34 @@ func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
 	}
 }
 
+func TestCodexWarningFooterInterruptedStatusIsTorn(t *testing.T) {
+	screens, _ := NativeScreens(Codex)
+	for _, footer := range []struct {
+		name string
+		row  string
+	}{
+		{"bare warning", "                       ⚠ 3 · f2"},
+		{"agent hint", "  ← for agents         ⚠ 3 · f2"},
+		{"shortcut hint", "  ? for shortcuts  ⚠ 3 warnings · f2 to view"},
+		{"agent and shortcut hints", "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"},
+	} {
+		for _, prompt := range []string{"› /status", "› Ask Codex to do anything"} {
+			t.Run(footer.name+"/"+prompt, func(t *testing.T) {
+				rows := []string{prompt, "", "  GPT-6.2 Sol medium ·", "", "  the queue", footer.row, ""}
+				if draft, isRead := screens.Draft(rows); isRead {
+					t.Errorf("the interrupted status was read as a draft: %q", draft)
+				}
+				if !screens.IsTorn(rows) || screens.IsOpen(rows) {
+					t.Error("the interrupted status must be torn")
+				}
+				if screens.IsIdleAtEmptyComposer(rows) || screens.TookCommand(rows, "/status") {
+					t.Error("the interrupted status must not prove an empty composer or a completed command")
+				}
+			})
+		}
+	}
+}
+
 // A composer that cannot be read, or one a startup dialog covers, proves no
 // draft: only a readable composer showing text is refused, so a recoverable
 // dialog or an unreadable footer is left to the delivery that answers it.

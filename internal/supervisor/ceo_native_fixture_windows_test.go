@@ -25,7 +25,6 @@ func TestNativeCEOComposerProgram(t *testing.T) {
 		return
 	}
 	stateDir, events, mode := arguments[1], arguments[2], arguments[3]
-	hasDisplayModel := mode == "display-model"
 	harness := "codex"
 	if strings.HasPrefix(mode, "claude-") {
 		harness, mode = "claude", strings.TrimPrefix(mode, "claude-")
@@ -273,13 +272,20 @@ func TestNativeCEOComposerProgram(t *testing.T) {
 				text = "Ask Codex to do anything"
 			}
 			rows = append(rows, "› "+text)
-			if hasDisplayModel {
+			switch mode {
+			case "display-model":
 				hints := "                       ⚠ 3 · f2"
 				if isEmpty {
 					hints = "  ← for agents         ⚠ 3 · f2"
 				}
 				rows = append(rows, "", "  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", hints)
-			} else {
+			case "display-model-shortcuts":
+				hints := "                   ⚠ 3 warnings · f2 to view"
+				if isEmpty {
+					hints = "  ? for shortcuts  ⚠ 3 warnings · f2 to view"
+				}
+				rows = append(rows, "", "  GPT-6.2 Sol medium · example-project ·", "  averylongprojectname · Inspect the current", "  queue", hints)
+			default:
 				rows = append(rows, "100% context left")
 			}
 		}
@@ -556,9 +562,10 @@ func tornOnce(read func(host.Record) ([]string, error), tear func([]string) ([]s
 }
 
 // blankMiddleCodexStatus simulates a redraw partway through the fixture's three status rows.
-func blankMiddleCodexStatus(screen []string) ([]string, bool) {
-	for row, text := range screen {
-		if strings.TrimSpace(text) == "averylongprojectname · Inspect" {
+func blankMiddleCodexStatus(screen []string, prompt string) ([]string, bool) {
+	for row := 3; row < len(screen); row++ {
+		if strings.HasPrefix(strings.TrimSpace(screen[row]), "averylongprojectname · Inspect") {
+			screen[row-3] = prompt
 			screen[row] = ""
 			return screen, true
 		}
@@ -638,7 +645,7 @@ func nativeComposer(t *testing.T, stateDir, id, mode string) hostedTerminal {
 			t.Fatal(err)
 		}
 		screen, err := host.ReadScreen(record)
-		if err == nil && (strings.Contains(strings.Join(screen, " "), "100% context left") || strings.Contains(strings.Join(screen, " "), "bypass permissions on") || strings.Contains(strings.Join(screen, " "), "manual mode on") || strings.Contains(strings.Join(screen, " "), "0.0%/200k (auto)") || mode == "display-model" && strings.Contains(strings.Join(screen, " "), "⚠ 3 · f2")) {
+		if err == nil && (strings.Contains(strings.Join(screen, " "), "100% context left") || strings.Contains(strings.Join(screen, " "), "bypass permissions on") || strings.Contains(strings.Join(screen, " "), "manual mode on") || strings.Contains(strings.Join(screen, " "), "0.0%/200k (auto)") || strings.HasPrefix(mode, "display-model") && strings.Contains(strings.Join(screen, " "), "⚠ 3")) {
 			return terminal
 		}
 		if time.Now().After(deadline) {
