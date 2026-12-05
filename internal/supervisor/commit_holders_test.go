@@ -43,6 +43,29 @@ func TestTopCommitHoldersNamesTheAppsHoldingTheMostCommit(t *testing.T) {
 			},
 		},
 		{
+			name: "on Linux, an app's processes count as the app, under the init system and the sign-in and SSH servers",
+			processes: []processCommit{
+				{pid: 1, parent: 0, name: "systemd", created: 1, commit: 8 * megabyte},
+				{pid: 500, parent: 1, name: "sshd", created: 2, commit: 4 * megabyte},
+				{pid: 600, parent: 500, name: "sshd-session", created: 3, commit: 2 * megabyte},
+				{pid: 700, parent: 600, name: "bash", created: 4, commit: 3 * megabyte},
+				{pid: 800, parent: 700, name: "python3", created: 5, commit: 90 * megabyte},
+				{pid: 900, parent: 1, name: "systemd", created: 2, commit: 6 * megabyte},
+				{pid: 1000, parent: 900, name: "goblins", created: 3, commit: 60 * megabyte},
+				{pid: 1100, parent: 1000, name: "claude", created: 4, commit: 300 * megabyte},
+				{pid: 1200, parent: 1100, name: "node", created: 5, commit: 200 * megabyte},
+				{pid: 300, parent: 1, name: "login", created: 2, commit: 1 * megabyte},
+				{pid: 310, parent: 300, name: "zsh", created: 3, commit: 5 * megabyte},
+			},
+			count: 4,
+			want: []CommitHolder{
+				{Name: "goblins", Commit: (60 + 300 + 200) * megabyte},
+				{Name: "bash", Commit: (3 + 90) * megabyte},
+				{Name: "systemd", Commit: (8 + 6) * megabyte},
+				{Name: "zsh", Commit: 5 * megabyte},
+			},
+		},
+		{
 			name: "a process whose parent is gone is its own app, and apps of one name count as one",
 			processes: []processCommit{
 				{pid: 48440, parent: 26096, name: "goblins.exe", created: 10, commit: 65 * megabyte},

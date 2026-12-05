@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/fpresta0607/code-goblins/internal/cloudplace"
 	"github.com/fpresta0607/code-goblins/internal/fleetlink"
 	"github.com/fpresta0607/code-goblins/internal/githubtest"
 	"github.com/fpresta0607/code-goblins/internal/home"
+	"github.com/fpresta0607/code-goblins/internal/quota"
 )
 
 const placeBrief = "Add a dark-mode toggle to the settings page, as https://github.com/owner/demo/issues/12 asks.\n\n## Authentication\n\ncredentials: github\nmcp: none\n\n## Delivery\n\nmode: direct-PR\n"
@@ -184,5 +188,198 @@ func TestRoutePreviewNamesNoPlaceForAProjectOnThisPC(t *testing.T) {
 	// Assert
 	if preview.Place != nil {
 		t.Errorf("place = %+v, want none", preview.Place)
+	}
+}
+
+// saveCloudTasks writes count records of tasks at place on account in state,
+// named for prefix, each in state.
+func saveCloudTasks(t *testing.T, h home.Home, prefix, place, account, state string, count int) {
+	t.Helper()
+	started := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	for i := range count {
+		record := cloudplace.Record{
+			Task: fmt.Sprintf("%s-%d", prefix, i), Place: place, Account: account, Run: "run", Repository: "owner/demo",
+			Started: started, Moved: started, LimitMinutes: 60, State: state,
+		}
+		if err := cloudplace.Save(h.State, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A runner whose runs fill its budget has no room, so a public repository's
+// task goes on to Claude, and the runner's own why says its runs are full
+// when Claude has none either.
+func TestRoutePreviewSendsATaskOnWhenTheRunnerIsFull(t *testing.T) {
+	// Arrange
+	h, deps := routedRuntime(t, shippedRoutingJSON(t))
+	fixtureQuota(t, &deps, "projected")
+	placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, runnerReady)
+	saveCloudTasks(t, h, "run", fleetlink.GitHubRunner, "", cloudplace.StateWorking, 4)
+
+	// Act
+	preview := routePlace(t, deps, placeBrief)
+
+	// Assert
+	if preview.Place == nil || preview.Place.Place != fleetlink.ClaudeCloud || preview.Place.IsWaiting {
+		t.Errorf("place = %+v, want Claude with the runner full", preview.Place)
+	}
+}
+
+// Only a task still starting or working holds a place of its budget: one
+// whose pull request is open, or that failed, stopped or finished, has given
+// it back.
+func TestRoutePreviewCountsARunnerTaskOnlyWhileItIsStartingOrWorking(t *testing.T) {
+	for name, c := range map[string]struct {
+		state, want string
+	}{
+		"starting":     {cloudplace.StateStarting, fleetlink.ClaudeCloud},
+		"working":      {cloudplace.StateWorking, fleetlink.ClaudeCloud},
+		"pull request": {cloudplace.StatePullRequest, fleetlink.GitHubRunner},
+		"failed":       {cloudplace.StateFailed, fleetlink.GitHubRunner},
+		"stopped":      {cloudplace.StateStopped, fleetlink.GitHubRunner},
+		"finished":     {cloudplace.StateFinished, fleetlink.GitHubRunner},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h, deps := routedRuntime(t, shippedRoutingJSON(t))
+			fixtureQuota(t, &deps, "projected")
+			placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, runnerReady)
+			saveCloudTasks(t, h, "run", fleetlink.GitHubRunner, "", c.state, 4)
+
+			// Act
+			preview := routePlace(t, deps, placeBrief)
+
+			// Assert
+			if preview.Place == nil || preview.Place.Place != c.want {
+				t.Errorf("place = %+v, want %s with 4 runner tasks %s", preview.Place, c.want, name)
+			}
+		})
+	}
+}
+
+func TestRoutePreviewReadsTheRunnerBudgetFromTheHomesSettings(t *testing.T) {
+	for _, testCase := range []struct {
+		name, want string
+		running    int
+	}{
+		{"below the configured budget", fleetlink.GitHubRunner, 4},
+		{"at the configured budget", fleetlink.ClaudeCloud, 5},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			// Arrange
+			h, deps := routedRuntime(t, shippedRoutingJSON(t))
+			fixtureQuota(t, &deps, "projected")
+			placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, runnerReady)
+			writeTestFile(t, filepath.Join(h.Root, "config", "fleet.json"), `{"cloud_places":{"github_runner":{"most_running":5}}}`)
+			saveCloudTasks(t, h, "run", fleetlink.GitHubRunner, "", cloudplace.StateWorking, testCase.running)
+
+			// Act
+			preview := routePlace(t, deps, placeBrief)
+
+			// Assert
+			if preview.Place == nil || preview.Place.Place != testCase.want {
+				t.Errorf("place = %+v, want %s with %d of 5 runs", preview.Place, testCase.want, testCase.running)
+			}
+		})
+	}
+}
+
+// With no Claude account named in the home, the sessions of every account
+// count, and a full Claude with no runner waits, saying how many it runs.
+func TestRoutePreviewWaitsWhenClaudeRunsItsMostSessions(t *testing.T) {
+	// Arrange
+	h, deps := routedRuntime(t, shippedRoutingJSON(t))
+	fixtureQuota(t, &deps, "projected")
+	placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, nil)
+	saveCloudTasks(t, h, "session", fleetlink.ClaudeCloud, "", cloudplace.StateWorking, 2)
+
+	// Act
+	preview := routePlace(t, deps, placeBrief)
+
+	// Assert
+	if preview.Place == nil || !preview.Place.IsWaiting || !strings.Contains(preview.Place.Why, "claude runs 2 of its 2 Claude cloud sessions") {
+		t.Errorf("place = %+v, want waiting with Claude's 2 of 2 sessions named", preview.Place)
+	}
+}
+
+// A task waits with the reason of each place it tried: a full runner and a
+// full Claude are both named.
+func TestRoutePreviewNamesTheRunnerAndClaudeWhenBothAreFull(t *testing.T) {
+	// Arrange
+	h, deps := routedRuntime(t, shippedRoutingJSON(t))
+	fixtureQuota(t, &deps, "projected")
+	placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, runnerReady)
+	saveCloudTasks(t, h, "run", fleetlink.GitHubRunner, "", cloudplace.StateWorking, 4)
+	saveCloudTasks(t, h, "session", fleetlink.ClaudeCloud, "", cloudplace.StateStarting, 2)
+
+	// Act
+	preview := routePlace(t, deps, placeBrief)
+
+	// Assert
+	if preview.Place == nil || !preview.Place.IsWaiting || !strings.Contains(preview.Place.Why, "4 of its 4 runs are running across the home") || !strings.Contains(preview.Place.Why, "claude runs 2 of its 2 Claude cloud sessions") {
+		t.Errorf("place = %+v, want waiting with the full runner and Claude named", preview.Place)
+	}
+}
+
+// The budget is per Claude account: an account that runs its most sessions
+// is passed over for one with room, and with every account full the task
+// waits and names each.
+func TestRoutePreviewCountsClaudeSessionsPerAccount(t *testing.T) {
+	for name, c := range map[string]struct {
+		fullAccounts []string
+		wantAccount  string
+		wantWhy      []string
+	}{
+		"one account full":   {[]string{"one"}, "claude:two", nil},
+		"every account full": {[]string{"one", "two"}, "", []string{"no Claude account has room", "claude:one runs 2 of its 2 Claude cloud sessions", "claude:two runs 2 of its 2 Claude cloud sessions"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Arrange
+			h, deps := routedRuntime(t, shippedRoutingJSON(t))
+			placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, nil)
+			writeClaudeAccounts(t, h.Root, "one", "two")
+			now := time.Now().UTC().Truncate(time.Second)
+			report := claudeWeeks(t, now, map[string]float64{"claude:one": 80, "claude:two": 50})
+			deps.quota = func(context.Context) (quota.Report, string) { return report, "" }
+			deps.now = func() time.Time { return now }
+			for _, account := range c.fullAccounts {
+				saveCloudTasks(t, h, "session-"+account, fleetlink.ClaudeCloud, account, cloudplace.StateWorking, 2)
+			}
+
+			// Act
+			preview := routePlace(t, deps, placeBrief)
+
+			// Assert
+			if preview.Place == nil {
+				t.Fatal("no place")
+			}
+			if c.wantAccount != "" && (preview.Place.IsWaiting || preview.Place.Place != fleetlink.ClaudeCloud || !strings.Contains(preview.Place.Why, c.wantAccount)) {
+				t.Errorf("place = %+v, want Claude on %s", preview.Place, c.wantAccount)
+			}
+			for _, want := range c.wantWhy {
+				if !preview.Place.IsWaiting || !strings.Contains(preview.Place.Why, want) {
+					t.Errorf("place = %+v, want waiting with %q", preview.Place, want)
+				}
+			}
+		})
+	}
+}
+
+// A start never takes a place past its budget, and a record that cannot be
+// read leaves the count unknown, so every cloud place waits and says so.
+func TestRoutePreviewWaitsWhenARecordCannotBeRead(t *testing.T) {
+	// Arrange
+	h, deps := routedRuntime(t, shippedRoutingJSON(t))
+	fixtureQuota(t, &deps, "projected")
+	placedProject(t, h, &deps, fleetlink.Cloud, plainManifest, runnerReady)
+	writeTestFile(t, filepath.Join(cloudplace.Dir(h.State), "broken.json"), "{not json")
+
+	// Act
+	preview := routePlace(t, deps, placeBrief)
+
+	// Assert
+	if preview.Place == nil || !preview.Place.IsWaiting || strings.Count(preview.Place.Why, "its running tasks cannot be counted") < 2 || strings.Contains(preview.Place.Why, "\n") {
+		t.Errorf("place = %+v, want waiting with the running tasks that cannot be counted named for each place", preview.Place)
 	}
 }

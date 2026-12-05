@@ -29,9 +29,9 @@ var (
 // status is what /proc/<pid>/stat says of a process: its name, which the
 // kernel cuts to 15 bytes, its state, its parent, its process group, its
 // session, the ticks of processor time it and the children it collected
-// used, and how many ticks after the machine started it was created. It also
-// says whether its exec has not yet set up the arguments and the environment
-// it was started with.
+// used, of which it used own itself, and how many ticks after the machine
+// started it was created. It also says whether its exec has not yet set up
+// the arguments and the environment it was started with.
 type status struct {
 	name    string
 	state   byte
@@ -39,6 +39,7 @@ type status struct {
 	group   int
 	session int
 	used    uint64
+	own     uint64
 	started uint64
 
 	isExecSettingUp bool
@@ -110,13 +111,16 @@ func parseStatus(line []byte) (status, error) {
 	if err != nil {
 		return status{}, fmt.Errorf("its session %q is no number", fields[3])
 	}
-	var used uint64
-	for _, field := range fields[11:15] {
+	var used, own uint64
+	for index, field := range fields[11:15] {
 		ticks, err := strconv.ParseUint(string(field), 10, 64)
 		if err != nil {
 			return status{}, fmt.Errorf("its processor time %q is no number", field)
 		}
 		used += ticks
+		if index < 2 {
+			own += ticks
+		}
 	}
 	started, err := strconv.ParseUint(string(fields[19]), 10, 64)
 	if err != nil {
@@ -134,7 +138,7 @@ func parseStatus(line []byte) (status, error) {
 		}
 		isExecSettingUp = environmentEnd == 0 && flags&kernelThreadFlag == 0
 	}
-	return status{name: string(line[open+1 : shut]), state: fields[0][0], parent: parent, group: group, session: session, used: used, started: started, isExecSettingUp: isExecSettingUp}, nil
+	return status{name: string(line[open+1 : shut]), state: fields[0][0], parent: parent, group: group, session: session, used: used, own: own, started: started, isExecSettingUp: isExecSettingUp}, nil
 }
 
 // bootTime is when the machine started, as /proc/stat gives it in whole
@@ -207,26 +211,11 @@ func UseOf(pid int) (Use, error) {
 	if err != nil {
 		return Use{}, err
 	}
-	lines, err := fsx.ReadKernelFile(fmt.Sprintf("/proc/%d/status", pid))
+	sizes, err := readMemorySizes(pid, "RssAnon")
 	if err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			err = fs.ErrNotExist
-		}
-		return Use{}, fmt.Errorf("proc: read process %d's memory: %w", pid, err)
+		return Use{}, err
 	}
-	use := Use{CPU: time.Duration(read.used) * (time.Second / ticksPerSecond)}
-	for line := range bytes.Lines(lines) {
-		value, isAnonymous := bytes.CutPrefix(line, []byte("RssAnon:"))
-		if !isAnonymous {
-			continue
-		}
-		kilobytes, err := strconv.ParseUint(string(bytes.TrimSuffix(bytes.TrimSpace(value), []byte(" kB"))), 10, 64)
-		if err != nil {
-			return Use{}, fmt.Errorf("proc: process %d's memory %q is no number", pid, bytes.TrimSpace(value))
-		}
-		use.PrivateBytes = kilobytes << 10
-	}
-	return use, nil
+	return Use{CPU: time.Duration(read.used) * (time.Second / ticksPerSecond), PrivateBytes: sizes["RssAnon"]}, nil
 }
 
 // Lookup reads one running process from /proc: its parent, its name and its
@@ -271,16 +260,29 @@ const maxListings = 100
 // may have started another after the list was taken: /proc is then listed
 // again for the processes not yet read, until none of them ended unread.
 func Processes() ([]Entry, error) {
+	var entries []Entry
+	err := eachProcess(func(pid int, read status, boot time.Time) error {
+		entries = append(entries, read.entry(pid, boot))
+		return nil
+	})
+	return entries, err
+}
+
+// eachProcess hands each running process's line of /proc to use, with when
+// the machine started, as Processes lists them. A use that finds the process
+// gone, fs.ErrNotExist, counts it as one that ended before it was read, and
+// a process whose files are refused, fs.ErrPermission, as /proc refuses
+// another user's under hidepid=1, is left out.
+func eachProcess(use func(pid int, read status, boot time.Time) error) error {
 	boot, err := bootTime()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	isRead := map[int]bool{}
-	var entries []Entry
 	for range maxListings {
 		names, err := os.ReadDir("/proc")
 		if err != nil {
-			return nil, fmt.Errorf("proc: list processes: %w", err)
+			return fmt.Errorf("proc: list processes: %w", err)
 		}
 		hasProcessEnded := false
 		for _, name := range names {
@@ -290,20 +292,22 @@ func Processes() ([]Entry, error) {
 			}
 			isRead[pid] = true
 			read, err := readStatus(pid)
+			if err == nil {
+				err = use(pid, read, boot)
+			}
 			if errors.Is(err, fs.ErrNotExist) {
 				hasProcessEnded = true
 				continue
 			}
-			if err != nil {
-				return nil, err
+			if err != nil && !errors.Is(err, fs.ErrPermission) {
+				return err
 			}
-			entries = append(entries, read.entry(pid, boot))
 		}
 		if !hasProcessEnded {
-			return entries, nil
+			return nil
 		}
 	}
-	return nil, fmt.Errorf("proc: list processes: a process listed ended before it was read in each of %d listings", maxListings)
+	return fmt.Errorf("proc: list processes: a process listed ended before it was read in each of %d listings", maxListings)
 }
 
 // Ancestry walks the parent chain starting at pid (included as the first

@@ -268,15 +268,24 @@ func runLinkChange(board *fleetlink.Board, args []string, stdout, stderr io.Writ
 // A delivery exception is approved on the machine that runs the task, so
 // none goes with it, and a task with a record on this PC runs here already,
 // so it goes to no other.
-func placeElsewhere(h home.Home, placement fleetlink.Placement, hasException bool, stdout io.Writer) (bool, error) {
+func placeElsewhere(h home.Home, checkout string, placement fleetlink.Placement, hasException bool, stdout io.Writer, runtime commandRuntime) (bool, error) {
 	board := &fleetlink.Board{Dir: linkDir(h)}
 	machine := placement.Machine
+	if fleetlink.IsCloud(machine) {
+		return false, fmt.Errorf("%s names a cloud place. Select it in the brief or the project's Runs on setting", machine)
+	}
 	if machine == "" {
+		staysHere, err := cloudStartPreflight(context.Background(), h, placement.ID, checkout, placement.Brief, runtime)
+		if err != nil {
+			return false, err
+		}
+		if staysHere {
+			return false, board.Clear(placement.ID)
+		}
 		var free uint64
 		if memory, err := supervisor.MachineMemory(); err == nil {
 			free = memory.Available
 		}
-		var err error
 		if machine, err = board.Where(placement.Project, free); err != nil {
 			return false, err
 		}
