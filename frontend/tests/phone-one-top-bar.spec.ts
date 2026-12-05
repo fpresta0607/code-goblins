@@ -161,7 +161,7 @@ test.describe("on a phone", () => {
 
     // Assert
     const items = page.getByRole("menu", { name: "Menu", exact: true });
-    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "What's new", "Settings"]);
     const shown = (await items.boundingBox())!;
     expect(shown.x, "inside the screen").toBeGreaterThanOrEqual(0);
     for (const item of await items.getByRole("menuitem").all()) expect((await item.boundingBox())!.height, "a 44 px target").toBeGreaterThanOrEqual(44);
@@ -187,7 +187,7 @@ test.describe("on a phone", () => {
     await menu.tap();
 
     // Assert: Home's tiles are Home's alone.
-    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "Settings"]);
+    await expect(items.getByRole("menuitem")).toHaveText(["Home", "Orchestration", "What's new", "Settings"]);
   });
 
   test("on a phone the CEO's chat opened from the Board is Home's, not a full screen chat of the Board's own", async ({ page }) => {

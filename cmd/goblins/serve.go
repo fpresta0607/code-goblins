@@ -315,6 +315,7 @@ func runServe(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 		Push:             &http.Client{Timeout: 15 * time.Second},
 		Dictation:        dictation,
 		Example:          *example,
+		Version:          version,
 		KeepConnectors:   !*example,
 		Tickets:          ticketKeeping,
 		RootIssues:       rootIssues,

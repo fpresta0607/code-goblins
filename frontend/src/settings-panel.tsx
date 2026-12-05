@@ -25,11 +25,11 @@ export type SettingsTab = "General" | "Connectors" | "CEO" | "Devices";
 // it closes it, and the keyboard goes back to what opened it. A question a tab
 // asks, as Connectors' Add, is a dialog over it whose Escape React hands up to
 // Settings too, so Settings closes only on its own.
-export function SettingsPanel({ snapshot, connected, canTour, tab, connectorsStart, onTab, onClose, onTour, onRepair }: {
+export function SettingsPanel({ snapshot, connected, canTour, tab, connectorsStart, onTab, onClose, onTour, onWhatsNew, onRepair }: {
   snapshot: Snapshot; connected: boolean; canTour: boolean; tab: SettingsTab;
   // connectorsStart is the place the Connectors tab opens at.
   connectorsStart: Place; onTab: (tab: SettingsTab) => void;
-  onClose: () => void; onTour: () => void; onRepair: (key: string) => void;
+  onClose: () => void; onTour: () => void; onWhatsNew: () => void; onRepair: (key: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -64,6 +64,7 @@ export function SettingsPanel({ snapshot, connected, canTour, tab, connectorsSta
       {drawn.map((each) => <div key={each} className="settings-tab-panel" role="tabpanel" id={"settings-tab-panel-" + each} aria-labelledby={"settings-tab-" + each} hidden={each !== tab}>
         {each === "General" ? <>
           {canTour && <button className="labelled-button" onClick={onTour}><Icon name="question" />Replay the tour</button>}
+          <button className="labelled-button" onClick={onWhatsNew}><Icon name="sparkle" />What's new</button>
           <ChatStyleSetting />
           {!snapshot.example && <AppBadgeSetting instance={snapshot.instance} />}
         </> : each === "Connectors" ? <ConnectorsPage snapshot={snapshot} start={connectorsStart} onRepair={onRepair} />

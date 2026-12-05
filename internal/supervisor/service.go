@@ -80,6 +80,9 @@ type Options struct {
 	// subscribe through; nil turns the app badge off.
 	Push    *http.Client
 	Example bool
+	// Version is the release this build is, such as v0.5.23, or dev for a
+	// build from a clone; the board's What's New window reads it.
+	Version string
 	// KeepConnectors keeps the Connectors page's snapshots current in the
 	// background, checking this PC, each project and each goblin as they
 	// change or grow old; without it nothing is checked until a refresh asks.
@@ -1935,6 +1938,9 @@ type Snapshot struct {
 	// HistoryCount is how many closed items the board's History lists; it
 	// reads them when it opens.
 	HistoryCount int `json:"history_count"`
+	// Version is the release the board runs, which the What's New window
+	// compares with the last one this browser showed.
+	Version string `json:"version"`
 
 	// Attention is the Overlord's order of the live goblins, top first; a
 	// goblin it does not name has not been placed.
@@ -2080,7 +2086,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	defer s.reads.begin(directory, filepath.Dir(state.LifecyclePath(directory, "task")), filepath.Dir(monitor.ObservationPath(directory, "task")), filepath.Dir(state.ConversationPath(directory, "task")))()
 	d := s.Store.Snapshot()
 	s.mu.Lock()
-	out := Snapshot{Example: s.Options.Example, Instance: s.Instance, Revision: s.revision, Started: s.Started, At: time.Now().UTC(), Reconciled: s.reconciled, Error: s.lastError, Tasks: []Task{}, Attention: []string{}, Sessions: []Session{}, Retired: d.Retired, Actions: d.Actions, Issues: d.Issues}
+	out := Snapshot{Example: s.Options.Example, Version: s.Options.Version, Instance: s.Instance, Revision: s.revision, Started: s.Started, At: time.Now().UTC(), Reconciled: s.reconciled, Error: s.lastError, Tasks: []Task{}, Attention: []string{}, Sessions: []Session{}, Retired: d.Retired, Actions: d.Actions, Issues: d.Issues}
 	progress, sameAreas, hostedChecks, localReports, deploys, trees := maps.Clone(s.workProgress), maps.Clone(s.sameArea), maps.Clone(s.hostedChecks), maps.Clone(s.localReports), maps.Clone(s.deploys), maps.Clone(s.trees)
 	out.Release = s.release
 	out.Scheduling = s.scheduling

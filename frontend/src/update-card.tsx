@@ -9,6 +9,9 @@ import { updateOutcome, updateProgress } from "./update-progress";
 import { ClickFeedback, useClickFeedback } from "./click-feedback";
 import { linkedText } from "./messageText";
 import { TerminalBlock } from "./terminal-block";
+import { releasesShown } from "./whats-new";
+import { WhatsNewDialog } from "./whats-new-dialog";
+import { RELEASES } from "./whats-new-releases";
 
 // How often the card reads what a running update printed, as a run card does,
 // while the page shows: a page hidden in the tray or a background tab reads
@@ -25,6 +28,7 @@ const OUTPUT_READ_MS = 1000;
 // one left, so the card never asks him to paste or run anything.
 export function UpdateCard({ run, offer, connected, now, sending, error, onRun, onRetry, pager }: { run: Run; offer: ReleaseOffer; connected: boolean; now: number; sending: boolean; error: string; onRun: () => void; onRetry?: () => void; pager?: ReactNode }) {
   const [feedback, showFeedback] = useClickFeedback();
+  const [isWhatsNewOpen, setIsWhatsNewOpen] = useState(false);
   useEffect(() => { if (error) showFeedback(error); }, [error, showFeedback]);
 
   const [printed, setPrinted] = useState("");
@@ -72,7 +76,15 @@ export function UpdateCard({ run, offer, connected, now, sending, error, onRun, 
     </div>
     {run.state === "ready" && <>
       {offer.notes.length > 0 && <ul className="update-notes">{offer.notes.map((note) => <li key={note}>{linkedText(note)}</li>)}</ul>}
-      {offer.page && <a className="update-notes-link" href={offer.page} target="_blank" rel="noreferrer">What's new<Icon name="external" /></a>}
+      {/* What's new opens the What's New window on the release offered, with
+          the releases the board runs after it; a click that asks for a new
+          tab or window still opens the release's page. */}
+      {offer.page && <a className="update-notes-link" href={offer.page} target="_blank" rel="noreferrer" onClick={(event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setIsWhatsNewOpen(true);
+      }}>What's new<Icon name="sparkle" /></a>}
+      {isWhatsNewOpen && <WhatsNewDialog offer={offer} releases={releasesShown(RELEASES, offer.from)} onClose={() => setIsWhatsNewOpen(false)} />}
       <p className="update-trust"><Icon name="shield" /><span>{trustLine(offer.signing, offer.publisher)}{offer.sum && <>, such as goblins.exe <code>{offer.sum.slice(0, 8) + "…" + offer.sum.slice(-6)}</code></>}.</span></p>
       <p className="update-effect">The board restarts for a few seconds. Goblins and the CEO keep running. A build that does not start is rolled back.</p>
     </>}

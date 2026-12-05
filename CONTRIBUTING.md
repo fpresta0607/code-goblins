@@ -126,6 +126,10 @@ A signed release signs its pinned `install.ps1` too, with the same certificate, 
 Before the tag:
 
 - `go run ./tools/notices -check` passes after `npm ci` in `frontend`, so `THIRD_PARTY_NOTICES` lists what the release ships.
+- `frontend/src/whats-new-releases.ts` opens with the release's What's New entry: its version, its day, and each feature a person sees on the board, with a title, one sentence, an icon, a picture and an example of what you type or click and what happens.
+  Take each picture from the board's own build with made-up data, never from a live board, and keep it a webp in `frontend/src/whats-new/<version>/`.
+  `node --experimental-strip-types --test src/whats-new-releases.test.ts` in `frontend` passes, so every picture is present and within its budget and the entry names nothing private.
+  The board opens the entry once in each browser after the update.
 
 Before publishing the draft:
 
