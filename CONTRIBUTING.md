@@ -69,6 +69,10 @@ The real-container tests in `internal/sandbox/container_linux_test.go` are the o
 The [sandbox workflow](.github/workflows/sandbox.yml) runs them that way on `ubuntu-latest` once a pull request that changes the sandbox's paths is ready, and fails unless all three pass.
 A test in any package that reads a gate fixture through `pipeline.Reader` and the real `sqlite3` runs its commands through `pipelinetest.FixtureCommands`, which runs `sqlite3` without the gate's one-minute bound on a state read, since a loaded machine has taken that whole minute only to start `sqlite3` and failed a test before its assertions ran.
 
+Use a one-minute deadline when a Go test polls for readiness.
+The [stall guard](stall_bounds_test.go) counts the sleeps across retries even when the limit is in the loop body or the loop ranges over a fixed integer with an early exit.
+If the guard flags a fixed wait that deliberately verifies silence, keep the wait and give the reason in a `stall-accepted:` comment.
+
 A test must never resolve the fleet home its shell exported.
 `internal/home.Resolve` refuses the `GOBLINS_HOME` and `GOBLINS_STATE_OVERRIDE` values the process was launched with whenever the caller is a test binary, so a test that needs a home points both at its own directory.
 That refusal cannot cover the real `goblins` binary, which is not a test binary, so a test that execs it - or a shell that resolves it - builds its environment through `ceoTestEnv` in `cmd/goblins`, and the exec helpers fail a test that would hand the child the inherited fleet.
