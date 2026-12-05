@@ -50,6 +50,11 @@ Git keeps every checkout in the worktree's own reflog, so a goblin that goes on 
   Issue words come from the brief's Task and Acceptance criteria, never its Constraints.
   An item must have opened strictly after the goblin's current spawn generation began; one opened during the generation remains eligible when later committed changes first make it overlap.
   Pre-existing items stay in the ordinary ticket report and never wake merely because polling begins, the supervisor restarts or the area changes.
+  The same CI poll, every two minutes and from local git alone, compares each two live goblins of one repository from their own merge base, so the files they share are those both changed since it, never the files both inherit from the default branch.
+  A pair whose branches conflict under `git merge-tree` wakes you once for the pair and both heads, as a `goblin_overlap:` wake of kind `pr` naming both tasks, branches and heads and the conflicted files (ten, then how many more), puts one status line on each task, and sends each goblin one note of facts, at most 600 characters, that never says stop, wait or merge; this needs no model.
+  A pair that merges clean and shares files wakes only when `goblins decide` is on with `uses.overlap` and answers other than `none` at its floor.
+  A head that moves measures the pair again, a goblin no longer live drops its pairs, and a `merge-tree` that cannot be read leaves the pair unreported.
+  A repository with no origin, or one hosted outside GitHub, has no origin default branch to measure against, so its goblins are not compared.
   A `pr_overlap` wake of kind `pr`, keyed by the goblin, names the teammate, item link and overlap, with the choice to continue, wait or narrow the work.
   Fresh live evidence is required even after per-PR `done`; stopped or paused goblins, bots, the signed-in viewer, branch-only work and a goblin's recorded or claimed issues in that repository produce no wake.
   Each item wakes once per goblin generation across restarts, acknowledgement, closure and area changes.

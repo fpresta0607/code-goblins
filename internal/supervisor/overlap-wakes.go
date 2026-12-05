@@ -50,7 +50,10 @@ type overlapNotice struct {
 	Task       string `json:"task"`
 	Generation string `json:"generation"`
 	Detail     string `json:"detail"`
-	Reported   bool   `json:"reported,omitempty"`
+	// Statuses are the status lines, by task, that two goblins' overlap
+	// puts on their tasks when its notice is first queued.
+	Statuses map[string]string `json:"statuses,omitempty"`
+	Reported bool              `json:"reported,omitempty"`
 }
 
 func (s *Service) isOverlapLive(meta state.TaskMeta, now time.Time) bool {
@@ -233,17 +236,8 @@ func (s *Service) readOverlaps(ctx context.Context, runner execx.Runner, github 
 					return unread, err
 				}
 			}
-			own := map[int]bool{}
-			for _, issue := range tickets.NamedIssues(brief, repository) {
-				own[issue.Number] = true
-			}
-			if record, err := tickets.ReadRecord(s.Store.Home.State, goblin.id); err == nil {
-				if strings.EqualFold(record.Repository, repository) {
-					for _, number := range record.IssueNumbers() {
-						own[number] = true
-					}
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
+			own, _, err := s.ownIssues(goblin.id, repository, brief)
+			if err != nil {
 				unread = errors.Join(unread, err)
 				continue
 			}
@@ -279,6 +273,33 @@ func (s *Service) readOverlaps(ctx context.Context, runner execx.Runner, github 
 		}
 	}
 	return unread, nil
+}
+
+// ownIssues are the issues a goblin works on, by number: those its brief
+// names in repository and those its ticket record holds, with the titles the
+// record knows.
+func (s *Service) ownIssues(id, repository, brief string) (own map[int]bool, titles map[int]string, err error) {
+	own, titles = map[int]bool{}, map[int]string{}
+	for _, issue := range tickets.NamedIssues(brief, repository) {
+		own[issue.Number] = true
+	}
+	record, err := tickets.ReadRecord(s.Store.Home.State, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return own, titles, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if strings.EqualFold(record.Repository, repository) {
+		for _, number := range record.IssueNumbers() {
+			own[number] = true
+		}
+		titles[record.Number] = record.Title
+		for _, issue := range record.Issues {
+			titles[issue.Number] = issue.Title
+		}
+	}
+	return own, titles, nil
 }
 
 // overlapsOf is the teammates' work an area meets, as a card names it: each
@@ -387,6 +408,22 @@ func (s *Service) overlapArea(ctx context.Context, runner execx.Runner, github *
 	if err != nil {
 		return tickets.Area{}, "", "", err
 	}
+	brief, err := s.goblinBrief(goblin)
+	if err != nil {
+		return tickets.Area{}, "", "", err
+	}
+	paths, err = cleanBranchPaths(paths)
+	if err != nil {
+		return tickets.Area{}, "", "", err
+	}
+	area := tickets.BriefArea(brief, func(string) bool { return false })
+	area.Paths = paths
+	return area, brief, branch, nil
+}
+
+// goblinBrief reads a goblin's brief, or the detail of its queued row when
+// the brief is not on disk.
+func (s *Service) goblinBrief(goblin ciGoblin) (string, error) {
 	briefPath := goblin.meta.Brief
 	if briefPath == "" {
 		briefPath = filepath.Join(s.Store.Home.Data, goblin.id, "brief.md")
@@ -395,12 +432,16 @@ func (s *Service) overlapArea(ctx context.Context, runner execx.Runner, github *
 	if errors.Is(err, os.ErrNotExist) {
 		queued, queuedErr := fleet.ReadQueuedTask(s.Store.Home, goblin.id)
 		if queuedErr != nil {
-			return tickets.Area{}, "", "", errors.Join(err, queuedErr)
+			return "", errors.Join(err, queuedErr)
 		}
-		brief = []byte(queued.Detail)
-	} else if err != nil {
-		return tickets.Area{}, "", "", err
+		return queued.Detail, nil
 	}
+	return string(brief), err
+}
+
+// cleanBranchPaths is the files a branch changes, sorted and without
+// repeats, or an error naming those that are not paths inside the repository.
+func cleanBranchPaths(paths []string) ([]string, error) {
 	var unread []string
 	for _, path := range paths {
 		if !isBranchPath(path) {
@@ -408,12 +449,10 @@ func (s *Service) overlapArea(ctx context.Context, runner execx.Runner, github *
 		}
 	}
 	if len(unread) > 0 {
-		return tickets.Area{}, "", "", fmt.Errorf("branch paths are unread: %q", unread)
+		return nil, fmt.Errorf("branch paths are unread: %q", unread)
 	}
-	area := tickets.BriefArea(string(brief), func(string) bool { return false })
 	slices.Sort(paths)
-	area.Paths = slices.Compact(paths)
-	return area, string(brief), branch, nil
+	return slices.Compact(paths), nil
 }
 
 var driveLetterPath = regexp.MustCompile(`^[A-Za-z]:`)
@@ -505,15 +544,20 @@ func branchPaths(ctx context.Context, runner execx.Runner, goblin ciGoblin) ([]s
 		if head != currentHead || baseCommit != currentBase || branch != currentBranch {
 			continue
 		}
-		var paths []string
-		for _, path := range strings.Split(string(result.Stdout), "\x00") {
-			if path != "" {
-				paths = append(paths, path)
-			}
-		}
-		return paths, branch, nil
+		return nulNames(result.Stdout), branch, nil
 	}
 	return nil, "", errGoblinMoving
+}
+
+// nulNames are the names in the output of a git command run with -z.
+func nulNames(output []byte) []string {
+	var names []string
+	for _, name := range strings.Split(string(output), "\x00") {
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (s *Service) recordOverlap(ctx context.Context, w *fleetWakes, goblin ciGoblin, repository, kind string, number int, line, url string) error {
@@ -543,7 +587,11 @@ func (s *Service) deliverOverlap(ctx context.Context, w *fleetWakes, identity st
 	if ctx.Err() != nil {
 		return nil
 	}
-	if _, err := wake.AppendOnce(s.Store.Home.State, identity, "pr", notice.Task, notice.Detail); err != nil {
+	if len(notice.Statuses) > 0 {
+		if err := s.deliverGoblinOverlap(identity, notice); err != nil {
+			return err
+		}
+	} else if _, err := wake.AppendOnce(s.Store.Home.State, identity, "pr", notice.Task, notice.Detail); err != nil {
 		return err
 	}
 	if _, err := wake.PublishEpisode(s.Store.Home.State); err != nil {

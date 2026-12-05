@@ -268,6 +268,9 @@ func TestDecideRefusesWhatItCannotAskBeforeAnyCall(t *testing.T) {
 	record := filepath.Join(h.Root, "calls.jsonl")
 	score := []string{"score", "kind", "--set", set, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--base-url", server.URL}
 	scoreTriage := []string{"score", "triage", "--set", triageSet, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--base-url", server.URL, "--budget-usd", "1", "--worst-usd", "0.25"}
+	overlapSet := filepath.Join(h.Root, "overlap.jsonl")
+	writeTestFile(t, overlapSet, `{"id":"1","input":"Fix the crash.","label":"none"}`+"\n")
+	scoreOverlap := []string{"score", "overlap", "--set", overlapSet, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--base-url", server.URL, "--budget-usd", "1", "--worst-usd", "0.25"}
 	for _, test := range []struct {
 		name       string
 		args       []string
@@ -278,6 +281,7 @@ func TestDecideRefusesWhatItCannotAskBeforeAnyCall(t *testing.T) {
 		{name: "an unknown use", args: []string{"skills"}, wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a score of an unknown use", args: []string{"score", "skills", "--set", set, "--model", "test/model", "--key-env", "GOBLINS_DECIDE_TEST_KEY", "--record", record, "--budget-usd", "1", "--worst-usd", "0.25", "--base-url", server.URL}, wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a triage score on an input that is no case", args: scoreTriage, wantExit: 1, wantStderr: "item 2: not a triage case"},
+		{name: "an overlap score on an input that is no case", args: scoreOverlap, wantExit: 1, wantStderr: "item 1: not an overlap case"},
 		{name: "kind with no brief", args: []string{"kind"}, wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a score with no budget", args: append(score, "--worst-usd", "0.25"), wantExit: 2, wantStderr: "usage: goblins decide"},
 		{name: "a score with no worst case", args: append(score, "--budget-usd", "1"), wantExit: 2, wantStderr: "usage: goblins decide"},
