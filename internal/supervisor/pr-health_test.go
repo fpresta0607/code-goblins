@@ -902,6 +902,44 @@ func TestPRHealthLeavesABehindHeadAloneWhileItsChecksRun(t *testing.T) {
 	}
 }
 
+func TestPRHealthWaitsForVisibleRunningChecksOnUnassignedPartialRollups(t *testing.T) {
+	for _, test := range []struct {
+		author, check string
+		finishesEarly bool
+	}{
+		{"teammate", testRunning, true},
+		{"o", `{"__typename":"StatusContext","context":"build","state":"PENDING"}`, false},
+	} {
+		t.Run(test.author, func(t *testing.T) {
+			service, h, forge, now := healthService(t, false)
+			running := finishedPull("MERGEABLE", test.author, "["+test.check+"]", "[]")
+			forge.pulls = strings.Replace(running, `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
+			forge.comparisons = healthComparison("head-one", 2)
+
+			deadline := now.Add(3 * time.Hour)
+			for _, at := range []time.Time{now, deadline.Add(-2 * ciPollEvery)} {
+				if err := service.checkFleet(t.Context(), at); err != nil {
+					t.Fatal(err)
+				}
+				if wakes := prWakes(t, h, "pr_health"); len(wakes) != 0 {
+					t.Fatalf("visible running check raised a behind-base wake: %+v", wakes)
+				}
+			}
+			at := deadline
+			if test.finishesEarly {
+				forge.pulls = finishedPull("MERGEABLE", test.author, passedCheck, "[]")
+				at = deadline.Add(-ciPollEvery)
+			}
+			if err := service.checkFleet(t.Context(), at); err != nil {
+				t.Fatal(err)
+			}
+			if wakes := prWakes(t, h, "pr_health"); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, test.author+"'s PR #209") || !strings.Contains(wakes[0].Detail, "2 commits behind") {
+				t.Fatalf("after %s got %+v, want one behind-base wake", at.Sub(now), wakes)
+			}
+		})
+	}
+}
+
 // On 2026-10-10 seven pr_health wakes in three hours called a live goblin's
 // own pull request a teammate's (wakes 1000612 to 1000667). Each was opened
 // from the goblin's worktree, and by the time of its wake the worktree had the
@@ -970,10 +1008,18 @@ func TestPRHealthTellsOfABehindHeadOnceItIsNextToLand(t *testing.T) {
 		t.Fatal(err)
 	}
 	whileFailed := prWakes(t, h, "pr_health")
-	forge.pulls = finishedPull("MERGEABLE", "teammate", passedCheck, "[]")
+	complete := finishedPull("MERGEABLE", "teammate", passedCheck, "[]")
+	forge.pulls = strings.Replace(complete, `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
 
 	// Act
 	if err := service.checkFleet(context.Background(), now.Add(ciPollEvery)); err != nil {
+		t.Fatal(err)
+	}
+	if wakes := prWakes(t, h, "pr_health"); len(wakes) != 0 {
+		t.Fatalf("partial passing rollup raised a behind-base wake: %+v", wakes)
+	}
+	forge.pulls = complete
+	if err := service.checkFleet(context.Background(), now.Add(2*ciPollEvery)); err != nil {
 		t.Fatal(err)
 	}
 

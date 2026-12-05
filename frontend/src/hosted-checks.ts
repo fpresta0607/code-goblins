@@ -25,6 +25,8 @@ export function hostedChecksLook(checks: HostedChecks, pr: string): HostedChecks
       return { text: "Checks cancelled", tip: "Cancelled: " + checks.failed.join(", ") + limited, tone: "cancelled", url: safeGitHubLink(checks.link) || checksPage };
     case "waiting":
       return { text: "Waiting for runners", tip: "A workflow run of this head waits for a runner, so nothing has tested it yet" + limited, tone: "pending", url: safeGitHubLink(checks.link) || checksPage };
+    case "incomplete":
+      return { text: "Checks incomplete", tip: "The complete check list could not be read", tone: "pending", url: checksPage };
     case "passed":
       return { text: "Checks passed", tip: "All " + counted + " passed" + limited, tone: "passed", url: checksPage };
   }

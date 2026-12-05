@@ -35,6 +35,7 @@ test("a goblin whose verify, gate run or CI runs says which and for how long, in
     ["CI on its pull request", merle(checks("pending", { done: 18, started: ago(6) })), "CI running, 18 of 24 checks"],
     ["CI it waits on", merle({ phase: "waiting", waiting_on: "ci", ...checks("pending", { done: 2 }) }), "CI running, 2 of 24 checks"],
     ["CI that waits for runners", merle(checks("waiting")), "CI waiting for runners"],
+    ["CI with an incomplete check list", merle(checks("incomplete")), "CI checks incomplete"],
     ["its gate's CI step", merle({ phase: "review", gate_step: "ci", ...checks("pending", { done: 18 }), ...tree({}, [gate("working", "Gate: ci", 9)]) }), "CI running, 18 of 24 checks"],
   ] as const) {
     assert.deepEqual([read(task).text, read(task).phase], [text, "pr-pending"], name);
