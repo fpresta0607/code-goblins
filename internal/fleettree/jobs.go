@@ -16,9 +16,10 @@ type Process struct {
 	PID       int
 	ParentPID int
 	Exe       string
-	// Created is the creation time in the units Windows keeps it, 100 ns
-	// intervals since 1601, the form a harness's own record of its process
-	// names it in; Started is the same instant.
+	// Created is the creation time in the form a harness's own record of its
+	// process names it in: on Windows 100 ns intervals since 1601, and on
+	// Linux the kernel's ticks after the machine started. Started is the
+	// same instant.
 	Created int64
 	Started time.Time
 	// CPU is the processor time the process has used, and Memory its

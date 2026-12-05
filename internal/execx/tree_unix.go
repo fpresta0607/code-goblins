@@ -135,6 +135,12 @@ func startMarked(cmd *exec.Cmd, mark string) (*Tree, error) {
 	if attributes := cmd.SysProcAttr; attributes != nil && (attributes.Setsid || attributes.Setpgid && attributes.Pgid == 0) {
 		tree.group = cmd.Process.Pid
 	}
+	// The tree's first process counts as one it ran even when it ends before
+	// any reading, as a job counts each process it held on Windows. Until it
+	// is waited for it keeps its pid, so its start reads even once it ended.
+	if start, err := proc.ChildStartTime(cmd.Process.Pid); err == nil {
+		tree.seen = map[run]bool{{cmd.Process.Pid, start}: true}
+	}
 	return tree, nil
 }
 
