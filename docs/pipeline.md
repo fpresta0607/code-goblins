@@ -298,6 +298,7 @@ goblins pipeline run <id> --intent-file intent.md --size-override "a vendored dr
 goblins pipeline respond <id> --action fix --findings finding-id --instructions "Concrete guidance"
 goblins pipeline respond <id> --action fix --findings bug-1 --accept ask-2
 goblins pipeline respond <id> --action fix --findings finding-id --scope-decision <answered-notify-sequence>
+goblins pipeline respond <id> --run <run-id> --action fix --findings scope-id,bug-1,bug-2 --scope-decision <answered-notify-sequence> --scope-finding scope-id
 goblins pipeline respond <id> --action approve
 goblins pipeline respond <id> --action approve --accept ask-1,bug-2 --reason "the only failure was the sandbox's missing compiler"
 goblins pipeline respond <id> --branch fix/connections --action approve
@@ -468,7 +469,10 @@ It is the registered primary CEO's reason alone, so a goblin is refused before a
 The native engine keeps a reason only for an approve of the Test step, so the driver refuses one for any other gate and for `fix`, and it refuses a blank reason or one that is not a single line of plain text: the engine would store a blank as none and the run would read as a Test exception nobody explained (issue 1422).
 An empty `--reason`, as `--reason "$WHY"` gives with `WHY` unset, is a reason given and refused like any blank one, never read as no reason (issue 1585).
 A reason never approves anything, so open findings still need the exact `--accept` and a clean gate still needs its own approve.
-The registered primary CEO alone may answer a pending Review finding with `respond <id> --action fix --findings <one-id> --scope-decision <answered-notify-sequence>`.
+The registered primary CEO alone may bind an answered scope decision to a finding in a pending Review fix.
+When `--findings` lists multiple repairs, `--scope-finding` must name exactly one of those IDs.
+When `--findings` lists one repair, that ID is the default scope finding.
+The full repair selection goes to native, where the existing rules require every finding to be accounted for and the run continues through independent verification.
 The reference is the task's own `notify-<task>-<sequence>` ID or its bare sequence, and it identifies the answered blocked notify the task asked in its current generation, whose exact answer is the accepted requirement correction; another task's notify is refused.
 The managed driver reads native typed `get_run` source identity and the latest persisted `axi rounds --step review --run <run> --json` round before writing the one private JSON scope file native consumes.
 It retains that request's bytes and hash with the exact native stdout, stderr and outcome in the task-private `review-scope-decisions.jsonl` journal, and reports the response only once native's own rounds evidence keeps that exact decision.

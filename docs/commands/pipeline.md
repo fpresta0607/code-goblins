@@ -1,6 +1,6 @@
 # goblins pipeline
 
-`goblins pipeline config-drift \| config-apply \| migrate <id> \| run <id> [--branch <b>] --intent-file <file> [--closes <issue>]... [--size-override <reason>] \| respond <id> [--branch <b> \| --run <run>] --action <fix\|approve> [--findings <ids>] [--instructions <text>] [--accept <ids>] [--accept-reason <text>] [--reason <text>] [--scope-decision <answered-notify-sequence>] \| recover <id> [--branch <b> \| --run <run>] \| handback <id> [--branch <b> \| --run <run>] [--revalidate-publication] [--resume --receipt <receipt>]`
+`goblins pipeline config-drift \| config-apply \| migrate <id> \| run <id> [--branch <b>] --intent-file <file> [--closes <issue>]... [--size-override <reason>] \| respond <id> [--branch <b> \| --run <run>] --action <fix\|approve> [--findings <ids>] [--instructions <text>] [--accept <ids>] [--accept-reason <text>] [--reason <text>] [--scope-decision <answered-notify-sequence> [--scope-finding <id>]] \| recover <id> [--branch <b> \| --run <run>] \| handback <id> [--branch <b> \| --run <run>] [--revalidate-publication] [--resume --receipt <receipt>]`
 
 `goblins pipeline status <id> [--run <run>]`
 
@@ -26,6 +26,8 @@ For a recognized native configured Test command failure with an empty action, th
 That response binds the native approval to the recorded run and preserves the failed command as an explicit Test exception; other empty or unknown findings remain refused.
 `--reason` with approve is the reason an approved Test exception keeps, handed to the native engine's own `--reason` and recorded in the task's status log; it is the registered CEO's alone, a goblin is refused, and a reason on any other gate, with a fix, or blank or of more than one line is refused, so no approval is ever inferred from one.
 `--scope-decision <answered-notify-sequence>` is the registered primary CEO's explicit Review-fix handoff for one selected finding, never ordinary guidance and never available to a goblin or gate descendant.
+`--scope-finding <id>` names which selected finding the decision answers and is required with `--scope-decision` when `--findings` lists multiple repairs.
+With a single selected repair, its ID is the default scope finding.
 The reference is this task's own `notify-<task>-<sequence>` ID or its bare sequence; another task's notify is refused.
 A blank `--scope-decision`, as an unset variable gives, is a decision given and refused rather than read as no decision.
 It reads the exact answer of that task's current-generation blocked notify, binds it to typed native `get_run` and `axi rounds --json` evidence, and sends it once through native `--scope-decision-file` with the exact run.
