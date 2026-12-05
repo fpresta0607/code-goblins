@@ -194,6 +194,46 @@ var goblinCommands = map[int]string{
 	107: `chrome.exe --headless=new`,
 }
 
+// A process keeps its pid and its start through an exec, and on Linux one
+// read between its fork and its exec shows the command line of the program
+// it was forked from: its command line is read again once it runs another
+// program.
+func TestReadReadsAProcesssCommandLineAgainOnceItRunsAnotherProgram(t *testing.T) {
+	// Arrange
+	launched := at.Add(-time.Hour)
+	program := "node"
+	commands := map[string]string{"node": "node server.js", "go": "go test ./internal/..."}
+	reader := Reader{
+		Home: t.TempDir(),
+		Processes: func() ([]Process, error) {
+			return []Process{
+				{PID: 100, ParentPID: 1, Exe: "claude.exe", Created: 1, Started: launched, Memory: 500 * megabyte},
+				{PID: 101, ParentPID: 100, Exe: "node.exe", Created: 2, Started: launched.Add(10 * time.Second), Memory: 80 * megabyte},
+				{PID: 102, ParentPID: 100, Exe: program, Created: 3, Started: launched.Add(20 * time.Minute), Memory: 300 * megabyte},
+			}, nil
+		},
+		Listeners:   func() (map[int][]int, error) { return nil, nil },
+		CommandLine: func(int) (string, error) { return commands[program], nil },
+		Now:         func() time.Time { return at },
+	}
+	goblin := Goblin{Meta: state.TaskMeta{ID: "tree", Harness: "codex"}, HarnessPID: 100}
+	if _, err := reader.Read(context.Background(), goblin); err != nil {
+		t.Fatal(err)
+	}
+	program = "go"
+
+	// Act
+	tree, err := reader.Read(context.Background(), goblin)
+
+	// Assert
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job := child(t, tree, "process:102:3"); job.Group != GroupTest || job.Label != "Test run" {
+		t.Errorf("the process now running go test reads as %+v, want a test run", job)
+	}
+}
+
 func TestReadGroupsAGoblinsProcessesIntoJobsWithMemory(t *testing.T) {
 	// Arrange
 	launched := at.Add(-time.Hour)
@@ -242,6 +282,30 @@ func TestReadGroupsAGoblinsProcessesIntoJobsWithMemory(t *testing.T) {
 	}
 }
 
+// A run in the machine's heavy line is read by goblins gate turn in its
+// command line, its program named bare, by a path Windows quotes, or by one
+// Linux quotes as a shell does.
+func TestAHeavyRunIsReadHoweverItsProgramIsQuoted(t *testing.T) {
+	for _, command := range []string{
+		`goblins gate turn -- go test ./...`,
+		`"C:\Program Files\goblins\goblins.exe" gate turn -- go test ./...`,
+		`'/home/a goblin/.local/bin/goblins' gate turn -- go test ./...`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			// Arrange
+			run := job{root: Process{PID: 10}, members: []Process{{PID: 10}}}
+
+			// Act
+			isHeavy := run.isHeavyRun(jobFacts{commands: map[int]string{10: command}})
+
+			// Assert
+			if !isHeavy {
+				t.Errorf("the job running %s is not read as a heavy run", command)
+			}
+		})
+	}
+}
+
 func TestClassifyNamesWhatAJobIsDoing(t *testing.T) {
 	started := at
 	for name, test := range map[string]struct {
@@ -264,6 +328,11 @@ func TestClassifyNamesWhatAJobIsDoing(t *testing.T) {
 		"a command line alone":   {[]string{"python.exe"}, []string{"python -I survey.py"}, nil, GroupOther, "python -I survey.py"},
 		"a command cmd.exe runs": {[]string{"cmd.exe", "python.exe"}, []string{`C:\WINDOWS\System32\cmd.exe /d /s /c "python -I survey.py"`, ""}, nil, GroupOther, "python -I survey.py"},
 		"a program by its path":  {[]string{"python.exe"}, []string{`"C:\Program Files\Python312\python.exe" -I survey.py`}, nil, GroupOther, "python -I survey.py"},
+		// Linux names a program by its path, quoted as a shell quotes it.
+		"go test by a path Linux quotes":   {[]string{"go"}, []string{`'/home/a goblin/sdk/go/bin/go' test ./...`}, nil, GroupTest, "Test run"},
+		"go build by a path Linux quotes":  {[]string{"go"}, []string{`'/opt/my tools/go/bin/go' build ./cmd/goblins`}, nil, GroupBuild, "Build"},
+		"a program by its Linux path":      {[]string{"python3"}, []string{`/usr/bin/python3 -I survey.py`}, nil, GroupOther, "python3 -I survey.py"},
+		"a program by a path Linux quotes": {[]string{"python3"}, []string{`'/opt/my tools/python3' -I survey.py`}, nil, GroupOther, "python3 -I survey.py"},
 		// #1617: a runner's own script, which node runs, reads as the runner.
 		"playwright's script beside a server":  {[]string{"node.exe", "node.exe", "node.exe", "chrome.exe"}, []string{"node run-palette.mjs", `node.exe frontend\node_modules\vite\bin\vite.js`, `node.exe frontend\node_modules\@playwright\test\cli.js test --project=mocked-chrome`, "chrome.exe --headless"}, []int{5173}, GroupTest, "Test run"},
 		"playwright's script alone":            {[]string{"node.exe", "chrome.exe"}, []string{"node /d/app/node_modules/playwright/cli.js test", ""}, nil, GroupTest, "Test run"},

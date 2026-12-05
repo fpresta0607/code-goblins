@@ -231,7 +231,9 @@ func TestUsageCountsATreesProcessesAndEndAndWaitLeavesNoneRunning(t *testing.T) 
 		os.Exit(9)
 	}
 	// Arrange: the helper is this binary holding memory it touched, as
-	// Linux may read a process as small as sleep to hold none yet.
+	// Linux may read a process as small as sleep to hold none yet. The tree
+	// holds two processes in all: sh, which left the helper and exited, and
+	// the helper.
 	ready := filepath.Join(t.TempDir(), "ready")
 	tree, helper := startLeaving(t, fmt.Sprintf("EXECX_TEST_READY='%s' '%s' -test.run='^TestUsageCountsATreesProcessesAndEndAndWaitLeavesNoneRunning$'", ready, os.Args[0]), true, StartTree)
 	awaitWritten(t, ready)
@@ -247,15 +249,37 @@ func TestUsageCountsATreesProcessesAndEndAndWaitLeavesNoneRunning(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if running.ActiveProcesses != 1 || running.TotalProcesses != 1 || running.CommitBytes < heldBytes/2 || running.PeakCommitBytes < running.CommitBytes {
+	if running.ActiveProcesses != 1 || running.TotalProcesses != 2 || running.CommitBytes < heldBytes/2 || running.PeakCommitBytes < running.CommitBytes {
 		t.Fatalf("usage of a tree running only its helper = %+v", running)
 	}
-	if ended.ActiveProcesses != 0 || ended.TotalProcesses != 1 || ended.PeakCommitBytes != running.PeakCommitBytes || len(spared) != 0 {
+	if ended.ActiveProcesses != 0 || ended.TotalProcesses != 2 || ended.PeakCommitBytes != running.PeakCommitBytes || len(spared) != 0 {
 		t.Fatalf("EndAndWait = %+v, sparing %v", ended, spared)
 	}
 	awaitGone(t, helper)
 	if _, err := tree.Usage(); err == nil {
 		t.Fatal("a tree read after its end reported its usage")
+	}
+}
+
+// A tree's first process counts as one it ran though it ended before any
+// reading, as a job counts every process it held on Windows.
+func TestATreeCountsItsFirstProcessThoughItEndedBeforeAnyReading(t *testing.T) {
+	// Arrange
+	command := exec.Command("true")
+	tree, err := StartTree(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Act
+	usage, _, err := tree.EndAndWait(context.Background())
+
+	// Assert
+	if err != nil || usage.TotalProcesses != 1 || usage.ActiveProcesses != 0 {
+		t.Fatalf("EndAndWait of a tree whose only process ended = %+v, %v; want 1 process in all and none running", usage, err)
 	}
 }
 

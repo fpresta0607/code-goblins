@@ -40,18 +40,13 @@ func turnState(node Session, isTracked bool, messages []fleettree.Message) sessi
 	if !isTracked {
 		return sessionTurn{Why: "The board has not seen this session report a turn, so it does not draw one as working."}
 	}
-	// A session's report is about the turn it last heard of. Claude Code runs
-	// no hook for a turn the Overlord stops, nor for one a usage limit or a
-	// failed request ends, and its record says where the turn ended: a report
-	// older than an interrupt, or than a reply the harness wrote itself, after
-	// the turn's prompt is of the turn that ended there. Work that goes on
-	// after either is reported after it, and the turn runs again.
-	prompt := fleettree.TurnPrompt(messages)
-	if slices.ContainsFunc(messages, func(message fleettree.Message) bool {
-		return (message.Kind == fleettree.MessageInterrupt || message.IsHarnessReply()) && message.Seq > prompt.Seq && node.UpdatedAt.Before(message.At)
-	}) {
+	// A session's report is about the turn it last heard of, and its record
+	// says where a turn no hook reported the end of ended (turnEnding), which
+	// the supervisor records as the session's phase as well (Store.endTurn).
+	if _, isEnded := turnEnding(node, messages); isEnded {
 		return sessionTurn{Ended: true, Known: true}
 	}
+	prompt := fleettree.TurnPrompt(messages)
 	// A prompt written after the report began another turn, whose own report
 	// has not reached the board yet, and the phase before it says nothing of
 	// the new turn.
@@ -263,6 +258,11 @@ func (h *HTTP) recordSession(session messagesSession, messages []fleettree.Messa
 	})
 	if err != nil || !isNewest {
 		return projection, err
+	}
+	// The end of a turn the conversation shows is the session's phase before
+	// the stream reads it, so the snapshot says what the stream does.
+	if err := h.Service.Store.endTurn(session.Identity.Harness+"/"+session.Identity.Session, projection); err != nil {
+		return nil, err
 	}
 	node, isTracked := h.Service.Store.nativeSession(session.Identity.Harness, session.Identity.Session)
 	return held.record(func(heldMessages []fleettree.Message, events []sessionstream.Event) []sessionstream.Event {

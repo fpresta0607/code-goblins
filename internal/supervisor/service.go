@@ -1095,6 +1095,7 @@ func (s *Service) cycle(ctx context.Context, recover bool) {
 		reconcileErr = errors.Join(reconcileErr, s.refreshCEOConversation(ctx))
 		reconcileErr = errors.Join(reconcileErr, finishTakenResumes(s.Store.Home.State))
 		reconcileErr = errors.Join(reconcileErr, handOverReplacedResumes(s.Store.Home.State))
+		reconcileErr = errors.Join(reconcileErr, s.endUnreportedTurns())
 		reconcileErr = errors.Join(reconcileErr, s.reconcileTasks(time.Now()))
 	}
 	select {

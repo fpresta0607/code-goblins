@@ -104,10 +104,11 @@ func TestTheProcessorsTimesAreNeverGuessedFromAnIncompleteReading(t *testing.T) 
 	}
 }
 
-func TestThisLinuxMachinesMemoryAndProcessorsAreRead(t *testing.T) {
+func TestThisLinuxMachinesMemoryProcessorsAndCommitHoldersAreRead(t *testing.T) {
 	// Act
 	memory, memoryErr := MachineMemory()
 	processors, processorsErr := MachineProcessors()
+	holders, holdersErr := CommitHolders()
 
 	// Assert
 	if memoryErr != nil || memory.Total == 0 || memory.Available == 0 || memory.Available > memory.Total || memory.CommitLimit == 0 || memory.CommitAvailable > memory.CommitLimit {
@@ -115,5 +116,8 @@ func TestThisLinuxMachinesMemoryAndProcessorsAreRead(t *testing.T) {
 	}
 	if processorsErr != nil || processors.PerformanceCores == 0 || processors.Free < 0 || processors.Free > 1 {
 		t.Fatalf("MachineProcessors = %+v, %v; want this machine's cores and how free they are", processors, processorsErr)
+	}
+	if holdersErr != nil || len(holders) == 0 || holders[0].Commit == 0 {
+		t.Fatalf("CommitHolders = %+v, %v; want the apps holding the most commit, this test among the processes read", holders, holdersErr)
 	}
 }
