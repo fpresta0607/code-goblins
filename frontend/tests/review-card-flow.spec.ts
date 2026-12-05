@@ -1,4 +1,4 @@
-import { type BrowserContext, doneCards, expect, openItem, openTaskList, type Page, recordDoneCards, test } from "./site";
+import { chooseView, doneCards, expect, openItem, openTaskList, recordDoneCards, test, type BrowserContext, type Page } from "./site";
 
 // The Overlord, 2026-10-17, with a picture of Greta's card in the Command
 // Center: "I opened up a Scrawl page via this little drop-down on the Command
@@ -243,7 +243,7 @@ test("a goblin's panel offers Answer on the CEO's question for her, and Answer o
   await standInStream(context);
   const question = { id: "pd-connector-parity-20261017", identity: "c".repeat(64), task: "", for_task: wanda.id, status: "pending", created_at: "2026-10-17T18:16:04Z", text: "Build connector tools for the 63 parity routes?", options: ["Build them", "End her task here"] };
   await boardAsked(page, { questions: [question], reviews: [{ ...followUp, follows: question.id }] });
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.getByRole("main", { name: "Board" }).getByRole("button", { name: /^Wanda - API Ace ,/ }).click();
   const header = await openTaskList(page);
 

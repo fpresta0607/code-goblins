@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./site";
+import { chooseView, expect, test, type Locator, type Page } from "./site";
 import { GOBLIN, NAME, open, snapshot } from "./session-board";
 
 // The Overlord, 2026-11-13: "if there's browser that's active I should always
@@ -74,7 +74,7 @@ for (const { layout, width, cards } of LAYOUTS) {
     await page.addInitScript((stacked) => localStorage.setItem("ceo-board-layout", stacked ? "stacked" : "kanban"), layout === "stacked board");
     await page.routeWebSocket("**/api/screen?*", (socket) => socket.send(JSON.stringify({ type: "state", is_driven: false, can_drive: true, title: "Sign in", host: "shop.example.com", has_page: true })));
     await open(page, presenting({ browser: true, browser_in_use: true }));
-    if (layout.startsWith("Orchestration")) await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    if (layout.startsWith("Orchestration")) await chooseView(page, "Orchestration");
     else await expect(page.locator(".workspace.kanban")).toHaveCount(layout === "kanban board" ? 1 : 0);
     const shell = page.locator(cards).filter({ hasText: NAME });
     const opener = shell.getByRole("button", { name: /^Browser active/ });
@@ -102,7 +102,7 @@ for (const { view, width } of [{ view: "canvas", width: 1440 }, { view: "list", 
     // Arrange
     await page.setViewportSize({ width, height: 900 });
     await open(page, presenting({}, true));
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const cards = page.locator(view === "canvas" ? ".flow-node" : ".workflow-node");
     const goblin = cards.filter({ hasText: NAME });
     const ceo = cards.filter({ has: pageOpener(page, "CEO") });

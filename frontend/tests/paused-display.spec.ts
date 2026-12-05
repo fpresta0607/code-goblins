@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./site";
+import { chooseView, expect, test, type Locator, type Page } from "./site";
 import { at, box, card, GOBLIN, NAME, open, PAGE, pickStyle, reportSession, snapshot } from "./session-board";
 
 // The Overlord, 2026-12-03 about 02:44Z: "paused goblins shoudl not have the
@@ -47,10 +47,10 @@ for (const [size, viewport] of [["the Overlord's window", { width: 1707, height:
         await reportSession(page, { state: "running" });
 
         // Act: Orchestration, then its card and its panel's chat.
-        await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Orchestration", exact: true }).click();
+        await chooseView(page, "Orchestration");
         await expect(page.getByRole("main", { name: "Orchestration", exact: true })).toBeVisible();
         const onCanvas = await canvasCard(page).count();
-        await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Board", exact: true }).click();
+        await chooseView(page, "Board");
         await expect(card(page, NAME)).toContainText(status);
         const onCard = await still(card(page, NAME));
         await card(page, NAME).click();

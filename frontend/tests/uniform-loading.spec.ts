@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, holdStream, openTaskList, taskList, test, type Locator, type Page } from "./site";
+import { CEO_DOOR, chooseView, expect, holdStream, openTaskList, taskList, test, type Locator, type Page } from "./site";
 
 // The Overlord, 2026-12-02 about 22:59Z: "loading orchestration loading text
 // whenn navgiating to rhcestatriton is ugly have it centered in space and
@@ -54,7 +54,7 @@ for (const viewport of WIDTHS) {
     await open(page, viewport);
 
     // Act
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
 
     // Assert
     const loader = page.getByRole("status").filter({ hasText: "Loading Orchestration" });
@@ -67,7 +67,7 @@ for (const viewport of WIDTHS) {
   test(`at ${viewport.width} px History's loader keeps its place above the history in the shared look`, async ({ page }, testInfo) => {
     // Arrange
     await open(page, viewport);
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
 
     // Act
     await page.locator(".command-center-menu > summary").click();
@@ -84,7 +84,7 @@ for (const viewport of WIDTHS) {
   test(`at ${viewport.width} px a task's Activity panel shows the shared loader centered in its place`, async ({ page }, testInfo) => {
     // Arrange
     await open(page, viewport);
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await page.locator(".task-card").filter({ hasText: "Kip" }).first().click();
     await openTaskList(page);
     const list = taskList(page);
@@ -124,7 +124,7 @@ test("with reduced motion the spinner turns at its slower speed", async ({ page 
   await open(page, WIDTHS[0]);
 
   // Act
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
 
   // Assert
   const spinner = page.getByRole("status").filter({ hasText: "Loading Orchestration" }).locator(".loading-spinner");

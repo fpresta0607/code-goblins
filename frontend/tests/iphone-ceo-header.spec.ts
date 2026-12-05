@@ -60,7 +60,12 @@ test("on an iPhone the Board's button to the CEO's modern chat opens Home, under
   // Assert
   await expect(page.getByRole("complementary", { name: "Home" }).getByRole("region", { name: "Messages", exact: true })).toBeVisible();
   await expect(page.locator("#panel-title")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Home", exact: true })).toHaveAttribute("aria-pressed", "true");
   await testInfo.attach("ceo-modern.png", { body: await page.screenshot(), contentType: "image/png" });
   expect((await page.locator(".topbar").boundingBox())!.y, "the top bar at the top of the screen").toBeLessThanOrEqual(12);
+
+  // Assert: Home is marked as the view showing.
+  await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).tap();
+  const menu = page.getByRole("menu", { name: "Menu", exact: true });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Home", "Board", "Orchestration", "Tasks", "Terminal", "Diagnostics", "Zeke's browser", "Ivy's browser", "Settings"]);
+  await expect(menu.getByRole("menuitem", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
 });

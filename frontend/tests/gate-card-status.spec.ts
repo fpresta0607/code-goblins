@@ -1,4 +1,4 @@
-import { expect, test } from "./site";
+import { chooseView, expect, test } from "./site";
 import { open, snapshot } from "./session-board";
 
 for (const width of [390, 1440]) {
@@ -16,7 +16,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole("tooltip")).not.toContainText(task.reason);
     await expect(board.locator(".card-activity")).toHaveText("Terminal active · Last report: working");
 
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const orchestration = page.locator(width > 640 ? ".flow-node .task-card-shell" : ".workflow-node .task-card-shell").filter({ hasText: "Hugo - Build Tamer" });
     await expect(orchestration.locator(".card-status-text")).toHaveText("Waiting on the CEO: rebase gate");
     await expect(orchestration.locator(".card-activity")).toHaveText("Terminal active · Last report: working");
@@ -25,7 +25,7 @@ for (const width of [390, 1440]) {
 
     await expect(orchestration.locator(".card-status-text")).toHaveText("In review gate: tests");
     await expect(orchestration.locator(".card-activity")).toHaveText("Terminal waiting for input · Last report: working");
-    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await chooseView(page, "Board");
     await expect(board.locator(".card-status-text")).toHaveText("In review gate: tests");
     await expect(board.locator(".card-activity")).toHaveText("Terminal waiting for input · Last report: working");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

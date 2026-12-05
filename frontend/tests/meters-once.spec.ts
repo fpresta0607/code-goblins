@@ -1,4 +1,4 @@
-import { CEO_DOOR, expect, holdStream, openTaskList, type Page, test } from "./site";
+import { CEO_DOOR, chooseView, expect, holdStream, openTaskList, test, type Page } from "./site";
 
 const GB = 2 ** 30;
 const since = "2026-10-05T12:00:00Z";
@@ -42,7 +42,7 @@ const cases = [
   { name: "on a phone at 390 px, where the panel fills the screen, in the panel", viewport: { width: 390, height: 844 }, metersIn: "panel",
     open: async (page: Page) => { await page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last().click(); } },
   { name: "in Orchestration at 1440 px, which has no Tasks column, in the panel", viewport: { width: 1440, height: 900 }, metersIn: "panel",
-    open: async (page: Page) => { await page.getByRole("button", { name: "Orchestration", exact: true }).click(); } },
+    open: async (page: Page) => { await chooseView(page, "Orchestration"); } },
   { name: "maximized at 1440 px, which hides the board, in the panel", viewport: { width: 1440, height: 900 }, metersIn: "panel",
     open: async (page: Page) => { await page.keyboard.press("Control+Alt+1"); await maximize(page); } },
 ] as const;

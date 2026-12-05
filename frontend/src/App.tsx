@@ -694,13 +694,15 @@ export function App() {
     {!compact && <button type="button" className="tile-tool" aria-label={"Close " + name} data-tip="Close" onClick={() => togglePanel(name)}><Icon name="close" /></button>}
   </div>;
   const homeTerminal = homeShown.includes("Terminal");
-  // Once the board has its snapshot the CEO stands in the middle of the top
-  // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
-  // is then one row, its menu with Settings at its start and the Command
-  // Center at its end, with the views in a navigation at the foot of the
-  // screen; a wider screen keeps the brand, the views and the cog.
-  const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
-  const isCeoInPhoneBar = compact && isCeoInBar;
+  // Once the board has its snapshot a phone's top bar is one row, the same on
+  // Home, the Board and Orchestration (#3391): its menu with the views and
+  // Settings at its start, the CEO in its middle and the Command Center at
+  // its end, and no navigation sits at the foot of the screen (the Overlord,
+  // 2026-12-04: "dont need bottom nav on codeg oblins mobile"). A wider
+  // screen keeps the brand, the views and the cog, and no CEO, which is in
+  // Home's chat there (the Overlord, 2026-12-04: "on desktop and tablet width
+  // we dont need ceo in the header it was only on caht and mobile views").
+  const isCeoInBar = compact && !firstRun && !!snapshot && !!cardStart;
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = isHomeDivided ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${trackBetween(homeWidth, gridMinimum(homeShown.length), MIN_HOME_CHAT)}` }
     : panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
@@ -767,23 +769,25 @@ export function App() {
   // and leaves it as it was, without the tour, which lights a board first run
   // does not show.
   const openSettings = () => setSettingsTab("General");
-  // A phone's menu at the bar's start: the views not showing, then on Home
-  // the tiles it opens over the chat (#3208), then Settings (the Overlord,
-  // 2026-12-04: "settings cog can be in hamburger menu on left on mobile"), so
-  // the bar keeps the same parts on every view.
-  const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
-    ...VIEWS.filter((name) => name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
+  // A phone's menu at the bar's start, its one way between the views: the
+  // views with the current one marked, then Settings (the Overlord, 2026-12-04: "settings cog
+  // can be in hamburger menu on left on mobile"). Until the CEO is in the
+  // bar, as in first run, no view shows, so it offers all three, and the cog
+  // keeps Settings.
+  const phoneMenu = <PanelMore name="Menu" icon="menu" current={isCeoInBar ? view : undefined} controls={[
+    ...VIEWS.map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
     ...(phoneHome ? [...HOME_PANELS.map((name) => ({ tile: name, name, icon: HOME_PANEL_ICONS[name] })), ...homeAddable.map((each) => ({ ...each, icon: tileIcon(each.tile) }))] : [])
       .map(({ tile, name, icon }) => ({ id: tile, name, label: name, icon, importance: 0, onPress: () => showTiles([tile]) })),
-    { id: "settings", name: "Settings", label: "Settings", icon: "settings", importance: 0, onPress: openSettings },
+    ...isCeoInBar ? [{ id: "settings", name: "Settings", label: "Settings", icon: "settings" as const, importance: 0, onPress: openSettings }] : [],
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
     if (event.key === "Escape" && fullTile && !event.defaultPrevented) { event.preventDefault(); setHomeFull(""); }
   }}>
-    <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
-      {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
+    <header className={"topbar" + (isCeoInBar ? " phone-bar" : "")} hidden={fillsPhone && !isHomeShown}>
+      {isCeoInBar ? phoneMenu : <div className="topbar-start">
+        {compact && phoneMenu}
         {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
           <img src={goblinApp} width="48" height="48" alt="" /><h1>Code Goblins</h1>
@@ -797,7 +801,7 @@ export function App() {
       <div className="topbar-controls">
         {/* A small screen has no room for the layout's button, since a
             board that narrow is always stacked. */}
-        {!isCeoInPhoneBar && settingsButton}
+        {!isCeoInBar && settingsButton}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -849,7 +853,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} size={paneSize} onSize={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} onOpen={pick} />}
+          <HomeCrew snapshot={snapshot} now={now} picked={selected?.task ?? ""} isCompact={compact} afkToggle={afkToggle} onCeo={() => switchTo(CEO_KEY)} onOpen={pick} />
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />
@@ -902,15 +906,6 @@ export function App() {
         return goblin ? [{ tile, label: "", kind: "browser", body: <HomeBrowserTile task={goblin} instance={snapshot.instance} connected={connected} isFull={tile === fullTile}
           onFull={() => setHomeFull(tile === fullTile ? "" : tile)} onBoard={(source) => openScreen(goblin, source)} onClose={() => togglePanel(tile)} back={compact ? backToChat : undefined} /> }] : [];
       })} />}
-    </div>}
-    {/* A phone's views, each one tap from the others, at the foot of the
-        screen as the Overlord's Dots reference has them (#3391), as icons
-        alone, evenly spaced (the Overlord, 2026-12-03: "we don't have to
-        include the words, but I would rather have like icons for each one").
-        A panel that fills the phone puts it away with the top bar, and its
-        keyboard does too (styles.css). */}
-    {compact && <div className="phone-nav" role="group" aria-label="Workspace view" hidden={fillsPhone && !isHomeShown}>
-      {VIEWS.map((name) => <button key={name} aria-label={name} aria-pressed={!firstRun && view === name} onClick={() => choose(name)}><Icon name={VIEW_ICONS[name]} /></button>)}
     </div>}
     {touring && <QuickTourDialog onEnd={endTour} />}
     {/* A repair that starts a run shows its card in the Command Center,

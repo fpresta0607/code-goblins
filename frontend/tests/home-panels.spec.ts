@@ -47,7 +47,7 @@ const row = (page: Page) => page.getByRole("group", { name: "Panels", exact: tru
 const toggle = (page: Page, name: string) => row(page).getByRole("button", { name, exact: true });
 const panel = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
-const crew = (page: Page) => page.getByRole("region", { name: "The goblins at work" });
+const crew = (page: Page) => page.getByRole("region", { name: /^(The CEO and the goblins|The goblins) at work$/ });
 const edge = (page: Page, name: string) => page.getByRole("separator", { name, exact: true });
 const panelView = (page: Page, name: "Chat" | "Task" | "Screen") => page.getByRole("group", { name: "Panel view", exact: true }).getByRole("button", { name, exact: true });
 const rect = async (locator: Locator) => (await locator.boundingBox())!;
@@ -343,7 +343,7 @@ test.describe("on a desktop", () => {
     await expect(page.locator(".workspace")).not.toHaveClass(/\bresizing\b/);
   });
 
-  test("a goblin picked in Home's crew opens its conversation in Home's column with the keyboard in its box, the Terminal panel follows it, and the CEO in the header's drop-down brings the CEO's conversation back", async ({ page }) => {
+  test("a goblin picked in Home's crew opens its conversation in Home's column with the keyboard in its box, the Terminal panel follows it, and the CEO brings its conversation back", async ({ page }) => {
     // Arrange
     const fetchedViews: string[] = [];
     page.on("request", (request) => { if (/\/assets\/(Orchestration|Lineage)-[^/]*\.js$/.test(request.url())) fetchedViews.push(request.url()); });
@@ -364,8 +364,7 @@ test.describe("on a desktop", () => {
     await expect(page.locator(".task-board")).toHaveCount(0);
 
     // Act
-    await page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ }).click();
-    await page.getByRole("group", { name: "The goblins", exact: true }).getByRole("button", { name: /^CEO\b/ }).click();
+    await crew(page).getByRole("button", { name: "Open CEO chat", exact: true }).click();
 
     // Assert
     await expect(box(page, "CEO")).toBeVisible();

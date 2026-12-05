@@ -28,14 +28,21 @@ export async function servePages(context: BrowserContext, origin = ORIGIN, hadTo
   if (hadTour) await context.addInitScript(() => localStorage.setItem("ceo-tour", "seen"));
   if (opensOnBoard) await context.addInitScript(() => {
     if (!location.protocol.startsWith("http") || location.pathname !== "/") return;
-    // The views, in the top bar or a phone's navigation, are drawn before
-    // the first snapshot arrives, so the Board is open before the board shows
-    // anything of the fleet.
+    // The views in the top bar are drawn before the first snapshot arrives,
+    // so the Board is open before the board shows anything of the fleet. A
+    // phone's bar holds them in its menu (#3391), so there the Board opens
+    // from the menu, and the keyboard the menu hands back to its button is
+    // let go.
     const views = new MutationObserver(() => {
-      const board = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace view"] button')].find((button) => (button.getAttribute("aria-label") || button.textContent) === "Board");
-      if (!board) return;
-      views.disconnect();
-      if (board.getAttribute("aria-pressed") !== "true") board.click();
+      const board = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace view"] button, .topbar [role=menuitem]')].find((button) => button.textContent === "Board");
+      if (board) {
+        views.disconnect();
+        if (board.getAttribute("aria-pressed") === "true") return;
+        board.click();
+        if (board.getAttribute("role") === "menuitem") (document.activeElement as HTMLElement | null)?.blur();
+        return;
+      }
+      document.querySelector<HTMLButtonElement>('.topbar button[aria-label="Menu"][aria-expanded="false"]')?.click();
     });
     views.observe(document, { childList: true, subtree: true });
   });
@@ -213,15 +220,29 @@ export async function roomForATest({ free, limit, pause, ci }: Room = MACHINE): 
 // style.
 export const CEO_DOOR = /^Open the CEO's (chat|terminal)$/;
 
+// chooseView picks a view from the top bar: from its switch, or on a phone,
+// whose bar holds the views not showing in the menu at its start (#3391),
+// from that menu, which it closes again when the view already shows, as a
+// press on the switch's lit view changes nothing.
+export async function chooseView(page: Page, view: string) {
+  if (page.viewportSize()!.width > 640) return page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: view, exact: true }).click();
+  await page.locator(".topbar").getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Menu", exact: true });
+  await expect(menu).toBeVisible();
+  const item = menu.getByRole("menuitem", { name: view, exact: true });
+  if (await item.count()) await item.click();
+  else await page.keyboard.press("Escape");
+}
+
 // openCeoPanel opens the CEO's panel by the Board's button to it. On a phone
 // that button opens Home while it opens the CEO's chat (#3391), and the
 // CEO's panel shows under Orchestration's graph, so there it opens
-// Orchestration from the views' navigation and waits for the graph, which
-// loads with its view and moves the panel down once it is drawn.
+// Orchestration from the bar's menu and waits for the graph, which loads
+// with its view and moves the panel down once it is drawn.
 export async function openCeoPanel(page: Page) {
   const door = page.locator(".ceo-pin").getByRole("button", { name: CEO_DOOR }).last();
   if (page.viewportSize()!.width <= 640 && await door.getAttribute("aria-label") === "Open the CEO's chat") {
-    await page.getByRole("group", { name: "Workspace view", exact: true }).getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     await expect(page.getByText("Loading Orchestration", { exact: true })).toHaveCount(0);
   } else await door.click();
   await expect(page.locator("#panel-title")).toHaveText("CEO");

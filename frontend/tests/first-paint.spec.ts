@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 
 // The board's first paint (#1599). On main at 83505e5de a phone's first load
 // fetched 4.7 MB: one 1.3 MB script that held the terminal's xterm, the
@@ -73,7 +73,7 @@ test("Orchestration and the Command Center arrive the first time each is opened"
   expect(await fetchedCode(fetched, "CommandCenter")).toEqual([]);
 
   // Act
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
 
   // Assert
   await expect(page.locator(".flow-node").first()).toBeVisible();

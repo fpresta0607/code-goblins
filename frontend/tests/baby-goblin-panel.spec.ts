@@ -1,4 +1,4 @@
-import { expect, holdStream, openTaskList, openTerminalAddress, test, type Page } from "./site";
+import { chooseView, expect, holdStream, openTaskList, openTerminalAddress, test, type Page } from "./site";
 import { treeFleet } from "./fixtures/tree-branches-fleet";
 import { parseSnapshot } from "../src/types"
 
@@ -89,7 +89,7 @@ const isOneLine = (page: Page) => title(page).evaluate((heading) => heading.getB
 
 test("clicking a sub-agent opens its own transcript live, under its name and its task on one line", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await baby(page, "Grub Jr. - Map harness plumbing").click();
   await expect(title(page)).toHaveText(/^Grub Jr\. - Map harness plumbing.*Find where the harness starts sub-agents/);
   expect(await isOneLine(page)).toBe(true);
@@ -102,7 +102,7 @@ test("clicking a sub-agent opens its own transcript live, under its name and its
 
 test("clicking a helper goblin opens that helper's own panel", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await baby(page, "Pip - Rail Fitter").click();
   await expect(title(page)).toHaveText("Pip - Rail Fitter");
   // Its Task view names its task by its id beside its whole name.
@@ -118,7 +118,7 @@ for (const width of [1600, 390]) {
     await expect(page.locator(".goblin-panel > .panel-task")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     if (width === 390) {
       await page.getByRole("button", { name: /^Show what runs under Grub - Tree Surgeon/ }).click();
       await page.getByRole("list", { name: "What runs under Grub - Tree Surgeon" }).getByRole("button", { name: /^Grub Jr\. - Map harness plumbing/ }).click();
@@ -137,7 +137,7 @@ for (const width of [1600, 390]) {
 
 test("clicking two other baby goblins shows each one's own output under its name and task, never its goblin's terminal", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   for (const [name, task, node, other] of [["Grub III - Run the affected Go tests", /Review the affected Go tests/, "subagent:tests", "subagent:server"], ["Grub IV - Review the development server", /Review the development server/, "subagent:server", "subagent:tests"]] as const) {
     await baby(page, name).click();
     const terminal = page.getByRole("log", { name: "Terminal of " + name });
@@ -157,7 +157,7 @@ for (const [name, output] of [["transcript", { entries: [] }], ["output", { line
   test(`a baby goblin with an empty ${name} says so, never a blank page, until it has some`, async ({ page }) => {
     // Arrange
     await open(page);
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     await baby(page, "Grub III - Run the affected Go tests").click();
     const terminal = page.getByRole("log", { name: "Terminal of Grub III - Run the affected Go tests" });
     await expect(terminal).toContainText(OUTPUTS["subagent:tests"].at(-1)!);
@@ -181,7 +181,7 @@ test("an address a baby goblin's terminal draws opens in a tab of its own", asyn
   const address = "https://github.com/example/board/pull/412";
   await context.route(/^https:\/\/github\.com\//, (route) => route.fulfill({ contentType: "text/plain", body: "fixture page" }));
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await baby(page, "Grub III - Run the affected Go tests").click();
   const terminal = page.getByRole("log", { name: "Terminal of Grub III - Run the affected Go tests" });
   await expect(terminal).toContainText(OUTPUTS["subagent:tests"].at(-1)!);
@@ -199,7 +199,7 @@ test("an address a baby goblin's terminal draws opens in a tab of its own", asyn
 test("hovering a baby goblin shows its task at once", async ({ page }) => {
   await page.clock.install();
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(baby(page, "Grub Jr. - Map harness plumbing")).toBeVisible();
   // Time stands still, so no wait of any length lets a tip show.
   await page.clock.pauseAt(Date.now() + 60_000);
@@ -211,7 +211,7 @@ test("hovering a baby goblin shows its task at once", async ({ page }) => {
 
 test("dragging from a baby goblin moves the canvas and opens nothing, and a key still opens it", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   const before = (await baby(page, "Kip Jr. - Trace the export").boundingBox())!;
   await page.mouse.move(before.x + 20, before.y + 20);
   await page.mouse.down();
@@ -240,7 +240,7 @@ test("baby goblins have no cards on the board, and their goblin's card no count 
 
 test("at phone width a baby goblin on its rail opens its panel too", async ({ page }) => {
   await open(page, 390);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await page.getByRole("button", { name: /^Show what runs under Grub - Tree Surgeon/ }).click();
   await page.getByRole("list", { name: "What runs under Grub - Tree Surgeon" }).getByRole("button", { name: /^Grub Jr\. - Map harness plumbing/ }).click();
   await expect(title(page)).toHaveText(/^Grub Jr\. - Map harness plumbing/);
@@ -249,7 +249,7 @@ test("at phone width a baby goblin on its rail opens its panel too", async ({ pa
 
 test("baby goblins are named after their goblin in the order they started, each with its own description", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   const names = (label: string) => page.getByRole("list", { name: "What runs under " + label }).locator(".tree-child strong");
   await expect(names("Grub - Tree Surgeon")).toHaveText(GRUB_BABIES);
   await expect(names("Kip - Echo Chaser")).toHaveText(["Kip Jr. - Trace the export"]);
@@ -259,7 +259,7 @@ test("baby goblins are named after their goblin in the order they started, each 
 
 test("working subagents open their panels and processes have no baby card", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   for (const child of await page.locator(".tree-branches .tree-child").all()) expect(await child.evaluate((node) => getComputedStyle(node).opacity), await child.locator("strong").textContent() || "").toBe("1");
   await baby(page, "Grub IV - Review the development server").click();
   await expect(title(page)).toHaveText(/^Grub IV - Review the development server.*Review the development server/);
@@ -270,7 +270,7 @@ test("working subagents open their panels and processes have no baby card", asyn
 test("a baby goblin shows no raw command line, its task is in its tip and its panel, and its state is a plain chip that is never yellow", async ({ page }) => {
   await page.clock.install();
   await open(page);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await expect(page.locator(".tree-branches").first()).toBeVisible();
   for (const branches of await page.locator(".tree-branches").all()) await expect(branches).not.toContainText(/cmd\.exe|WINDOWS/);
   const reviewer = baby(page, "Grub III - Run the affected Go tests");
@@ -292,7 +292,7 @@ for (const [name, node, last, output, next] of [
 ] as const) {
   test(`${name} follows new output without reopening the panel`, async ({ page }) => {
     await open(page)
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+    await chooseView(page, "Orchestration")
     await baby(page, name).click()
     const terminal = page.getByRole("log", { name: "Terminal of " + name })
     await expect(terminal).toContainText(last)
@@ -317,7 +317,7 @@ const colourOf = (page: Page, start: string, text: string) => row(page, start).l
 test("a sub-agent's transcript is drawn in the goblin terminal's surface with Claude Code's marks and colours", async ({ page }) => {
   // Tall enough to show the whole transcript.
   await open(page, 1600, 1500)
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+  await chooseView(page, "Orchestration")
   await baby(page, "Grub Jr. - Map harness plumbing").click()
   const terminal = page.getByRole("log", { name: "Terminal of Grub Jr. - Map harness plumbing" })
   await expect(terminal.locator(".xterm-rows")).toContainText("● Search(subagents/agent-)")
@@ -336,7 +336,7 @@ test("a sub-agent's transcript is drawn in the goblin terminal's surface with Cl
 for (const width of [1600, 390]) {
   test(`a long path wraps where the terminal's row ends, under the text, at ${width} wide`, async ({ page }) => {
     await open(page, width)
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+    await chooseView(page, "Orchestration")
     if (width < 600) await page.getByRole("button", { name: /^Show what runs under Grub - Tree Surgeon/ }).click()
     await page.getByRole("list", { name: "What runs under Grub - Tree Surgeon" }).getByRole("button", { name: /^Grub Jr\. - Map harness plumbing/ }).click()
     const rows = page.locator(".agent-terminal .xterm-rows")
@@ -355,7 +355,7 @@ for (const width of [1600, 390]) {
 
 test("a working sub-agent keeps its last lines in view as its transcript grows past the screen", async ({ page }) => {
   await open(page)
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+  await chooseView(page, "Orchestration")
   await baby(page, "Grub Jr. - Map harness plumbing").click()
   const rows = page.locator(".agent-terminal .xterm-rows")
   await expect(rows).toContainText("● Reading internal/fleettree/claude.go")
@@ -368,7 +368,7 @@ test("a working sub-agent keeps its last lines in view as its transcript grows p
 
 test("a transcript replaced while its previous output is queued starts on a clean terminal", async ({ page }) => {
   await open(page)
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+  await chooseView(page, "Orchestration")
   await baby(page, "Grub Jr. - Map harness plumbing").click()
   await expect(page.locator(".agent-terminal .xterm-rows")).toContainText("Reading internal/fleettree/claude.go")
   await page.evaluate(() => {
@@ -383,7 +383,7 @@ test("a transcript replaced while its previous output is queued starts on a clea
 
 test("a process has no baby goblin card even when it starts working", async ({ page }) => {
   const fleet = await open(page)
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click()
+  await chooseView(page, "Orchestration")
   await expect(grubBabies(page)).toHaveText(GRUB_BABIES)
   fleet.tasks[0].tree!.children.find(child => child.id === "process:6100:2")!.state = "working"
   fleet.revision++

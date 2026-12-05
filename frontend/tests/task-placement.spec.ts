@@ -1,4 +1,4 @@
-import { expect, holdStream, type Locator, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openTaskList, test, type Locator, type Page } from "./site";
 
 // The Overlord, 2026-12-02, of a build held for a later night that sat under
 // Paused in In progress for days: "in progress shouldn't have a paused
@@ -235,7 +235,7 @@ test("the CEO's Task view lists the schedule only where no Tasks column shows it
   await expect(queue.getByRole("region", { name: "Scheduled", exact: true })).toHaveCount(0);
 
   // Act
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await openTaskList(page);
 
   // Assert
@@ -264,7 +264,7 @@ test("the CEO's Task view draws no queue beside the board while its only queued 
 
   // Act and assert
   await expect(queue).toHaveCount(0);
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await openTaskList(page);
   await expect(queue.getByRole("region", { name: "Scheduled", exact: true }).getByRole("button", { name: /^queued-later/ })).toContainText("Starts Mon 8:00 AM");
 });

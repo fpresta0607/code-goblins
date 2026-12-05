@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "./site";
+import { chooseView, expect, test, type Locator, type Page } from "./site";
 import { babyGoblinFleet, talkOf, TRANSCRIPT } from "./fixtures/baby-goblin-fleet";
 
 // The Overlord, 2026-11-26 (#2932): "Gotta clean up baby goblin display
@@ -133,7 +133,7 @@ async function expectBabyPanel(page: Page, asked: RegExp) {
 // The orchestration view's baby goblins: on the canvas, or at phone width on
 // the lineage list's rail under its goblin's count.
 async function orchestrationBabies(page: Page, isPhone: boolean): Promise<Locator> {
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   if (!isPhone) return page.locator(".tree-branches");
   await page.getByRole("button", { name: /^Show what runs under Grub - Tree Surgeon/ }).click();
   return page.locator(".tree-rail");
@@ -148,7 +148,7 @@ async function boardBabies(page: Page, layout: "kanban" | "stacked"): Promise<Lo
 }
 
 async function openChat(page: Page) {
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await page.locator(".task-board .task-card", { hasText: "Grub - Tree Surgeon" }).click();
   await expect(title(page)).toHaveText("Grub - Tree Surgeon");
   return page.getByRole("log", { name: "Messages of Grub - Tree Surgeon" });

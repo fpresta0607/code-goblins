@@ -2,6 +2,8 @@ import type { Snapshot, Task } from "./types";
 import { clockText } from "./cards";
 import { taskStatus } from "./task-status";
 import { goblinName } from "./task-words";
+import { HomeCeo } from "./home-ceo";
+import type { AfkToggleState } from "./useAfkToggle";
 import { isAtWork, personaFor, statusText, WAITING_ON_YOU, type Persona } from "./workflow";
 import "./goblin-loop.css";
 import "./home.css";
@@ -23,12 +25,12 @@ export function crewLoop(task: Task, phase: string, isDemonTime: boolean): strin
   return "goblin-loop " + kind + (isDemonTime ? "-demon" + (isMoving ? "" : " at-rest") : isMoving ? "-working" : "-still");
 }
 
-// Home's row over the conversation (#3053): the goblins at work, the ones the
-// CEO's bar counts, centred under the CEO in the top bar (#3391) as their
-// pictures with their first names. One whose wait is in his Command
+// Home's row over the conversation wider than a phone (#3053): the CEO at the
+// top centre and the goblins at work, the ones the CEO's bar counts, either
+// side of it as their pictures with their first names. One whose wait is in his Command
 // Center has its name in amber, as its card reads Waiting on you, and a click
 // on any opens its conversation in Home's column (#3123), marked as picked
-// until the CEO in the top bar's drop-down brings its own back. Its card's
+// until the CEO brings its own back. Its card's
 // status is a light in the corner of its picture, with no words under its
 // name (#3335), amber while it waits on him, and its description says it
 // (#3203): Working with how long it has worked, by its card's own clock,
@@ -39,9 +41,10 @@ export function crewLoop(task: Task, phase: string, isDemonTime: boolean): strin
 // its still otherwise. While AFK mode is on the crew is in demon time: each
 // goblin shows its demon time loop, whose sheet carries its red glow and
 // embers, held at rest while it does not work.
-export function HomeCrew({ snapshot, now, picked, onOpen }: { snapshot: Snapshot; now: number; picked: string; onOpen: (task: Task, source: HTMLElement) => void }) {
+export function HomeCrew({ snapshot, now, picked, isCompact, afkToggle, onCeo, onOpen }: { snapshot: Snapshot; now: number; picked: string; isCompact: boolean; afkToggle: AfkToggleState; onCeo: () => void; onOpen: (task: Task, source: HTMLElement) => void }) {
   const crew = snapshot.tasks.filter(isAtWork);
-  if (!crew.length) return null;
+  const half = isCompact ? crew.length : Math.ceil(crew.length / 2);
+  if (isCompact && !crew.length) return null;
   const isDemonTime = snapshot.afk.state === "on";
   const goblin = (task: Task) => {
     const status = taskStatus(task, snapshot);
@@ -55,7 +58,9 @@ export function HomeCrew({ snapshot, now, picked, onOpen }: { snapshot: Snapshot
       </button>
     </li>;
   };
-  return <section className={"home-crew" + (isDemonTime ? " demon-time" : "")} aria-label="The goblins at work">
-    <ul className="home-side">{crew.map(goblin)}</ul>
+  return <section className={"home-crew" + (isCompact ? " compact" : "") + (isDemonTime ? " demon-time" : "")} aria-label={isCompact ? "The goblins at work" : "The CEO and the goblins at work"}>
+    <ul className="home-side">{crew.slice(0, half).map(goblin)}</ul>
+    {!isCompact && <><HomeCeo snapshot={snapshot} afkToggle={afkToggle} onOpen={onCeo} />
+      <ul className="home-side">{crew.slice(half).map(goblin)}</ul></>}
   </section>;
 }

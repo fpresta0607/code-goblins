@@ -1,6 +1,7 @@
 /* Home (#3053), his focused chat with the CEO: the CEO's one conversation
    and box, as the CEO's panel draws them, in one 720 px column on the
-   board's own background, under a row of the goblins at work
+   board's own background, under a row of the CEO at the top centre and the
+   goblins at work either side, wider than a phone
    (data/cg-chat-look-study/DESIGN.md, "Home: the focused chat with the
    CEO"). */
 .context-pane.home { border: 0; background: transparent; box-shadow: none; }
@@ -18,8 +19,12 @@
    above it rather than empty room under it. */
 @media (max-width: 50rem) { .context-pane.home { flex: 1 0 auto; } }
 
-.home-crew { flex: none; padding: 0 16px; }
-.home-side { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.home-crew { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; flex: none; padding: 14px 16px 6px; }
+.home-side { display: flex; align-items: flex-end; gap: 6px 14px; min-width: 0; margin: 0; padding: 0; overflow-x: auto; list-style: none; }
+.home-crew.compact { display: block; padding: 4px 6px 6px; }
+.home-side > li { flex: none; }
+.home-crew:not(.compact) .home-side:first-child { justify-content: safe flex-end; }
+.home-crew.compact .home-side { justify-content: safe center; }
 .home-goblin { display: grid; justify-items: center; gap: 2px; min-width: 0; max-width: 128px; padding: 4px; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: .6875rem; line-height: 1.2; box-shadow: none; }
 .home-goblin:hover, .home-goblin:focus-visible { background: var(--glass-bg); color: #edf4f3; }
 .home-goblin > span:not(.home-goblin-picture) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -30,14 +35,21 @@
    card's colour, amber while it waits on him. A light whose goblin works
    breathes slowly and every other stands steady, so a board at rest moves
    nothing. */
-.home-goblin-picture { position: relative; display: block; }
-.home-goblin-picture > .status-dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; outline: 1px solid #03050aa6; }
-.home-goblin-picture > .status-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, transparent 45%, #0000004d 100%); }
+.home-goblin-picture, .home-ceo-picture { position: relative; display: block; }
+.home-goblin-picture > .status-dot, .home-ceo-picture > .status-dot { position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; outline: 1px solid #03050aa6; }
+.home-ceo-picture > .status-dot { top: 8px; right: 10px; width: 10px; height: 10px; }
+:is(.home-goblin-picture, .home-ceo-picture) > .status-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0 12%, transparent 45%, #0000004d 100%); }
 .home-goblin.waiting .status-dot { background: var(--amber); }
 @media (prefers-reduced-motion: no-preference) {
-  .home-goblin-picture:is(.phase-working, .phase-busy, .phase-active, .phase-started) .status-dot { animation: home-light 2.8s ease-in-out infinite; }
+  :is(.home-goblin-picture, .home-ceo):is(.phase-working, .phase-busy, .phase-active, .phase-started) .status-dot { animation: home-light 2.8s ease-in-out infinite; }
 }
 @keyframes home-light { 50% { opacity: .55; } }
+.home-ceo { display: grid; justify-items: center; margin: 0 10px; }
+.home-ceo-button { display: grid; justify-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; box-shadow: none; }
+.home-ceo-button:hover, .home-ceo-button:focus-visible { background: var(--glass-bg); }
+.home-ceo p { display: grid; justify-items: center; margin: 0; line-height: 1.2; }
+.home-ceo strong { font-family: var(--font-display); font-weight: 400; font-size: 1rem; color: var(--mint); }
+.home-ceo .afk-header { margin-top: 6px; }
 
 /* An empty Home chat says what it is for in the middle of the conversation,
    with the quick starts under the box, or under that line on a phone, each
@@ -50,8 +62,8 @@
 .messages-view:has(.composer textarea:focus) .home-greeting .home-starts { display: none; }
 
 /* On a phone Home is the phone's top bar (styles.css), then the conversation
-   and the box with 12 px gutters, then the views' navigation. The shell's own
-   6 px edge and 6 px here make the 12 px gutters. */
+   and the box with 12 px gutters, the box 12 px over the screen's foot. The
+   shell's own 6 px edge and 6 px here make the 12 px gutters. */
 .fills-phone .context-pane.home .conversation { padding-inline: 6px; }
 .fills-phone .context-pane.home .composer-dock { padding-inline: 6px; padding-bottom: 6px; }
 

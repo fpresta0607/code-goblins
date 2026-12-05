@@ -1,4 +1,4 @@
-import { expect, holdStream, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openTaskList, test, type Page } from "./site";
 
 // The Overlord, 2026-10-17: "minimal cards are better like an imessage
 // history with name status of whether working time working or last worked
@@ -52,7 +52,7 @@ for (const width of [390, 1440]) {
     const expectedStatus = await board.locator(".card-status-text").innerText();
     const expectedClock = await board.locator(".card-clock").innerText();
 
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
 
     const row = page.locator(width > 640 ? ".flow-node" : ".workflow-node").filter({ has: page.locator(".card-title", { hasText: "Benny - AFK Ace" }) });
     await expect(row.locator(".card-status-text")).toHaveText(expectedStatus);
@@ -188,7 +188,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     }
 
     // Act and assert: the canvas, which draws only goblins in progress.
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const node = (name: string) => page.locator(".flow-node").filter({ has: page.locator("strong").getByText(name, { exact: true }) });
     const clock = node("Benny - AFK Ace").locator(".card-clock");
     await expect(clock.locator(".icon")).toBeVisible();

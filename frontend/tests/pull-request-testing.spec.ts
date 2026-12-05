@@ -1,4 +1,4 @@
-import { expect, holdStream, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, holdStream, openTaskList, test, type Page } from "./site";
 
 // The Overlord, 2026-10-08, of Sid's pull request #512: the merge train's
 // card read "CI tests #512" and "#512 Sid - Memory Keeper Testing" while
@@ -139,7 +139,7 @@ test.describe("in his window", () => {
     const rawDetails = await detailsHeader.locator(".raw-details-text").innerText();
     await expect(detailsHeader.locator(".panel-activity")).toHaveCount(0);
     const controls = await page.locator(".goblin-panel").getByRole("group", { name: "Controls for Keep the memory floor" }).getByRole("button").allTextContents();
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const node = (name: string) => page.locator(".flow-node").filter({ has: page.locator("strong", { hasText: name }) });
     await expect(node("Ned - Docs Scribe")).toHaveCount(1);
 

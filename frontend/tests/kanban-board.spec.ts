@@ -1,4 +1,4 @@
-import { expect, openTaskList, type Page, test } from "./site";
+import { chooseView, expect, openTaskList, test, type Page } from "./site";
 
 // The board as the Overlord approved it: a kanban of Tasks, In progress and
 // Completed side by side, paused tasks waiting in Tasks under a divider,
@@ -53,7 +53,7 @@ for (const width of [390, 1707]) {
       await expect(header).toContainText(reason.replace("Waiting on the CEO: ", ""));
       if (width === 390) await page.getByRole("button", { name: "Back to Board" }).click();
     }
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     for (const { id, status } of waits) {
       const node = page.locator(width === 390 ? ".workflow-node" : ".flow-node").filter({ has: page.locator("strong").getByText(id, { exact: true }) });
       await expect(node.locator(".card-status-text")).toHaveText(status);

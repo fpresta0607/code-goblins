@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 import { parseSnapshot } from "../src/types";
 import { treeFleet } from "./fixtures/tree-branches-fleet";
 
@@ -14,7 +14,7 @@ test("Arrange keeps a mixed fleet and its subagents visible beside the CEO panel
   await holdStream(page, snapshot);
   await page.route("**/api/**", route => route.fulfill({ status: 404, json: { error: "Fixture resource" } }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+  await chooseView(page, "Orchestration");
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2);
   await page.screenshot({ path: testInfo.outputPath("tree.png") });

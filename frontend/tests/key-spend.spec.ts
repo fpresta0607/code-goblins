@@ -1,4 +1,4 @@
-import { expect, holdStream, test, type Page } from "./site";
+import { chooseView, expect, holdStream, test, type Page } from "./site";
 
 // The Overlord's own row on 2026-10-24: $9.04 spent against a $50 week on the
 // OpenRouter key Pi runs on, shown where the subscription rings are.
@@ -18,7 +18,7 @@ async function open(page: Page, spend: unknown = keySpend(), tasks: unknown[] = 
   const keySpendList = Array.isArray(spend) ? spend : [spend];
   await holdStream(page, { instance: "key-spend-fixture", revision: 1, healthy: true, example: true, ceo_runs: true, ceo_harness: "pi", memory, subscriptions: [], key_spend: keySpendList, tasks });
   await page.goto("/");
-  await page.getByRole("button", { name: "Board", exact: true }).click();
+  await chooseView(page, "Board");
   await expect(page.getByRole("region", { name: "Tasks", exact: true }).getByRole("group", { name: "Memory" })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return page.getByRole("group", { name: "CEO", exact: true });
@@ -75,7 +75,7 @@ for (const width of [1440, 390]) {
   test(`the CEO's card on the canvas carries the key's spend at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1100 });
     await open(page, keySpend(), [liveGoblin]);
-    await page.getByRole("button", { name: "Orchestration", exact: true }).click();
+    await chooseView(page, "Orchestration");
     const card = page.locator(".flow-node, .workflow-node").filter({ has: page.locator(".key-spend-dial") });
     await expect(card).toHaveCount(1);
     const dial = card.locator(".key-spend-dial");
