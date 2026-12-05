@@ -22,16 +22,20 @@ const board = (dex: object = DEX) => snapshot({ ceo_session: CEO.id, sessions: [
 const AMBER = "rgb(243, 197, 120)";
 const views = (page: Page) => page.getByRole("group", { name: "Workspace view" });
 const home = (page: Page) => page.getByRole("complementary", { name: "Home" });
-const crew = (page: Page) => page.getByRole("region", { name: "The goblins at work" });
-// The CEO in the middle of the top bar, named with its state, and the
-// drop-down of the goblins it opens.
-const ceo = (page: Page, state: string) => page.locator(".topbar").getByRole("button", { name: "CEO, " + state + ". The goblins", exact: true });
+const crew = (page: Page) => page.getByRole("region", { name: "The CEO and the goblins at work" });
+// Wider than a phone the CEO is in Home's row, named with its state (the
+// Overlord, 2026-12-04: "on desktop and tablet width we dont need ceo in the
+// header"); on a phone it is in the top bar, with the drop-down of the
+// goblins it opens.
+const ceo = (page: Page, state: string) => crew(page).getByRole("group", { name: "CEO, " + state, exact: true });
 const goblins = (page: Page) => page.getByRole("group", { name: "The goblins", exact: true });
+// A phone's top bar draws the CEO as its 2D goblin; Home's row wider than a
+// phone as its 3D goblin, its state picture or its loop.
 const CEO_PICTURE = ".goblin-avatar.persona-ceo";
 const conversation = (page: Page) => home(page).getByRole("region", { name: "Messages", exact: true });
 const sidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO in the middle of the top bar with its state's light, and the goblins at work in a row centred under it", async ({ page }, testInfo) => {
+test("the board opens on Home: the CEO's conversation alone in one 720 px column with its box, the CEO at the top centre with its state's light and the AFK switch under it, no CEO in the top bar, and the goblins at work either side", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -46,25 +50,29 @@ test("the board opens on Home: the CEO's conversation alone in one 720 px column
   await expect(page.locator("#panel-title")).toHaveCount(0);
   await expect(box(page, NAME)).toHaveCount(0);
 
-  // Assert: the CEO in the middle of the top bar, named with its state,
-  // which a light in the corner of its 2D picture shows in place of words,
-  // and no AFK switch out of its drop-down. Under it the
-  // goblins at work, Zeke, Ivy and Dex, each by its name alone, in a row
-  // centred on the screen, and no paused goblin. AFK is off, so no embers.
-  await expect(ceo(page, "Working")).toHaveText("CEO");
-  await expect(ceo(page, "Working").locator(".goblin-loop")).toHaveCount(0);
-  const picture = (await ceo(page, "Working").locator(CEO_PICTURE).boundingBox())!;
-  expect(Math.abs(picture.x + picture.width / 2 - 720), "the CEO in the middle of the bar").toBeLessThan(2);
-  const light = (await ceo(page, "Working").locator(".status-dot").boundingBox())!;
+  // Assert: no CEO in the top bar. In Home's row the CEO named with its
+  // state, which a light in the corner of its picture shows in place of
+  // words, and the AFK switch under it, between the goblins at work, Zeke
+  // and Ivy on its left and Dex on its right, each by its name alone, and no
+  // paused goblin. AFK is off, so no embers.
+  await expect(page.locator(".topbar .ceo-menu")).toHaveCount(0);
+  const centre = ceo(page, "Working");
+  await expect(centre.locator("p")).toHaveText("CEO");
+  const picture = (await centre.locator(".goblin-loop.ceo-working").boundingBox())!;
+  expect(picture.width, "the 3D goblin at 96 px").toBe(96);
+  const light = (await centre.locator(".status-dot").boundingBox())!;
   expect(light.x + light.width, "the light in the picture's right corner").toBeLessThanOrEqual(picture.x + picture.width);
   expect(light.x).toBeGreaterThan(picture.x + picture.width / 2);
   expect(light.y, "and in its upper half").toBeLessThan(picture.y + picture.height / 2);
-  await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
+  const afk = (await centre.getByRole("switch", { name: "AFK mode", exact: true }).boundingBox())!;
+  expect(afk.y, "the AFK switch under the CEO").toBeGreaterThanOrEqual(picture.y + picture.height);
+  expect(Math.abs(afk.x + afk.width / 2 - 720), "and centred under it").toBeLessThan(2);
   await expect(crew(page).locator(".home-embers")).toHaveCount(0);
   await expect(crew(page).getByRole("button")).toHaveText(["Zeke", "Ivy", "Dex"]);
-  const row = (await crew(page).getByRole("list").boundingBox())!;
-  expect(Math.abs(row.x + row.width / 2 - 720), "the goblins centred under the CEO").toBeLessThan(2);
-  expect(row.y, "under the bar").toBeGreaterThan(picture.y + picture.height);
+  const [zeke, dex, middle] = await Promise.all([crew(page).getByRole("button", { name: "Open " + NAME, exact: true }), crew(page).getByRole("button", { name: /^Open Dex/ }), centre].map(async (part) => (await part.boundingBox())!));
+  expect(zeke.x + zeke.width).toBeLessThanOrEqual(middle.x);
+  expect(dex.x).toBeGreaterThanOrEqual(middle.x + middle.width);
+  expect(Math.abs(middle.x + middle.width / 2 - 720), "the CEO at the top centre").toBeLessThan(2);
   expect((await crew(page).locator(".home-goblin .goblin-loop").first().boundingBox())!.width).toBe(40);
 
   // Assert: one 720 px column, the box as wide as the conversation.
@@ -106,10 +114,10 @@ test("Home says while the CEO is away, and once it is back that its chat picked 
   await expect(chatState).toHaveClass(/is-note/);
 });
 
-// The CEO's name says its state, and its 2D picture stays the same, so two
-// states that read the same word look the same.
-for (const [state, word] of [["started", "Starting"], ["idle", "Waiting for input"], ["done", "Turn finished"], ["stale", "No fresh evidence"], ["unavailable", "No fresh evidence"]]) {
-  test(`the CEO whose session reads ${state} shows its 2D picture and is named ${word}`, async ({ page }) => {
+// The goblin's picture says what its name says, so two states that read the
+// same word show the same picture.
+for (const [state, picture, word] of [["started", "thinking", "Starting"], ["idle", "idle", "Waiting for input"], ["done", "done", "Turn finished"], ["stale", "failed", "No fresh evidence"], ["unavailable", "failed", "No fresh evidence"]]) {
+  test(`the CEO whose session reads ${state} shows the 3D goblin's ${picture} picture and is named ${word}`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -117,16 +125,16 @@ for (const [state, word] of [["started", "Starting"], ["idle", "Waiting for inpu
     await open(page, snapshot({ ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state, reason: "", at } }], tasks: [GOBLIN] }));
 
     // Assert
-    await expect(ceo(page, word)).toHaveText("CEO");
-    await expect(ceo(page, word).locator(CEO_PICTURE)).toHaveCount(1);
+    await expect(ceo(page, word).locator("p")).toHaveText("CEO");
+    await expect(ceo(page, word).locator(".ceo-state")).toHaveClass(new RegExp("\\bstate-" + picture + "\\b"));
   });
 }
 
 // A CEO that is not running, in a home that never started one or whose CEO
-// was closed, is named so, as its deck says no CEO is running, never
-// Supervising at work.
+// was closed, is named so with the failed picture, as its deck says no CEO
+// is running, never Supervising at work.
 for (const [home, fields] of [["that never started one", { ceo_configured: true }], ["whose CEO was closed", { ceo_closed: true }]] as const) {
-  test(`in a home ${home} Home's CEO is named Not running with its 2D picture`, async ({ page }) => {
+  test(`in a home ${home} Home's CEO is named Not running with the 3D goblin's failed picture`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -134,13 +142,8 @@ for (const [home, fields] of [["that never started one", { ceo_configured: true 
     await open(page, snapshot({ ...fields, ceo_runs: false, ceo_terminal: "", tasks: [GOBLIN] }));
 
     // Assert
-    await expect(ceo(page, "Not running").locator(CEO_PICTURE)).toHaveCount(1);
-
-    // Act
-    await ceo(page, "Not running").click();
-
-    // Assert: as on the Board's bar, no AFK switch while AFK is off.
-    await expect(goblins(page)).toBeVisible();
+    await expect(ceo(page, "Not running").locator(".ceo-state")).toHaveClass(/\bstate-failed\b/);
+    // As on the Board's bar, no AFK switch while AFK is off.
     await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
   });
 }
@@ -180,8 +183,6 @@ test("the first-run page's Open the board without a CEO opens the Board, not Hom
 
   // Assert
   await expect(ceo(page, "Not running")).toBeVisible();
-  await ceo(page, "Not running").click();
-  await expect(goblins(page)).toBeVisible();
   await expect(page.getByRole("switch", { name: "AFK mode", exact: true })).toHaveCount(0);
 });
 
@@ -320,7 +321,7 @@ test("the switch keys on Home open the Board on the goblin they reach", async ({
   await expect(page.locator(".task-board")).toBeVisible();
 });
 
-test("a panel he maximized before keeps Home's goblins centred with no column beside it", async ({ page }) => {
+test("a panel he maximized before keeps Home's CEO centred with no column beside it", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => {
@@ -333,8 +334,8 @@ test("a panel he maximized before keeps Home's goblins centred with no column be
 
   // Assert
   await expect(conversation(page)).toContainText("Read the brief");
-  const centre = (await crew(page).getByRole("list").boundingBox())!;
-  expect(Math.abs(centre.x + centre.width / 2 - 720), "the goblins centred").toBeLessThan(2);
+  const centre = (await ceo(page, "Working").boundingBox())!;
+  expect(Math.abs(centre.x + centre.width / 2 - 720), "the CEO centred").toBeLessThan(2);
   await expect(page.locator(".panel-side")).toHaveCount(0);
 });
 
@@ -445,19 +446,20 @@ test("each goblin at work on Home shows its state as a light in its picture's co
 const RED = "rgb(239, 142, 131)";
 const AFK_ON = { state: "on", since: at, from: "board", decided: 0, held: [] };
 
-test("with AFK on, Home's crew is in demon time: each goblin is its demon time loop, at rest while it waits, with nothing behind them and nothing clipping, rounding or filtering them, and the AFK switch in the CEO's drop-down is on and red", async ({ page }, testInfo) => {
+test("with AFK on, Home's crew is in demon time: the CEO and each goblin are their demon time loops, at rest while they wait, with nothing behind them and nothing clipping, rounding or filtering them, and the AFK switch under the CEO is on and red", async ({ page }, testInfo) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, DEX], reviews: [IVY_WAITS], afk: AFK_ON }));
 
   // Act
-  await ceo(page, "Working").click();
+  await open(page, snapshot({ ceo_session: CEO.id, sessions: [CEO], tasks: [GOBLIN, { ...OTHER, phase: "waiting", waiting_on: "overlord" }, DEX], reviews: [IVY_WAITS], afk: AFK_ON }));
 
   // Assert
-  const afk = goblins(page).getByRole("switch", { name: "AFK mode", exact: true });
+  const afk = ceo(page, "Working").getByRole("switch", { name: "AFK mode", exact: true });
   await expect(afk).toHaveAttribute("aria-checked", "true");
   await expect(afk).toHaveCSS("border-color", RED);
   await expect(afk.locator(".afk-toggle-track")).toHaveCSS("background-color", RED);
+  await expect(ceo(page, "Working").locator(".goblin-loop")).toHaveClass("goblin-loop ceo-demon");
+  await expect(ceo(page, "Working").locator(".ceo-state")).toHaveCount(0);
   await expect(crew(page).getByRole("button", { name: "Open " + NAME, exact: true }).locator(".goblin-loop")).toHaveClass(/^goblin-loop (builder|reviewer|tester)-demon$/);
   await expect(crew(page).getByRole("button", { name: "Open " + IVY + ", waiting on you", exact: true }).locator(".goblin-loop")).toHaveClass(/^goblin-loop (builder|reviewer|tester)-demon at-rest$/);
   for (const loop of await crew(page).locator(".goblin-loop").all()) {
@@ -471,27 +473,38 @@ test("with AFK on, Home's crew is in demon time: each goblin is its demon time l
   await page.screenshot({ path: testInfo.outputPath("home-afk-1440.png") });
 });
 
-// In demon time the CEO in the bar keeps its 2D picture whatever it does:
-// the demon time loops are the 3D goblins' on Home.
-for (const [when, fields] of [
-  ["working", { ceo_session: CEO.id, sessions: [CEO] }],
-  ["waiting for his next message", { ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "idle", reason: "", at } }] }],
-  ["blocked", { ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "blocked", reason: "", at } }] }],
-  ["closed", { ceo_closed: true, ceo_runs: false, ceo_terminal: "" }],
+test("with AFK on, a CEO waiting for his next message holds its demon time loop at rest", async ({ page }) => {
+  // Arrange
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Act
+  await open(page, snapshot({ ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "idle", reason: "", at } }], tasks: [GOBLIN], afk: AFK_ON }));
+
+  // Assert
+  const picture = ceo(page, "Waiting for input");
+  await expect(picture.locator(".goblin-loop")).toHaveClass("goblin-loop ceo-demon at-rest");
+  await expect(picture.locator(".goblin-loop")).toHaveCSS("animation-name", "none");
+  await expect(picture.locator(".ceo-state")).toHaveCount(0);
+});
+
+// A CEO that waits or is not running says so in its amber or red picture,
+// which demon time keeps, since that is when the goblins rely on it.
+for (const [when, fields, picture] of [
+  ["blocked", { ceo_session: CEO.id, sessions: [{ ...CEO, runtime: { state: "blocked", reason: "", at } }] }, "waiting"],
+  ["closed", { ceo_closed: true, ceo_runs: false, ceo_terminal: "" }, "failed"],
 ] as const) {
-  test(`with AFK on, a CEO that is ${when} shows its 2D picture in the bar and no demon time loop`, async ({ page }) => {
+  test(`with AFK on, a CEO that is ${when} keeps its ${picture} picture rather than its demon time loop`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // Act
     await open(page, snapshot({ ...fields, tasks: [GOBLIN], afk: AFK_ON }));
-    const button = page.locator(".topbar").getByRole("button", { name: /^CEO, .*\. The goblins$/ });
-    await button.click();
 
     // Assert
-    await expect(button.locator(CEO_PICTURE)).toHaveCount(1);
-    await expect(button.locator(".goblin-loop")).toHaveCount(0);
-    await expect(goblins(page).getByRole("switch", { name: "AFK mode", exact: true })).toHaveAttribute("aria-checked", "true");
+    const centre = crew(page).getByRole("group", { name: /^CEO, / });
+    await expect(centre.locator(".ceo-state")).toHaveClass(new RegExp("\\bstate-" + picture + "\\b"));
+    await expect(centre.locator(".goblin-loop")).toHaveCount(0);
+    await expect(centre.getByRole("switch", { name: "AFK mode", exact: true })).toHaveAttribute("aria-checked", "true");
   });
 }
 
@@ -503,10 +516,10 @@ const kind = (id: string, title: string, name: string, phase = "working") => ({ 
 const KINDS = [kind("cg-bo", "Build the loops", "Bo"), kind("cg-rae", "Review the diff", "Rae"), kind("cg-tess", "Test the keyboard", "Tess", "waiting"), kind("cg-dug", "Hunt the crash", "Dug")];
 
 for (const [when, afk, looks] of [
-  ["", { state: "off" }, ["builder-working", "reviewer-working", "tester-still", "builder-working"]],
-  ["with AFK on ", AFK_ON, ["builder-demon", "reviewer-demon", "tester-demon at-rest", "builder-demon"]],
+  ["", { state: "off" }, ["builder-working", "reviewer-working", "tester-still", "builder-working", "ceo-working"]],
+  ["with AFK on ", AFK_ON, ["builder-demon", "reviewer-demon", "tester-demon at-rest", "builder-demon", "ceo-demon"]],
 ] as const) {
-  test(`${when}each goblin at work on Home is its kind's ${afk.state === "on" ? "demon time" : "short"} loop, a builder, reviewer or tester its own and any other kind the builder's, ${afk.state === "on" ? "at rest" : "still"} while it waits, and the CEO in the bar its 2D picture`, async ({ page }) => {
+  test(`${when}each goblin at work on Home is its kind's ${afk.state === "on" ? "demon time" : "short"} loop, a builder, reviewer or tester its own and any other kind the builder's, ${afk.state === "on" ? "at rest" : "still"} while it waits, and the CEO at work its own`, async ({ page }) => {
     // Arrange
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -517,7 +530,7 @@ for (const [when, afk, looks] of [
     const loop = (name: string) => crew(page).getByRole("button", { name: "Open " + name + " - Kind", exact: true }).locator(".goblin-loop");
     await expect(crew(page).getByRole("button")).toHaveText(["Bo", "Rae", "Tess", "Dug"]);
     for (const [index, name] of ["Bo", "Rae", "Tess", "Dug"].entries()) await expect(loop(name)).toHaveClass("goblin-loop " + looks[index]);
-    await expect(ceo(page, "Working").locator(CEO_PICTURE)).toHaveCount(1);
+    await expect(ceo(page, "Working").locator(".goblin-loop")).toHaveClass("goblin-loop " + looks[4]);
     await expect(loop("Bo")).toHaveCSS("animation-name", "goblin-loop-play");
     await expect(loop("Tess")).toHaveCSS("animation-name", "none");
   });
@@ -546,14 +559,13 @@ test("each light on Home's crew is a small glass bead that breathes slowly while
   for (const loop of await page.locator(".goblin-loop").all()) await expect(loop).toHaveCSS("animation-name", "none");
 });
 
-test("the AFK switch in the CEO's drop-down asks before AFK goes on, as the Board's does", async ({ page }) => {
+test("the AFK switch under Home's CEO asks before AFK goes on, as the Board's does", async ({ page }) => {
   // Arrange
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page, board());
-  await ceo(page, "Working").click();
 
   // Act
-  await goblins(page).getByRole("switch", { name: "AFK mode", exact: true }).click();
+  await ceo(page, "Working").getByRole("switch", { name: "AFK mode", exact: true }).click();
 
   // Assert
   const question = page.getByRole("dialog", { name: "Go AFK?", exact: true });

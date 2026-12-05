@@ -76,7 +76,7 @@ test("while a start brings the CEO back, Home reads Starting and the CEO's slot 
   await chooseView(page, "Home");
 
   // Assert
-  await expect(page.locator(".topbar").getByRole("button", { name: "CEO, Starting. The goblins", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "The CEO and the goblins at work" }).getByRole("group", { name: "CEO, Starting", exact: true })).toBeVisible();
   await expect(page.locator(".terminal-empty p")).toHaveText("The CEO is starting.");
 });
 

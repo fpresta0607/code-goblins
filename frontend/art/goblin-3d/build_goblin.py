@@ -10,7 +10,7 @@ laptop, a book, headphones and a laptop.
 Each persona is a collection. "goblin" is shared by all of them. Each of the
 CEO's six states (idle, thinking, working, waiting, done and failed) is a face
 collection of its own, and only the idle face shows unless a render picks
-another (render_loops.py shows the working one).
+another (render_states.py).
 
 Run with Blender 5.2 LTS:
     blender -b --factory-startup -P build_goblin.py -- <out.blend>

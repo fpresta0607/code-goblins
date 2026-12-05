@@ -588,14 +588,15 @@ export function App() {
   // it is connecting under the usual top bar, and on Home it draws nothing
   // else: Home loads no view it does not show.
   const isHomeShown = isHome && !!snapshot && !!cardStart;
-  // Once the board has its snapshot the CEO stands in the middle of the top
-  // bar, the same on Home, the Board and Orchestration (#3391). A phone's bar
-  // is then one row, its menu with the views and Settings at its start and
-  // the Command Center at its end, and no navigation sits at the foot of the
-  // screen (the Overlord, 2026-12-04: "dont need bottom nav on codeg oblins
-  // mobile"); a wider screen keeps the brand, the views and the cog.
-  const isCeoInBar = !firstRun && !!snapshot && !!cardStart;
-  const isCeoInPhoneBar = compact && isCeoInBar;
+  // Once the board has its snapshot a phone's top bar is one row, the same on
+  // Home, the Board and Orchestration (#3391): its menu with the views and
+  // Settings at its start, the CEO in its middle and the Command Center at
+  // its end, and no navigation sits at the foot of the screen (the Overlord,
+  // 2026-12-04: "dont need bottom nav on codeg oblins mobile"). A wider
+  // screen keeps the brand, the views and the cog, and no CEO, which is in
+  // Home's chat there (the Overlord, 2026-12-04: "on desktop and tablet width
+  // we dont need ceo in the header it was only on caht and mobile views").
+  const isCeoInBar = compact && !firstRun && !!snapshot && !!cardStart;
   const divided = paneOpen && !panelWide && !compact && !isHome;
   const layout: CSSProperties | undefined = panelWide || isHome ? { gridTemplateColumns: "minmax(0, 1fr)" } : paneOpen && paneSize && !compact ? { gridTemplateColumns: `minmax(0, 1fr) 10px ${paneTrack(paneSize)}` } : undefined;
   // Open in terminal shows the terminal in a Windows Terminal window of its
@@ -668,14 +669,14 @@ export function App() {
   // keeps Settings.
   const phoneMenu = <PanelMore name="Menu" icon="menu" controls={[
     ...VIEWS.filter((name) => !isCeoInBar || name !== view).map((name) => ({ id: name, name, label: name, icon: VIEW_ICONS[name], importance: 0, onPress: () => choose(name) })),
-    ...isCeoInPhoneBar ? [{ id: "settings", name: "Settings", label: "Settings", icon: "settings" as const, importance: 0, onPress: openSettings }] : [],
+    ...isCeoInBar ? [{ id: "settings", name: "Settings", label: "Settings", icon: "settings" as const, importance: 0, onPress: openSettings }] : [],
   ]} />;
   const settingsButton = snapshot && <button className="icon-button" aria-label="Settings" aria-haspopup="dialog" aria-expanded={!!settingsTab} onClick={openSettings}><Icon name="settings" /></button>;
   return <AfkBoard snapshot={snapshot} now={now} onOpenCommand={(key) => setCommandFocus({ key, at: Date.now() })}><div className={"app-shell" + (fillsPhone ? " fills-phone" : "")} onKeyDown={(event) => {
     if (event.key === "Escape" && paneOpen && !isHome && !event.defaultPrevented) { event.preventDefault(); if (backShown && !fillsPhone) back(); else close(); }
   }}>
-    <header className={"topbar" + (isCeoInPhoneBar ? " phone-bar" : isCeoInBar ? " ceo-bar" : "")} hidden={fillsPhone && !isHomeShown}>
-      {isCeoInPhoneBar ? phoneMenu : <div className="topbar-start">
+    <header className={"topbar" + (isCeoInBar ? " phone-bar" : "")} hidden={fillsPhone && !isHomeShown}>
+      {isCeoInBar ? phoneMenu : <div className="topbar-start">
         {compact && phoneMenu}
         {/* The brand opens Home in this page. */}
         <a className="brand" href="/" aria-label="Code Goblins home" onClick={(event) => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); choose("Home"); }}>
@@ -690,7 +691,7 @@ export function App() {
       <div className="topbar-controls">
         {/* A small screen has no room for the layout's button, since a
             board that narrow is always stacked. */}
-        {!isCeoInPhoneBar && settingsButton}
+        {!isCeoInBar && settingsButton}
         {/* A kanban board too narrow for columns side by side is stacked, so
             there the button changes nothing and its name says why; a board
             stacked by choice keeps its way back, since the panel yields to a
@@ -741,7 +742,7 @@ export function App() {
       {divided && <PaneDivider workspace={workspace} pane={pane} width={paneSize} onWidth={setPaneSize} onResizing={setResizing} onDone={(width) => store(PANE_WIDTH_KEY, String(width))} />}
       <aside ref={pane} className={"context-pane" + (isHome ? " home" : "")} hidden={!snapshot || !paneOpen || isHome && !isHomeShown} tabIndex={-1} aria-label={isHome ? "Home" : view === "Orchestration" ? "Goblin panel" : "Task review"}>
         {snapshot && cardStart && isHome ? <>
-          {!compact && <HomeCrew snapshot={snapshot} now={now} onOpen={selectTask} />}
+          {!compact && <HomeCrew snapshot={snapshot} now={now} afkToggle={afkToggle} onOpen={selectTask} />}
           {(chatState.trouble || chatState.note) && <p className={"panel-chat-state" + (chatState.trouble ? "" : " is-note")} role="status">{chatState.trouble || chatState.note}</p>}
         </> : snapshot && cardStart && paneOpen && (!showsPanel
           ? <><PanelRow {...row} />

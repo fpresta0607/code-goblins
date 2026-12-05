@@ -10,12 +10,12 @@ import { isAtWork, personaFor } from "./workflow";
 import "./home.css";
 import "./ceo-menu.css";
 
-// The CEO in the middle of the top bar, the same on Home, the Board and
+// The CEO in the middle of a phone's top bar, the same on Home, the Board and
 // Orchestration (#3391, the Overlord, 2026-12-03: "the 3D characters centered
-// inside that banner"), as the 2D goblin the Board's CEO card shows, with its
-// name under it and its state as the light in the picture's corner: the 3D
-// goblins are Home's, in its row under the bar (the Overlord, 2026-12-04:
-// "In header banner use 2d goblins on in home chat 3d should be use"). While
+// inside that banner"); wider, it is in Home's row (home-ceo.tsx). It is the
+// 2D goblin the Board's CEO card shows, with its name under it and its state
+// as the light in the picture's corner (the Overlord, 2026-12-04: "In header
+// banner use 2d goblins on in home chat 3d should be use"). While
 // it works on Home its light breathes; on the Board and Orchestration, which
 // move nothing at rest, it stands steady.
 // Pressing it opens the goblins: the CEO first with the AFK switch beside it,

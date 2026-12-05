@@ -3,16 +3,20 @@
    one after another at five a second, so the goblin itself moves and the
    picture never slides or shakes. Each sheet comes at its goblin's size and
    at twice it for sharp screens, and a browser fetches only the one it shows.
-   The crew is 40 px, and a sheet scales to any size set on it. The builder, reviewer and tester have frames of their own, and every
+   The CEO is 96 px and the crew 40 px, and a sheet scales to any size set on
+   it. The builder, reviewer and tester have frames of their own, and every
    other kind of goblin shows the builder's.
    working is a goblin at work, demon its work in demon time, red light on
-   its edges, a red glow off them and embers rising, and its still is the
-   one picture it shows while it waits, is paused or sits idle. The CEO in
-   the top bar is the Board's 2D goblin (ceo-menu.tsx). at-rest holds a
+   its edges, a red glow off them and embers rising, and a crew goblin's
+   still is the one picture it shows while it waits, is paused or sits idle.
+   The CEO's stills are his state pictures (ceo-state.css). at-rest holds a
    loop on its first picture, for demon time while a goblin is still, and a
    screen set to reduce motion holds every loop there. */
 .goblin-loop { display: block; flex: none; background-repeat: no-repeat; background-size: 800% 100%; animation: goblin-loop-play 1.6s steps(8) infinite; }
+.goblin-loop:is(.ceo-working, .ceo-demon) { width: 96px; height: 96px; }
 .goblin-loop:is(.builder-working, .builder-demon, .builder-still, .reviewer-working, .reviewer-demon, .reviewer-still, .tester-working, .tester-demon, .tester-still) { width: 40px; height: 40px; }
+.goblin-loop.ceo-working { background-image: image-set(url('/assets/goblin-ceo-working-96.webp') 1x, url('/assets/goblin-ceo-working-192.webp') 2x); }
+.goblin-loop.ceo-demon { background-image: image-set(url('/assets/goblin-ceo-demon-96.webp') 1x, url('/assets/goblin-ceo-demon-192.webp') 2x); }
 .goblin-loop.builder-working { background-image: image-set(url('/assets/goblin-builder-working-40.webp') 1x, url('/assets/goblin-builder-working-80.webp') 2x); }
 .goblin-loop.builder-demon { background-image: image-set(url('/assets/goblin-builder-demon-40.webp') 1x, url('/assets/goblin-builder-demon-80.webp') 2x); }
 .goblin-loop.builder-still { background-image: image-set(url('/assets/goblin-builder-still-40.webp') 1x, url('/assets/goblin-builder-still-80.webp') 2x); }

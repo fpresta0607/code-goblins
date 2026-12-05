@@ -3,7 +3,7 @@
 Run with Blender 5.2 LTS:
     blender -b goblin.blend -P render_loops.py -- <out-dir> <goblin> ...
 
-The goblins are builder, reviewer and tester. For each one it writes two
+The goblins are ceo, builder, reviewer and tester. For each one it writes two
 loops, each one sheet of eight pictures in a row at the goblin's size
 and at twice it for sharp screens:
 
@@ -13,8 +13,9 @@ and at twice it for sharp screens:
   its edges, a red glow off them onto the transparent background, and embers
   rising round it.
 
-Each also gets goblin-<goblin>-still-<size>.webp, the one picture it shows
-while it waits, is paused or sits idle. Every picture is the home view of
+A crew goblin also gets goblin-<goblin>-still-<size>.webp, the one picture it
+shows while it waits, is paused or sits idle. The CEO's stills are his state
+sheet from render_states.py. Every picture is the home view of
 render_stills.py, rendered at twice its size and halved, so both sizes match.
 """
 
@@ -31,12 +32,10 @@ from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from render_stills import VIEWS, place_camera, set_up_render, show_persona  # noqa: E402
+from render_states import show_state  # noqa: E402
 
-SIZES = {"builder": 40, "reviewer": 40, "tester": 40}
+SIZES = {"ceo": 96, "builder": 40, "reviewer": 40, "tester": 40}
 WEBP_QUALITY = 85
-
-# Each face's small nod of the head, in degrees, down (or up when negative).
-NODS = {"idle": 0.0, "working": 3.0}
 
 
 class Frame(NamedTuple):
@@ -151,14 +150,6 @@ def place_embers(embers: list[bpy.types.Object], index: int) -> None:
         ember.scale = (size, size, size)
 
 
-def show_state(state: str) -> None:
-    """Show the face collection of goblin.blend for this state, and nod the head for it."""
-    for layer in bpy.context.view_layer.layer_collection.children:
-        if layer.name.startswith("face_"):
-            layer.exclude = layer.name != "face_" + state
-    bpy.data.objects["head_pivot"].rotation_euler = (math.radians(NODS[state]), 0, 0)
-
-
 def pose(frame: Frame, eye_rests: dict[str, Matrix]) -> None:
     """Move the working eyes and their light for one picture, blink them, and turn the head a little after them."""
     for name, rest in eye_rests.items():
@@ -249,10 +240,11 @@ def render_goblin(goblin: str, out_dir: str, work: str) -> None:
     set_up_render(size * 2)
     eye_rests = {part.name: part.matrix_basis.copy() for part in bpy.data.objects if part.name.startswith(("eye_working_", "eye_glow_working_"))}
 
-    show_state("idle")
-    still = render(os.path.join(work, "%s-still.png" % goblin))
-    save_both_sizes([still], out_dir, "goblin-%s-still" % goblin, size)
-    show_state("working")
+    if goblin != "ceo":
+        show_state("idle")
+        still = render(os.path.join(work, "%s-still.png" % goblin))
+        save_both_sizes([still], out_dir, "goblin-%s-still" % goblin, size)
+        show_state("working")
 
     working = []
     for index, frame in enumerate(FRAMES):
