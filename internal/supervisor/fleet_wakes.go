@@ -1440,13 +1440,14 @@ func ghPullRequestOf(pr train.GraphPullRequest, isCheckRollupIncomplete bool) gh
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
 	read.IsCheckRollupIncomplete = isCheckRollupIncomplete
 	read.Author.Login = pr.Author.Login
-	if isCheckRollupIncomplete {
-		return read
-	}
-	read.Unfinished = pr.UnfinishedRuns()
 	for _, entry := range pr.NewestChecks() {
 		check := entry.Check()
 		read.Checks = append(read.Checks, ghCheck{Kind: check.Kind, Name: check.Name, Context: check.Context, Status: check.Status, Conclusion: check.Conclusion, State: check.State, CompletedAt: check.CompletedAt, StartedAt: check.StartedAt, DetailsURL: check.DetailsURL, TargetURL: check.TargetURL, WorkflowName: entry.WorkflowName()})
+	}
+	if isCheckRollupIncomplete {
+		read.Checks = slices.DeleteFunc(read.Checks, ghCheck.concluded)
+	} else {
+		read.Unfinished = pr.UnfinishedRuns()
 	}
 	return read
 }

@@ -159,39 +159,74 @@ func TestCIPauseRejectsEarlierCompletionWhenTheRollupBecomesIncomplete(t *testin
 		isDraft          bool
 		failsPublication bool
 	}{
-		{name: "wake cooldown", after: ciPollEvery},
-		{name: "wake publication fails", after: ciWakeGap, failsPublication: true},
-		{name: "draft", after: ciWakeGap, isDraft: true},
+		{name: "wake cooldown", after: ciPollEvery, mergeable: "MERGEABLE"},
+		{name: "wake publication fails", after: ciWakeGap, mergeable: "MERGEABLE", failsPublication: true},
+		{name: "draft", after: ciWakeGap, mergeable: "MERGEABLE", isDraft: true},
 		{name: "conflict", after: ciWakeGap, mergeable: "CONFLICTING"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			service, h := fleetService(t)
+			spawner := &spawnRecorder{}
+			handler, h := startBoard(t, gigabyte, spawner)
+			service := handler.Service
 			now := time.Now().UTC()
-			pr := ghPullRequest{Number: 42, URL: "https://github.com/owner/repo/pull/42", HeadRefOid: strings.Repeat("a", 40), Checks: []ghCheck{{Name: "test", Status: "COMPLETED", Conclusion: "SUCCESS"}}}
-			watched := fleetWakes{}
-			condition := state.PauseCondition{Reason: "ci", Until: "pr:" + pr.URL + "@" + pr.HeadRefOid, At: now.Add(-time.Minute)}
-			if err := reportChecks(h.State, &watched, "waiting-task", pr, false, now, nil, nil); err != nil {
+			head := strings.Repeat("a", 40)
+			meta := pausedGoblin(t, h, "waiting-task", "ci", "pr:https://github.com/o/r/pull/209@"+head, now.Add(-time.Minute))
+			forge := forgeFor(meta.Project, meta.ID)
+			complete := rollupWith(head, "MERGEABLE", testPassed)
+			forge.pulls, forge.runs = complete, "[]"
+			service.Options.CI = forge
+			service.Options.GitHub = githubtest.Client(forge)
+			if err := service.checkFleet(t.Context(), now); err != nil {
 				t.Fatal(err)
 			}
-			if ready, err := service.pauseCleared(t.Context(), condition, now, &watched, true); err != nil || !ready {
-				t.Fatalf("complete rollup should clear the pause: ready=%v err=%v", ready, err)
+			if wakes := fleetWakeRecords(t, h, "ci"); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "all 1 passed") {
+				t.Fatalf("initial CI wakes = %+v, want a completed check", wakes)
 			}
-			dir := h.State
+			if calls := awaitDispatch(t, service, spawner, 0); len(calls) != 0 {
+				t.Fatalf("low memory allowed a resume: %v", calls)
+			}
+
+			marker := filepath.Join(h.State, ".watcher-down")
 			if test.failsPublication {
-				dir = t.TempDir()
-				if err := os.Mkdir(filepath.Join(dir, ".watcher-down"), 0o755); err != nil {
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(marker, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
-
-			now = now.Add(test.after)
-			pr.IsCheckRollupIncomplete, pr.IsDraft, pr.Mergeable = true, test.isDraft, test.mergeable
-			err := reportChecks(dir, &watched, "waiting-task", pr, false, now, nil, nil)
-			if (err != nil) != test.failsPublication {
-				t.Fatalf("incomplete report returned %v, want publication failure=%v", err, test.failsPublication)
+			service.Options.Dispatch.Memory = func() (Memory, error) {
+				return Memory{Available: 8 * gigabyte, CommitAvailable: 8 * gigabyte, Total: 32 * gigabyte}, nil
 			}
-			if ready, err := service.pauseCleared(t.Context(), condition, now, &watched, true); err != nil || ready {
-				t.Fatalf("incomplete rollup should keep the pause: ready=%v err=%v", ready, err)
+			forge.pulls = strings.Replace(rollupWith(head, test.mergeable, testPassed), `"number":209,`, fmt.Sprintf(`"number":209,"isCheckRollupIncomplete":true,"isDraft":%t,`, test.isDraft), 1)
+			now = now.Add(test.after)
+			err := service.checkFleet(t.Context(), now)
+			if test.failsPublication {
+				if err == nil || !strings.Contains(err.Error(), ".watcher-down") {
+					t.Fatalf("incomplete poll returned %v, want a wake publication error", err)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if calls := awaitDispatch(t, service, spawner, 0); len(calls) != 0 {
+				t.Fatalf("incomplete poll resumed the task: %v", calls)
+			}
+
+			forge.pulls = complete
+			if err := service.checkFleet(t.Context(), now.Add(fleetWatchEvery)); err != nil {
+				t.Fatal(err)
+			}
+			if calls := awaitDispatch(t, service, spawner, 0); len(calls) != 0 {
+				t.Fatalf("next memory reading resumed the task before CI was polled: %v", calls)
+			}
+			if err := service.checkFleet(t.Context(), now.Add(ciWakeGap)); err != nil {
+				t.Fatal(err)
+			}
+			if calls := awaitDispatch(t, service, spawner, 1); len(calls) != 1 || calls[0][0] != "resume" || calls[0][1] != meta.ID {
+				t.Fatalf("complete poll dispatched %v, want one resume of %s", calls, meta.ID)
 			}
 		})
 	}
