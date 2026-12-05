@@ -1440,6 +1440,9 @@ func ghPullRequestOf(pr train.GraphPullRequest, isCheckRollupIncomplete bool) gh
 	read := ghPullRequest{Number: pr.Number, URL: pr.URL, HeadRefName: pr.HeadRefName, HeadRefOid: pr.HeadRefOid, Mergeable: pr.Mergeable, IsDraft: pr.IsDraft, ReviewDecision: pr.ReviewDecision, BaseRefName: pr.BaseRefName, IsCrossRepository: pr.IsCrossRepository}
 	read.IsCheckRollupIncomplete = isCheckRollupIncomplete
 	read.Author.Login = pr.Author.Login
+	if isCheckRollupIncomplete {
+		return read
+	}
 	read.Unfinished = pr.UnfinishedRuns()
 	for _, entry := range pr.NewestChecks() {
 		check := entry.Check()
@@ -1708,13 +1711,15 @@ func runsPullRequestWorkflows(repo string) bool {
 // names: it is asked only when a wake is raised, and nil reads none. readRuns
 // lists the workflow runs of the head, and nil lists none.
 func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullRequest, isRunningWorkflows bool, now time.Time, readRuns func() ([]ghRun, error), readOnce func() ([]string, error)) error {
-	if pr.Mergeable == "CONFLICTING" || pr.IsDraft {
-		return nil
-	}
+	isReportable := pr.Mergeable != "CONFLICTING" && !pr.IsDraft
+	key := "ci:" + pr.URL
 	if pr.IsCheckRollupIncomplete {
 		signature := "incomplete|" + pr.HeadRefOid
-		key := "ci:" + pr.URL
-		if w.Checks[pr.URL].Signature == signature || !w.due(key, ciWakeGap, now) {
+		if w.Checks[pr.URL].Signature == signature {
+			return nil
+		}
+		delete(w.Checks, pr.URL)
+		if !isReportable || !w.due(key, ciWakeGap, now) {
 			return nil
 		}
 		detail := fmt.Sprintf("ci_unreadable: %s's PR #%d (%s) check rollup is incomplete at %s; next: read all checks before deciding whether to merge (%s)", goblin, pr.Number, pr.HeadRefName, pr.HeadRefOid, pr.URL)
@@ -1728,7 +1733,7 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 		w.woke(key, now)
 		return nil
 	}
-	if len(pr.Checks) == 0 {
+	if !isReportable || len(pr.Checks) == 0 {
 		return nil
 	}
 	var parts, failed, reported, limited []string
@@ -1768,19 +1773,11 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 	}
 	sort.Strings(parts)
 	signature := pr.HeadRefOid + "|" + strings.Join(parts, "|")
-	key := "ci:" + pr.URL
 	if completed := w.Checks[pr.URL]; completed.Signature == signature {
 		completed.ReportedAt = now
 		w.Checks[pr.URL] = completed
 		return nil
 	}
-	if !w.due(key, ciWakeGap, now) {
-		return nil
-	}
-	// The head's runs are read only for a wake about to say no workflow ran,
-	// and one whose reported checks all passed, since a failure wakes now
-	// whatever still waits. A read that failed may have missed a waiting run,
-	// so the next poll reads again, until a second grace has passed.
 	unreadRuns := ""
 	if isUnstarted && len(failed) == 0 && readRuns != nil {
 		runs, err := readRuns()
@@ -1794,6 +1791,9 @@ func reportChecks(stateDir string, w *fleetWakes, goblin string, pr ghPullReques
 			}
 			unreadRuns = fmt.Sprintf(", and its workflow runs could not be read (%v)", err)
 		}
+	}
+	if !w.due(key, ciWakeGap, now) {
+		return nil
 	}
 	head := pr.HeadRefOid
 	if len(head) > 7 {

@@ -2,6 +2,8 @@ package supervisor
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -146,5 +148,51 @@ func TestCIPauseUsesFreshConfirmationWithoutRepeatingTheCompletionWake(t *testin
 
 	if err != nil || !isReady || len(fleetWakeRecords(t, h, "ci")) != 1 {
 		t.Fatalf("fresh completion did not clear pause without duplicate wake: ready=%v err=%v", isReady, err)
+	}
+}
+
+func TestCIPauseRejectsEarlierCompletionWhenTheRollupBecomesIncomplete(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		after            time.Duration
+		mergeable        string
+		isDraft          bool
+		failsPublication bool
+	}{
+		{name: "wake cooldown", after: ciPollEvery},
+		{name: "wake publication fails", after: ciWakeGap, failsPublication: true},
+		{name: "draft", after: ciWakeGap, isDraft: true},
+		{name: "conflict", after: ciWakeGap, mergeable: "CONFLICTING"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service, h := fleetService(t)
+			now := time.Now().UTC()
+			pr := ghPullRequest{Number: 42, URL: "https://github.com/owner/repo/pull/42", HeadRefOid: strings.Repeat("a", 40), Checks: []ghCheck{{Name: "test", Status: "COMPLETED", Conclusion: "SUCCESS"}}}
+			watched := fleetWakes{}
+			condition := state.PauseCondition{Reason: "ci", Until: "pr:" + pr.URL + "@" + pr.HeadRefOid, At: now.Add(-time.Minute)}
+			if err := reportChecks(h.State, &watched, "waiting-task", pr, false, now, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+			if ready, err := service.pauseCleared(t.Context(), condition, now, &watched, true); err != nil || !ready {
+				t.Fatalf("complete rollup should clear the pause: ready=%v err=%v", ready, err)
+			}
+			dir := h.State
+			if test.failsPublication {
+				dir = t.TempDir()
+				if err := os.Mkdir(filepath.Join(dir, ".watcher-down"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			now = now.Add(test.after)
+			pr.IsCheckRollupIncomplete, pr.IsDraft, pr.Mergeable = true, test.isDraft, test.mergeable
+			err := reportChecks(dir, &watched, "waiting-task", pr, false, now, nil, nil)
+			if (err != nil) != test.failsPublication {
+				t.Fatalf("incomplete report returned %v, want publication failure=%v", err, test.failsPublication)
+			}
+			if ready, err := service.pauseCleared(t.Context(), condition, now, &watched, true); err != nil || ready {
+				t.Fatalf("incomplete rollup should keep the pause: ready=%v err=%v", ready, err)
+			}
+		})
 	}
 }

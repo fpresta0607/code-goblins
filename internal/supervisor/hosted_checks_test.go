@@ -62,23 +62,40 @@ func cardChecks(t *testing.T, s *Service, id string, now time.Time) map[string]a
 	return checks
 }
 
-func TestHostedChecksDoNotReportAnIncompleteRollupAsPassed(t *testing.T) {
+func TestHostedChecksRecoverFromAnIncompleteRollupWhileWaitingForRunners(t *testing.T) {
 	s, h := fleetService(t)
 	project := t.TempDir()
+	runsWorkflows(t, project)
 	liveGoblin(t, h, "cg-wakes", project)
 	if err := state.AppendStatus(h.State, "cg-wakes", "done: PR https://github.com/o/r/pull/209"); err != nil {
 		t.Fatal(err)
 	}
 	forge := forgeFor(project, "cg-wakes")
-	forge.branch, forge.runs = "feat/wakes", "[]"
-	forge.pulls = strings.Replace(hostedRollup("", testPassed), `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
+	forge.branch = "feat/wakes"
+	forge.runs = `[{"databaseId":5,"workflowName":"go","status":"queued","headSha":"3d7072f8aa","url":"https://github.com/o/r/actions/runs/5"}]`
+	complete := hostedRollup("", scanPassed)
+	forge.pulls = complete
 	s.Options.CI = forge
 	s.Options.GitHub = githubtest.Client(forge)
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	if err := s.checkFleet(t.Context(), now); err != nil {
+		t.Fatal(err)
+	}
 
-	card := cardChecks(t, s, "cg-wakes", now)
-	if card["state"] != "incomplete" {
-		t.Fatalf("hosted checks = %v, want incomplete", card)
+	incomplete := strings.Replace(complete, `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
+	for poll, step := range []struct{ pulls, state string }{
+		{complete, "waiting"},
+		{incomplete, "incomplete"},
+		{complete, "waiting"},
+	} {
+		forge.pulls = step.pulls
+		card := cardChecks(t, s, "cg-wakes", now.Add(workflowStartGrace+time.Duration(poll)*ciPollEvery))
+		if card["state"] != step.state {
+			t.Fatalf("poll %d hosted checks = %v, want %s", poll, card, step.state)
+		}
+	}
+	if wakes := fleetWakeRecords(t, h, "ci"); len(wakes) != 1 || !strings.Contains(wakes[0].Detail, "check rollup is incomplete") {
+		t.Fatalf("CI wakes while queued = %+v, want only the incomplete rollup", wakes)
 	}
 }
 

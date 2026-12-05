@@ -970,10 +970,18 @@ func TestPRHealthTellsOfABehindHeadOnceItIsNextToLand(t *testing.T) {
 		t.Fatal(err)
 	}
 	whileFailed := prWakes(t, h, "pr_health")
-	forge.pulls = finishedPull("MERGEABLE", "teammate", passedCheck, "[]")
+	complete := finishedPull("MERGEABLE", "teammate", passedCheck, "[]")
+	forge.pulls = strings.Replace(complete, `"number":209,`, `"number":209,"isCheckRollupIncomplete":true,`, 1)
 
 	// Act
 	if err := service.checkFleet(context.Background(), now.Add(ciPollEvery)); err != nil {
+		t.Fatal(err)
+	}
+	if wakes := prWakes(t, h, "pr_health"); len(wakes) != 0 {
+		t.Fatalf("partial passing rollup raised a behind-base wake: %+v", wakes)
+	}
+	forge.pulls = complete
+	if err := service.checkFleet(context.Background(), now.Add(2*ciPollEvery)); err != nil {
 		t.Fatal(err)
 	}
 
