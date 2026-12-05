@@ -1415,6 +1415,148 @@ func scopeStatusHas(h home.Home, prefix string) bool {
 	return slices.ContainsFunc(lines, func(line string) bool { return strings.Contains(line, prefix) })
 }
 
+func TestPipelineScopeDecisionRefusesAnIncompleteScopeTarget(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "decision omitted", args: []string{"--scope-finding", "bug"}},
+		{name: "empty target", args: []string{"--scope-decision", "7", "--scope-finding", ""}},
+		{name: "whitespace target", args: []string{"--scope-decision", "7", "--scope-finding", "  "}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, meta, nativeRoot, runner := scopeStage(t)
+			serveScopeRun(t, nativeRoot, scopeRunInfo())
+			args := append([]string{"respond", "task", "--action", "fix", "--findings", "bug"}, tc.args...)
+
+			err := pipelineCommand(t.Context(), h, nativeRoot, runner, args, &bytes.Buffer{})
+
+			if err == nil || !strings.Contains(err.Error(), "--scope-finding requires --scope-decision and one selected finding ID") {
+				t.Fatalf("scope target: got %v, want an argument refusal", err)
+			}
+			if len(runner.native) != 0 || runner.roundsReads != 0 {
+				t.Fatalf("native calls=%d, rounds reads=%d, want neither", len(runner.native), runner.roundsReads)
+			}
+			if _, err := os.Stat(scopeJournalPath(meta)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("scope journal: got %v, want no evidence written", err)
+			}
+		})
+	}
+}
+
+func TestPipelineScopeDecisionSelectsOrdinaryRepairsWithOneBoundFinding(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the primary CEO registration is verified on Windows only")
+	}
+	h, _, nativeRoot, runner := scopeStage(t)
+	const ordinary = `,{"id":"scrollback","action":"auto-fix"},{"id":"retry","action":"auto-fix"}`
+	runner.gate.Findings = strings.Replace(runner.gate.Findings, `}]`, `}`+ordinary+`]`, 1)
+	runner.rounds = []byte(strings.Replace(scopeRounds(), scopeFinding, scopeFinding+ordinary, 1))
+	runner.roundsAfter = []byte(scopeAccepted())
+	serveScopeRun(t, nativeRoot, scopeRunInfo())
+	args := []string{"respond", "task", "--action", "fix", "--findings", "scrollback,bug,retry", "--scope-decision", "7"}
+	if err := pipelineCommand(t.Context(), h, nativeRoot, runner, args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "scope decision requires one") || len(runner.native) != 0 {
+		t.Fatalf("ambiguous selection: err=%v, native calls=%d", err, len(runner.native))
+	}
+	for _, target := range []string{"missing", "bug,retry"} {
+		if err := pipelineCommand(t.Context(), h, nativeRoot, runner, append(args, "--scope-finding", target), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "selected by --findings") || len(runner.native) != 0 {
+			t.Fatalf("unselected scope target %q: err=%v, native calls=%d", target, err, len(runner.native))
+		}
+	}
+	if err := pipelineCommand(t.Context(), h, nativeRoot, runner, append(args, "--scope-finding", "bug"), &bytes.Buffer{}); err != nil {
+		t.Fatalf("mixed scope decision response: %v", err)
+	}
+	if len(runner.native) != 1 {
+		t.Fatalf("native calls=%d, want one", len(runner.native))
+	}
+	got := runner.native[0].Args
+	want := []string{"axi", "respond", "--step", "review", "--action", "fix", "--findings", "scrollback,bug,retry", "--run", "run", "--scope-decision-file"}
+	if len(got) <= len(want) || !slices.Equal(got[:len(want)], want) || !bytes.Equal(runner.scopeDecision, []byte(scopeRequest())) || runner.roundsReads != 2 || !scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
+		t.Fatalf("native args=%q scope=%s rounds reads=%d, want the full selection with one confirmed decision", got, runner.scopeDecision, runner.roundsReads)
+	}
+}
+
+func TestPipelineScopeDecisionNativeFixture(t *testing.T) {
+	fixture := os.Getenv("GOBLINS_REVIEW_SCOPE_NATIVE_FIXTURE")
+	if fixture == "" || runtime.GOOS != "windows" {
+		t.Skip("requires the isolated native Review fixture and Windows CEO registration")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	t.Setenv("NO_MISTAKES_TELEMETRY", "off")
+	ready := filepath.Join(t.TempDir(), "ready.json")
+	type fixtureOutcome struct {
+		result execx.Result
+		err    error
+	}
+	outcomes := make(chan fixtureOutcome, 1)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		result, err := (execx.OSRunner{}).Run(ctx, execx.Request{
+			Name: fixture, Args: []string{"-test.run", "^TestControllerMixedReviewScopeJourney$", "-test.v", "-test.timeout", "85s"},
+			Env: append(os.Environ(), "GOBLINS_REVIEW_SCOPE_FIXTURE_READY="+ready), KillTree: true,
+		})
+		outcomes <- fixtureOutcome{result, err}
+	}()
+	defer func() { cancel(); <-exited }()
+	var binding struct{ Root, Project, Worktree, Run string }
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for binding.Root == "" {
+		select {
+		case outcome := <-outcomes:
+			t.Fatalf("native fixture exited before parking: %v\n%s%s", outcome.err, outcome.result.Stdout, outcome.result.Stderr)
+		case <-ctx.Done():
+			t.Fatal("native fixture did not park")
+		case <-ticker.C:
+			data, err := os.ReadFile(ready)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil || json.Unmarshal(data, &binding) != nil || binding.Root == "" || binding.Project == "" || binding.Worktree == "" || binding.Run == "" {
+				t.Fatalf("native fixture binding is unreadable: %v", err)
+			}
+		}
+	}
+	h, meta, placeholderRoot, _ := scopeStage(t)
+	config, err := os.ReadFile(filepath.Join(placeholderRoot, "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binding.Root, "config.yaml"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	meta.Project = binding.Project
+	meta.Worktree = binding.Worktree
+	if err := state.WriteTaskMeta(h.State, meta); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NM_HOME", binding.Root)
+	command := commandRuntime{resolveHome: func() (home.Home, error) { return h, nil }}
+	args := []string{"respond", "task", "--run", binding.Run, "--action", "fix", "--scope-decision", "7", "--findings"}
+	var stdout, stderr bytes.Buffer
+	exit := runPipeline(append(args, "bug"), &stdout, &stderr, command)
+	if exit != 1 || !strings.Contains(stdout.String(), "scrollback,retry not addressed") || scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
+		t.Fatalf("incomplete selection: exit=%d\n%s%s", exit, stdout.String(), stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	exit = runPipeline(append(args, "scrollback,bug,retry", "--scope-finding", "bug"), &stdout, &stderr, command)
+	if exit != 0 || !scopeStatusHas(h, "pipeline-review-scope-confirmed:") {
+		t.Fatalf("complete selection: exit=%d\n%s%s", exit, stdout.String(), stderr.String())
+	}
+	if err := os.WriteFile(ready+".confirmed", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outcome := <-outcomes
+	if outcome.err != nil || outcome.result.ExitCode != 0 {
+		t.Fatalf("native fixture: %v\n%s%s", outcome.err, outcome.result.Stdout, outcome.result.Stderr)
+	}
+}
+
 func TestPipelineScopeDecisionUsesTheRegisteredCEOAndNativeEvidence(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("the primary CEO registration is verified on Windows only")

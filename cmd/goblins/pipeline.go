@@ -115,6 +115,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	flags := flag.NewFlagSet("pipeline", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var intent, intentFile, wantBranch, wantRun, admissionFile, scopeDecision, correctedFindings, sizeOverride, acceptReason string
+	var scopeFinding string
 	isAdmission := args[0] == "validate-authored" || args[0] == "validate-terminal"
 	isPreflight := args[0] == "terminal-preflight"
 	var shouldResume, shouldRevalidatePublication bool
@@ -140,6 +141,7 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 		flags.StringVar(&acceptReason, "accept-reason", "", "with --accept: why its findings are taken as they stand, which the task's own goblin gives for findings that are no defects while its run's review repair cycles remain")
 		flags.StringVar(&response.Reason, "reason", "", "with approve of the test step: the operator's reason the native exception record keeps")
 		flags.StringVar(&scopeDecision, "scope-decision", "", "with a Review fix: an answered task decision sequence whose exact accepted scope reaches native; a blank one is refused")
+		flags.StringVar(&scopeFinding, "scope-finding", "", "with --scope-decision: the selected finding it answers, required when fixing multiple findings")
 	} else if isAdmission {
 		flags.StringVar(&admissionFile, "admission-file", "", "controller-owned native validation admission JSON")
 		if args[0] == "validate-authored" {
@@ -226,8 +228,14 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 	if acceptReason != "" && (response.Accept == "" || strings.TrimSpace(acceptReason) == "" || strings.IndexFunc(acceptReason, unicode.IsControl) >= 0) {
 		return errors.New("pipeline: --accept-reason goes with --accept and says on one line why its findings are taken as they stand")
 	}
-	isScopeDecisionGiven := false
-	flags.Visit(func(given *flag.Flag) { isScopeDecisionGiven = isScopeDecisionGiven || given.Name == "scope-decision" })
+	isScopeDecisionGiven, isScopeFindingGiven := false, false
+	flags.Visit(func(given *flag.Flag) {
+		isScopeDecisionGiven = isScopeDecisionGiven || given.Name == "scope-decision"
+		isScopeFindingGiven = isScopeFindingGiven || given.Name == "scope-finding"
+	})
+	if isScopeFindingGiven && (!isScopeDecisionGiven || strings.TrimSpace(scopeFinding) == "") {
+		return errors.New("pipeline: --scope-finding requires --scope-decision and one selected finding ID")
+	}
 	if isScopeDecisionGiven && strings.TrimSpace(scopeDecision) == "" {
 		// A blank --scope-decision, as an unset variable gives, read as no
 		// scope decision would send the ordinary fix and drop the accepted
@@ -542,11 +550,20 @@ func pipelineCommand(ctx context.Context, h home.Home, root string, commands exe
 			if gate.Step != "review" || response.Action != "fix" || response.Instructions != "" {
 				return errors.New("pipeline: --scope-decision requires a Review fix with no ordinary instructions")
 			}
+			if !isScopeFindingGiven {
+				if strings.Contains(response.Findings, ",") {
+					return errors.New("pipeline: a scope decision requires one bound finding; use --scope-finding when fixing multiple findings")
+				}
+				scopeFinding = response.Findings
+			}
+			if !slices.Contains(strings.Split(response.Findings, ","), scopeFinding) {
+				return errors.New("pipeline: --scope-finding must name one ID selected by --findings")
+			}
 			acceptedScope, err := supervisor.DecisionAnswer(h.State, meta, scopeDecisionSequence)
 			if err != nil {
 				return fmt.Errorf("pipeline: --scope-decision %d: %w", scopeDecisionSequence, err)
 			}
-			encoded, err := reader.ReviewScopeDecision(ctx, gated, pipeline.NativeEnv(root), gate, response.Findings, scopeDecisionID, acceptedScope)
+			encoded, err := reader.ReviewScopeDecision(ctx, gated, pipeline.NativeEnv(root), gate, scopeFinding, scopeDecisionID, acceptedScope)
 			if err != nil {
 				return err
 			}
