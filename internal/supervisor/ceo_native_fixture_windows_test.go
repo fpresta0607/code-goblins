@@ -274,11 +274,11 @@ func TestNativeCEOComposerProgram(t *testing.T) {
 			}
 			rows = append(rows, "› "+text)
 			if hasDisplayModel {
-				hints := "                            ⚠ 3 warnings · f2 to view"
+				hints := "                       ⚠ 3 · f2"
 				if isEmpty {
-					hints = "  ← for agents              ⚠ 3 warnings · f2 to view"
+					hints = "  ← for agents         ⚠ 3 · f2"
 				}
-				rows = append(rows, "", "  GPT-6.2 Sol medium · example-project · Inspect the", "  queue", hints)
+				rows = append(rows, "", "  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", hints)
 			} else {
 				rows = append(rows, "100% context left")
 			}
@@ -627,7 +627,7 @@ func nativeComposer(t *testing.T, stateDir, id, mode string) hostedTerminal {
 			t.Fatal(err)
 		}
 		screen, err := host.ReadScreen(record)
-		if err == nil && (strings.Contains(strings.Join(screen, " "), "100% context left") || strings.Contains(strings.Join(screen, " "), "bypass permissions on") || strings.Contains(strings.Join(screen, " "), "manual mode on") || strings.Contains(strings.Join(screen, " "), "0.0%/200k (auto)") || mode == "display-model" && strings.Contains(strings.Join(screen, " "), "f2 to view")) {
+		if err == nil && (strings.Contains(strings.Join(screen, " "), "100% context left") || strings.Contains(strings.Join(screen, " "), "bypass permissions on") || strings.Contains(strings.Join(screen, " "), "manual mode on") || strings.Contains(strings.Join(screen, " "), "0.0%/200k (auto)") || mode == "display-model" && strings.Contains(strings.Join(screen, " "), "⚠ 3 · f2")) {
 			return terminal
 		}
 		if time.Now().After(deadline) {

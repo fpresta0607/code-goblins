@@ -85,7 +85,10 @@ func TestCodexWarningFooterWakesPendingBatchOnFirstEligibleScan(t *testing.T) {
 	}{
 		{"wide", []string{model + " queue", "  ← for agents · ? for shortcuts          ⚠ 3 warnings · f2 to view"}},
 		{"wide without agent shortcut", []string{model + " queue", "  ? for shortcuts                         ⚠ 1 warning · f2 to view"}},
+		{"status line disabled", []string{"  ? for shortcuts                         ⚠ 3 warnings · f2 to view"}},
 		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
+		{"wrapped before the project name", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}},
+		{"three status rows", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
 		{"wrapped before the next status item", []string{shortModel, "  · Inspect the queue", "  ← for agents                ⚠ 3 · f2"}},
 		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
 	} {

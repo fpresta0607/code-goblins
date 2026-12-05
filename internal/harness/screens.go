@@ -553,7 +553,9 @@ func (s Screens) IsOpen(screen []string) bool {
 	}
 	if s.Footer != nil && len(last) > 0 && codexWarningFooter.MatchString(last[0]) {
 		start, _, isRead := s.unruledComposer(screen)
-		return !isRead || !s.Ready.MatchString(screen[start])
+		if isRead && s.Ready.MatchString(screen[start]) {
+			return false
+		}
 	}
 	return len(last) > 0 && !anyRow(last, s.Ready)
 }
@@ -808,7 +810,8 @@ func (s Screens) unruledComposer(screen []string) (int, int, bool) {
 	footer := end
 	if end > 0 && codexWarningFooter.MatchString(screen[end-1]) {
 		footer = codexWarningFooterStart(screen[:end])
-	} else {
+	}
+	if footer == end {
 		for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
 			footer--
 		}
@@ -836,20 +839,28 @@ func codexWarningFooterStart(rows []string) int {
 	if hints > 0 && codexModelStatus.MatchString(rows[hints-1]) {
 		return hints - 1
 	}
-	model := hints - 2
-	if model <= 0 || strings.TrimSpace(rows[model-1]) != "" || !codexModelStatus.MatchString(rows[model]) {
-		return len(rows)
-	}
-	continuation := strings.TrimRight(rows[model+1], " ")
-	firstWord := codexStatusWrap.FindStringSubmatch(continuation)
-	if firstWord == nil {
+	if hints < 2 {
 		return len(rows)
 	}
 	statusRightEdge := vtscreen.Width(strings.TrimRight(rows[hints], " ")) + 1
-	modelRightEdge := vtscreen.Width(strings.TrimRight(rows[model], " "))
-	if modelRightEdge <= statusRightEdge && vtscreen.Width(continuation) <= statusRightEdge &&
-		modelRightEdge+1+vtscreen.Width(firstWord[1]) > statusRightEdge {
-		return model
+	continuation := strings.TrimRight(rows[hints-1], " ")
+	if vtscreen.Width(continuation) > statusRightEdge {
+		return len(rows)
+	}
+	status := strings.TrimSpace(continuation)
+	for model := hints - 2; model >= max(1, hints-3); model-- {
+		firstWord := codexStatusWrap.FindStringSubmatch(continuation)
+		row := strings.TrimRight(rows[model], " ")
+		rowRightEdge := vtscreen.Width(row)
+		if firstWord == nil || rowRightEdge > statusRightEdge ||
+			rowRightEdge+1+vtscreen.Width(firstWord[1]) <= statusRightEdge {
+			break
+		}
+		status = strings.TrimSpace(row) + " " + status
+		if strings.TrimSpace(rows[model-1]) == "" && codexModelStatus.MatchString(status) {
+			return model
+		}
+		continuation = row
 	}
 	return len(rows)
 }

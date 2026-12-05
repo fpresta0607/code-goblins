@@ -1697,6 +1697,34 @@ func TestTheRelayAnswersATypedMessagesEnterWhoseWordsStayOnThePromptLineOnceItsB
 	}
 }
 
+func TestCodexWarningFooterRelayWaitsThroughATornRead(t *testing.T) {
+	h, server := nativeBoard(t, "direct")
+	stateDir := h.Service.Store.Home.State
+	h.Service.Options.CEO = &CEOConnection{State: stateDir}
+	terminal := nativeCEOComposer(t, stateDir, "display-model")
+	var reads atomic.Int32
+	h.Service.Options.ReadScreen = func(record host.Record) ([]string, error) {
+		if reads.Add(1) == 1 {
+			return []string{"› Ask Codex to do anything", "", "  ← for agents         ⚠ 3 · f2"}, nil
+		}
+		return host.ReadScreen(record)
+	}
+	view := openNativeView(t, server, ceoQuery)
+	view.waitFor(t, "Ask Codex to do anything")
+	view.send(t, websocket.MessageText, `{"type":"submit","submission":"words"}`)
+	view.send(t, websocket.MessageBinary, "/status")
+
+	view.send(t, websocket.MessageText, `{"type":"enter","submission":"words","text":"/status"}`)
+
+	view.waitFor(t, `{"type":"entered","submission":"words","pressed":true,"typed":true}`)
+	if reads.Load() < 2 {
+		t.Fatal("the relay acknowledged Enter on the torn screen")
+	}
+	if lines := terminal.waitForLines(t, 2); len(lines) != 2 || lines[1] != "accepted /status" {
+		t.Fatalf("terminal input = %q; want one accepted command", lines)
+	}
+}
+
 // A gate that takes the task while a typed message's Enter waits for its
 // words holds that Enter at once, though the words show on the prompt line
 // later, so no Enter goes into a branch the gate owns. The relay answers only
