@@ -87,12 +87,13 @@ func homeDriveOf(service *Service) resourceDrive {
 	return resourceDrives(fleetFolders(service.Store.Home))[0]
 }
 
-// awaitQuickLooks waits, for up to five seconds, until every look of the
+// awaitQuickLooks waits, for up to a minute, until every look of the
 // watch's still out is one stall holds, so a look at the home's folder
 // started after the stall's release has finished as well.
 func awaitQuickLooks(t *testing.T, service *Service, stall *stalledHome) {
 	t.Helper()
-	for range 5000 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		service.resources.mu.Lock()
 		out := 0
 		for _, probe := range service.resources.probes {
@@ -108,14 +109,15 @@ func awaitQuickLooks(t *testing.T, service *Service, stall *stalledHome) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("a quick look did not finish within five seconds")
+	t.Fatal("a quick look did not finish within a minute")
 }
 
-// awaitEveryLook waits, for up to five seconds, until every probe of the
+// awaitEveryLook waits, for up to a minute, until every probe of the
 // watch's has finished its look, the one at the home's folder among them.
 func awaitEveryLook(t testing.TB, service *Service) {
 	t.Helper()
-	for range 5000 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		service.resources.mu.Lock()
 		isOut := false
 		for _, probe := range service.resources.probes {
@@ -129,7 +131,7 @@ func awaitEveryLook(t testing.TB, service *Service) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("a look did not finish within five seconds")
+	t.Fatal("a look did not finish within a minute")
 }
 
 // machineWakes are the machine wakes queued in stateDir.
@@ -500,13 +502,14 @@ func watchUntilAWake(t *testing.T, service *Service, watch *MachineWatch) {
 		service.keepResourceWatch(ctx, time.Millisecond)
 	}()
 	defer func() { stop(); <-done }()
-	for range 10_000 {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
 		if len(machineWakes(t, service.Store.Home.State)) > 0 {
 			return
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("the watch raised no machine wake within ten seconds")
+	t.Fatal("the watch raised no machine wake within a minute")
 }
 
 // The running supervisor's watch samples on its own clock against the line

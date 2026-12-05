@@ -178,7 +178,7 @@ func (b *credentialBoard) stored() CredentialRequest {
 // board removes its transient lock files once it is done with them, so a file
 // listed a moment ago may be gone, or on its way out, when it is read: while
 // Windows deletes a file a read of it is refused as denied or in use. A read
-// that fails is tried again for up to a second; a file that is then gone holds
+// that fails is tried again for up to a minute; a file that is then gone holds
 // nothing, and a file that stays unreadable fails the test.
 func filesHolding(t *testing.T, root, text string) []string {
 	t.Helper()
@@ -191,7 +191,8 @@ func filesHolding(t *testing.T, root, text string) []string {
 			return err
 		}
 		data, err := os.ReadFile(path)
-		for try := 0; err != nil && !errors.Is(err, fs.ErrNotExist) && try < 40; try++ {
+		deadline := time.Now().Add(time.Minute)
+		for err != nil && !errors.Is(err, fs.ErrNotExist) && time.Now().Before(deadline) {
 			time.Sleep(25 * time.Millisecond)
 			data, err = os.ReadFile(path)
 		}

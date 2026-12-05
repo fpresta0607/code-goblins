@@ -277,6 +277,7 @@ func (p *wakeProof) shows(record host.Record, text string, times int) bool {
 // back: a wake dismisses a live one before it types (#1556).
 func (p *wakeProof) idle(record host.Record) bool {
 	kind, _ := harness.NativeScreens(harness.Kind(p.ceo))
+	// stall-accepted: five observations check for continued idleness within the caller's deadline.
 	for range 5 {
 		screen, err := host.ReadScreen(record)
 		if err != nil || !kind.IsReady(screen) || kind.IsWorking(screen) {
