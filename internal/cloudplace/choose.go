@@ -43,8 +43,9 @@ type Repository struct {
 
 // Room is whether a place can take a task now, and the words that say why.
 type Room struct {
-	IsOpen bool
-	Why    string
+	IsOpen  bool
+	Why     string
+	Account string
 }
 
 // Choice is where a task runs: a cloud place, fleetlink.ThisPC when it

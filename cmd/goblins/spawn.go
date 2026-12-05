@@ -160,7 +160,7 @@ func runSpawn(args []string, stdout, stderr io.Writer, runtime commandRuntime) i
 	// A task of a project that runs on another machine is sent there, whose
 	// own goblins spawn starts it, and nothing starts here.
 	if *parent == "" {
-		isPlaced, err := placeElsewhere(h, fleetlink.Placement{ID: args[0], Project: filepath.Base(filepath.Clean(checkout)), Brief: string(briefText), Title: title, Harness: *harnessName, Model: *model, Effort: *effort, Class: *class, Mode: *mode, OverlapOK: *overlapOK, IsYolo: *yolo, Machine: *machine}, *deliveryException != "", stdout)
+		isPlaced, err := placeElsewhere(h, checkout, fleetlink.Placement{ID: args[0], Project: filepath.Base(filepath.Clean(checkout)), Brief: string(briefText), Title: title, Harness: *harnessName, Model: *model, Effort: *effort, Class: *class, Mode: *mode, OverlapOK: *overlapOK, IsYolo: *yolo, Machine: *machine}, *deliveryException != "", stdout, runtime)
 		if err != nil {
 			fmt.Fprintf(stderr, "goblins spawn: %v\n", err)
 			return 1
