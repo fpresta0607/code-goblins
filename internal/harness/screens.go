@@ -556,6 +556,15 @@ func (s Screens) IsOpen(screen []string) bool {
 		if isRead && s.Ready.MatchString(screen[start]) {
 			return false
 		}
+		// A read can catch the middle row of a three-row status while it
+		// is blank. Its remaining fragments still belong to the composer.
+		end := len(screen) - emptyRowsAtEnd(screen)
+		if !isRead && end >= 6 && s.Empty != nil && s.Empty.MatchString(strings.TrimSpace(screen[end-6])) &&
+			strings.TrimSpace(screen[end-5]) == "" && strings.TrimSpace(screen[end-3]) == "" &&
+			codexStatusWrap.MatchString(screen[end-2]) &&
+			codexModelStatus.MatchString(strings.TrimSpace(screen[end-4])+" "+strings.TrimSpace(screen[end-2])) {
+			return false
+		}
 	}
 	return len(last) > 0 && !anyRow(last, s.Ready)
 }
@@ -810,6 +819,9 @@ func (s Screens) unruledComposer(screen []string) (int, int, bool) {
 	footer := end
 	if end > 0 && codexWarningFooter.MatchString(screen[end-1]) {
 		footer = codexWarningFooterStart(screen[:end])
+		if footer == end && !strings.HasPrefix(strings.TrimSpace(screen[end-1]), "? for shortcuts") {
+			return 0, 0, false
+		}
 	}
 	if footer == end {
 		for footer > 0 && s.Footer.MatchString(screen[footer-1]) {
@@ -852,8 +864,10 @@ func codexWarningFooterStart(rows []string) int {
 		firstWord := codexStatusWrap.FindStringSubmatch(continuation)
 		row := strings.TrimRight(rows[model], " ")
 		rowRightEdge := vtscreen.Width(row)
+		// At the right edge the renderer can discard repeated spaces,
+		// so a word that just fits with one space can still wrap.
 		if firstWord == nil || rowRightEdge > statusRightEdge ||
-			rowRightEdge+1+vtscreen.Width(firstWord[1]) <= statusRightEdge {
+			rowRightEdge+1+vtscreen.Width(firstWord[1]) < statusRightEdge {
 			break
 		}
 		status = strings.TrimSpace(row) + " " + status

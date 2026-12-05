@@ -1704,10 +1704,14 @@ func TestCodexWarningFooterRelayWaitsThroughATornRead(t *testing.T) {
 	terminal := nativeCEOComposer(t, stateDir, "display-model")
 	var reads atomic.Int32
 	h.Service.Options.ReadScreen = func(record host.Record) ([]string, error) {
-		if reads.Add(1) == 1 {
-			return []string{"› Ask Codex to do anything", "", "  ← for agents         ⚠ 3 · f2"}, nil
+		screen, err := host.ReadScreen(record)
+		if err == nil && reads.Add(1) == 1 {
+			if torn, found := blankMiddleCodexStatus(screen); found {
+				return torn, nil
+			}
+			return nil, errors.New("fixture did not draw its three status rows")
 		}
-		return host.ReadScreen(record)
+		return screen, err
 	}
 	view := openNativeView(t, server, ceoQuery)
 	view.waitFor(t, "Ask Codex to do anything")

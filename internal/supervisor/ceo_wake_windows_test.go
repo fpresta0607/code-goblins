@@ -88,6 +88,7 @@ func TestCodexWarningFooterWakesPendingBatchOnFirstEligibleScan(t *testing.T) {
 		{"status line disabled", []string{"  ? for shortcuts                         ⚠ 3 warnings · f2 to view"}},
 		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
 		{"wrapped before the project name", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}},
+		{"wrapped at repeated spaces", []string{"  GPT-6.2 Sol medium · long", "  name", "  ← for agents         ⚠ 3 · f2"}},
 		{"three status rows", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
 		{"wrapped before the next status item", []string{shortModel, "  · Inspect the queue", "  ← for agents                ⚠ 3 · f2"}},
 		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},
@@ -154,6 +155,7 @@ func TestCodexWarningFooterWakeWaitsForAProvenEmptyComposer(t *testing.T) {
 		{"picker in the continuation row", []string{idle[0], "", model, "  › 1. Main", hints}},
 		{"active turn", append([]string{"• Working (5s • esc to interrupt)"}, idle...)},
 		{"torn without model", []string{idle[0], "", hints}},
+		{"bare compact warning", []string{idle[0], "", "                       ⚠ 3 · f2"}},
 		{"torn without separator", []string{idle[0], model, "  queue", hints}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

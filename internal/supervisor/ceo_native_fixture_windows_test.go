@@ -555,6 +555,17 @@ func tornOnce(read func(host.Record) ([]string, error), tear func([]string) ([]s
 	}
 }
 
+// blankMiddleCodexStatus simulates a redraw partway through the fixture's three status rows.
+func blankMiddleCodexStatus(screen []string) ([]string, bool) {
+	for row, text := range screen {
+		if strings.TrimSpace(text) == "averylongprojectname · Inspect" {
+			screen[row] = ""
+			return screen, true
+		}
+	}
+	return screen, false
+}
+
 // ruleOverRowAbove joins two frames as a read of a loaded Claude Code
 // fixture did on 2026-11-17, just after it took a submit key as a new line:
 // the rule under its prompt line in place of the row that key added, two

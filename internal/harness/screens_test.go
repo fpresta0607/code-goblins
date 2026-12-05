@@ -1012,6 +1012,7 @@ func TestCodexWarningFooterBoundsTheCurrentComposer(t *testing.T) {
 		{"status line disabled", []string{"  ? for shortcuts                         ⚠ 3 warnings · f2 to view"}},
 		{"wrapped before the last word", []string{model, "  queue", narrowHints}},
 		{"wrapped before the project name", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname", "  ← for agents         ⚠ 3 · f2"}},
+		{"wrapped at repeated spaces", []string{"  GPT-6.2 Sol medium · long", "  name", "  ← for agents         ⚠ 3 · f2"}},
 		{"three status rows", []string{"  GPT-6.2 Sol medium ·", "  averylongprojectname · Inspect", "  the queue", "  ← for agents         ⚠ 3 · f2"}},
 		{"wrapped before the next status item", []string{"  GPT-6.2 Sol medium · example-project", "  · Inspect the queue", compactHints}},
 		{"wrapped without agent shortcut", []string{"  GPT-6.2 Sol medium · lab", "  · Inspect the queue", "                  ⚠ 3 · f2"}},

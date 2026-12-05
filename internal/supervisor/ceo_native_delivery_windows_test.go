@@ -2222,6 +2222,47 @@ func TestASlashCommandReachesTheCEOInItsTrueState(t *testing.T) {
 	}
 }
 
+func TestCodexWarningFooterCommandWaitsThroughAnInterruptedRedraw(t *testing.T) {
+	useConversations(t)
+	store, home := testStore(t)
+	terminal := nativeCEOComposer(t, home.State, "display-model")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	var showedTorn, readAfterTorn bool
+	read := tornOnce(host.ReadScreen, func(screen []string) ([]string, bool) {
+		if !slices.ContainsFunc(screen, func(row string) bool {
+			return strings.TrimSpace(row) == "› Ask Codex to do anything"
+		}) {
+			return screen, false
+		}
+		torn, found := blankMiddleCodexStatus(screen)
+		showedTorn = found
+		return torn, found
+	}, func() bool {
+		return slices.Contains(terminal.lines(t), "accepted /status")
+	})
+	connection := &CEOConnection{State: home.State, ReadScreen: func(record host.Record) ([]string, error) {
+		if showedTorn {
+			readAfterTorn = true
+		}
+		return read(record)
+	}}
+	service := &Service{Store: store, Options: Options{CEO: connection}}
+
+	result, err := service.deliverMessage(ctx, Action{ID: "command", Kind: "message", Text: "/status"})
+
+	if !showedTorn || !readAfterTorn {
+		t.Fatalf("showed torn = %v, read again = %v; want command to await a complete frame", showedTorn, readAfterTorn)
+	}
+	if err != nil || result.Awaiting != nil || !strings.Contains(result.Reason, "ran your command") {
+		t.Fatalf("deliverMessage = %+v, %v; want the command confirmed", result, err)
+	}
+	if lines := terminal.waitForLines(t, 2); len(lines) != 2 || lines[1] != "accepted /status" {
+		t.Fatalf("terminal input = %q; want one accepted command", lines)
+	}
+}
+
 // His words queued in the CEO's Claude Code turn leave its prompt line
 // offering its queue, and it offers that queue still once a command typed
 // after them ran beside the turn. The offer was there before the command, so
